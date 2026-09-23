@@ -25,6 +25,8 @@
 
 **目标**：两个 Tauri 应用能在开发机上启动，基础设施（IPC、协议、日志、设置、类型生成、CI）齐备。
 
+**状态：✅ 已完成（2026-09-23）**。验证证据见本节末。
+
 **任务**
 
 | ID | 任务 | 交付 |
@@ -46,6 +48,21 @@
 - 两个应用都能启动、显示空窗口、日志写入文件。
 - `scripts/gen-ipc.sh` 生成结果与仓库内容一致（CI 校验）。
 - 无 `unwrap()` 出现在非测试代码（CI 用 `clippy` lint 兜底）。
+
+**完成证据（2026-09-23）**
+
+| 检查项 | 命令 | 结果 |
+|---|---|---|
+| Rust 测试 | `cargo test --workspace` | 90 通过（core 39 / desktop 33 / ipc 18） |
+| Rust 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 无警告 |
+| Rust 格式 | `cargo fmt --all -- --check` | 通过 |
+| 前端测试 | `pnpm -r test` | 21 通过（ipc 7 / ui 7 / reader 5 / library 2） |
+| 前端类型与 lint | `pnpm -r typecheck`、`pnpm -r lint` | 4 个包全部通过 |
+| IPC 类型生成 | `./scripts/gen-ipc.sh` | 导出 14 个类型到 `web/packages/ipc/generated/` |
+| 应用构建 | `pnpm --dir rust/apps/{reader,library} build:debug` | 生成 `target/debug/comic-{reader,library}` |
+| 实机启动 | 直接运行两个二进制 | 进程存活；日志出现 `Comic Reader 启动`、`前端已连接（app_info）`、`comic:// 请求 url=comic://ping/` |
+
+> 说明：`comic://` 在 M0 返回占位 PNG（`x-cs-placeholder: 1`），真实渲染在 M1/M2 接入；`open_comic` 命令当前返回"尚未实现（M2 交付）"错误，前端已按 `docs/02` 第 4.4 节展示该错误。
 
 ---
 

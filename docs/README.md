@@ -36,6 +36,7 @@
 | [`08-roadmap-and-tasks.md`](./08-roadmap-and-tasks.md) | 里程碑 M0–M8、任务分解、依赖顺序、每个里程碑的验收门槛 | 所有人 |
 | [`09-testing-and-release.md`](./09-testing-and-release.md) | 测试策略（单元/集成/E2E/性能/手工）、CI、打包、签名与公证、发布流程 | 所有人 |
 | [`10-agent-workflow.md`](./10-agent-workflow.md) | **给后续 AI 代理的工作规范**：任务选择、TDD 流程、提交规范、完成定义、禁止事项 | AI 代理 |
+| [`dev-setup.md`](./dev-setup.md) | 开发环境、常用命令、质量门禁、排障 | 开发者/AI 代理 |
 | [`appendix-a-yacreader-inventory.md`](./appendix-a-yacreader-inventory.md) | YACReader 源码功能盘点与证据（表结构、模块、字符串清单、变更日志要点） | 需要追溯需求来源时 |
 
 ---
