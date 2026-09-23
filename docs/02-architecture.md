@@ -78,6 +78,7 @@
 |---|---|---|
 | React | `19.3.0` | UI |
 | TypeScript | `7.0.2` | 类型（若工具链不兼容则回退 5.x，见风险 R7） |
+| TypeScript（实际采用） | `5.9.3` | **已按风险 R7 回退**：`typescript-eslint 8.x` 尚未支持 TS 7；等生态跟上再升级 |
 | Vite | `8.3.0` | 构建 |
 | Tailwind CSS | `4.3.3` | 样式 |
 | Radix UI primitives | 最新 | 无障碍基础组件（shadcn 风格） |
@@ -106,6 +107,7 @@ comic-suite/
 │   │   ├── library/           # SQLite schema、查询、扫描器、组织、备份修复
 │   │   ├── readerstate/       # 独立模式状态库（无库时的进度/书签/滤镜）
 │   │   ├── ipc/               # 跨应用共享 DTO + ts-rs 导出
+│   │   ├── desktop/           # Tauri 外壳共享代码：协议注册、命令实现、应用状态
 │   │   └── platform/          # macOS 专有细节（词典、Finder 集成、路径）
 │   └── apps/
 │       ├── reader/            # 阅读器 Tauri 应用（src-tauri + tauri.conf.json）
@@ -133,6 +135,10 @@ comic-suite/
 5. `apps/*` 依赖全部；**反向依赖一律禁止**。
 6. 前端包依赖方向：`reader-app`/`library-app` → `ui` + `ipc`；`ui` 不依赖 `ipc`。
 7. 禁止循环依赖；CI 用 `cargo tree` 与 `depcruise` 检查。
+
+**已落地（M0 完成）**：`crates/{core,ipc,desktop}` 与 `apps/{reader,library}`、`web/packages/{ipc,ui,reader-app,library-app}` 均已建立。`crates/desktop` 承担两个应用共享的 Tauri 装配（协议注册、命令实现、应用状态），应用自身的 `src/lib.rs` 只保留 `#[tauri::command]` 薄封装。
+
+> **待办（M6 安全项）**：两个应用的 `tauri.conf.json` 目前是 `security.csp = null`（开发期便利）。M6 必须收紧为白名单（至少 `img-src 'self' comic: asset: data: blob:`、`connect-src 'self' ipc: http://ipc.localhost`），并在打包后回归验证。
 
 ---
 

@@ -1,0 +1,11 @@
+//! IPC 数据传输对象。命名与字段一律 camelCase（前端直接消费）。
+
+mod app;
+mod page;
+mod reader;
+mod settings;
+
+pub use app::{AppInfo, PingResult, PlatformInfo};
+pub use page::Page;
+pub use reader::{OpenComicRequest, OpenComicResult, ViewMode};
+pub use settings::{SettingKey, SettingValue, SettingsSetRequest};

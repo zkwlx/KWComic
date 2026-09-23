@@ -1,0 +1,5 @@
+[env]
+# ts-rs 生成的 TypeScript 类型目录（相对仓库根目录）
+TS_RS_EXPORT_DIR = { value = "web/packages/ipc/generated", relative = true }
+# i64/u64 以 number 传输（JSON 数字），避免前端出现 bigint
+TS_RS_LARGE_INT = "number"

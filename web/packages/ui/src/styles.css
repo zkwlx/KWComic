@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+/* 主题 token（权威定义见 docs/07-ui-ux-and-shortcuts.md 第 6.1 节） */
+:root {
+  --cs-bg: #f7f7f8;
+  --cs-surface: #ffffff;
+  --cs-surface-2: #efeff1;
+  --cs-text: #1b1b1d;
+  --cs-text-2: #6b6b70;
+  --cs-border: #ddddE0;
+  --cs-accent: #2f6feb;
+  --cs-danger: #d93a3a;
+  --cs-warning: #c97a00;
+  --cs-success: #2e9e5b;
+  --cs-reader-bg: #f2f0eb;
+  --cs-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+  --cs-radius: 8px;
+  --cs-duration: 120ms;
+}
+
+:root[data-theme="dark"] {
+  --cs-bg: #1c1c1e;
+  --cs-surface: #2a2a2c;
+  --cs-surface-2: #333335;
+  --cs-text: #f2f2f4;
+  --cs-text-2: #a0a0a6;
+  --cs-border: #3a3a3c;
+  --cs-accent: #5b9bff;
+  --cs-danger: #ff6b6b;
+  --cs-warning: #ffb020;
+  --cs-success: #4bd37b;
+  --cs-reader-bg: #202020;
+  --cs-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+body {
+  margin: 0;
+  background: var(--cs-bg);
+  color: var(--cs-text);
+  font-family: -apple-system, "SF Pro Text", "PingFang SC", sans-serif;
+  font-size: 13px;
+}

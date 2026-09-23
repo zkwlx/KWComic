@@ -1,0 +1,190 @@
+//! IPC 命令实现（薄逻辑，便于单测）。
+
+use comic_core::error::{AppError, IpcError};
+use comic_core::settings::SettingsSpec;
+use comic_ipc::{AppInfo, PingResult, PlatformInfo, SettingKey, SettingValue, SettingsSetRequest};
+
+use crate::platform;
+use crate::state::{AppSettings, AppState};
+
+/// `app_info` 命令。
+pub fn app_info(state: &AppState) -> AppInfo {
+    AppInfo {
+        name: state.app_name.clone(),
+        version: state.version.clone(),
+        build: state.build.clone(),
+        platform: PlatformInfo {
+            os: platform::os_name(),
+            arch: platform::arch(),
+            os_version: platform::os_version(),
+            app_data_dir: state.data_root.display().to_string(),
+        },
+    }
+}
+
+/// `ping` 命令（前端启动自检）。
+pub fn ping(state: &AppState) -> PingResult {
+    PingResult {
+        ok: true,
+        version: state.version.clone(),
+    }
+}
+
+/// `settings_get` 命令：返回单个设置值。
+pub fn settings_get(state: &AppState, key: SettingKey) -> Result<SettingValue, IpcError> {
+    let settings = state.load_settings()?;
+    Ok(read_setting(&settings, key))
+}
+
+/// `settings_set` 命令：写入单个设置值并持久化。
+pub fn settings_set(state: &AppState, request: SettingsSetRequest) -> Result<(), IpcError> {
+    let mut settings = state.load_settings()?;
+    write_setting(&mut settings, request)?;
+    settings.validate().map_err(AppError::InvalidInput)?;
+    state.save_settings(&settings)?;
+    Ok(())
+}
+
+fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
+    match key {
+        SettingKey::Language => SettingValue::Text(settings.language.clone()),
+        SettingKey::ThemeMode => SettingValue::Text(settings.theme_mode.clone()),
+        SettingKey::BackgroundColor => SettingValue::Text(settings.background_color.clone()),
+        SettingKey::PrefetchPages => SettingValue::Number(f64::from(settings.prefetch_pages)),
+        SettingKey::MemoryBudgetMb => SettingValue::Number(f64::from(settings.memory_budget_mb)),
+    }
+}
+
+fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Result<(), AppError> {
+    match (request.key, request.value) {
+        (SettingKey::Language, SettingValue::Text(value)) => settings.language = value,
+        (SettingKey::ThemeMode, SettingValue::Text(value)) => settings.theme_mode = value,
+        (SettingKey::BackgroundColor, SettingValue::Text(value)) => {
+            settings.background_color = value
+        }
+        (SettingKey::PrefetchPages, SettingValue::Number(value)) => {
+            settings.prefetch_pages = as_u8(value, "prefetchPages")?;
+        }
+        (SettingKey::MemoryBudgetMb, SettingValue::Number(value)) => {
+            settings.memory_budget_mb = as_u32(value, "memoryBudgetMb")?;
+        }
+        (key, _) => {
+            return Err(AppError::InvalidInput(format!(
+                "设置 {key:?} 的值类型不匹配"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn as_u8(value: f64, field: &str) -> Result<u8, AppError> {
+    if !(0.0..=255.0).contains(&value) || value.fract() != 0.0 {
+        return Err(AppError::InvalidInput(format!(
+            "{field} 必须是不大于 255 的整数"
+        )));
+    }
+    Ok(value as u8)
+}
+
+fn as_u32(value: f64, field: &str) -> Result<u32, AppError> {
+    if !(0.0..=f64::from(u32::MAX)).contains(&value) || value.fract() != 0.0 {
+        return Err(AppError::InvalidInput(format!("{field} 必须是非负整数")));
+    }
+    Ok(value as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use comic_core::paths;
+    use std::path::Path;
+
+    fn state(dir: &Path) -> AppState {
+        let data_root = paths::app_data_root(dir);
+        AppState::new(
+            "Comic Reader",
+            "0.1.0",
+            "dev",
+            &data_root,
+            paths::reader_settings_path(&data_root),
+        )
+    }
+
+    #[test]
+    fn app_info_reports_versions_and_platform() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let info = app_info(&state(dir.path()));
+        assert_eq!(info.name, "Comic Reader");
+        assert_eq!(info.version, "0.1.0");
+        assert_eq!(info.build, "dev");
+        assert_eq!(info.platform.os, std::env::consts::OS);
+        assert!(info.platform.app_data_dir.ends_with("ComicSuite"));
+    }
+
+    #[test]
+    fn ping_reports_ok() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(
+            ping(&state(dir.path())),
+            PingResult {
+                ok: true,
+                version: "0.1.0".into()
+            }
+        );
+    }
+
+    #[test]
+    fn settings_round_trip_through_commands() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = state(dir.path());
+
+        settings_set(
+            &state,
+            SettingsSetRequest {
+                key: SettingKey::Language,
+                value: SettingValue::Text("zh-CN".into()),
+            },
+        )
+        .expect("写入失败");
+
+        assert_eq!(
+            settings_get(&state, SettingKey::Language).expect("读取失败"),
+            SettingValue::Text("zh-CN".into())
+        );
+        assert_eq!(
+            settings_get(&state, SettingKey::PrefetchPages).expect("读取失败"),
+            SettingValue::Number(2.0)
+        );
+    }
+
+    #[test]
+    fn settings_set_rejects_wrong_value_type() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = state(dir.path());
+        let err = settings_set(
+            &state,
+            SettingsSetRequest {
+                key: SettingKey::Language,
+                value: SettingValue::Number(1.0),
+            },
+        )
+        .expect_err("类型不匹配应报错");
+        assert_eq!(err.code, comic_core::error::ErrorCode::InvalidInput);
+        assert_eq!(err.message_key, "errors.common.invalid_input");
+    }
+
+    #[test]
+    fn settings_set_rejects_out_of_range_prefetch() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = state(dir.path());
+        let err = settings_set(
+            &state,
+            SettingsSetRequest {
+                key: SettingKey::PrefetchPages,
+                value: SettingValue::Number(99.0),
+            },
+        )
+        .expect_err("越界应报错");
+        assert_eq!(err.code, comic_core::error::ErrorCode::InvalidInput);
+    }
+}
