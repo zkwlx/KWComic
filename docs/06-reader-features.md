@@ -79,6 +79,8 @@
 
 **交互**：一页填满可用区域（按 Fit 设置）；左右方向翻页；页码浮层显示"第 N / M 页"（可选显示当前时间，见 READ-15）。
 
+> **默认模式说明**：项目所有者的阅读习惯是**左到右双页**（2026-09-23 确认），因此首次启动默认为双页 LTR + 封面单独成页（`view.mode = double`、`doublePage.readingDirection = ltr`、`doublePage.showCoverSingle = true`）。仅当漫画元数据明确标记为右开（`manga = YesAndRightToLeft` 或 `type = manga`）时才自动切到 RTL。
+
 **数据与接口**：`view_mode = single`；请求 `comic://page/...?w=<viewportWidth*dpr>&h=<viewportHeight*dpr>&fit=contain`。
 
 **边界与错误**：页面尺寸未知时先按 2:3 占位，加载后平滑修正（避免跳动）。
