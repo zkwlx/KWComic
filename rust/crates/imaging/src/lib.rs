@@ -1,0 +1,21 @@
+//! 图像管线：解码 → 滤镜 → 旋转 → 缩放 → 编码（见 `docs/04` 第 5–7 节）。
+//!
+//! 设计要点：
+//! - 只交付"够用"的像素：屏幕适配走 `resize`，放大走 `tile`，双页走 `spread`，无需变换时 `passthrough`；
+//! - 长生命周期缓存只存**编码后的字节**，全分辨率位图用完即释放（一张 4K 页 = 96 MB）。
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+pub mod cache;
+pub mod decode;
+pub mod encode;
+pub mod filters;
+pub mod pipeline;
+pub mod resize;
+
+pub use cache::{ByteLru, CacheStats};
+pub use decode::{DecodedImage, ImagingError, decode, probe_dimensions};
+pub use encode::{OutputFormat, encode_image};
+pub use filters::{Filters, Rotation, apply_filters, apply_rotation};
+pub use pipeline::{DeliveryMode, RenderOptions, RenderOutcome, plan_delivery, render};
+pub use resize::{FitMode, fit_size, resize_to};

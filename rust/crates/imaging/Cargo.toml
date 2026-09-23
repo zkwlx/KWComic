@@ -1,0 +1,25 @@
+[package]
+name = "comic-imaging"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+comic-core = { path = "../core" }
+thiserror.workspace = true
+tracing.workspace = true
+image.workspace = true
+fast_image_resize.workspace = true
+kamadak-exif.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "render"
+harness = false
+
+[lints]
+workspace = true
