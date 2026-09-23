@@ -26,6 +26,19 @@ uuid = { version = "1", features = ["v4"] }
 
 # 测试
 tempfile = "3"
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+
+# 格式与图像（见 docs/04）
+zip = { version = "8.6.0", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd", "lzma"] }
+sevenz-rust2 = "0.23.0"
+unrar = "0.5.8"
+walkdir = "2.5.0"
+# 说明：AVIF/TIFF 暂不启用（会引入 rav1e 等重依赖，编译时间以分钟计）。
+# AVIF/HEIC 在 M1 走“原样交给 WebView 解码”的降级路径（见 docs/04 第 5.1 节）。
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+fast_image_resize = "6.1.0"
+kamadak-exif = "0.6.1"
+sha1 = "0.10.7"
 
 # Tauri
 tauri = { version = "2.11.6", features = [] }
