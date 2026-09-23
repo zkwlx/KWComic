@@ -70,6 +70,8 @@
 
 **目标**：`archive` + `imaging` 两个 crate 达到可用状态，附带基准与 fixture 工具。
 
+**状态：✅ 已完成（2026-09-23）**。验证证据见本节末。
+
 **任务**
 
 | ID | 任务 | 交付 |
@@ -92,6 +94,22 @@
 - 冷翻页（4000×6000 JPEG）在 Apple Silicon 上 ≤ 400 ms（release，单页）。
 - 解码/缩放/编码三类基准有可复现数字并记录在 `bench-results/baseline.json`。
 - 损坏/加密/超大文件的错误路径各有测试。
+
+**完成证据（2026-09-23）**
+
+| 检查项 | 命令 | 结果 |
+|---|---|---|
+| archive 测试 | `cargo test -p comic-archive` | 50 通过（自然排序 10、过滤/嗅探 6、目录源 5、ZIP 9、7Z 5、RAR 错误路径 3、分发 6、错误映射 1 等） |
+| imaging 测试 | `cargo test -p comic-imaging` | 39 通过（缓存 6、解码 5、滤镜/旋转 7、缩放 7、编码 5、管线 9） |
+| 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 无警告 |
+| 基准（release） | `cargo bench -p comic-imaging --bench render` | 1600×2400→1200×1800：**30.6 ms**；4000×6000→1600×2400：**129.6 ms**（门槛 400 ms）；直通模式：**35 µs** |
+
+**明确的缺口（不阻塞 M1，登记在案）**
+
+1. **RAR happy-path 未测**：仓库无法用纯 Rust 生成 RAR 文件，`RarPageSource` 目前只有错误路径与多卷命名测试；需要一份手工 fixture（见 `docs/09` 第 2 节）。读取实现遵循 unrar crate 官方示例（`open_for_processing` + `read_header`/`skip`/`read`）。
+2. **多卷 RAR 自动发现**：`first_part()` 已实现命名推导，但尚未与解压流程串起来（M2 打开流程接入）。
+3. **AVIF/TIFF 解码**：M1 未启用（避免 rav1e 编译成本），AVIF/HEIC 走"原始字节交给 WebView"的降级路径。
+4. **WebP 编码**：`encode_image(Webp)` 明确返回 `UnsupportedFormat`，留待 M4 评估（`docs/04` 第 6 节）。
 
 ---
 

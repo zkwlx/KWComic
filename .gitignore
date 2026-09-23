@@ -6,7 +6,7 @@ target/
 node_modules/
 dist/
 .DS_Store
-bench-results/*.json
+bench-results/2*.json
 
 # Rust / 前端构建中间产物
 *.rs.bk

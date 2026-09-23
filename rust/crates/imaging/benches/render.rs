@@ -1,0 +1,59 @@
+//! 基准：解码 → 缩放 → 编码（`cargo bench -p comic-imaging`）。
+
+// 基准属于测试代码，允许 panic/expect
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+use comic_imaging::{FitMode, RenderOptions, render};
+use criterion::{Criterion, criterion_group, criterion_main};
+use image::{ImageFormat, Rgba, RgbaImage};
+
+fn synthetic_page(width: u32, height: u32) -> Vec<u8> {
+    let mut rgba = RgbaImage::new(width, height);
+    for (x, y, pixel) in rgba.enumerate_pixels_mut() {
+        let value = ((x / 7 + y / 11) % 256) as u8;
+        *pixel = Rgba([value, value.wrapping_add(40), value.wrapping_add(90), 255]);
+    }
+    // JPEG 编码需要 RGB8
+    let image = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
+    let mut bytes = Vec::new();
+    image
+        .write_to(&mut std::io::Cursor::new(&mut bytes), ImageFormat::Jpeg)
+        .expect("编码 JPEG");
+    bytes
+}
+
+fn bench_render(c: &mut Criterion) {
+    let medium = synthetic_page(1600, 2400);
+    let medium_options = RenderOptions {
+        target: (1200, 1800),
+        fit: FitMode::Contain,
+        ..RenderOptions::default()
+    };
+    c.bench_function("render_1600x2400_to_1200x1800", |b| {
+        b.iter(|| render(&medium, &medium_options).expect("渲染失败"))
+    });
+
+    // 冷翻页门槛场景：4K 扫描页 → 适配 1600×2400（docs/02 第 11 节要求 ≤ 400 ms）
+    let large = synthetic_page(4000, 6000);
+    let large_options = RenderOptions {
+        target: (1600, 2400),
+        fit: FitMode::Contain,
+        ..RenderOptions::default()
+    };
+    c.bench_function("render_4000x6000_to_1600x2400", |b| {
+        b.iter(|| render(&large, &large_options).expect("渲染失败"))
+    });
+
+    // 直通模式（无需解码/编码）应接近零成本
+    let passthrough_options = RenderOptions {
+        target: (8192, 8192),
+        fit: FitMode::Contain,
+        ..RenderOptions::default()
+    };
+    c.bench_function("passthrough_4000x6000", |b| {
+        b.iter(|| render(&large, &passthrough_options).expect("渲染失败"))
+    });
+}
+
+criterion_group!(benches, bench_render);
+criterion_main!(benches);

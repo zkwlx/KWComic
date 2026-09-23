@@ -1,0 +1,21 @@
+{
+  "capturedAt": "2026-09-23",
+  "machine": {
+    "model": "Apple Silicon (macOS 26.6.2, arm64)",
+    "rust": "1.95.0",
+    "profile": "release (cargo bench, criterion)"
+  },
+  "notes": [
+    "输入为合成 JPEG（编译期生成，压缩后体积小于真实扫描页），因此真实扫描页的解码耗时通常更高；",
+    "该基线覆盖 imaging 管线的 解码 → 滤镜 → 缩放 → 编码，不含压缩包解压与 WebView 传输。"
+  ],
+  "benches": {
+    "render_1600x2400_to_1200x1800_ms": 30.64,
+    "render_4000x6000_to_1600x2400_ms": 129.61,
+    "passthrough_4000x6000_ms": 0.0353
+  },
+  "budgets": {
+    "cold_page_4k_render_ms": 400,
+    "warm_page_turn_ms": 100
+  }
+}
