@@ -1,9 +1,11 @@
 //! 领域错误与 IPC 错误协议（见 `docs/02-architecture.md` 第 4.4 节）。
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum ErrorCode {
     NotFound,
     PermissionDenied,
@@ -130,8 +132,9 @@ impl AppError {
 }
 
 /// 跨 IPC 边界传输的错误（前端据此分支并翻译）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct IpcError {
     pub code: ErrorCode,
     pub message_key: String,
