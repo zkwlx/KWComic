@@ -130,12 +130,14 @@
 | 协议接入 `M2-7` | `comic-desktop` 新增 `PageRenderer` 注入点；阅读器实现 `ReaderRenderer`，`comic://page|spread` 返回真实渲染结果（404/422 语义已定） |
 | IPC 命令 `M2-1/M2-9` | `open_comic`/`reader_state`/`reader_set_progress`/`reader_set_bookmark`/`reader_set_layout`/`reader_recent`/`reader_close` + 5 个新 DTO（ts-rs 自动生成） |
 | 阅读界面 `M2-2/M2-3/M2-11` | `web/packages/reader-app`：双页默认可视化、←/→（按方向）、空格、Home/End、D 切换单双页、1/2/3 书签、点击左右半屏翻页、状态浮层、最近打开侧栏、800ms 防抖进度写回 |
+| 打开方式 `M2-10 部分` | 系统文件对话框（`tauri-plugin-dialog`，含格式过滤器）与**窗口拖放打开** |
+| ZIP 兼容性加固 | 顶层目录包裹的发布包、GBK/GB18030 中文条目名回退解码（中文页名排序正确） |
 
 **待办（M2 剩余）**
 
 - M2-7 完整：瓦片裁剪与视口调度（当前 `tile://` 明确返回"未实现"错误）、缩略图导航
 - M2-5/M2-6/M2-8：连续滚动虚拟列表、缩放交互（捏合/⌘滚轮/滑杆）、预取与解码闸门
-- M2-10/M2-12/M2-13/M2-14/M2-15：文件选择对话框与拖放打开、全屏与工具栏自动隐藏、主题切换、PDF（pdf.js）、内存降级
+- M2-12/M2-13/M2-14/M2-15：全屏与工具栏自动隐藏、主题切换、PDF（pdf.js）、内存降级
 
 **任务**
 

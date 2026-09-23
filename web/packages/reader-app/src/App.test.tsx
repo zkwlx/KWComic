@@ -102,4 +102,12 @@ describe("Reader App", () => {
       expect(screen.getByTestId("reader-error")).toHaveTextContent("文件不存在");
     });
   });
+
+  it("explains that the file dialog is desktop-only in browser mode", async () => {
+    render(<App client={createMockClient()} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开文件…" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("reader-error")).toHaveTextContent("仅在桌面应用中可用");
+    });
+  });
 });

@@ -112,6 +112,22 @@ fn extension_of(name: &str) -> Option<String> {
     Some(extension.to_ascii_lowercase())
 }
 
+/// 解码压缩包内条目名。
+///
+/// ZIP 未设置 UTF-8 标志时，`zip` crate 会按 CP437 解码——中文漫画（Windows 工具打包）
+/// 常见 GBK/GB18030 文件名，于是变成乱码，进而影响自然排序。
+/// 规则：原始字节是合法 UTF-8 时直接用；否则尝试 GB18030，解码无替换字符则采用。
+pub fn decode_entry_name(name: &str, raw: &[u8]) -> String {
+    if std::str::from_utf8(raw).is_ok() {
+        return name.to_string();
+    }
+    let (decoded, _encoding, had_errors) = encoding_rs::GB18030.decode(raw);
+    if had_errors || decoded.contains('\u{FFFD}') {
+        return name.to_string();
+    }
+    decoded.into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,5 +248,30 @@ mod tests {
         assert!(should_skip_entry("dir/.hidden/1.jpg"));
         assert!(should_skip_entry("a/b/__MACOSX/c.jpg"));
         assert!(!should_skip_entry("dir/1.jpg"));
+    }
+
+    #[test]
+    fn decodes_gbk_entry_names_when_not_utf8() {
+        // “第01话.jpg” 的 GBK 字节；zip crate 会按 CP437 解码成乱码
+        let raw = b"\xb5\xda01\xbb\xb0.jpg";
+        let mojibake = "╡┌01╗░.jpg";
+        assert_eq!(decode_entry_name(mojibake, raw), "第01话.jpg");
+    }
+
+    #[test]
+    fn keeps_utf8_entry_names_as_is() {
+        let raw = "第01话.jpg".as_bytes();
+        assert_eq!(decode_entry_name("第01话.jpg", raw), "第01话.jpg");
+    }
+
+    #[test]
+    fn falls_back_when_bytes_are_not_decodable() {
+        // 无效的 GB18030 序列 → 保留原始（CP437）结果，不产生替换字符
+        let raw = b"\xff\xfe\xfd";
+        let fallback = decode_entry_name("mojibake.jpg", raw);
+        assert!(
+            !fallback.contains('\u{FFFD}'),
+            "不应产生替换字符: {fallback}"
+        );
     }
 }

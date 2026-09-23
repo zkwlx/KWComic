@@ -15,6 +15,7 @@ sevenz-rust2.workspace = true
 unrar.workspace = true
 image.workspace = true
 sha1.workspace = true
+encoding_rs.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

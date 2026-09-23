@@ -100,6 +100,53 @@ export function App({ client }: AppProps) {
     [ipc, refreshRecent],
   );
 
+  /** 通过系统文件对话框打开（仅桌面应用可用）。 */
+  const openViaDialog = useCallback(async () => {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({
+        multiple: false,
+        directory: false,
+        filters: [
+          {
+            name: "漫画文件",
+            extensions: ["cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "pdf", "epub"],
+          },
+        ],
+      });
+      if (typeof picked === "string") {
+        setPathInput(picked);
+        await openPath(picked);
+      }
+    } catch {
+      setError("文件对话框仅在桌面应用中可用；浏览器模式请手动输入路径");
+    }
+  }, [openPath]);
+
+  /** 支持把文件/目录直接拖进窗口打开（Tauri 桌面端）。 */
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+        unlisten = await getCurrentWebview().onDragDropEvent((event) => {
+          if (event.payload.type === "drop" && event.payload.paths.length > 0) {
+            const first = event.payload.paths[0];
+            if (first) {
+              setPathInput(first);
+              void openPath(first);
+            }
+          }
+        });
+      } catch {
+        // 浏览器/mock 模式下没有 Tauri API：忽略
+      }
+    })();
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [openPath]);
+
   /** 翻屏；防抖 800ms 后写回进度。 */
   const goToSpread = useCallback(
     (index: number) => {
@@ -237,6 +284,7 @@ export function App({ client }: AppProps) {
             style={{ background: "var(--cs-surface-2)", color: "var(--cs-text)" }}
           />
           <ToolbarButton onClick={() => void openPath(pathInput)}>打开</ToolbarButton>
+          <ToolbarButton onClick={() => void openViaDialog()}>打开文件…</ToolbarButton>
           <ToolbarSeparator />
           <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex - 1)}>
             ‹ 上一屏

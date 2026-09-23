@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::error::ArchiveError;
-use crate::filter::{ArchiveFormat, is_image_entry, should_skip_entry};
+use crate::filter::{ArchiveFormat, decode_entry_name, is_image_entry, should_skip_entry};
 use crate::natural_sort::natural_cmp;
 use crate::source::{PageMeta, PageSource};
 
@@ -55,7 +55,7 @@ impl ZipPageSource {
             if entry.is_dir() {
                 continue;
             }
-            let name = entry.name().to_string();
+            let name = decode_entry_name(entry.name(), entry.name_raw());
             if should_skip_entry(&name) || !is_image_entry(&name) {
                 continue;
             }
@@ -306,5 +306,41 @@ mod tests {
         write_cbz(&path, &[]);
         let err = ZipPageSource::open(&path).expect_err("无图片");
         assert!(matches!(err, ArchiveError::Unsupported(_)), "{err:?}");
+    }
+
+    #[test]
+    fn supports_plain_zip_with_top_level_folder() {
+        use std::io::Write;
+
+        // 常见发布形态：整个漫画放在一个顶层目录里
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("release.zip");
+        let file = File::create(&path).expect("创建 zip");
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for name in [
+            "My Comic/001.jpg",
+            "My Comic/002.jpg",
+            "My Comic/010.jpg",
+            "My Comic/cover.jpg",
+        ] {
+            writer.start_file(name, options).expect("开始条目");
+            writer.write_all(name.as_bytes()).expect("写入");
+        }
+        writer.finish().expect("收尾");
+
+        let source = ZipPageSource::open(&path).expect("应能打开 .zip");
+        assert_eq!(
+            source.page_names(),
+            vec![
+                "My Comic/001.jpg",
+                "My Comic/002.jpg",
+                "My Comic/010.jpg",
+                "My Comic/cover.jpg"
+            ],
+            "顶层目录内仍应自然排序"
+        );
+        assert_eq!(source.read_page(2).expect("读第 3 页"), b"My Comic/010.jpg");
     }
 }

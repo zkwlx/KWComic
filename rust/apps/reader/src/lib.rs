@@ -287,6 +287,7 @@ pub fn run() {
     let renderer = Arc::new(ReaderRenderer::new(state.manager.clone()));
 
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             app_info,
