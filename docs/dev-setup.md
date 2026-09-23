@@ -25,6 +25,26 @@
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
+### 1.1 安装 pnpm（三选一）
+
+`pnpm` 是仓库唯一的包管理器（`packageManager: pnpm@11.19.0`）。如果终端提示 `zsh: command not found: pnpm`，任选一种：
+
+```bash
+brew install pnpm            # 推荐：Homebrew 管理
+corepack enable pnpm         # 用 Node 自带的 corepack（需要 /opt/homebrew/bin 可写）
+npm install -g pnpm          # 全局 npm 安装
+```
+
+装好后 `pnpm -v` 应输出 `11.x`。
+
+**不想装 pnpm？** 直接跑仓库自带的启动脚本（只用 Node + corepack + Rust）：
+
+```bash
+./scripts/dev-reader.sh
+```
+
+该脚本会自己补齐 PATH、启动 Vite 开发服务器、再拉起 Tauri；`Ctrl-C` 一起退出。
+
 ---
 
 ## 2. 首次初始化
@@ -108,6 +128,8 @@ tail -f "$HOME/Library/Application Support/ComicSuite/logs/reader.log.$(date +%F
 | 现象 | 原因 / 处理 |
 |---|---|
 | `pnpm dev:reader` 报端口占用 | Vite 使用固定端口 5273/5274（`strictPort`），先结束占用进程 |
+| `zsh: command not found: pnpm` | pnpm 未安装（见 1.1 节）：`brew install pnpm`，或改用 `./scripts/dev-reader.sh` |
+| `failed to run 'cargo metadata'` | 脚本/终端 PATH 缺少 `~/.cargo/bin`；`./scripts/dev-reader.sh` 已自动补齐 |
 | `cargo build` 卡在下载依赖 | 首次需要下载 WebKit 相关 crate；保持网络，后续走缓存 |
 | `gen-ipc.sh` 后 git diff 不为空 | DTO 改了但没提交生成文件；提交 `web/packages/ipc/generated/` |
 | 前端报 `Cannot find name 'T'` 之类类型错误 | 检查 `web/packages/*/tsconfig.json` 是否继承了 `tsconfig.base.json` |
