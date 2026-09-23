@@ -1,0 +1,9 @@
+# 参考源码（GPL-3.0，只读参考，禁止提交）
+yacreader/
+
+# 构建产物
+target/
+node_modules/
+dist/
+.DS_Store
+bench-results/*.json

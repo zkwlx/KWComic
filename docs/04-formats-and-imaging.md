@@ -1,0 +1,350 @@
+# 04 格式支持与图像管线
+
+> 这是本项目**技术含量最高、最容易做砸**的部分。任何改动都必须跑 `cargo bench -p imaging` 与性能基准脚本。
+
+---
+
+## 1. 格式支持矩阵
+
+| 扩展名 | 类型 | 页面来源 | 优先级 | 写回元数据 | 备注 |
+|---|---|---|---|---|---|
+| `.cbz` `.zip` | ZIP | `ZipPageSource` | P0 | ✅ 原地写回 | 首选格式 |
+| `.cbr` `.rar` | RAR | `RarPageSource` | P0 | ❌ 仅侧车 XML | 含 RAR5；分卷需同目录同名前缀 |
+| `.cb7` `.7z` | 7Z | `SevenZipPageSource` | P0 | ❌ 仅侧车 XML | 纯 Rust 实现 |
+| `.cbt` `.tar` `.tar.gz` | TAR | `TarPageSource` | P2 | ❌ | 低优先级 |
+| `.pdf` | PDF | `PdfPageSource`（pdf.js 渲染） | P0 | ❌ | 见第 10 节 |
+| `.epub` | EPUB | `EpubPageSource` | P2 | ❌ | 仅固定版式 / 图片型 EPUB |
+| 目录 | Folder | `FolderPageSource` | P0 | — | 目录即一部漫画（仅当直接含图片） |
+| `.avif` `.heic` 等单图 | 单页 | 视为 1 页漫画 | P2 | — | 便于快速查看 |
+
+**判定规则**
+
+1. 扩展名优先（大小写不敏感）。
+2. 扩展名未知时嗅探文件头：`PK\x03\x04` → ZIP；`Rar!\x1a\x07` → RAR；`7z\xbc\xaf\x27\x1c` → 7Z；`%PDF-` → PDF；`\x1f\x8b` → gzip。
+3. 目录只有满足"直接包含 ≥ 1 个受支持图片文件"时才当作漫画（否则视为普通目录继续递归）。
+4. 排除规则：忽略隐藏文件（`.` 开头）、`__MACOSX/`、`.DS_Store`、`Thumbs.db`、`@eaDir/`、`#recycle/`、`*.txt`、`*.nfo`、`*.xml`（`ComicInfo.xml` 除外）、`*.sfv`、`*.url`。
+
+**格式类功能（FMT-\*）实现位置对照**
+
+| ID | 功能 | 本文档章节 |
+|---|---|---|
+| FMT-01 | 图片文件夹 | 第 3.5 节 |
+| FMT-02 | ZIP/CBZ | 第 3.1 节 |
+| FMT-03 | RAR/CBR | 第 3.2 节 |
+| FMT-04 | 7Z/CB7 | 第 3.3 节 |
+| FMT-05 | PDF（pdf.js） | 第 10 节 |
+| FMT-06 | TAR/CBT | 第 3.4 节 |
+| FMT-07 | EPUB | 第 11 节 |
+| FMT-08 | 图片解码 | 第 5.1 节 |
+| FMT-09 | 高质量缩放 | 第 5.2 节 |
+| FMT-10 | 高倍缩放瓦片 | 第 6 节（tile） |
+| FMT-11 | 双页合成 | 第 6 节（spread） |
+| FMT-12 | 页序规范化 | 第 4 节 |
+| FMT-13 | 缓存与预取 | 第 7 节 |
+| FMT-14 | 加密/损坏/截断降级 | 第 9 节 |
+| FMT-15 | 嵌套压缩包/多余文件过滤 | 第 1 节判定规则 4、第 3.7 节 |
+| FMT-16 | 外部 7z/unrar 后备 | 第 3.7 节 |
+
+---
+
+## 2. `PageSource` 抽象
+
+```rust
+// rust/crates/archive/src/source.rs（接口示意，实际以代码为准）
+pub trait PageSource: Send + Sync {
+    fn page_count(&self) -> usize;
+    fn page_name(&self, index: usize) -> Option<&str>;
+    fn read_page(&self, index: usize) -> Result<Vec<u8>, ArchiveError>;
+    fn page_meta(&self, index: usize) -> PageMeta;
+    fn read_pages(&self, indices: &[usize]) -> Vec<Result<Vec<u8>, ArchiveError>>;
+}
+
+pub struct PageMeta {
+    pub name: String,
+    pub compressed_size: Option<u64>,
+    pub uncompressed_size: Option<u64>,
+    pub dimension_hint: Option<(u32, u32)>,
+}
+
+pub enum ArchiveError {
+    NotFound,
+    Unsupported,
+    Encrypted,
+    Corrupt { page: Option<usize>, detail: String },
+    Io(std::io::Error),
+    TooLarge { limit: u64 },
+    Timeout { seconds: u64 },
+}
+```
+
+**约束**
+
+- `PageSource` 必须 `Send + Sync`，可被多个 worker 线程并发使用。
+- 压缩包解压是顺序流：单个 `PageSource` 内部用 `Mutex` 串行化读取（并发 1），**解码与缩放**在其外部并行（并发 N）。
+- 打开压缩包时**不建立完整页索引**（避免打开大文件就耗时）；首次需要时建立，并缓存到 `page_index` 表 / 内存。
+- 超大压缩包（> 4 GB）按 64 位偏移处理，禁止 `usize` 假设。
+- 单页读取超时 10 s，超时报 `Timeout`（避免损坏文件卡死 UI）。
+
+---
+
+## 3. 各后端实现要点
+
+### 3.1 ZIP / CBZ（`zip` crate 8.6）
+
+- 打开时读取中央目录，过滤目录条目与非图片条目。
+- 读取单页：`by_index` 流式复制到 `Vec<u8>`，限制解压后大小（默认 256 MB/页，超限报 `TooLarge`）。
+- 支持 `Stored` 与 `Deflated`；其它压缩方法（如 zstd-in-zip）尝试后失败报 `Unsupported` 并记录到 `scan_error`。
+- 支持 zip64。
+- 元数据/`ComicInfo.xml` 写回见 `03` 第 4.3 节（临时文件 + 原子替换）。
+
+### 3.2 RAR / CBR（`unrar` crate 0.5.8）
+
+- 支持 RAR4 / RAR5。
+- 分卷（`.part1.rar`、`.r00`）：用户提供首卷，其余按同名前缀自动发现；缺失分卷报 `Corrupt`，提示"不完整的压缩包"。
+- 加密（`-p`）：检测到 `Encrypted` 时提示输入密码；密码默认仅在内存保留（可选"记住"存 Keychain，默认关闭）。
+- ⚠️ **许可风险 R3**：`unrar` 内含 UnRAR 源码，限制"用其代码实现 RAR 压缩 / 逆向压缩算法"。个人使用与直接分发可接受；**若未来要上架 App Store，必须替换**（见 3.7 与 `02` 风险表）。
+
+### 3.3 7Z / CB7（`sevenz-rust2` 0.23）
+
+- 纯 Rust，无外部依赖；支持 LZMA/LZMA2/BCJ 等常见编码。
+- 加密 7z 同 3.2 的密码流程。
+- 随机访问优化：首次访问某页时顺序解压到内存 LRU（上限 512 MB），避免每次从头解压。
+
+### 3.4 TAR / CBT（`tar` + `flate2` + `zstd`）
+
+- 识别未压缩 / gzip / zstd 三种容器。
+- 顺序读取，建立"条目名 → 数据偏移"索引实现随机访问；索引惰性构建。
+
+### 3.5 目录（`FolderPageSource`）
+
+- 只扫描直接子项（不递归），按自然序排序受支持的图片。
+- P2 选项：若目录本身无图片、但包含多个"每个都含图片"的子目录，则把子目录按自然序拼接成一部漫画（章节模式）。
+
+### 3.6 PDF / EPUB
+
+PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交给同一套图像管线（见第 11 节）。
+
+### 3.7 外部二进制后备（P2，默认关闭）
+
+内置后端失败时（罕见 ZIP 压缩方法、异常 7z、RAR 新特性），按设置尝试系统 `7z` / `unar` / `unrar`：
+
+- 探测顺序：设置指定 → `/opt/homebrew/bin` → `/usr/local/bin` → `PATH`。
+- 参数数组 spawn，禁止拼接 shell 字符串；stdout/stderr 写入日志。
+- 解压结果落地到 `app_cache_dir/reader/extract/<hash>/`，会话结束或超过 1 天清理。
+- 该后备默认关闭，需用户在设置中显式开启（避免意外的行为差异与安全风险）。
+
+> P2 备选：vendored libarchive（BSD-2，仅读，覆盖 ZIP/RAR4/RAR5/7z/TAR），可作为 RAR 许可风险的长期替代。需要 `cc` 编译 C 源码，体积增加约 1–2 MB。若实现，走 `archive` crate 内部的可选 feature `libarchive-backend`，接口仍是 `PageSource`。
+
+---
+
+## 4. 页序规范化与跨页识别
+
+### 4.1 自然排序
+
+- 规则：数字段按数值比较、字符串段按 Unicode 码点比较、大小写不敏感。
+- 必须通过的用例：`1, 2, 10, 11, 100`；`p1-1, p1-2, p1-10`；前导零 `001, 002, 010`；中/日文文件名；混合大小写。
+- 排序键：主体名（去扩展名）→ 完整条目名。
+
+### 4.2 跨页（double page）识别
+
+避免在双页模式下把已是跨页的图再切一半：
+
+1. **元数据优先**：ComicInfo `Pages/Page[@DoublePage='true']`。
+2. **文件名启发式**：`1011.jpg`、`10-11.jpg`、`01a02.jpg` 这类连续编号（同 YACReader 的做法）→ 标记为跨页。
+3. **宽高比启发式**：宽/高 > 1.15 且宽度 > 同类页面中位宽度 × 1.5 → 标记为跨页（中位数通过对前 20 页采样得到，避免全量解码）。
+4. 用户可在阅读器里手动切换当前页的跨页状态，写入 `page_index.is_double_page`；若用户开启"写回元数据"则同步到 ComicInfo.xml。
+
+### 4.3 封面页选择
+
+优先级：`comic_info.cover_page`（用户设置）> ComicInfo `Type=FrontCover` > 文件名含 `cover` 的第一页 > 第 1 页 > 自定义封面（用于网格展示）。
+
+### 4.4 阅读方向
+
+- `comic_info.manga == "YesAndRightToLeft"` → 默认 RTL。
+- `type == manga`（1）默认 RTL；`western_manga`（2）默认 LTR；`webcomic`（3）默认连续滚动；`4koma`（4）默认单页竖排。
+- 用户在阅读器中的切换：本会话立即生效；若通过"设为默认"入口操作，则写回该漫画的 `type` / `manga` 字段。
+
+---
+
+## 5. 图像解码与缩放
+
+### 5.1 解码
+
+统一用 `image` crate（0.25）的解码器：
+
+| 源格式 | 解码器 | 备注 |
+|---|---|---|
+| JPEG | `zune-jpeg`（`image` 内部快路径） | 主战场，优先保证性能 |
+| PNG | `png` | 支持 8/16 位；alpha 保留 |
+| WebP | `image` 内置解码 | 支持有损/无损静态图 |
+| GIF | `image` | 只取第 1 帧 |
+| BMP | `image` | |
+| AVIF | `image`（`avif` feature） | 解码较慢，谨慎使用 |
+| HEIC / 其它 | ❌ `image` 不支持 | **回退**：把原始字节直接交给 WKWebView（原生支持 HEIC）；需要缩放时报 `Unsupported` |
+
+**必须处理的特例**
+
+1. **EXIF 方向**：JPEG 可能带 `Orientation`。解码后用 `kamadak-exif`（实现时确认版本）读取并旋转到直立；解析失败则忽略并记日志。
+2. **CMYK JPEG**：`image` 支持有限，失败时回退"原样交给 WebView"并记日志；仍失败则显示占位图。
+3. **超大图**：解码后尺寸 > 12000×12000 或像素数 > 1.5 亿 → 拒绝并报 `TooLarge`，防止 OOM。
+4. **色彩**：`image` 不做 ICC 转换。非 sRGB 且需要缩放时允许轻微偏色（记日志）；P2 再评估引入 `lcms2`。**不做 ICC 转换是已知取舍**，需写入产品限制说明。
+5. **渐进式 JPEG**：正常支持（略慢），不特殊处理。
+
+### 5.2 缩放
+
+统一用 `fast_image_resize`（6.1）：
+
+- 默认 `Lanczos3`（对应设置 `image.scaling`）。
+- 使用预乘 alpha 缩放，避免透明边缘发黑。
+- **大比例缩小两段式**：缩放比 < 0.5 时先用盒式滤波降到目标尺寸的 2 倍，再 Lanczos3 到目标（质量更好且更快）。
+- 放大仅在 `image.enlargeToFit = true` 时进行。
+- 目标尺寸取整且宽高 ≥ 1；极端宽高比（> 20:1）按最长边限制。
+
+### 5.3 图像滤镜（亮度/对比度/伽马）
+
+- 用 **LUT** 在 Rust 侧实现，一次遍历像素（rayon 按行并行），编码前生成 256 项查找表。
+- 参数范围 -100..100，语义对齐 YACReader：`brightness` 加减常量，`contrast` 绕 128 线性拉伸，`gamma` 用 `powf` 曲线。
+- 滤镜签名（`b{..}c{..}g{..}`）参与缓存键，保证同一页不同滤镜各有缓存。
+- 旋转（0/90/180/270）在同一遍处理中完成。
+
+---
+
+## 6. 交付给 WebView 的四种模式
+
+> 原则：**只交付"够用"的像素**。把 4000×6000 原图塞进 WebView 是性能事故的根源。
+
+| 模式 | 触发条件 | Rust 侧工作 | 输出 |
+|---|---|---|---|
+| **passthrough** | 单页、无滤镜/旋转、请求尺寸 ≥ 原图、源格式 WebView 可直接显示 | 仅从压缩包读字节 | 原始字节 |
+| **resize** | 适配屏幕、缩略图、预取 | 解压 → 解码 → 缩放 → 编码 | 目标尺寸图（默认 JPEG q88） |
+| **tile** | 缩放 > 1.2×，或视口大于已交付图 | 解压 → 解码 → 裁剪（→ 缩放）→ 编码 | 瓦片（≤ 1024×1024，PNG 若 ≤ 400 KB 否则 JPEG q92） |
+| **spread** | 双页模式 | 解压两页 → 解码 → 拼接 → 缩放 → 编码 | 单张合成图 |
+
+**编码格式选择**（`fmt=auto`）
+
+1. 源为 JPEG，或源为 PNG 但判定为照片型（颜色数 > 4096）→ JPEG q88（resize/spread）/ q92（tile）。
+2. 源为 PNG/GIF/BMP 且判定为线稿/低色 → PNG；编码后 > 1.5 MB 时自动降级为 JPEG q94 并记日志。
+3. 需要 alpha 的透明图 → PNG。
+4. 设置项 `image.pngDelivery = jpeg | png | auto` 可强制。
+
+> `image` crate 的 WebP **编码器仅支持无损**；lossy WebP 需引入 `webp` crate（vendored libwebp 编译）。默认先用 JPEG，M4 依据基准决定是否启用 WebP（收益：体积约 -30%，代价：编码 +30–60 ms）。
+
+**双页合成（spread）细节**
+
+- 顺序：LTR 为 `[左页, 右页]`；RTL 对调两页内容，视觉上仍从左到右绘制。
+- `doublePage.showCoverSingle = true` 时第 1 页单独显示，从第 2 页开始配对。
+- `is_double_page = true` 的页独占展开位置，其相邻页顺延。
+- 两页高度不一致时按较小高度对齐，中线间距默认 8 px（`0` = 无缝）。
+- 末尾单页（奇数页）按设置补白或居中。
+
+**瓦片（tile）细节**
+
+- 瓦片尺寸 1024×1024（可配置 512–2048）。
+- 前端按 `scale = zoom × devicePixelRatio` 计算所需瓦片，只请求视口内 + 1 圈预取。
+- 瓦片 URL 带 `scale`，Rust 先按 `scale` 变换原始像素再裁剪，保证清晰。
+- 缓存键 `(comicKey, page, x, y, size, scale, filters)`；LRU 上限默认 128 MB。
+- DOM 中用 `position: absolute; transform: translate3d()` 定位，容器尺寸 = 页尺寸 × zoom，滚动由外层容器承担。
+
+**旋转**：在 Rust 完成，前端不做 CSS 旋转（避免与瓦片定位冲突）。
+
+---
+
+## 7. 缓存与内存策略
+
+### 7.1 缓存什么（关键）
+
+| 数据 | 缓存位置 | 量级 | 说明 |
+|---|---|---|---|
+| 交付图（缩放后的 JPEG/PNG 字节） | 内存 LRU | 50–400 KB/页 | **主要缓存对象**，命中即秒开 |
+| 压缩包条目字节（解压后原图） | 内存 LRU（可选） | 2–15 MB/页 | 仅当源在慢速磁盘（网络盘）时开启 |
+| 解码后的 RGBA 位图 | **不长期缓存** | 64–96 MB/页 | 用完即释放，仅当前页短暂持有 |
+| 瓦片 | 内存 LRU | ≤ 400 KB/片 | 缩放时使用 |
+| 缩略图 | 磁盘 + 内存 | ~30 KB/张 | 网格浏览 |
+| 页面尺寸索引 | 库 DB / 磁盘 | 少量字节 | 连续滚动占位 |
+
+**禁止**把全分辨率 RGBA 放进长生命周期缓存（一张 4000×6000 就是 96 MB）。
+
+### 7.2 淘汰与预算
+
+- 内存 LRU 默认预算 768 MB（设置 `performance.memoryBudgetMB`），统计"交付图 + 瓦片 + 条目字节"合计。
+- 淘汰顺序：预取页 → 距离当前页最远的页 → 非当前漫画的条目缓存。
+- 内存压力感知：系统内存紧张或分配失败时，立即清空预取与非当前页缓存，并把后续交付尺寸上限降 30%（并在 UI 状态栏提示"低内存模式"）。
+
+### 7.3 预取
+
+- 触发：当前页渲染完成后 120 ms 防抖；若用户处于快速翻页（连续两次翻页间隔 < 150 ms）则暂停预取。
+- 窗口：单页/双页前后各 `performance.prefetchPages`（默认 2）；连续滚动前后各 3 页。
+- 优先级：当前页 > 前进方向 > 反向；队列满时丢弃最低优先级任务。
+- 预取使用低优先级队列，不抢占当前页的解码线程。
+
+---
+
+## 8. 性能预算与测量
+
+### 8.1 冷启动翻页预算（4000×6000 JPEG，存于 CBZ）
+
+| 阶段 | 预算 | 要点 |
+|---|---|---|
+| 读取压缩包条目 | 30–60 ms | 顺序读取，1 MB 预读缓冲 |
+| 解码（zune-jpeg） | 120–200 ms | 单线程为主，避免过度并行抖动 |
+| 缩放（Lanczos3 → 1600×2400） | 40–80 ms | 大比例缩小走两段式 |
+| 编码（JPEG q88） | 30–60 ms | 可与缩放流水线化 |
+| 传输 + WebView 显示 | 20–50 ms | 自定义协议，避免 base64 |
+| **合计** | **≤ 400 ms** | 冷翻页门槛 |
+
+热翻页（命中交付图缓存）：≤ 100 ms。
+
+### 8.2 基准设施
+
+- `fixtures/` 提供确定性样本：`small.cbz`（20 页 800×1200 JPEG）、`large.cbz`（200 页 4000×6000 JPEG，约 300 MB，脚本生成，不进 git）、`lineart.cbz`（PNG 线稿）、`sample.cbr`、`sample.cb7`、`sample.pdf`、`corrupt.cbz`（截断）、`encrypted.cbz`。
+- `scripts/make-fixtures.sh` 用 ImageMagick（若存在）或 Rust 小工具生成大样本。
+- `cargo bench -p imaging` 覆盖解码、缩放、编码、双页合成、瓦片裁剪、滤镜。
+- `scripts/bench-e2e.sh` 用 WebdriverIO 打开大文件，采样帧率、页面耗时与内存，结果写入 `bench-results/*.json`。
+- CI：每个 PR 跑微基准（不含 300 MB 样本）；每日定时跑完整基准并归档结果。
+
+### 8.3 回归门禁
+
+指标比基线劣化 > 15% 视为回归，必须在 PR 中给出对比数据、说明原因，并在 `08-roadmap-and-tasks.md` 的"性能例外登记"留记录。
+
+---
+
+## 9. 错误与降级处理
+
+| 场景 | 行为 |
+|---|---|
+| 单页 CRC 错误 | 该页显示占位图 + 提示"第 N 页损坏"，其余页正常 |
+| 压缩包截断 | 能读多少读多少；缺失页标记不可用并提示文件不完整 |
+| 加密 | 提示输入密码；错误密码可重试；连续 3 次失败停止 |
+| 不支持的格式 | 立即报 `UnsupportedFormat`，列出支持的扩展名 |
+| 单页解压超时（> 10 s） | 报 `Timeout`，跳过该页并允许重试 |
+| 单页过大（解压后 > 256 MB 或 > 1.5 亿像素） | 报 `TooLarge`，显示占位图 |
+| 内存不足 | 清缓存 → 降低交付分辨率重试 → 仍失败则提示并提供"以低画质打开" |
+| 阅读中文件被删除/移动 | 标记"文件不可用"，禁止写回；已缓存页可继续阅读 |
+| 库数据库被锁 | 重试 3 次（间隔 200 ms），仍失败则只读打开并提示 |
+
+所有错误必须写日志、带 `ErrorCode`、映射到 i18n 文案。**禁止静默失败**。
+
+---
+
+## 10. PDF 方案（pdf.js）
+
+**决策**：前端用 `pdfjs-dist@6.3.289` 渲染，Rust 不引入 pdfium/poppler 原生依赖。
+
+- Rust 职责：提供文件字节（`comic://pdf/<comicKey>` 支持 `Range` 请求）；首次打开时把页数回报给 Rust 并写入 `comic_info.num_pages`。
+- 前端职责：pdf.js worker 渲染到 `<canvas>`；按缩放级别请求渲染任务；离开视口的任务 `cancel` 并 `page.cleanup()` 释放。
+- 必须实现：适配宽度/整页/原始尺寸、缩放（重新渲染而非放大位图）、旋转、文本层（选择 + 词典）、目录（Outline）跳转、页码跳转、双页（并排两个 canvas）、延迟渲染与下一页预渲染。
+- 已知限制（写进产品说明）：PDF 页不参与图像滤镜；放大镜对 PDF 走"局部重渲染"或直接禁用（M4 决定）；PDF 不支持元数据写回。
+- 性能目标：单页渲染 ≤ 500 ms（A4 300 DPI 源）；同屏 canvas 数 ≤ 3。
+
+---
+
+## 11. EPUB 方案（P2）
+
+仅支持两类：
+
+1. **固定版式（fixed-layout）**：每个 XHTML 引用整页图片（`<img>` 或 SVG `image`）。
+2. **图片型 EPUB**：spine 每项对应一张大图。
+
+实现：`META-INF/container.xml` → OPF → spine 顺序 → 解析每项 XHTML 得到图片路径 → 构成页清单（`EpubPageSource`），之后复用整套图像管线。封面取 OPF `metadata/meta[name=cover]` 指向的图片，否则取第一页。
+
+**不支持**：流式重排文本的普通电子书 —— 检测到 `rendition:layout = reflowable` 或缺图片时提示"这不是漫画型 EPUB"。

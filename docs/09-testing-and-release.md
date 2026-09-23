@@ -1,0 +1,204 @@
+# 09 测试、CI 与发布
+
+---
+
+## 1. 测试策略总览
+
+| 层级 | 范围 | 工具 | 要求 |
+|---|---|---|---|
+| 单元测试 | Rust 核心逻辑（archive/imaging/library/metadata） | `cargo test` | 每个公开函数有测试；纯逻辑覆盖率 ≥ 80% |
+| 集成测试 | 数据库、文件系统、扫描、整理、备份（真实临时目录） | `cargo test --test ...` | 关键流程端到端跑通 |
+| 基准测试 | 解码/缩放/编码/合成/瓦片/查询 | `cargo bench` | 与基线对比，劣化 > 15% 阻断 |
+| 前端单元 | 组件、store、格式化、快捷键映射 | `vitest` + Testing Library | 关键组件必须有测试 |
+| 契约测试 | IPC DTO 与生成类型一致性 | `ts-rs` 导出 + diff 检查 | CI 强制 |
+| E2E | 真实 Tauri 应用（打开文件、翻页、搜索、整理） | WebdriverIO + `@wdio/tauri-service` | 覆盖 P0 用户旅程 |
+| 手工清单 | 手势、全屏、多显示器、托盘、公证包 | 人工 | 每版执行一次 |
+
+**E2E 说明（重要）**：macOS 上原生 `tauri-driver` 不可用（WKWebView 无 WebDriver 驱动），官方推荐路径是 WebdriverIO 的 `@wdio/tauri-service`，默认使用**内嵌 WebDriver 服务**，可在 macOS 直接驱动 Tauri 应用。CI 与本地统一采用该方案。
+
+---
+
+## 2. 测试数据（fixtures）
+
+`fixtures/` 必须提供（小文件进 git，大文件由脚本生成）：
+
+| 文件 | 用途 |
+|---|---|
+| `small.cbz` | 20 页 800×1200 JPEG，覆盖基本翻页 |
+| `comicinfo.cbz` | 内嵌完整 ComicInfo.xml（含 Pages/ComicPageInfo） |
+| `cjk-names.cbz` | 中文/日文条目名，验证自然序与编码 |
+| `lineart.cbz` | PNG 线稿（验证 PNG/JPEG 交付选择） |
+| `spread.cbz` | 含跨页图与 `1011.jpg` 命名 |
+| `sample.cbr` / `sample.cb7` | RAR / 7Z 后端 |
+| `multi-part.rar` + `.r00` | 分卷 RAR |
+| `encrypted.cbz` | 加密（密码 `test`） |
+| `corrupt.cbz` | 截断文件（验证部分读取） |
+| `sample.pdf` | 30 页 PDF（含目录与文本层） |
+| `imagefolder/` | 目录漫画（含 `__MACOSX`、隐藏文件干扰） |
+| `yacreader-library/` | YACReader 样本库（LIB-42 用） |
+| `large.cbz` | 200 页 4000×6000（脚本生成，不进 git） |
+| `library-10k/` | 10,000 条记录的库（脚本生成，仅性能测试） |
+
+**规则**：fixtures 必须可再生成（脚本化）；不得包含受版权保护的漫画内容（使用生成的色块/文字图）。
+
+---
+
+## 3. 关键测试用例清单
+
+### 3.1 格式与图像
+
+- 自然序：`1,2,10,11,100`；`p1-1,p1-2,p1-10`；前导零；中文；日文。
+- 过滤：`__MACOSX/`、`.DS_Store`、`Thumbs.db`、`.txt`、非图片。
+- 跨页识别：文件名启发式、宽高比启发式、元数据优先。
+- 解码：EXIF 方向 8 种、CMYK JPEG 回退、16 位 PNG、超大图拒绝、渐进式 JPEG。
+- 缩放：三种算法；两段式 vs 单段式在同一输入的 SSIM 差异 ≤ 0.02。
+- 编码选择：JPEG 源 → JPEG；线稿 PNG → PNG；透明图 → PNG。
+- 错误：单页 CRC 失败不影响其它页；截断文件末尾页缺失；加密文件提示密码。
+
+### 3.2 数据层
+
+- 迁移：空库 → 最新版本；重复执行幂等；升级前自动备份。
+- 哈希：< 512 KB、恰好 512 KB、大文件；同内容不同路径共享 `comic_info`。
+- 事务：写入失败回滚（注入故障）；两进程并发写通过 WAL + busy_timeout 成功。
+- 查询：40+ 搜索语法用例（含错误语法、注入尝试、CJK）。
+- FTS：增删改后 `comic_fts` 与 `comic_info` 一致（触发器）。
+- 清理：删除 `comic` 后孤立 `comic_info` 被清理，被引用的不清理。
+
+### 3.3 文件操作（真实文件系统）
+
+- 重命名：空格、`#`、`&`、Unicode、大小写差异、超长名、非法字符替换。
+- 整理：创建目录、移动、撤销、中断恢复（模拟运行中崩溃）。
+- 删除：进废纸篓可恢复、权限不足的部分失败、只读卷。
+- 库目录重命名：路径前缀更新、状态保持、失败回滚。
+
+### 3.4 跨应用
+
+- 书库 → 阅读器：换书（socket）、新实例（spawn）、页码定位。
+- 阅读器 → 书库：进度事件、UI 增量刷新。
+- 并发：两个阅读器同时打开同一漫画时的进度写回策略。
+
+### 3.5 UI / E2E
+
+- 首次启动向导（无库 → 创建 → 首扫 → 打开第一本）。
+- 网格：20,000 项滚动、键盘导航、多选、右键菜单、拖放设封面。
+- 搜索：预设、语法错误提示、清空恢复。
+- 阅读器：四种方向 × 单/双页 × 点击区域（16 组）。
+- 阅读器：缩放（捏合/快捷键/滑杆）→ 瓦片切换；放大镜；连续滚动。
+- 主题：切换、导入/导出、重启保持。
+- 整理：预览 → 应用 → 撤销（真实文件）。
+
+---
+
+## 4. CI 流水线
+
+**触发**：PR、主分支推送、每日定时（跑完整基准）。
+
+```yaml
+# 概要，实际实现见 .github/workflows/ci.yml
+jobs:
+  rust:
+    steps:
+      - cargo fmt --check
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - cargo test --workspace
+      - cargo bench --workspace -- --quick      # 微基准，与基线对比
+  web:
+    steps:
+      - pnpm install --frozen-lockfile
+      - pnpm -r lint
+      - pnpm -r typecheck
+      - pnpm -r test -- --coverage
+  ipc-contract:
+    steps:
+      - ./scripts/gen-ipc.sh && git diff --exit-code
+  e2e:
+    steps:
+      - pnpm tauri build --debug
+      - pnpm test:e2e                           # WebdriverIO + tauri-service
+  fixtures:
+    steps:
+      - ./scripts/make-fixtures.sh --small
+      - cargo test --test fixtures
+```
+
+**门禁**：任一 job 失败阻断合并；`clippy -D warnings`、IPC 类型漂移、基准劣化 > 15% 均阻断。
+**环境**：macOS runner（Apple Silicon）；Rust 与 Node 版本由 `rust-toolchain.toml` 与 `.nvmrc` 固定。
+**缓存**：`~/.cargo`、`target/`、`~/.pnpm-store`、`node_modules`。
+**每日任务**：完整基准 + 大 fixture 扫描测试，结果归档到 `bench-results/<date>.json`。
+
+---
+
+## 5. 打包、签名与分发
+
+### 5.1 构建
+
+```bash
+# 在各自的应用目录中执行
+pnpm tauri build                     # 生成 .app 与 .dmg
+pnpm tauri build --target universal-apple-darwin   # 通用二进制（默认用于发布）
+```
+
+产物：`Comic Reader.app` / `Comic Library.app` 与对应 `.dmg`。本地迭代可只构建 `aarch64-apple-darwin` 以节省时间。
+
+### 5.2 签名与公证（分发给他人时必须）
+
+1. 需要 Apple Developer Program 账号（$99/年），创建 **Developer ID Application** 证书并安装到钥匙串。
+2. 环境变量（CI 中作为 secrets）：
+
+```bash
+export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+export APPLE_ID="you@example.com"
+export APPLE_PASSWORD="app-specific-password"   # App 专用密码
+export APPLE_TEAM_ID="TEAMID"
+```
+
+3. 签名由 `tauri build` 完成；随后公证与装订：
+
+```bash
+xcrun notarytool submit "Comic Reader.dmg" \
+  --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+xcrun stapler staple "Comic Reader.dmg"
+spctl -a -vvv -t install "Comic Reader.dmg"     # 校验
+```
+
+4. 仅本机自用可跳过公证：ad-hoc 签名（`codesign -s -`）即可，其它机器首次打开会提示"未验证的开发者"。
+
+### 5.3 版本与变更日志
+
+- 版本号 `MAJOR.MINOR.PATCH`，由 `scripts/bump-version.sh` 同步 `Cargo.toml`、`tauri.conf.json`、`package.json`。
+- `CHANGELOG.md` 按"新增 / 变更 / 修复 / 性能"分类，中文优先并附英文要点。
+- schema 版本记录在 `library_info` 与 `library.json`；升级时提示用户。
+
+### 5.4 发布检查清单（每版执行）
+
+- [ ] 版本号已同步（Cargo / tauri.conf / package.json）
+- [ ] `cargo test --workspace`、`cargo clippy`、`pnpm -r test` 全绿
+- [ ] 完整基准通过，无未登记回归
+- [ ] E2E 全量通过
+- [ ] 手工清单全部执行（见第 6 节）
+- [ ] 在干净 macOS 用户账户下安装 DMG 并打开（验证无开发环境依赖）
+- [ ] 升级路径测试：用上一版本创建的库 → 新版本打开 → 自动备份 → 迁移成功
+- [ ] 更新 `CHANGELOG.md` 与 `08-roadmap-and-tasks.md` 的任务状态
+- [ ] 归档产物与基准结果（`bench-results/<version>.json`）
+
+### 5.5 回滚
+
+- 保留上一版 DMG 与签名产物。
+- 库 schema 迁移是**单向**的：回滚应用前需从 `.comiclibrarian/backups/` 恢复数据库；应用打开更高版本的库时会明确提示并拒绝写入。
+
+---
+
+## 6. 手工测试清单（每版必做）
+
+| # | 项目 | 通过标准 |
+|---|---|---|
+| 1 | 触控板：双指滑动、捏合缩放、轻点两下 | 无误触，方向正确 |
+| 2 | 全屏 + 双显示器 | 全屏在正确屏幕，退出恢复窗口尺寸 |
+| 3 | 拖放：文件/目录/图片到窗口与卡片 | 分别触发打开 / 打开目录 / 设封面 |
+| 4 | Finder 打开方式、拖到 Dock 图标 | 正确拉起并打开文件 |
+| 5 | 托盘：关闭到托盘、菜单项、退出 | 无残留进程与锁文件 |
+| 6 | 睡眠/唤醒后继续阅读 | 页面与进度正常 |
+| 7 | 外接磁盘拔出再插入 | 库恢复可用，进度保留 |
+| 8 | 中英文界面切换 | 无截断、无未翻译文本 |
+| 9 | 系统缩放 200% | 界面不重叠、不截断 |
+| 10 | 安装包在无开发环境机器 | 正常启动 |
