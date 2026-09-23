@@ -161,6 +161,42 @@ mod tests {
     }
 
     #[test]
+    fn end_to_end_from_protocol_url_to_decodable_image() {
+        // 模拟前端真实调用链：打开漫画 → 构造 comic:// URL → 协议路由 → 可解码图片
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (manager, key) = manager_with_session(dir.path());
+        let renderer = ReaderRenderer::new(manager);
+        let url = format!("comic://spread/{key}/2/3?w=320&h=240&fit=contain&q=88");
+
+        let (status, content_type, body) = comic_desktop::protocol::respond(&url, &renderer);
+
+        assert_eq!(status, 200, "协议应返回 200");
+        assert_eq!(content_type, "image/jpeg");
+        let decoded = comic_imaging::decode(&body).expect("返回的字节应能被解码");
+        assert!(
+            decoded.image.width() >= 300,
+            "双页宽度应接近目标: {}",
+            decoded.image.width()
+        );
+        assert!(
+            decoded.image.height() <= 240,
+            "高度不应超过目标: {}",
+            decoded.image.height()
+        );
+    }
+
+    #[test]
+    fn protocol_reports_missing_session_as_404() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (manager, _key) = manager_with_session(dir.path());
+        let renderer = ReaderRenderer::new(manager);
+        let (status, _content_type, body) =
+            comic_desktop::protocol::respond("comic://page/f:deadbeef:12/1?w=64&h=96", &renderer);
+        assert_eq!(status, 404);
+        assert!(!body.is_empty(), "应返回错误说明");
+    }
+
+    #[test]
     fn tile_and_thumb_report_clear_errors() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
