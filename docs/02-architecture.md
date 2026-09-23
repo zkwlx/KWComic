@@ -278,7 +278,7 @@ cover://full/<libraryId>/<comicId>?w=1200
 `comicKey` 规则：
 
 - 库内漫画：`l:<libraryUuid>:<comicId>:<contentHash>`
-- 独立文件：`f:<contentHash>`（由阅读器会话注册的临时文件句柄表映射到真实路径）
+- 独立文件：`f:<sha1>:<size>`（即 `f:` + `docs/03` 第 2.4 节的内容哈希；兼容不带大小的 `f:<hash>`）
 
 参数：
 

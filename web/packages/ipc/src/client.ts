@@ -8,6 +8,9 @@ import type {
   OpenComicRequest,
   OpenComicResult,
   PingResult,
+  ReaderStateDto,
+  RecentComicDto,
+  SetLayoutRequest,
   SettingKey,
   SettingValue,
 } from "./types";
@@ -63,6 +66,18 @@ export interface IpcClient {
   settingsGet(key: SettingKey): Promise<SettingValue>;
   settingsSet(key: SettingKey, value: SettingValue): Promise<void>;
   openComic(request: OpenComicRequest): Promise<OpenComicResult>;
+  /** 读取会话状态（含屏划分）。 */
+  readerState(sessionId: string): Promise<ReaderStateDto>;
+  /** 写入阅读进度；返回最新状态。 */
+  setProgress(sessionId: string, page: number, read: boolean): Promise<ReaderStateDto>;
+  /** 设置/清除书签（page = null 表示清除）。 */
+  setBookmark(sessionId: string, slot: number, page: number | null): Promise<ReaderStateDto>;
+  /** 更新版式（单页/双页/连续、方向、封面单页、偏移）。 */
+  setLayout(sessionId: string, layout: SetLayoutRequest): Promise<ReaderStateDto>;
+  /** 最近打开列表。 */
+  recent(limit: number): Promise<RecentComicDto[]>;
+  /** 关闭会话。 */
+  closeSession(sessionId: string): Promise<boolean>;
 }
 
 /** 用注入的 invoke 构造客户端；错误统一转成 `BackendError`。 */
@@ -82,5 +97,14 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     settingsSet: (key, value) =>
       call<void>("settings_set", { request: { key, value } satisfies { key: SettingKey; value: SettingValue } }),
     openComic: (request) => call<OpenComicResult>("open_comic", { request }),
+    readerState: (sessionId) => call<ReaderStateDto>("reader_state", { sessionId }),
+    setProgress: (sessionId, page, read) =>
+      call<ReaderStateDto>("reader_set_progress", { sessionId, page, read }),
+    setBookmark: (sessionId, slot, page) =>
+      call<ReaderStateDto>("reader_set_bookmark", { sessionId, slot, page }),
+    setLayout: (sessionId, layout) =>
+      call<ReaderStateDto>("reader_set_layout", { sessionId, request: layout }),
+    recent: (limit) => call<RecentComicDto[]>("reader_recent", { limit }),
+    closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),
   };
 }

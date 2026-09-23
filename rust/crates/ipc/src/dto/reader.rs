@@ -46,3 +46,65 @@ pub struct OpenComicResult {
     pub page_count: u32,
     pub current_page: u32,
 }
+
+/// 阅读方向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReadingDirection {
+    LeftToRight,
+    RightToLeft,
+}
+
+/// 版式（与 Rust 侧 `comic_reader_core::LayoutOptions` 对应）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LayoutDto {
+    pub mode: ViewMode,
+    pub direction: ReadingDirection,
+    pub cover_single: bool,
+    pub offset: u8,
+}
+
+/// 阅读器当前状态（打开后与每次变更后返回）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderStateDto {
+    pub session_id: String,
+    /// `comic://` 使用的会话键（独立文件为 `f:<hash>`）。
+    pub key: String,
+    pub title: String,
+    pub page_count: u32,
+    pub current_page: u32,
+    pub read: bool,
+    pub bookmarks: [i32; 3],
+    pub layout: LayoutDto,
+    /// 屏划分（每屏 1–2 页，读数顺序）。
+    pub spreads: Vec<Vec<u32>>,
+}
+
+/// 最近打开的一条记录。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RecentComicDto {
+    pub hash: String,
+    pub path: String,
+    pub title: String,
+    pub page_count: u32,
+    pub current_page: u32,
+    pub opened_at: i64,
+}
+
+/// `reader_set_layout` 请求。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SetLayoutRequest {
+    pub mode: ViewMode,
+    pub direction: ReadingDirection,
+    pub cover_single: bool,
+    pub offset: u8,
+}

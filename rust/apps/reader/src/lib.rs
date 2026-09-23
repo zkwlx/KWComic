@@ -1,32 +1,68 @@
-//! 阅读器应用：只做 Tauri 装配，业务逻辑在 `comic-desktop` 与 `comic-core`。
+//! 阅读器应用：Tauri 装配 + IPC 命令。业务逻辑在 `comic-*` crates 中。
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+pub mod renderer;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 use std::sync::Arc;
 
 use comic_core::error::IpcError;
 use comic_core::paths;
+use comic_desktop::protocol::register_with_renderer;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, OpenComicRequest, OpenComicResult, PingResult, SettingKey, SettingValue,
-    SettingsSetRequest,
+    AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PingResult, ReaderStateDto,
+    ReadingDirection, RecentComicDto, SetLayoutRequest, SettingKey, SettingValue,
+    SettingsSetRequest, ViewMode,
 };
+use comic_reader_core::{
+    LayoutOptions, ReaderStateStore, ReadingDirection as CoreDirection, SessionManager,
+    ViewMode as CoreViewMode,
+};
+
+use crate::renderer::ReaderRenderer;
 
 /// 应用版本（与 tauri.conf.json / Cargo.toml 保持一致）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub struct ReaderState(pub Arc<AppState>);
+/// 阅读器状态：设置 + 会话管理。
+pub struct ReaderState {
+    pub app: Arc<AppState>,
+    pub manager: Arc<SessionManager>,
+}
 
 impl ReaderState {
     pub fn new() -> Self {
         let data_root = paths::default_app_data_root()
             .unwrap_or_else(|| std::path::PathBuf::from(".comic-suite"));
-        let state = AppState::new(
+        let app = Arc::new(AppState::new(
             "Comic Reader",
             VERSION,
             option_env!("CS_BUILD_ID").unwrap_or("dev"),
             &data_root,
             paths::reader_settings_path(&data_root),
-        );
-        Self(Arc::new(state))
+        ));
+
+        let store = match ReaderStateStore::open(paths::reader_state_db_path(&data_root)) {
+            Ok(store) => Arc::new(store),
+            Err(err) => {
+                tracing::error!(error = %err, "状态库打开失败，回退内存库（本次进度不会持久化）");
+                match ReaderStateStore::in_memory() {
+                    Ok(store) => Arc::new(store),
+                    Err(fallback) => {
+                        tracing::error!(error = %fallback, "内存状态库创建失败，无法启动");
+                        std::process::exit(1);
+                    }
+                }
+            }
+        };
+
+        Self {
+            app,
+            manager: Arc::new(SessionManager::new(store)),
+        }
     }
 }
 
@@ -40,12 +76,12 @@ impl Default for ReaderState {
 fn app_info(state: tauri::State<'_, ReaderState>) -> AppInfo {
     // 前端启动后第一个调用，作为“窗口已渲染 + IPC 通路可用”的证据写入日志
     tracing::info!("前端已连接（app_info）");
-    comic_desktop::commands::app_info(&state.0)
+    comic_desktop::commands::app_info(&state.app)
 }
 
 #[tauri::command]
 fn ping(state: tauri::State<'_, ReaderState>) -> PingResult {
-    comic_desktop::commands::ping(&state.0)
+    comic_desktop::commands::ping(&state.app)
 }
 
 #[tauri::command]
@@ -53,7 +89,7 @@ fn settings_get(
     state: tauri::State<'_, ReaderState>,
     key: SettingKey,
 ) -> Result<SettingValue, IpcError> {
-    comic_desktop::commands::settings_get(&state.0, key)
+    comic_desktop::commands::settings_get(&state.app, key)
 }
 
 #[tauri::command]
@@ -61,23 +97,171 @@ fn settings_set(
     state: tauri::State<'_, ReaderState>,
     request: SettingsSetRequest,
 ) -> Result<(), IpcError> {
-    comic_desktop::commands::settings_set(&state.0, request)
+    comic_desktop::commands::settings_set(&state.app, request)
 }
 
-/// M0：占位实现；真正的打开流程在 M2 落地（`docs/06` READ-01）。
+/// 打开一部漫画（文件或图片目录）。
 #[tauri::command]
 fn open_comic(
-    _state: tauri::State<'_, ReaderState>,
+    state: tauri::State<'_, ReaderState>,
     request: OpenComicRequest,
 ) -> Result<OpenComicResult, IpcError> {
-    Err(comic_core::error::AppError::Internal(format!(
-        "open_comic 尚未实现（M2 交付）；收到请求: {}",
-        request.path
-    ))
-    .into())
+    let opened = state
+        .manager
+        .open(&request.path, request.page)
+        .map_err(to_ipc)?;
+    tracing::info!(path = %request.path, pages = opened.page_count, "已打开漫画");
+    Ok(OpenComicResult {
+        session_id: opened.session_id,
+        title: opened.title,
+        page_count: opened.page_count,
+        current_page: opened.current_page,
+    })
 }
 
-/// 启动 Tauri 应用（供 main.rs 与测试调用）。
+/// 读取会话状态（含屏划分）。
+#[tauri::command]
+fn reader_state(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+) -> Result<ReaderStateDto, IpcError> {
+    state_dto(&state.manager, &session_id)
+}
+
+#[tauri::command]
+fn reader_set_progress(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+    page: u32,
+    read: bool,
+) -> Result<ReaderStateDto, IpcError> {
+    state
+        .manager
+        .set_progress(&session_id, page, read)
+        .map_err(to_ipc)?;
+    state_dto(&state.manager, &session_id)
+}
+
+#[tauri::command]
+fn reader_set_bookmark(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+    slot: u32,
+    page: Option<u32>,
+) -> Result<ReaderStateDto, IpcError> {
+    state
+        .manager
+        .set_bookmark(&session_id, slot as usize, page)
+        .map_err(to_ipc)?;
+    state_dto(&state.manager, &session_id)
+}
+
+#[tauri::command]
+fn reader_set_layout(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+    request: SetLayoutRequest,
+) -> Result<ReaderStateDto, IpcError> {
+    state
+        .manager
+        .set_layout(&session_id, layout_from_dto(request))
+        .map_err(to_ipc)?;
+    state_dto(&state.manager, &session_id)
+}
+
+#[tauri::command]
+fn reader_recent(
+    state: tauri::State<'_, ReaderState>,
+    limit: u32,
+) -> Result<Vec<RecentComicDto>, IpcError> {
+    let entries = state.manager.recent(limit as usize).map_err(to_ipc)?;
+    Ok(entries
+        .into_iter()
+        .map(|entry| RecentComicDto {
+            hash: entry.hash,
+            path: entry.path.display().to_string(),
+            title: entry.title,
+            page_count: entry.page_count,
+            current_page: entry.current_page,
+            opened_at: entry.opened_at,
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn reader_close(state: tauri::State<'_, ReaderState>, session_id: String) -> bool {
+    state.manager.close(&session_id)
+}
+
+fn state_dto(manager: &SessionManager, session_id: &str) -> Result<ReaderStateDto, IpcError> {
+    let summary = manager.summary(session_id).map_err(to_ipc)?;
+    let spreads = manager.spreads(session_id).map_err(to_ipc)?;
+    Ok(ReaderStateDto {
+        session_id: summary.session_id,
+        key: summary.key,
+        title: summary.title,
+        page_count: summary.page_count,
+        current_page: summary.current_page,
+        read: summary.read,
+        bookmarks: summary.bookmarks,
+        layout: layout_to_dto(summary.layout),
+        spreads,
+    })
+}
+
+fn to_ipc(err: comic_reader_core::ReaderError) -> IpcError {
+    IpcError::from(comic_core::error::AppError::from(err))
+}
+
+fn layout_from_dto(dto: SetLayoutRequest) -> LayoutOptions {
+    LayoutOptions {
+        mode: core_mode(dto.mode),
+        direction: core_direction(dto.direction),
+        cover_single: dto.cover_single,
+        offset: dto.offset,
+    }
+}
+
+fn layout_to_dto(layout: LayoutOptions) -> LayoutDto {
+    LayoutDto {
+        mode: ipc_mode(layout.mode),
+        direction: ipc_direction(layout.direction),
+        cover_single: layout.cover_single,
+        offset: layout.offset,
+    }
+}
+
+fn core_mode(mode: ViewMode) -> CoreViewMode {
+    match mode {
+        ViewMode::Single => CoreViewMode::Single,
+        ViewMode::Double => CoreViewMode::Double,
+        ViewMode::Continuous => CoreViewMode::Continuous,
+    }
+}
+
+fn ipc_mode(mode: CoreViewMode) -> ViewMode {
+    match mode {
+        CoreViewMode::Single => ViewMode::Single,
+        CoreViewMode::Double => ViewMode::Double,
+        CoreViewMode::Continuous => ViewMode::Continuous,
+    }
+}
+
+fn core_direction(direction: ReadingDirection) -> CoreDirection {
+    match direction {
+        ReadingDirection::LeftToRight => CoreDirection::LeftToRight,
+        ReadingDirection::RightToLeft => CoreDirection::RightToLeft,
+    }
+}
+
+fn ipc_direction(direction: CoreDirection) -> ReadingDirection {
+    match direction {
+        CoreDirection::LeftToRight => ReadingDirection::LeftToRight,
+        CoreDirection::RightToLeft => ReadingDirection::RightToLeft,
+    }
+}
+
+/// 启动 Tauri 应用。
 pub fn run() {
     let state = ReaderState::new();
 
@@ -87,7 +271,7 @@ pub fn run() {
         "info"
     };
     if let Ok(guard) =
-        comic_core::logging::init(&paths::logs_dir(&state.0.data_root), "reader", log_level)
+        comic_core::logging::init(&paths::logs_dir(&state.app.data_root), "reader", log_level)
     {
         // 保持 guard 存活到进程结束，确保日志刷盘
         std::mem::forget(guard);
@@ -96,9 +280,11 @@ pub fn run() {
     tracing::info!(
         version = VERSION,
         build = option_env!("CS_BUILD_ID").unwrap_or("dev"),
-        data_root = %state.0.data_root.display(),
+        data_root = %state.app.data_root.display(),
         "Comic Reader 启动"
     );
+
+    let renderer = Arc::new(ReaderRenderer::new(state.manager.clone()));
 
     let builder = tauri::Builder::default()
         .manage(state)
@@ -107,16 +293,53 @@ pub fn run() {
             ping,
             settings_get,
             settings_set,
-            open_comic
+            open_comic,
+            reader_state,
+            reader_set_progress,
+            reader_set_bookmark,
+            reader_set_layout,
+            reader_recent,
+            reader_close
         ]);
 
-    let builder = comic_desktop::protocol::register(builder);
+    let builder = register_with_renderer(builder, renderer);
 
     match builder.run(tauri::generate_context!()) {
         Ok(()) => {}
         Err(err) => {
             tracing::error!(error = %err, "阅读器退出：启动失败");
             std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_conversion_round_trips() {
+        let layout = LayoutOptions::default();
+        let dto = layout_to_dto(layout);
+        assert_eq!(dto.mode, ViewMode::Double);
+        assert_eq!(dto.direction, ReadingDirection::LeftToRight);
+        assert!(dto.cover_single);
+        let request = SetLayoutRequest {
+            mode: dto.mode,
+            direction: dto.direction,
+            cover_single: dto.cover_single,
+            offset: dto.offset,
+        };
+        assert_eq!(layout_from_dto(request), layout);
+    }
+
+    #[test]
+    fn mode_and_direction_mapping_is_total() {
+        for mode in [ViewMode::Single, ViewMode::Double, ViewMode::Continuous] {
+            assert_eq!(ipc_mode(core_mode(mode)), mode);
+        }
+        for direction in [ReadingDirection::LeftToRight, ReadingDirection::RightToLeft] {
+            assert_eq!(ipc_direction(core_direction(direction)), direction);
         }
     }
 }

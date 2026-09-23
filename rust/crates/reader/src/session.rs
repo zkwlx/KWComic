@@ -63,6 +63,8 @@ impl std::fmt::Debug for ReaderSession {
 #[serde(rename_all = "camelCase")]
 pub struct OpenedComic {
     pub session_id: String,
+    /// `comic://` 会话键（独立文件为 `f:<hash>`）。
+    pub key: String,
     pub title: String,
     pub page_count: u32,
     pub current_page: u32,
@@ -77,6 +79,7 @@ pub struct OpenedComic {
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
     pub session_id: String,
+    pub key: String,
     pub title: String,
     pub page_count: u32,
     pub current_page: u32,
@@ -152,6 +155,7 @@ impl SessionManager {
 
         let opened = OpenedComic {
             session_id: id.clone(),
+            key: session_key(&session.hash),
             title: session.title.clone(),
             page_count,
             current_page: session.state.current_page,
@@ -215,6 +219,26 @@ impl SessionManager {
             .lock()
             .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
         Ok(state_to_summary(&guard))
+    }
+
+    /// 按 `comic://` 键查找会话（`f:<hash>` 或 `l:<uuid>:<id>:<hash>`）。
+    pub fn session_by_key(&self, key: &str) -> Result<Arc<Mutex<ReaderSession>>, ReaderError> {
+        let hash =
+            hash_from_key(key).ok_or_else(|| ReaderError::SessionNotFound(key.to_string()))?;
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| ReaderError::State("会话表锁失效".to_string()))?;
+        sessions
+            .values()
+            .find(|session| {
+                session
+                    .lock()
+                    .map(|guard| guard.hash == hash)
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .ok_or_else(|| ReaderError::SessionNotFound(key.to_string()))
     }
 
     /// 更新阅读进度并持久化；`page` 会被钳制到有效范围。
@@ -432,6 +456,7 @@ pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionSta
 pub(crate) fn state_to_summary(session: &ReaderSession) -> SessionSummary {
     SessionSummary {
         session_id: session.id.clone(),
+        key: session_key(&session.hash),
         title: session.title.clone(),
         page_count: session.page_count,
         current_page: session.state.current_page,
@@ -439,6 +464,31 @@ pub(crate) fn state_to_summary(session: &ReaderSession) -> SessionSummary {
         bookmarks: session.state.bookmarks,
         layout: session.state.layout,
     }
+}
+
+/// 独立文件的 `comic://` 键（见 `docs/02` 第 5.1 节）。
+pub fn session_key(hash: &str) -> String {
+    format!("f:{hash}")
+}
+
+/// 从 `comic://` 键解析内容哈希（见 `docs/02` 第 5.1 节）。
+///
+/// - `f:<sha1>:<size>` → `<sha1>:<size>`
+/// - `l:<uuid>:<comicId>:<hash>` → `<hash>`
+pub fn hash_from_key(key: &str) -> Option<String> {
+    if let Some(rest) = key.strip_prefix("f:") {
+        return (!rest.is_empty()).then(|| rest.to_string());
+    }
+    if let Some(rest) = key.strip_prefix("l:") {
+        let mut parts = rest.splitn(3, ':');
+        parts.next()?;
+        parts.next()?;
+        return parts
+            .next()
+            .filter(|hash| !hash.is_empty())
+            .map(str::to_string);
+    }
+    None
 }
 
 pub(crate) fn page_spreads(session: &ReaderSession) -> Vec<Vec<u32>> {
@@ -494,6 +544,11 @@ mod tests {
         assert!(!opened.read);
         assert_eq!(opened.layout.mode, ViewMode::Double);
         assert_eq!(opened.layout.direction, ReadingDirection::LeftToRight);
+        assert!(
+            opened.key.starts_with("f:"),
+            "key 应为 f:<hash> 形式: {}",
+            opened.key
+        );
         assert_eq!(
             opened.spreads,
             vec![vec![1], vec![2, 3], vec![4, 5], vec![6]],
@@ -595,6 +650,33 @@ mod tests {
         let err = fixture.manager.summary("sess-missing").expect_err("应报错");
         assert!(matches!(err, ReaderError::SessionNotFound(_)), "{err:?}");
         assert!(fixture.manager.spreads("sess-missing").is_err());
+        assert!(matches!(
+            fixture.manager.session_by_key("f:nonexistent"),
+            Err(ReaderError::SessionNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn session_can_be_resolved_by_comic_key() {
+        let fixture = fixture(4);
+        let key = fixture.opened.key.clone();
+        let session = fixture.manager.session_by_key(&key).expect("按键查找");
+        let guard = session.lock().expect("锁");
+        assert_eq!(guard.page_count, 4);
+        assert_eq!(guard.hash, key.trim_start_matches("f:"));
+    }
+
+    #[test]
+    fn parses_hash_from_both_key_flavours() {
+        assert_eq!(hash_from_key("f:abc:4096").as_deref(), Some("abc:4096"));
+        assert_eq!(hash_from_key("f:abc").as_deref(), Some("abc"));
+        assert_eq!(
+            hash_from_key("l:lib-uuid:34:abc:4096").as_deref(),
+            Some("abc:4096")
+        );
+        assert_eq!(hash_from_key("f:"), None);
+        assert_eq!(hash_from_key("l:lib-uuid:34"), None);
+        assert_eq!(hash_from_key("nope"), None);
     }
 
     #[test]

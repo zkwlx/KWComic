@@ -1,14 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   createIpcClient,
   createMockClient,
   shouldUseMock,
-  type AppInfo,
   type IpcClient,
-  type PingResult,
+  type ReaderStateDto,
+  type RecentComicDto,
 } from "@comic-suite/ipc";
 import { AppShell, ToolbarButton, ToolbarSeparator } from "@comic-suite/ui";
+
+import {
+  currentSpread,
+  moveSpread,
+  spreadIndexOfPage,
+  spreadUrl,
+} from "./reader-view";
 
 export function createDefaultClient(): IpcClient {
   return shouldUseMock() ? createMockClient({ appName: "Comic Reader (mock)" }) : createIpcClient();
@@ -19,45 +26,197 @@ export interface AppProps {
   client?: IpcClient;
 }
 
-/**
- * M0 验收界面：证明 IPC、类型生成、协议通路与 UI 骨架都已打通。
- * 真正的阅读界面在 M2 实现（见 docs/06）。
- */
+/** 阅读器主界面：默认左到右双页（见 docs/06 READ-04/05）。 */
 export function App({ client }: AppProps) {
   const [ipc] = useState(() => client ?? createDefaultClient());
-  const [info, setInfo] = useState<AppInfo | null>(null);
-  const [ping, setPing] = useState<PingResult | null>(null);
+  const [session, setSession] = useState<ReaderStateDto | null>(null);
+  const [spreadIndex, setSpreadIndex] = useState(0);
+  const [pathInput, setPathInput] = useState("");
+  const [status, setStatus] = useState<string>("拖入漫画文件，或输入路径后按回车");
   const [error, setError] = useState<string | null>(null);
-  const [lastOpened, setLastOpened] = useState<string | null>(null);
+  const [, setLoading] = useState(false);
+  const [recent, setRecent] = useState<RecentComicDto[]>([]);
+  const [backendVersion, setBackendVersion] = useState<string>("");
+  const [viewport, setViewport] = useState({ width: 1600, height: 2400 });
+  const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const [appInfo, pingResult] = await Promise.all([ipc.appInfo(), ipc.ping()]);
-        if (!cancelled) {
-          setInfo(appInfo);
-          setPing(pingResult);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const spread = useMemo(
+    () => (session ? currentSpread(session, spreadIndex) : null),
+    [session, spreadIndex],
+  );
+  const imageUrl =
+    session && spread
+      ? spreadUrl(session, spread.pages, {
+          width: Math.round(viewport.width * window.devicePixelRatio),
+          height: Math.round(viewport.height * window.devicePixelRatio),
+        })
+      : null;
+
+  const refreshRecent = useCallback(async () => {
+    try {
+      setRecent(await ipc.recent(10));
+    } catch {
+      // 最近列表失败不影响阅读
+    }
   }, [ipc]);
 
-  const openSample = async () => {
+  useEffect(() => {
+    void refreshRecent();
+  }, [refreshRecent]);
+
+  // 启动探测：既是健康检查，也让日志留下“前端已连接”的证据（见 docs/dev-setup.md）
+  useEffect(() => {
+    void (async () => {
+      try {
+        const info = await ipc.appInfo();
+        setBackendVersion(`${info.name} v${info.version}`);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
+    })();
+  }, [ipc]);
+
+  const openPath = useCallback(
+    async (path: string) => {
+      const trimmed = path.trim();
+      if (!trimmed) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const opened = await ipc.openComic({ path: trimmed });
+        const state = await ipc.readerState(opened.sessionId);
+        setSession(state);
+        setSpreadIndex(spreadIndexOfPage(state.currentPage, state.spreads));
+        setStatus(`已打开《${state.title}》 · ${state.pageCount} 页`);
+        await refreshRecent();
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setError(message);
+        setStatus(`打开失败：${message}`);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [ipc, refreshRecent],
+  );
+
+  /** 翻屏；防抖 800ms 后写回进度。 */
+  const goToSpread = useCallback(
+    (index: number) => {
+      if (!session) return;
+      const clamped = moveSpread(session, index, 0);
+      setSpreadIndex(clamped);
+
+      const pages = session.spreads[clamped] ?? [1];
+      const page = pages[0] ?? 1;
+      if (progressTimer.current) clearTimeout(progressTimer.current);
+      progressTimer.current = setTimeout(() => {
+        void ipc
+          .setProgress(session.sessionId, page, false)
+          .then((updated) => setSession(updated))
+          .catch(() => undefined);
+      }, 800);
+    },
+    [ipc, session],
+  );
+
+  const toggleMode = useCallback(async () => {
+    if (!session) return;
+    const nextLayout =
+      session.layout.mode === "double"
+        ? { ...session.layout, mode: "single" as const }
+        : { ...session.layout, mode: "double" as const };
     try {
-      const result = await ipc.openComic({ path: "/comics/sample.cbz", page: 3 });
-      setLastOpened(`${result.title}（第 ${result.currentPage}/${result.pageCount} 页）`);
+      const updated = await ipc.setLayout(session.sessionId, nextLayout);
+      setSession(updated);
+      setSpreadIndex(spreadIndexOfPage(updated.currentPage, updated.spreads));
+      setStatus(nextLayout.mode === "double" ? "双页模式" : "单页模式");
     } catch (cause) {
-      // M0 后端尚未实现 open_comic；把原因显示出来而不是抛未捕获的 Promise 错误
-      setLastOpened(`打开失败：${cause instanceof Error ? cause.message : String(cause)}`);
+      setError(cause instanceof Error ? cause.message : String(cause));
     }
+  }, [ipc, session]);
+
+  const toggleBookmark = useCallback(
+    async (slot: number) => {
+      if (!session || !spread) return;
+      const current = session.bookmarks[slot] ?? -1;
+      const page = spread.pages[0] ?? 1;
+      try {
+        const updated = await ipc.setBookmark(
+          session.sessionId,
+          slot,
+          current === page ? null : page,
+        );
+        setSession(updated);
+        setStatus(current === page ? `已清除书签 ${slot + 1}` : `已设置书签 ${slot + 1}`);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [ipc, session, spread],
+  );
+
+  // 键盘：←/→（按阅读方向）、空格翻页、Home/End、D 切换单双页、1/2/3 书签
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!session) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+
+      const forward = session.layout.direction === "leftToRight" ? 1 : -1;
+      switch (event.key) {
+        case "ArrowRight":
+          goToSpread(spreadIndex + forward);
+          break;
+        case "ArrowLeft":
+          goToSpread(spreadIndex - forward);
+          break;
+        case " ":
+        case "PageDown":
+          goToSpread(spreadIndex + forward);
+          break;
+        case "PageUp":
+          goToSpread(spreadIndex - forward);
+          break;
+        case "Home":
+          goToSpread(0);
+          break;
+        case "End":
+          goToSpread(session.spreads.length - 1);
+          break;
+        case "d":
+        case "D":
+          void toggleMode();
+          break;
+        case "1":
+        case "2":
+        case "3":
+          void toggleBookmark(Number(event.key) - 1);
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [goToSpread, session, spreadIndex, toggleBookmark, toggleMode]);
+
+  // 视口尺寸（用于请求"够用"的像素）
+  useEffect(() => {
+    const update = () =>
+      setViewport({ width: window.innerWidth, height: Math.max(1, window.innerHeight - 96) });
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  const onPageClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!session) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientX - bounds.left) / Math.max(1, bounds.width);
+    const forward = session.layout.direction === "leftToRight" ? 1 : -1;
+    goToSpread(ratio < 0.5 ? spreadIndex - forward : spreadIndex + forward);
   };
 
   return (
@@ -66,64 +225,92 @@ export function App({ client }: AppProps) {
         <>
           <strong>Comic Reader</strong>
           <ToolbarSeparator />
-          <ToolbarButton onClick={() => void openSample()}>打开示例漫画</ToolbarButton>
+          <input
+            aria-label="漫画路径"
+            placeholder="输入漫画路径后按回车"
+            value={pathInput}
+            onChange={(event) => setPathInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void openPath(pathInput);
+            }}
+            className="h-8 w-80 rounded px-2 text-[12px]"
+            style={{ background: "var(--cs-surface-2)", color: "var(--cs-text)" }}
+          />
+          <ToolbarButton onClick={() => void openPath(pathInput)}>打开</ToolbarButton>
           <ToolbarSeparator />
-          <span data-testid="backend-status">
-            {ping ? `后端就绪 v${ping.version}` : error ? `后端异常：${error}` : "连接中…"}
-          </span>
+          <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex - 1)}>
+            ‹ 上一屏
+          </ToolbarButton>
+          <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex + 1)}>
+            下一屏 ›
+          </ToolbarButton>
+          <ToolbarButton disabled={!session} shortcut="D" onClick={() => void toggleMode()}>
+            {session?.layout.mode === "double" ? "切到单页" : "切到双页"}
+          </ToolbarButton>
+          <ToolbarSeparator />
+          <span data-testid="spread-label">{spread ? spread.label : "未打开漫画"}</span>
         </>
       }
-      inspector={
-        <div className="space-y-2">
-          <h2 className="text-[13px] font-semibold">环境信息</h2>
-          {info ? (
-            <dl className="space-y-1 text-[11px]" style={{ color: "var(--cs-text-2)" }}>
-              <div>
-                <dt>应用</dt>
-                <dd data-testid="app-name">{info.name}</dd>
-              </div>
-              <div>
-                <dt>版本</dt>
-                <dd>
-                  {info.version}（{info.build}）
-                </dd>
-              </div>
-              <div>
-                <dt>平台</dt>
-                <dd>
-                  {info.platform.os} / {info.platform.arch} / {info.platform.osVersion}
-                </dd>
-              </div>
-              <div>
-                <dt>数据目录</dt>
-                <dd className="break-all">{info.platform.appDataDir}</dd>
-              </div>
-            </dl>
+      sidebar={
+        <div className="space-y-2 text-[12px]">
+          <div className="font-semibold">最近打开</div>
+          {recent.length === 0 ? (
+            <p style={{ color: "var(--cs-text-2)" }}>还没有记录</p>
           ) : (
-            <p>加载中…</p>
+            recent.map((entry) => (
+              <button
+                key={`${entry.hash}-${entry.openedAt}`}
+                type="button"
+                onClick={() => void openPath(entry.path)}
+                className="block w-full truncate rounded px-2 py-1 text-left"
+                style={{ background: "var(--cs-surface-2)" }}
+                title={entry.path}
+              >
+                {entry.title}
+                <span style={{ color: "var(--cs-text-2)" }}>
+                  {" "}
+                  · {entry.currentPage}/{entry.pageCount}
+                </span>
+              </button>
+            ))
           )}
         </div>
       }
       statusBar={
         <>
-          <span>M0 骨架 · 阅读功能将在 M2 实现</span>
-          <span data-testid="status-message">{lastOpened ?? "尚未打开漫画"}</span>
+          <span data-testid="status-message">{status}</span>
+          <span>
+            {session
+              ? `${session.pageCount} 页 · ${session.layout.mode === "double" ? "双页" : "单页"}`
+              : backendVersion}
+          </span>
         </>
       }
     >
-      <div className="flex h-full flex-col items-center justify-center gap-4 p-6">
-        <h1 className="text-lg font-semibold">协议通路自检</h1>
-        <p className="text-[12px]" style={{ color: "var(--cs-text-2)" }}>
-          下面的图像来自 <code>comic://ping</code>，由 Rust 侧协议处理器返回。
-        </p>
-        <img
-          data-testid="protocol-image"
-          src="comic://ping"
-          alt="协议自检图"
-          width={128}
-          height={128}
-          style={{ imageRendering: "pixelated", background: "var(--cs-surface-2)" }}
-        />
+      <div
+        className="flex h-full w-full items-center justify-center"
+        style={{ background: "var(--cs-reader-bg)" }}
+        onClick={onPageClick}
+        role="presentation"
+      >
+        {error ? (
+          <p data-testid="reader-error" style={{ color: "var(--cs-danger)" }}>
+            {error}
+          </p>
+        ) : imageUrl ? (
+          <img
+            data-testid="page-image"
+            src={imageUrl}
+            alt={spread?.label ?? "页面"}
+            onLoad={() => setLoading(false)}
+            onError={() => setError("页面加载失败")}
+            className="max-h-full max-w-full object-contain"
+          />
+        ) : (
+          <p style={{ color: "var(--cs-text-2)" }}>
+            把漫画文件拖到这里，或用上方输入框打开（支持 CBZ/CBR/CB7/图片目录）
+          </p>
+        )}
       </div>
     </AppShell>
   );

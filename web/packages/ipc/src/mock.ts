@@ -1,11 +1,21 @@
 // 浏览器开发模式（VITE_IPC_MOCK=1）与前端单测使用的内存实现。
 import type { IpcClient } from "./client";
-import type { AppInfo, SettingKey, SettingValue } from "./types";
+import type {
+  AppInfo,
+  OpenComicResult,
+  ReaderStateDto,
+  RecentComicDto,
+  SettingKey,
+  SettingValue,
+  ViewMode,
+} from "./types";
 
 export interface MockOptions {
   appName?: string;
   version?: string;
   settings?: Partial<Record<SettingKey, SettingValue>>;
+  /** 预置的页面数量（模拟打开一本 N 页的漫画）。 */
+  pageCount?: number;
 }
 
 const DEFAULTS: Record<SettingKey, SettingValue> = {
@@ -20,6 +30,35 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
   const appName = options.appName ?? "Comic Suite (mock)";
   const version = options.version ?? "0.1.0-mock";
   const settings: Record<SettingKey, SettingValue> = { ...DEFAULTS, ...options.settings };
+  const sessions = new Map<string, ReaderStateDto>();
+  const recents: RecentComicDto[] = [];
+  let nextSession = 1;
+
+  const spreadsFor = (pageCount: number, mode: ViewMode, coverSingle: boolean): number[][] => {
+    if (pageCount <= 0) return [];
+    if (mode !== "double") {
+      return Array.from({ length: pageCount }, (_value, index) => [index + 1]);
+    }
+    const result: number[][] = [];
+    let cursor = 1;
+    if (coverSingle) {
+      result.push([1]);
+      cursor = 2;
+    }
+    while (cursor <= pageCount) {
+      result.push(cursor < pageCount ? [cursor, cursor + 1] : [cursor]);
+      cursor += 2;
+    }
+    return result;
+  };
+
+  const requireSession = (sessionId: string): ReaderStateDto => {
+    const session = sessions.get(sessionId);
+    if (!session) {
+      throw new Error(`会话不存在: ${sessionId}`);
+    }
+    return session;
+  };
 
   return {
     appInfo: async (): Promise<AppInfo> => ({
@@ -38,11 +77,64 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     settingsSet: async (key, value) => {
       settings[key] = value;
     },
-    openComic: async (request) => ({
-      sessionId: `mock-${request.path}`,
-      title: request.path.split("/").pop() ?? request.path,
-      pageCount: 1,
-      currentPage: request.page ?? 1,
-    }),
+    openComic: async (request): Promise<OpenComicResult> => {
+      const sessionId = `mock-session-${nextSession++}`;
+      const pageCount = options.pageCount ?? 10;
+      const title = request.path.split("/").pop() ?? request.path;
+      const state: ReaderStateDto = {
+        sessionId,
+        key: `f:mock-hash-${sessionId}:${pageCount}`,
+        title,
+        pageCount,
+        currentPage: request.page ?? 1,
+        read: false,
+        bookmarks: [-1, -1, -1],
+        layout: {
+          mode: "double",
+          direction: "leftToRight",
+          coverSingle: true,
+          offset: 0,
+        },
+        spreads: spreadsFor(pageCount, "double", true),
+      };
+      sessions.set(sessionId, state);
+      recents.unshift({
+        hash: `mock-hash-${sessionId}`,
+        path: request.path,
+        title,
+        pageCount,
+        currentPage: state.currentPage,
+        openedAt: Math.floor(Date.now() / 1000),
+      });
+      return {
+        sessionId,
+        title,
+        pageCount,
+        currentPage: state.currentPage,
+      };
+    },
+    readerState: async (sessionId) => requireSession(sessionId),
+    setProgress: async (sessionId, page, read) => {
+      const session = requireSession(sessionId);
+      session.currentPage = Math.min(Math.max(1, page), session.pageCount);
+      session.read = read || session.currentPage === session.pageCount;
+      const recent = recents.find((entry) => entry.path.endsWith(session.title));
+      if (recent) recent.currentPage = session.currentPage;
+      return session;
+    },
+    setBookmark: async (sessionId, slot, page) => {
+      const session = requireSession(sessionId);
+      if (slot < 0 || slot > 2) throw new Error(`书签槽位非法: ${slot}`);
+      session.bookmarks[slot] = page === null ? -1 : page;
+      return session;
+    },
+    setLayout: async (sessionId, layout) => {
+      const session = requireSession(sessionId);
+      session.layout = { ...layout };
+      session.spreads = spreadsFor(session.pageCount, layout.mode, layout.coverSingle);
+      return session;
+    },
+    recent: async (limit) => recents.slice(0, Math.max(0, limit)),
+    closeSession: async (sessionId) => sessions.delete(sessionId),
   };
 }

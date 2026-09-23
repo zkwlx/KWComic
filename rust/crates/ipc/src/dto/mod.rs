@@ -7,5 +7,8 @@ mod settings;
 
 pub use app::{AppInfo, PingResult, PlatformInfo};
 pub use page::Page;
-pub use reader::{OpenComicRequest, OpenComicResult, ViewMode};
+pub use reader::{
+    LayoutDto, OpenComicRequest, OpenComicResult, ReaderStateDto, ReadingDirection, RecentComicDto,
+    SetLayoutRequest, ViewMode,
+};
 pub use settings::{SettingKey, SettingValue, SettingsSetRequest};

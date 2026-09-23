@@ -34,6 +34,11 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::ViewMode::export_all(&cfg)?;
     crate::dto::OpenComicRequest::export_all(&cfg)?;
     crate::dto::OpenComicResult::export_all(&cfg)?;
+    crate::dto::ReadingDirection::export_all(&cfg)?;
+    crate::dto::LayoutDto::export_all(&cfg)?;
+    crate::dto::ReaderStateDto::export_all(&cfg)?;
+    crate::dto::RecentComicDto::export_all(&cfg)?;
+    crate::dto::SetLayoutRequest::export_all(&cfg)?;
     crate::dto::SettingKey::export_all(&cfg)?;
     crate::dto::SettingValue::export_all(&cfg)?;
     crate::dto::SettingsSetRequest::export_all(&cfg)?;
@@ -48,7 +53,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 14] = [
+pub const EXPECTED_TYPES: [&str; 19] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -63,6 +68,11 @@ pub const EXPECTED_TYPES: [&str; 14] = [
     "SettingValue",
     "SettingsSetRequest",
     "ViewMode",
+    "ReadingDirection",
+    "LayoutDto",
+    "ReaderStateDto",
+    "RecentComicDto",
+    "SetLayoutRequest",
 ];
 
 /// 构造导出配置（大整数 → number）。

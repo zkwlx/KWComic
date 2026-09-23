@@ -568,12 +568,17 @@ version = "0.1.0"
 dependencies = [
  "comic-core",
  "comic-desktop",
+ "comic-imaging",
  "comic-ipc",
+ "comic-reader-core",
+ "image",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "tracing",
+ "zip",
 ]
 
 [[package]]

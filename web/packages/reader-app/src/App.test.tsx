@@ -1,63 +1,105 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { createMockClient } from "@comic-suite/ipc";
+import { createMockClient, type IpcClient } from "@comic-suite/ipc";
 
 import { App } from "./App";
 
-describe("App", () => {
-  it("loads app info and ping from the backend", async () => {
-    const client = createMockClient({ appName: "Comic Reader", version: "0.1.0" });
-    render(<App client={client} />);
+async function openFixture(): Promise<void> {
+  const input = screen.getByLabelText("漫画路径");
+  fireEvent.change(input, { target: { value: "/comics/book.cbz" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => {
+    expect(screen.getByTestId("spread-label")).toHaveTextContent("第 1 页");
+  });
+}
 
+describe("Reader App", () => {
+  it("opens a comic and shows the first spread of the default double-page layout", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+
+    const image = screen.getByTestId("page-image");
+    expect(image.getAttribute("src")).toContain("comic://page/");
+    expect(screen.getByTestId("status-message")).toHaveTextContent("已打开《book.cbz》");
+  });
+
+  it("turns to the next spread with the right arrow key", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: "ArrowRight" });
     await waitFor(() => {
-      expect(screen.getByTestId("app-name")).toHaveTextContent("Comic Reader");
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
     });
-    expect(screen.getByTestId("backend-status")).toHaveTextContent("后端就绪 v0.1.0");
-  });
+    expect(screen.getByTestId("page-image").getAttribute("src")).toContain("comic://spread/");
 
-  it("renders the protocol self-check image", () => {
-    render(<App client={createMockClient()} />);
-    expect(screen.getByTestId("protocol-image")).toHaveAttribute("src", "comic://ping");
-  });
-
-  it("reports opened comic in the status bar", async () => {
-    const client = createMockClient();
-    render(<App client={client} />);
-
-    screen.getByRole("button", { name: "打开示例漫画" }).click();
-
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
     await waitFor(() => {
-      expect(screen.getByText(/sample\.cbz/)).toBeInTheDocument();
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 1 页");
     });
   });
 
-  it("surfaces backend errors", async () => {
-    const failing = {
-      ...createMockClient(),
-      appInfo: async () => {
-        throw new Error("backend down");
+  it("persists progress after turning a page", async () => {
+    const base = createMockClient({ pageCount: 6 });
+    const progress: number[] = [];
+    const client: IpcClient = {
+      ...base,
+      setProgress: async (sessionId, page, read) => {
+        progress.push(page);
+        return base.setProgress(sessionId, page, read);
       },
     };
-    render(<App client={failing} />);
+    render(<App client={client} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+
+    await waitFor(
+      () => {
+        expect(progress).toContain(2);
+      },
+      { timeout: 2500 },
+    );
+  });
+
+  it("toggles between double and single page", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+
+    fireEvent.click(screen.getByRole("button", { name: /切到单页/ }));
     await waitFor(() => {
-      expect(screen.getByTestId("backend-status")).toHaveTextContent("后端异常");
+      expect(screen.getByTestId("page-image").getAttribute("src")).toContain("comic://page/");
+    });
+    expect(screen.getByRole("button", { name: /切到双页/ })).toBeInTheDocument();
+  });
+
+  it("sets a bookmark with the 1 key", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: "1" });
+    await waitFor(() => {
+      expect(screen.getByTestId("status-message")).toHaveTextContent("已设置书签 1");
     });
   });
 
-  it("reports open-comic failures instead of crashing", async () => {
-    const failing = {
-      ...createMockClient(),
+  it("reports open failures without crashing", async () => {
+    const base = createMockClient();
+    const client: IpcClient = {
+      ...base,
       openComic: async () => {
-        throw new Error("open_comic 尚未实现（M2 交付）");
+        throw new Error("文件不存在");
       },
     };
-    render(<App client={failing} />);
+    render(<App client={client} />);
 
-    screen.getByRole("button", { name: "打开示例漫画" }).click();
+    const input = screen.getByLabelText("漫画路径");
+    fireEvent.change(input, { target: { value: "/comics/missing.cbz" } });
+    fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => {
-      expect(screen.getByTestId("status-message")).toHaveTextContent("open_comic 尚未实现");
+      expect(screen.getByTestId("reader-error")).toHaveTextContent("文件不存在");
     });
   });
 });

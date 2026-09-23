@@ -19,5 +19,7 @@ pub(crate) mod test_fixtures;
 pub use error::ReaderError;
 pub use layout::{LayoutOptions, ReadingDirection, ViewMode, spread_index, spread_label, spreads};
 pub use render::{PageRenderRequest, Rendered, render_page, render_spread};
-pub use session::{OpenedComic, ReaderSession, SessionManager, SessionState};
+pub use session::{
+    OpenedComic, ReaderSession, SessionManager, SessionState, hash_from_key, session_key,
+};
 pub use state_store::{PersistedState, ReaderStateStore, RecentEntry};

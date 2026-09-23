@@ -144,7 +144,11 @@ impl ComicKey {
         let parts: Vec<&str> = raw.split(':').collect();
         let valid = match parts.first() {
             Some(&"l") => parts.len() == 4 && parts[1..].iter().all(|p| !p.is_empty()),
-            Some(&"f") => parts.len() == 2 && !parts[1].is_empty(),
+            // 独立文件：`f:<sha1>:<size>`（内容哈希本身含冒号，见 docs/03 第 2.4 节）；
+            // 兼容不带大小的 `f:<hash>` 形式
+            Some(&"f") => {
+                (2..=3).contains(&parts.len()) && parts[1..].iter().all(|p| !p.is_empty())
+            }
             _ => false,
         };
         if !valid {
@@ -676,6 +680,16 @@ mod tests {
             matches!(err, ComicUrlError::InvalidParam { name: "key", .. }),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn accepts_standalone_key_with_size_suffix() {
+        // 独立文件 key 形如 f:<sha1>:<size>（内容哈希自带冒号）
+        let url = ComicUrl::parse("comic://page/f:abc123:4096/2?w=800&h=1200").expect("应解析");
+        let ComicUrl::Page(page) = url else {
+            panic!("应为 Page");
+        };
+        assert_eq!(page.key.as_str(), "f:abc123:4096");
     }
 
     #[test]
