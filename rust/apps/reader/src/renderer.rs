@@ -5,7 +5,9 @@ use std::sync::Arc;
 use comic_desktop::protocol::url::{ComicUrl, FitMode as UrlFitMode, OutputFormat as UrlFormat};
 use comic_desktop::protocol::{PLACEHOLDER_PNG, PageRenderer, RenderError, RenderedBytes};
 use comic_imaging::{Filters, FitMode, OutputFormat, Rotation};
-use comic_reader_core::{PageRenderRequest, SessionManager, render_page, render_spread};
+use comic_reader_core::{
+    PageRenderRequest, SessionManager, render_page, render_spread, render_tile,
+};
 
 pub struct ReaderRenderer {
     manager: Arc<SessionManager>,
@@ -77,9 +79,48 @@ impl PageRenderer for ReaderRenderer {
             ComicUrl::Thumb(_) => Err(RenderError::Failed(
                 "缩略图导航在 M4 提供（docs/06 READ-13）".to_string(),
             )),
-            ComicUrl::Tile(_) => Err(RenderError::Failed(
-                "瓦片渲染在 M2 后续提供（docs/04 第 6 节）".to_string(),
-            )),
+            ComicUrl::Tile(tile) => {
+                let session = self
+                    .manager
+                    .session_by_key(tile.key.as_str())
+                    .map_err(|err| RenderError::NotFound(err.to_string()))?;
+                let guard = session
+                    .lock()
+                    .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
+                let request = PageRenderRequest {
+                    target: (tile.size.width, tile.size.height),
+                    fit: FitMode::Contain,
+                    zoom: tile.scale,
+                    filters: convert_filters(tile.filters),
+                    rotation: Rotation::None,
+                    quality: 92,
+                    format: OutputFormat::Auto,
+                    gap: 8,
+                };
+                let rendered = render_tile(
+                    &guard,
+                    tile.page,
+                    (tile.x, tile.y, tile.size.width, tile.size.height),
+                    tile.scale,
+                    &request,
+                )
+                .map_err(|err| RenderError::Failed(err.to_string()))?;
+                Ok(RenderedBytes {
+                    bytes: rendered.bytes,
+                    content_type: rendered.content_type,
+                })
+            }
+            // 原始字节（PDF 等前端自渲染格式）
+            ComicUrl::Raw { key } => {
+                let (bytes, content_type) = self
+                    .manager
+                    .raw_bytes(key.as_str())
+                    .map_err(|err| RenderError::NotFound(err.to_string()))?;
+                Ok(RenderedBytes {
+                    bytes,
+                    content_type,
+                })
+            }
         }
     }
 }
@@ -197,15 +238,27 @@ mod tests {
     }
 
     #[test]
-    fn tile_and_thumb_report_clear_errors() {
+    fn renders_tile_region_with_clamping() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
         let renderer = ReaderRenderer::new(manager);
         let tile =
             ComicUrl::parse(&format!("comic://tile/{key}/1?x=0&y=0&w=64&h=64")).expect("解析");
-        assert!(
-            matches!(renderer.render(&tile), Err(RenderError::Failed(message)) if message.contains("瓦片"))
-        );
+        let rendered = renderer.render(&tile).expect("瓦片应能渲染");
+        let decoded = comic_imaging::decode(&rendered.bytes).expect("应能解码");
+        assert_eq!((decoded.image.width(), decoded.image.height()), (64, 64));
+
+        // 越界坐标应被钳制而不是报错
+        let edge = ComicUrl::parse(&format!("comic://tile/{key}/1?x=9999&y=9999&w=64&h=64"))
+            .expect("解析");
+        assert!(renderer.render(&edge).is_ok());
+    }
+
+    #[test]
+    fn thumb_reports_not_implemented() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (manager, key) = manager_with_session(dir.path());
+        let renderer = ReaderRenderer::new(manager);
         let thumb = ComicUrl::parse(&format!("comic://thumb/{key}?w=64&h=96")).expect("解析");
         assert!(
             matches!(renderer.render(&thumb), Err(RenderError::Failed(message)) if message.contains("缩略图"))

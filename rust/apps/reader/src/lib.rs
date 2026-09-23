@@ -13,8 +13,8 @@ use comic_core::paths;
 use comic_desktop::protocol::register_with_renderer;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PingResult, ReaderStateDto,
-    ReadingDirection, RecentComicDto, SetLayoutRequest, SettingKey, SettingValue,
+    AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, PingResult,
+    ReaderStateDto, ReadingDirection, RecentComicDto, SetLayoutRequest, SettingKey, SettingValue,
     SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
@@ -193,6 +193,23 @@ fn reader_close(state: tauri::State<'_, ReaderState>, session_id: String) -> boo
     state.manager.close(&session_id)
 }
 
+/// 页尺寸清单（连续滚动占位；首次调用会探测各页头部）。
+#[tauri::command]
+fn reader_page_info(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+) -> Result<PageInfoDto, IpcError> {
+    let summary = state.manager.summary(&session_id).map_err(to_ipc)?;
+    let sizes = state.manager.page_sizes(&session_id).map_err(to_ipc)?;
+    Ok(PageInfoDto {
+        page_count: summary.page_count,
+        sizes: sizes
+            .into_iter()
+            .map(|size| size.map(|(width, height)| PageSize { width, height }))
+            .collect(),
+    })
+}
+
 fn state_dto(manager: &SessionManager, session_id: &str) -> Result<ReaderStateDto, IpcError> {
     let summary = manager.summary(session_id).map_err(to_ipc)?;
     let spreads = manager.spreads(session_id).map_err(to_ipc)?;
@@ -300,7 +317,8 @@ pub fn run() {
             reader_set_bookmark,
             reader_set_layout,
             reader_recent,
-            reader_close
+            reader_close,
+            reader_page_info
         ]);
 
     let builder = register_with_renderer(builder, renderer);

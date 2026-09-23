@@ -110,4 +110,37 @@ describe("Reader App", () => {
       expect(screen.getByTestId("reader-error")).toHaveTextContent("仅在桌面应用中可用");
     });
   });
+
+  it("changes zoom with the +/- keys and shows the percentage", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+    expect(screen.getByTestId("zoom-label")).toHaveTextContent("100%");
+
+    fireEvent.keyDown(window, { key: "+" });
+    await waitFor(() => {
+      expect(screen.getByTestId("zoom-label")).toHaveTextContent("125%");
+    });
+
+    fireEvent.keyDown(window, { key: "-" });
+    fireEvent.keyDown(window, { key: "-" });
+    await waitFor(() => {
+      expect(screen.getByTestId("zoom-label")).toHaveTextContent("75%");
+    });
+  });
+
+  it("switches theme and fit mode from the toolbar", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+
+    fireEvent.click(screen.getByRole("button", { name: /适配：contain/ }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /适配：width/ })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /主题：dark/ }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /主题：paper/ })).toBeInTheDocument();
+    });
+    expect(document.documentElement.dataset["theme"]).toBe("light");
+  });
 });

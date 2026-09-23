@@ -11,10 +11,17 @@ import {
 import { AppShell, ToolbarButton, ToolbarSeparator } from "@comic-suite/ui";
 
 import {
+  applyZoomDelta,
   currentSpread,
   moveSpread,
+  nextFit,
+  TILE_ZOOM_THRESHOLD,
+  tileUrlForPage,
+  targetForFit,
   spreadIndexOfPage,
   spreadUrl,
+  type FitMode,
+  type ThemeMode,
 } from "./reader-view";
 
 export function createDefaultClient(): IpcClient {
@@ -38,19 +45,86 @@ export function App({ client }: AppProps) {
   const [recent, setRecent] = useState<RecentComicDto[]>([]);
   const [backendVersion, setBackendVersion] = useState<string>("");
   const [viewport, setViewport] = useState({ width: 1600, height: 2400 });
+  const [fit, setFit] = useState<FitMode>("contain");
+  const [zoom, setZoom] = useState(1);
+  const [theme, setTheme] = useState<ThemeMode>("dark");
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const [pageInfo, setPageInfo] = useState<Record<number, { width: number; height: number }>>({});
   const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const spread = useMemo(
     () => (session ? currentSpread(session, spreadIndex) : null),
     [session, spreadIndex],
   );
+  const currentPage = spread?.pages[0] ?? 1;
+  const currentPageSize = pageInfo[currentPage] ?? null;
+  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  const target = targetForFit(
+    fit,
+    { width: viewport.width * dpr, height: viewport.height * dpr },
+    currentPageSize,
+    zoom,
+  );
   const imageUrl =
     session && spread
-      ? spreadUrl(session, spread.pages, {
-          width: Math.round(viewport.width * window.devicePixelRatio),
-          height: Math.round(viewport.height * window.devicePixelRatio),
-        })
+      ? zoom > TILE_ZOOM_THRESHOLD
+        ? tileUrlForPage(session, currentPage, currentPageSize, zoom)
+        : spreadUrl(session, spread.pages, target)
       : null;
+
+  // 预取下一屏（见 docs/06 M2-8）
+  useEffect(() => {
+    if (!session || !spread || zoom > TILE_ZOOM_THRESHOLD || typeof Image === "undefined") return;
+    const nextIndex = Math.min(spreadIndex + 1, session.spreads.length - 1);
+    const pages = session.spreads[nextIndex];
+    if (!pages || nextIndex === spreadIndex) return;
+    const prefetch = new Image();
+    prefetch.src = spreadUrl(session, pages, target, 75);
+  }, [session, spread, spreadIndex, target, zoom]);
+
+  // 主题与阅读背景（见 docs/07 第 6 节）
+  useEffect(() => {
+    const root = document.documentElement;
+    const prefersDark =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const resolved =
+      theme === "system" ? (prefersDark ? "dark" : "light") : theme === "paper" ? "light" : theme;
+    root.dataset["theme"] = resolved;
+    if (theme === "paper") {
+      root.style.setProperty("--cs-reader-bg", "#f0e6d2");
+    } else {
+      root.style.removeProperty("--cs-reader-bg");
+    }
+    void ipc.settingsSet("themeMode", theme).catch(() => undefined);
+  }, [ipc, theme]);
+
+  // 全屏 + 工具栏自动隐藏（见 docs/06 READ-14）
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onMove = () => {
+      setChromeHidden(false);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setChromeHidden(true), 2500);
+    };
+    window.addEventListener("mousemove", onMove);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      setError("全屏需要桌面窗口权限");
+    }
+  }, []);
 
   const refreshRecent = useCallback(async () => {
     try {
@@ -85,10 +159,21 @@ export function App({ client }: AppProps) {
       try {
         const opened = await ipc.openComic({ path: trimmed });
         const state = await ipc.readerState(opened.sessionId);
-        setSession(state);
-        setSpreadIndex(spreadIndexOfPage(state.currentPage, state.spreads));
-        setStatus(`已打开《${state.title}》 · ${state.pageCount} 页`);
-        await refreshRecent();
+      setSession(state);
+      setSpreadIndex(spreadIndexOfPage(state.currentPage, state.spreads));
+      setStatus(`已打开《${state.title}》 · ${state.pageCount} 页`);
+      // 连续滚动与"原始尺寸"需要逐页尺寸；失败不阻塞阅读
+      try {
+        const info = await ipc.pageInfo(opened.sessionId);
+        const sizes: Record<number, { width: number; height: number }> = {};
+        info.sizes.forEach((size, index) => {
+          if (size) sizes[index + 1] = size;
+        });
+        setPageInfo(sizes);
+      } catch {
+        setPageInfo({});
+      }
+      await refreshRecent();
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause);
         setError(message);
@@ -235,6 +320,30 @@ export function App({ client }: AppProps) {
         case "D":
           void toggleMode();
           break;
+        case "+":
+        case "=":
+          setZoom((value) => applyZoomDelta(value, 0.25));
+          break;
+        case "-":
+        case "_":
+          setZoom((value) => applyZoomDelta(value, -0.25));
+          break;
+        case "0":
+          setZoom(1);
+          break;
+        case "f":
+        case "F":
+          setFit((value) => nextFit(value));
+          break;
+        case "t":
+        case "T":
+          setTheme((value) =>
+            value === "system" ? "dark" : value === "dark" ? "paper" : value === "paper" ? "light" : "system",
+          );
+          break;
+        case "F11":
+          void toggleFullscreen();
+          break;
         case "1":
         case "2":
         case "3":
@@ -247,7 +356,7 @@ export function App({ client }: AppProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [goToSpread, session, spreadIndex, toggleBookmark, toggleMode]);
+  }, [goToSpread, session, spreadIndex, toggleBookmark, toggleFullscreen, toggleMode]);
 
   // 视口尺寸（用于请求"够用"的像素）
   useEffect(() => {
@@ -269,7 +378,12 @@ export function App({ client }: AppProps) {
   return (
     <AppShell
       toolbar={
-        <>
+        <div
+          data-testid="reader-toolbar"
+          className={`flex w-full items-center gap-2 transition-opacity duration-300 ${
+            chromeHidden ? "pointer-events-none opacity-0" : "opacity-100"
+          }`}
+        >
           <strong>Comic Reader</strong>
           <ToolbarSeparator />
           <input
@@ -295,9 +409,25 @@ export function App({ client }: AppProps) {
           <ToolbarButton disabled={!session} shortcut="D" onClick={() => void toggleMode()}>
             {session?.layout.mode === "double" ? "切到单页" : "切到双页"}
           </ToolbarButton>
+          <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
+            {`适配：${fit}`}
+          </ToolbarButton>
+          <ToolbarButton disabled={!session} onClick={() => setZoom((value) => applyZoomDelta(value, -0.25))}>
+            −
+          </ToolbarButton>
+          <span data-testid="zoom-label">{`${Math.round(zoom * 100)}%`}</span>
+          <ToolbarButton disabled={!session} onClick={() => setZoom((value) => applyZoomDelta(value, 0.25))}>
+            +
+          </ToolbarButton>
+          <ToolbarButton shortcut="F11" onClick={() => void toggleFullscreen()}>
+            全屏
+          </ToolbarButton>
+          <ToolbarButton onClick={() => setTheme(theme === "dark" ? "paper" : "dark")}>
+            {`主题：${theme}`}
+          </ToolbarButton>
           <ToolbarSeparator />
           <span data-testid="spread-label">{spread ? spread.label : "未打开漫画"}</span>
-        </>
+        </div>
       }
       sidebar={
         <div className="space-y-2 text-[12px]">

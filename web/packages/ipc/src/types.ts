@@ -14,6 +14,8 @@ export type { RecentComicDto } from "../generated/RecentComicDto";
 export type { SetLayoutRequest } from "../generated/SetLayoutRequest";
 export type { Page } from "../generated/Page";
 export type { PingResult } from "../generated/PingResult";
+export type { PageInfoDto } from "../generated/PageInfoDto";
+export type { PageSize } from "../generated/PageSize";
 export type { PlatformInfo } from "../generated/PlatformInfo";
 export type { SettingKey } from "../generated/SettingKey";
 export type { SettingsSetRequest } from "../generated/SettingsSetRequest";

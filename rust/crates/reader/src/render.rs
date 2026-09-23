@@ -71,6 +71,74 @@ pub fn render_page(
     })
 }
 
+/// 渲染瓦片：从原始像素中裁出指定区域并按目标尺寸输出（见 `docs/04` 第 6 节）。
+///
+/// `region` 为缩放后坐标系中的 `(x, y, width, height)`，`scale` 为相对原始像素的比例。
+pub fn render_tile(
+    session: &ReaderSession,
+    page: u32,
+    region: (u32, u32, u32, u32),
+    scale: f32,
+    request: &PageRenderRequest,
+) -> Result<Rendered, ReaderError> {
+    if page == 0 || page > session.page_count {
+        return Err(ReaderError::PageOutOfRange {
+            page,
+            page_count: session.page_count,
+        });
+    }
+    let bytes = session.source.read_page((page - 1) as usize)?;
+    let mut image = decode_image(&bytes)?.image;
+    if !request.filters.is_none() {
+        comic_imaging::apply_filters(&mut image, &request.filters);
+    }
+    if request.rotation != Rotation::None {
+        image = comic_imaging::apply_rotation(&image, request.rotation);
+    }
+
+    let scale = if scale <= 0.0 { 1.0 } else { scale };
+    let (x, y, width, height) = region;
+    let src_x = ((x as f32) / scale).round().max(0.0) as u32;
+    let src_y = ((y as f32) / scale).round().max(0.0) as u32;
+    let src_w = ((width as f32) / scale).round().max(1.0) as u32;
+    let src_h = ((height as f32) / scale).round().max(1.0) as u32;
+
+    let src_x = src_x.min(image.width().saturating_sub(1));
+    let src_y = src_y.min(image.height().saturating_sub(1));
+    let src_w = src_w.min(image.width() - src_x).max(1);
+    let src_h = src_h.min(image.height() - src_y).max(1);
+
+    let cropped = image::imageops::crop_imm(&image, src_x, src_y, src_w, src_h).to_image();
+    let resized = if (src_w, src_h) != (width.max(1), height.max(1)) {
+        resize_to(
+            &cropped,
+            (width.max(1), height.max(1)),
+            ResizeAlgorithm::Lanczos3,
+        )?
+    } else {
+        cropped
+    };
+
+    let format = match request.format {
+        OutputFormat::Auto => {
+            if comic_imaging::has_alpha(&resized) {
+                OutputFormat::Png
+            } else {
+                OutputFormat::Jpeg
+            }
+        }
+        explicit => explicit,
+    };
+    let bytes = encode_image(&resized, format, request.quality)?;
+    Ok(Rendered {
+        bytes,
+        content_type: format.content_type().to_string(),
+        width: resized.width(),
+        height: resized.height(),
+        mode: DeliveryMode::Tile,
+    })
+}
+
 /// 渲染一个展开页（1–2 页；RTL 时自动交换左右）。
 pub fn render_spread(
     session: &ReaderSession,

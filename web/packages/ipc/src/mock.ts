@@ -136,5 +136,15 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     },
     recent: async (limit) => recents.slice(0, Math.max(0, limit)),
     closeSession: async (sessionId) => sessions.delete(sessionId),
+    pageInfo: async (sessionId) => {
+      const session = requireSession(sessionId);
+      return {
+        pageCount: session.pageCount,
+        sizes: Array.from({ length: session.pageCount }, () => ({
+          width: 1000,
+          height: 1500,
+        })),
+      };
+    },
   };
 }

@@ -108,3 +108,21 @@ pub struct SetLayoutRequest {
     pub cover_single: bool,
     pub offset: u8,
 }
+
+/// 单页尺寸。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PageSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// 页尺寸清单（连续滚动的占位比例；未知页为 null）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PageInfoDto {
+    pub page_count: u32,
+    pub sizes: Vec<Option<PageSize>>,
+}

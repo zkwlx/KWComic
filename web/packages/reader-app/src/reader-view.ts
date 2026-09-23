@@ -12,6 +12,93 @@ export interface TargetSize {
   height: number;
 }
 
+/** 适配模式（对应 docs/06 READ-08）。 */
+export type FitMode = "contain" | "width" | "height" | "original";
+/** 主题（对应 docs/06 READ-24 / docs/07 第 6 节）。 */
+export type ThemeMode = "system" | "light" | "dark" | "paper";
+
+/** 缩放上限（超过后请求瓦片裁剪，见 docs/04 第 6 节）。 */
+export const TILE_ZOOM_THRESHOLD = 1.2;
+export const MAX_ZOOM = 8;
+export const MIN_ZOOM = 0.5;
+/** 单次请求的最大像素边长（与服务端 MAX_DIMENSION 一致）。 */
+export const MAX_TARGET_PIXELS = 8192;
+
+/** 计算一屏请求的目标像素尺寸。 */
+export function targetForFit(
+  fit: FitMode,
+  viewport: TargetSize,
+  pageSize: TargetSize | null,
+  zoom: number,
+): TargetSize {
+  const safeZoom = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
+  const width = Math.max(1, viewport.width) * safeZoom;
+  const height = Math.max(1, viewport.height) * safeZoom;
+  if (fit === "original" && pageSize) {
+    return {
+      width: Math.min(MAX_TARGET_PIXELS, pageSize.width),
+      height: Math.min(MAX_TARGET_PIXELS, pageSize.height),
+    };
+  }
+  if (fit === "width") {
+    const scale = pageSize ? width / pageSize.width : 1;
+    const scaledHeight = pageSize ? pageSize.height * scale : height;
+    return {
+      width: Math.min(MAX_TARGET_PIXELS, Math.round(width)),
+      height: Math.min(MAX_TARGET_PIXELS, Math.round(scaledHeight)),
+    };
+  }
+  if (fit === "height") {
+    const scale = pageSize ? height / pageSize.height : 1;
+    const scaledWidth = pageSize ? pageSize.width * scale : width;
+    return {
+      width: Math.min(MAX_TARGET_PIXELS, Math.round(scaledWidth)),
+      height: Math.min(MAX_TARGET_PIXELS, Math.round(height)),
+    };
+  }
+  return {
+    width: Math.min(MAX_TARGET_PIXELS, Math.round(width)),
+    height: Math.min(MAX_TARGET_PIXELS, Math.round(height)),
+  };
+}
+
+/** 缩放后的倍率应用（键盘/滑杆共用）。 */
+export function applyZoomDelta(zoom: number, delta: number): number {
+  return Math.min(Math.max(zoom + delta, MIN_ZOOM), MAX_ZOOM);
+}
+
+/** 适配模式轮换：整页 → 宽度 → 高度 → 原始。 */
+export function nextFit(fit: FitMode): FitMode {
+  const order: FitMode[] = ["contain", "width", "height", "original"];
+  return order[(order.indexOf(fit) + 1) % order.length] ?? "contain";
+}
+
+/** 高倍缩放时改用瓦片裁剪：请求整页在 `scale` 下的区域（服务端按原始像素裁剪）。 */
+export function tileUrlForPage(
+  state: ReaderStateDto,
+  page: number,
+  pageSize: TargetSize | null,
+  zoom: number,
+): string {
+  const key = encodeURIComponent(state.key);
+  const scale = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
+  const width = Math.min(
+    MAX_TARGET_PIXELS,
+    Math.round((pageSize?.width ?? 1600) * scale),
+  );
+  const height = Math.min(
+    MAX_TARGET_PIXELS,
+    Math.round((pageSize?.height ?? 2400) * scale),
+  );
+  return `comic://tile/${key}/${page}?x=0&y=0&w=${width}&h=${height}&scale=${scale}`;
+}
+
+/** 连续滚动模式的页 URL（按宽度适配）。 */
+export function continuousPageUrl(state: ReaderStateDto, page: number, width: number): string {
+  const key = encodeURIComponent(state.key);
+  return `comic://page/${key}/${page}?w=${Math.max(1, Math.round(width))}&h=1&fit=width`;
+}
+
 /** 页码（1 起）所在的屏索引；越界时回退到 0。 */
 export function spreadIndexOfPage(page: number, spreads: number[][]): number {
   const index = spreads.findIndex((spread) => spread.includes(page));

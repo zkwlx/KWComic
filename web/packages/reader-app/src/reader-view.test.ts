@@ -3,13 +3,18 @@ import { describe, expect, it } from "vitest";
 import type { ReaderStateDto } from "@comic-suite/ipc";
 
 import {
+  applyZoomDelta,
+  continuousPageUrl,
   currentSpread,
   isFirstSpread,
   isLastSpread,
   moveSpread,
+  nextFit,
   spreadIndexOfPage,
   spreadLabel,
   spreadUrl,
+  targetForFit,
+  tileUrlForPage,
 } from "./reader-view";
 
 function state(overrides: Partial<ReaderStateDto> = {}): ReaderStateDto {
@@ -68,5 +73,48 @@ describe("comic:// url building", () => {
   it("never emits zero-sized requests", () => {
     const url = spreadUrl(state(), [1], { width: 0, height: 0 });
     expect(url).toContain("w=1&h=1");
+  });
+});
+
+describe("zoom and fit", () => {
+  it("computes targets for each fit mode", () => {
+    const viewport = { width: 1000, height: 800 };
+    const page = { width: 2000, height: 3000 };
+    expect(targetForFit("contain", viewport, page, 1)).toEqual({ width: 1000, height: 800 });
+    expect(targetForFit("width", viewport, page, 1)).toEqual({ width: 1000, height: 1500 });
+    expect(targetForFit("height", viewport, page, 1)).toEqual({ width: 533, height: 800 });
+    expect(targetForFit("original", viewport, page, 1)).toEqual({ width: 2000, height: 3000 });
+  });
+
+  it("applies zoom to contain fit and clamps to bounds", () => {
+    const viewport = { width: 1000, height: 800 };
+    expect(targetForFit("contain", viewport, null, 2)).toEqual({ width: 2000, height: 1600 });
+    // 倍率先被钳制到 8 倍，再受服务端像素上限保护
+    expect(targetForFit("contain", viewport, null, 99).width).toBe(8000);
+    expect(targetForFit("contain", { width: 2000, height: 800 }, null, 8).width).toBe(8192);
+    expect(applyZoomDelta(1, 0.25)).toBe(1.25);
+    expect(applyZoomDelta(0.5, -1)).toBe(0.5);
+    expect(applyZoomDelta(8, 5)).toBe(8);
+  });
+
+  it("cycles fit modes in order", () => {
+    expect(nextFit("contain")).toBe("width");
+    expect(nextFit("width")).toBe("height");
+    expect(nextFit("height")).toBe("original");
+    expect(nextFit("original")).toBe("contain");
+  });
+
+  it("builds tile urls for high zoom", () => {
+    const url = tileUrlForPage(state(), 4, { width: 1000, height: 1500 }, 2);
+    expect(url).toBe("comic://tile/f%3Aabc123%3A4096/4?x=0&y=0&w=2000&h=3000&scale=2");
+    // 超大页面在超上限倍率下被裁剪到 8192
+    const capped = tileUrlForPage(state(), 4, { width: 6000, height: 8000 }, 4);
+    expect(capped).toContain("w=8192&h=8192");
+  });
+
+  it("builds continuous-scroll page urls fitted to width", () => {
+    expect(continuousPageUrl(state(), 7, 900.4)).toBe(
+      "comic://page/f%3Aabc123%3A4096/7?w=900&h=1&fit=width",
+    );
   });
 });

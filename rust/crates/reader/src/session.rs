@@ -46,6 +46,8 @@ pub struct ReaderSession {
     pub page_count: u32,
     pub source: Box<dyn PageSource>,
     pub state: SessionState,
+    /// 逐页尺寸缓存（连续滚动占位用；惰性填充）。
+    pub page_sizes: Vec<Option<(u32, u32)>>,
 }
 
 impl std::fmt::Debug for ReaderSession {
@@ -151,6 +153,7 @@ impl SessionManager {
             page_count,
             source,
             state,
+            page_sizes: Vec::new(),
         };
 
         let opened = OpenedComic {
@@ -239,6 +242,28 @@ impl SessionManager {
             })
             .cloned()
             .ok_or_else(|| ReaderError::SessionNotFound(key.to_string()))
+    }
+
+    /// 读取会话对应文件的原始字节（PDF 等前端自渲染格式）。
+    pub fn raw_bytes(&self, key: &str) -> Result<(Vec<u8>, String), ReaderError> {
+        let session = self.session_by_key(key)?;
+        let guard = session
+            .lock()
+            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+        let bytes = std::fs::read(&guard.path)?;
+        let content_type = match guard
+            .path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "pdf" => "application/pdf",
+            "epub" => "application/epub+zip",
+            _ => "application/octet-stream",
+        };
+        Ok((bytes, content_type.to_string()))
     }
 
     /// 更新阅读进度并持久化；`page` 会被钳制到有效范围。
@@ -369,6 +394,27 @@ impl SessionManager {
 
     pub fn clear_recent(&self) -> Result<(), ReaderError> {
         self.store.clear_recent()
+    }
+
+    /// 逐页尺寸（首次调用时探测并缓存，失败页为 `None`）。
+    pub fn page_sizes(&self, id: &str) -> Result<Vec<Option<(u32, u32)>>, ReaderError> {
+        let session = self.session(id)?;
+        let mut guard = session
+            .lock()
+            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+        if guard.page_sizes.len() != guard.page_count as usize {
+            let mut sizes = Vec::with_capacity(guard.page_count as usize);
+            for index in 0..guard.page_count as usize {
+                let size = guard
+                    .source
+                    .read_page(index)
+                    .ok()
+                    .and_then(|bytes| comic_imaging::probe_dimensions(&bytes));
+                sizes.push(size);
+            }
+            guard.page_sizes = sizes;
+        }
+        Ok(guard.page_sizes.clone())
     }
 }
 

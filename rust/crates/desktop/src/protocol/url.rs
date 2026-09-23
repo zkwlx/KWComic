@@ -108,6 +108,10 @@ pub enum ComicUrl {
     Tile(TileRequest),
     Spread(SpreadRequest),
     Thumb(ThumbRequest),
+    /// 原始文件字节（PDF 等交给前端渲染，见 docs/04 第 10 节）。
+    Raw {
+        key: ComicKey,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +237,11 @@ impl ComicUrl {
                     size: parse_size(&params)?,
                     version: parse_version(&params)?,
                 }))
+            }
+            // comic://raw/<key>：返回原始文件字节（前端自渲染格式）
+            "raw" => {
+                let key = ComicKey::parse(&percent_decode(require_segment(args, 0, raw)?))?;
+                Ok(ComicUrl::Raw { key })
             }
             other => Err(ComicUrlError::Unsupported(format!("/{other}"))),
         }

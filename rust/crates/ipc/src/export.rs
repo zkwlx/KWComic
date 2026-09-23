@@ -39,6 +39,8 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::ReaderStateDto::export_all(&cfg)?;
     crate::dto::RecentComicDto::export_all(&cfg)?;
     crate::dto::SetLayoutRequest::export_all(&cfg)?;
+    crate::dto::PageSize::export_all(&cfg)?;
+    crate::dto::PageInfoDto::export_all(&cfg)?;
     crate::dto::SettingKey::export_all(&cfg)?;
     crate::dto::SettingValue::export_all(&cfg)?;
     crate::dto::SettingsSetRequest::export_all(&cfg)?;
@@ -53,7 +55,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 19] = [
+pub const EXPECTED_TYPES: [&str; 21] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -73,6 +75,8 @@ pub const EXPECTED_TYPES: [&str; 19] = [
     "ReaderStateDto",
     "RecentComicDto",
     "SetLayoutRequest",
+    "PageSize",
+    "PageInfoDto",
 ];
 
 /// 构造导出配置（大整数 → number）。

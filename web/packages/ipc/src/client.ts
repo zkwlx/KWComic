@@ -7,6 +7,7 @@ import type {
   IpcError,
   OpenComicRequest,
   OpenComicResult,
+  PageInfoDto,
   PingResult,
   ReaderStateDto,
   RecentComicDto,
@@ -76,6 +77,8 @@ export interface IpcClient {
   setLayout(sessionId: string, layout: SetLayoutRequest): Promise<ReaderStateDto>;
   /** 最近打开列表。 */
   recent(limit: number): Promise<RecentComicDto[]>;
+  /** 页尺寸清单（连续滚动占位用）。 */
+  pageInfo(sessionId: string): Promise<PageInfoDto>;
   /** 关闭会话。 */
   closeSession(sessionId: string): Promise<boolean>;
 }
@@ -105,6 +108,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     setLayout: (sessionId, layout) =>
       call<ReaderStateDto>("reader_set_layout", { sessionId, request: layout }),
     recent: (limit) => call<RecentComicDto[]>("reader_recent", { limit }),
+    pageInfo: (sessionId) => call<PageInfoDto>("reader_page_info", { sessionId }),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),
   };
 }
