@@ -1,0 +1,7 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../../testing/setup-jest-dom.ts"],
+  "compilerOptions": {
+    "types": ["vite/client", "@testing-library/jest-dom"]
+  }
+}

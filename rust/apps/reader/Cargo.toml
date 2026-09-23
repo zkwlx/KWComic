@@ -1,0 +1,26 @@
+[package]
+name = "comic-reader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Comic Suite 阅读器（独立可用）"
+
+[lib]
+name = "comic_reader_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+comic-core = { path = "../../crates/core" }
+comic-desktop = { path = "../../crates/desktop" }
+comic-ipc = { path = "../../crates/ipc" }
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

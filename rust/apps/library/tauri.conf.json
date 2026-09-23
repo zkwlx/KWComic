@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Comic Library",
+  "version": "0.1.0",
+  "identifier": "com.zak.comicsuite.library",
+  "build": {
+    "beforeDevCommand": "pnpm --dir ../../../web/packages/library-app dev",
+    "beforeBuildCommand": "pnpm --dir ../../../web/packages/library-app build",
+    "devUrl": "http://localhost:5274",
+    "frontendDist": "../../../web/packages/library-app/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Comic Library",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1000,
+        "minHeight": 640,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns"
+    ],
+    "category": "Entertainment",
+    "shortDescription": "漫画库管理",
+    "longDescription": "Comic Suite 书库：扫描入库、元数据与封面管理、标签与阅读列表、搜索排序、重命名整理、备份修复。",
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
+  }
+}
