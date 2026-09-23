@@ -7,3 +7,15 @@ node_modules/
 dist/
 .DS_Store
 bench-results/*.json
+
+# Rust / 前端构建中间产物
+*.rs.bk
+.pnpm-store/
+web/packages/*/dist/
+rust/apps/*/gen/
+rust/apps/*/target/
+fixtures/generated/
+
+# 本地环境
+.env
+.env.local

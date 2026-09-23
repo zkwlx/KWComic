@@ -1,0 +1,22 @@
+{
+  "name": "comic-suite",
+  "private": true,
+  "packageManager": "pnpm@11.19.0",
+  "engines": {
+    "node": ">=23"
+  },
+  "scripts": {
+    "gen-ipc": "./scripts/gen-ipc.sh",
+    "lint": "pnpm -r --parallel lint",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "pnpm -r --parallel test",
+    "build:web": "pnpm -r --parallel build",
+    "dev:reader": "pnpm --dir rust/apps/reader dev",
+    "dev:library": "pnpm --dir rust/apps/library dev",
+    "build:reader": "pnpm --dir rust/apps/reader build",
+    "build:library": "pnpm --dir rust/apps/library build",
+    "test:rust": "cargo test --workspace",
+    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings",
+    "fmt:rust": "cargo fmt --all -- --check"
+  }
+}
