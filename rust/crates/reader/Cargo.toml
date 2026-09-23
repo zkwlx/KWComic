@@ -1,0 +1,25 @@
+[package]
+name = "comic-reader-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+comic-archive = { path = "../archive" }
+comic-core = { path = "../core" }
+comic-imaging = { path = "../imaging" }
+nanoid.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true
+image.workspace = true
+
+[lints]
+workspace = true

@@ -10,6 +10,7 @@
 pub mod error;
 pub mod filter;
 pub mod folder;
+pub mod hash;
 pub mod natural_sort;
 pub mod open;
 pub mod rar;
@@ -20,6 +21,7 @@ pub mod zip;
 pub use error::ArchiveError;
 pub use filter::{ArchiveFormat, sniff_format, supported_file_extensions};
 pub use folder::FolderPageSource;
+pub use hash::{HASH_PREFIX_BYTES, content_hash};
 pub use natural_sort::{natural_cmp, natural_sort_by};
 pub use open::open_path;
 pub use rar::RarPageSource;

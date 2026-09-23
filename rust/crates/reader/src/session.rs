@@ -1,0 +1,611 @@
+//! 会话管理：打开漫画、读取/写回状态、维护最近列表。
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use comic_archive::{PageSource, content_hash, open_path};
+use comic_core::clock::{Clock, SystemClock};
+use comic_imaging::{Filters, Rotation};
+use serde::{Deserialize, Serialize};
+
+use crate::error::ReaderError;
+use crate::layout::{LayoutOptions, ReadingDirection, ViewMode, spreads};
+use crate::state_store::{PersistedState, ReaderStateStore, RecentEntry};
+
+/// 会话内的可变状态。
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionState {
+    pub current_page: u32,
+    pub read: bool,
+    pub bookmarks: [i32; 3],
+    pub filters: Filters,
+    pub rotation: Rotation,
+    pub layout: LayoutOptions,
+}
+
+impl Default for SessionState {
+    fn default() -> Self {
+        Self {
+            current_page: 1,
+            read: false,
+            bookmarks: [-1, -1, -1],
+            filters: Filters::NONE,
+            rotation: Rotation::None,
+            layout: LayoutOptions::default(),
+        }
+    }
+}
+
+/// 打开的漫画会话。
+pub struct ReaderSession {
+    pub id: String,
+    pub path: PathBuf,
+    pub hash: String,
+    pub title: String,
+    pub page_count: u32,
+    pub source: Box<dyn PageSource>,
+    pub state: SessionState,
+}
+
+impl std::fmt::Debug for ReaderSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReaderSession")
+            .field("id", &self.id)
+            .field("path", &self.path)
+            .field("page_count", &self.page_count)
+            .finish()
+    }
+}
+
+/// `open` 的返回：供前端初始化视图。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedComic {
+    pub session_id: String,
+    pub title: String,
+    pub page_count: u32,
+    pub current_page: u32,
+    pub read: bool,
+    pub bookmarks: [i32; 3],
+    pub layout: LayoutOptions,
+    pub spreads: Vec<Vec<u32>>,
+}
+
+/// 会话摘要（供 UI 查询）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub session_id: String,
+    pub title: String,
+    pub page_count: u32,
+    pub current_page: u32,
+    pub read: bool,
+    pub bookmarks: [i32; 3],
+    pub layout: LayoutOptions,
+}
+
+pub struct SessionManager {
+    store: Arc<ReaderStateStore>,
+    sessions: Mutex<HashMap<String, Arc<Mutex<ReaderSession>>>>,
+}
+
+impl std::fmt::Debug for SessionManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionManager").finish()
+    }
+}
+
+impl SessionManager {
+    pub fn new(store: Arc<ReaderStateStore>) -> Self {
+        Self {
+            store,
+            sessions: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// 打开漫画（使用系统时钟）。
+    pub fn open(
+        &self,
+        path: impl AsRef<Path>,
+        start_page: Option<u32>,
+    ) -> Result<OpenedComic, ReaderError> {
+        self.open_at(path, start_page, SystemClock.now_unix())
+    }
+
+    /// 打开漫画（显式时间戳，便于测试）。
+    pub fn open_at(
+        &self,
+        path: impl AsRef<Path>,
+        start_page: Option<u32>,
+        now: i64,
+    ) -> Result<OpenedComic, ReaderError> {
+        let path = path.as_ref().to_path_buf();
+        let hash = hash_for(&path)?;
+        let source = open_source(&path)?;
+        let page_count = source.page_count() as u32;
+
+        let title = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("未命名")
+            .to_string();
+
+        let mut state = match self.store.load(&hash)? {
+            Some(persisted) => session_state_from_persisted(&persisted),
+            None => SessionState::default(),
+        };
+        state.current_page = start_page
+            .unwrap_or(state.current_page)
+            .clamp(1, page_count.max(1));
+
+        let id = format!("sess-{}", nanoid::nanoid!(10));
+        let session = ReaderSession {
+            id: id.clone(),
+            path,
+            hash,
+            title,
+            page_count,
+            source,
+            state,
+        };
+
+        let opened = OpenedComic {
+            session_id: id.clone(),
+            title: session.title.clone(),
+            page_count,
+            current_page: session.state.current_page,
+            read: session.state.read,
+            bookmarks: session.state.bookmarks,
+            layout: session.state.layout,
+            spreads: page_spreads(&session),
+        };
+
+        self.store.save(
+            &session.hash,
+            &session.path,
+            &session.title,
+            session.page_count,
+            &PersistedState {
+                current_page: session.state.current_page,
+                read: session.state.read,
+                bookmark1: session.state.bookmarks[0],
+                bookmark2: session.state.bookmarks[1],
+                bookmark3: session.state.bookmarks[2],
+                view_mode: view_mode_key(session.state.layout.mode).to_string(),
+                reading_direction: direction_key(session.state.layout.direction).to_string(),
+                cover_single: session.state.layout.cover_single,
+                offset: session.state.layout.offset,
+            },
+            now,
+        )?;
+
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| ReaderError::State("会话表锁失效".to_string()))?;
+        sessions.insert(id, Arc::new(Mutex::new(session)));
+        Ok(opened)
+    }
+
+    /// 取会话句柄。
+    pub fn session(&self, id: &str) -> Result<Arc<Mutex<ReaderSession>>, ReaderError> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| ReaderError::State("会话表锁失效".to_string()))?;
+        sessions
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ReaderError::SessionNotFound(id.to_string()))
+    }
+
+    /// 当前会话的屏划分。
+    pub fn spreads(&self, id: &str) -> Result<Vec<Vec<u32>>, ReaderError> {
+        let session = self.session(id)?;
+        let guard = session
+            .lock()
+            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+        Ok(page_spreads(&guard))
+    }
+
+    pub fn summary(&self, id: &str) -> Result<SessionSummary, ReaderError> {
+        let session = self.session(id)?;
+        let guard = session
+            .lock()
+            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+        Ok(state_to_summary(&guard))
+    }
+
+    /// 更新阅读进度并持久化；`page` 会被钳制到有效范围。
+    pub fn set_progress(
+        &self,
+        id: &str,
+        page: u32,
+        read: bool,
+    ) -> Result<SessionSummary, ReaderError> {
+        let session = self.session(id)?;
+        let (summary, persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            guard.state.current_page = page.clamp(1, guard.page_count.max(1));
+            // 读到最后一页自动标记已读（见 docs/06 READ-16）
+            guard.state.read =
+                read || (guard.page_count > 0 && guard.state.current_page == guard.page_count);
+            (
+                state_to_summary(&guard),
+                persisted_from(&guard),
+                PersistTarget::of(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(summary)
+    }
+
+    /// 设置/清除书签（`page = None` 表示清除）。
+    pub fn set_bookmark(
+        &self,
+        id: &str,
+        slot: usize,
+        page: Option<u32>,
+    ) -> Result<SessionSummary, ReaderError> {
+        let session = self.session(id)?;
+        let (summary, persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            if slot > 2 {
+                return Err(ReaderError::InvalidBookmarkSlot(slot));
+            }
+            guard.state.bookmarks[slot] = match page {
+                Some(page) => page.clamp(1, guard.page_count.max(1)) as i32,
+                None => -1,
+            };
+            (
+                state_to_summary(&guard),
+                persisted_from(&guard),
+                PersistTarget::of(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(summary)
+    }
+
+    /// 更新版式（单页/双页/连续、方向、封面单页、偏移）。
+    pub fn set_layout(
+        &self,
+        id: &str,
+        layout: LayoutOptions,
+    ) -> Result<SessionSummary, ReaderError> {
+        let session = self.session(id)?;
+        let (summary, persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            guard.state.layout = layout;
+            (
+                state_to_summary(&guard),
+                persisted_from(&guard),
+                PersistTarget::of(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(summary)
+    }
+
+    /// 更新图像调整参数（滤镜/旋转）。
+    pub fn set_image_options(
+        &self,
+        id: &str,
+        filters: Filters,
+        rotation: Rotation,
+    ) -> Result<SessionSummary, ReaderError> {
+        let session = self.session(id)?;
+        let mut guard = session
+            .lock()
+            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+        // 注意：图像调整目前仅会话内有效；持久化在 M4（READ-19）接入
+        guard.state.filters = filters;
+        guard.state.rotation = rotation;
+        Ok(state_to_summary(&guard))
+    }
+
+    pub fn close(&self, id: &str) -> bool {
+        self.sessions
+            .lock()
+            .map(|mut map| map.remove(id).is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn recent(&self, limit: usize) -> Result<Vec<RecentEntry>, ReaderError> {
+        self.store.recent(limit)
+    }
+
+    pub fn clear_recent(&self) -> Result<(), ReaderError> {
+        self.store.clear_recent()
+    }
+}
+
+/// 落盘时需要的会话标识信息（在锁内取出，锁外写库）。
+pub(crate) struct PersistTarget {
+    pub hash: String,
+    pub path: PathBuf,
+    pub title: String,
+    pub page_count: u32,
+}
+
+impl PersistTarget {
+    pub fn of(session: &ReaderSession) -> Self {
+        Self {
+            hash: session.hash.clone(),
+            path: session.path.clone(),
+            title: session.title.clone(),
+            page_count: session.page_count,
+        }
+    }
+}
+
+/// 把会话状态转成持久化结构。
+pub(crate) fn persisted_from(session: &ReaderSession) -> PersistedState {
+    PersistedState {
+        current_page: session.state.current_page,
+        read: session.state.read,
+        bookmark1: session.state.bookmarks[0],
+        bookmark2: session.state.bookmarks[1],
+        bookmark3: session.state.bookmarks[2],
+        view_mode: view_mode_key(session.state.layout.mode).to_string(),
+        reading_direction: direction_key(session.state.layout.direction).to_string(),
+        cover_single: session.state.layout.cover_single,
+        offset: session.state.layout.offset,
+    }
+}
+
+pub(crate) fn view_mode_key(mode: ViewMode) -> &'static str {
+    match mode {
+        ViewMode::Single => "single",
+        ViewMode::Double => "double",
+        ViewMode::Continuous => "continuous",
+    }
+}
+
+pub(crate) fn view_mode_from_key(key: &str) -> ViewMode {
+    match key {
+        "single" => ViewMode::Single,
+        "continuous" => ViewMode::Continuous,
+        _ => ViewMode::Double,
+    }
+}
+
+pub(crate) fn direction_key(direction: ReadingDirection) -> &'static str {
+    match direction {
+        ReadingDirection::LeftToRight => "leftToRight",
+        ReadingDirection::RightToLeft => "rightToLeft",
+    }
+}
+
+pub(crate) fn direction_from_key(key: &str) -> ReadingDirection {
+    match key {
+        "rightToLeft" => ReadingDirection::RightToLeft,
+        _ => ReadingDirection::LeftToRight,
+    }
+}
+
+/// 从持久化状态还原会话状态。
+pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionState {
+    SessionState {
+        current_page: state.current_page.max(1),
+        read: state.read,
+        bookmarks: [state.bookmark1, state.bookmark2, state.bookmark3],
+        filters: Filters::NONE,
+        rotation: Rotation::None,
+        layout: LayoutOptions {
+            mode: view_mode_from_key(&state.view_mode),
+            direction: direction_from_key(&state.reading_direction),
+            cover_single: state.cover_single,
+            offset: state.offset,
+        },
+    }
+}
+
+pub(crate) fn state_to_summary(session: &ReaderSession) -> SessionSummary {
+    SessionSummary {
+        session_id: session.id.clone(),
+        title: session.title.clone(),
+        page_count: session.page_count,
+        current_page: session.state.current_page,
+        read: session.state.read,
+        bookmarks: session.state.bookmarks,
+        layout: session.state.layout,
+    }
+}
+
+pub(crate) fn page_spreads(session: &ReaderSession) -> Vec<Vec<u32>> {
+    spreads(session.page_count, &session.state.layout)
+}
+
+/// 计算文件的内容哈希（不存在时返回错误）。
+pub(crate) fn hash_for(path: &Path) -> Result<String, ReaderError> {
+    Ok(content_hash(path)?)
+}
+
+/// 打开底层页面来源。
+pub(crate) fn open_source(path: &Path) -> Result<Box<dyn PageSource>, ReaderError> {
+    Ok(open_path(path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        store: Arc<ReaderStateStore>,
+        manager: SessionManager,
+        opened: OpenedComic,
+        path: PathBuf,
+    }
+
+    fn fixture(pages: u32) -> Fixture {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = crate::test_fixtures::write_cbz(dir.path(), "book.cbz", pages, 120, 180);
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = SessionManager::new(store.clone());
+        let opened = manager
+            .open_at(&path, None, 1_700_000_000)
+            .expect("打开失败");
+        Fixture {
+            _dir: dir,
+            store,
+            manager,
+            opened,
+            path,
+        }
+    }
+
+    #[test]
+    fn open_reports_default_left_to_right_double_page_layout() {
+        let fixture = fixture(6);
+        let opened = &fixture.opened;
+        assert_eq!(opened.title, "book.cbz");
+        assert_eq!(opened.page_count, 6);
+        assert_eq!(opened.current_page, 1);
+        assert!(!opened.read);
+        assert_eq!(opened.layout.mode, ViewMode::Double);
+        assert_eq!(opened.layout.direction, ReadingDirection::LeftToRight);
+        assert_eq!(
+            opened.spreads,
+            vec![vec![1], vec![2, 3], vec![4, 5], vec![6]],
+            "默认应为封面单页的双页排布"
+        );
+    }
+
+    #[test]
+    fn progress_is_clamped_and_persisted_across_sessions() {
+        let fixture = fixture(6);
+        let id = fixture.opened.session_id.clone();
+
+        let summary = fixture
+            .manager
+            .set_progress(&id, 99, false)
+            .expect("设置进度");
+        assert_eq!(summary.current_page, 6, "页码应被钳制到最后一页");
+        assert!(summary.read, "读到最后一页应自动标记已读");
+
+        // 新 manager 复用同一个状态库，模拟重新打开应用
+        let reopened_manager = SessionManager::new(fixture.store.clone());
+        let reopened = reopened_manager
+            .open_at(&fixture.path, None, 1_700_000_100)
+            .expect("重新打开");
+        assert_eq!(reopened.current_page, 6);
+        assert!(reopened.read);
+    }
+
+    #[test]
+    fn start_page_overrides_persisted_progress() {
+        let fixture = fixture(6);
+        fixture
+            .manager
+            .set_progress(&fixture.opened.session_id, 4, false)
+            .expect("进度");
+
+        let reopened_manager = SessionManager::new(fixture.store.clone());
+        let reopened = reopened_manager
+            .open_at(&fixture.path, Some(2), 1_700_000_200)
+            .expect("重新打开");
+        assert_eq!(reopened.current_page, 2, "显式页码应覆盖已保存进度");
+    }
+
+    #[test]
+    fn bookmarks_persist_and_can_be_cleared() {
+        let fixture = fixture(6);
+        let id = fixture.opened.session_id.clone();
+
+        fixture
+            .manager
+            .set_bookmark(&id, 0, Some(4))
+            .expect("设置书签");
+        let summary = fixture
+            .manager
+            .set_bookmark(&id, 1, Some(2))
+            .expect("设置书签");
+        assert_eq!(summary.bookmarks, [4, 2, -1]);
+
+        let reopened_manager = SessionManager::new(fixture.store.clone());
+        let reopened = reopened_manager
+            .open_at(&fixture.path, None, 1_700_000_300)
+            .expect("重新打开");
+        assert_eq!(reopened.bookmarks, [4, 2, -1], "书签应持久化");
+
+        let cleared = fixture
+            .manager
+            .set_bookmark(&id, 0, None)
+            .expect("清除书签");
+        assert_eq!(cleared.bookmarks[0], -1);
+        assert!(matches!(
+            fixture.manager.set_bookmark(&id, 5, Some(1)),
+            Err(ReaderError::InvalidBookmarkSlot(5))
+        ));
+    }
+
+    #[test]
+    fn layout_changes_persist() {
+        let fixture = fixture(6);
+        let id = fixture.opened.session_id.clone();
+        let layout = LayoutOptions {
+            mode: ViewMode::Single,
+            direction: ReadingDirection::RightToLeft,
+            cover_single: false,
+            offset: 1,
+        };
+        fixture.manager.set_layout(&id, layout).expect("设置版式");
+
+        let reopened_manager = SessionManager::new(fixture.store.clone());
+        let reopened = reopened_manager
+            .open_at(&fixture.path, None, 1_700_000_400)
+            .expect("重新打开");
+        assert_eq!(reopened.layout, layout);
+        assert_eq!(reopened.spreads.len(), 6, "单页模式每页一屏");
+    }
+
+    #[test]
+    fn unknown_session_reports_not_found() {
+        let fixture = fixture(2);
+        let err = fixture.manager.summary("sess-missing").expect_err("应报错");
+        assert!(matches!(err, ReaderError::SessionNotFound(_)), "{err:?}");
+        assert!(fixture.manager.spreads("sess-missing").is_err());
+    }
+
+    #[test]
+    fn recent_list_reflects_opened_comics() {
+        let fixture = fixture(3);
+        let recent = fixture.manager.recent(5).expect("最近列表");
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].title, "book.cbz");
+        assert_eq!(recent[0].page_count, 3);
+
+        assert!(fixture.manager.close(&fixture.opened.session_id));
+        assert!(!fixture.manager.close(&fixture.opened.session_id));
+    }
+}

@@ -7,6 +7,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod cache;
+pub mod compose;
 pub mod decode;
 pub mod encode;
 pub mod filters;
@@ -14,8 +15,9 @@ pub mod pipeline;
 pub mod resize;
 
 pub use cache::{ByteLru, CacheStats};
+pub use compose::compose_horizontal;
 pub use decode::{DecodedImage, ImagingError, decode, probe_dimensions};
-pub use encode::{OutputFormat, encode_image};
+pub use encode::{OutputFormat, choose_format, encode_image, has_alpha};
 pub use filters::{Filters, Rotation, apply_filters, apply_rotation};
 pub use pipeline::{DeliveryMode, RenderOptions, RenderOutcome, plan_delivery, render};
-pub use resize::{FitMode, fit_size, resize_to};
+pub use resize::{FitMode, ResizeAlgorithm, fit_size, resize_to};
