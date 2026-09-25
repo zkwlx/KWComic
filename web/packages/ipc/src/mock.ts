@@ -147,5 +147,6 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       };
     },
     cliPath: async () => null,
+    log: async () => undefined,
   };
 }

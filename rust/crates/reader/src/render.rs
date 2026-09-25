@@ -161,10 +161,13 @@ pub fn render_spread(
     }
 
     let mut decoded = Vec::with_capacity(pages.len());
+    let decode_started = std::time::Instant::now();
     for page in pages {
         let bytes = session.source.read_page((*page - 1) as usize)?;
         decoded.push(decode_image(&bytes)?.image);
     }
+    let decode_ms = decode_started.elapsed().as_millis();
+    let compose_started = std::time::Instant::now();
 
     let composed = if decoded.len() == 1 {
         decoded.remove(0)
@@ -213,6 +216,13 @@ pub fn render_spread(
         explicit => explicit,
     };
     let bytes = encode_image(&image, format, request.quality)?;
+    tracing::debug!(
+        decode_ms,
+        compose_resize_ms = compose_started.elapsed().as_millis(),
+        total_ms = decode_started.elapsed().as_millis(),
+        source = format!("{}x{}", image.width(), image.height()),
+        "spread 渲染耗时"
+    );
     Ok(Rendered {
         bytes,
         content_type: format.content_type().to_string(),

@@ -66,3 +66,17 @@ todo = "deny"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# 开发构建默认不优化，导致图像管线（image / fast_image_resize）比 release 慢一个数量级：
+# 实测同一张跨页 compose+resize 在 debug 下 1689ms、release 下约 100ms 量级。
+# 这里只给依赖开 opt-level=2，本项目自身代码仍保留完整调试信息与断点能力。
+[profile.dev.package."*"]
+opt-level = 2
+
+# 图像/读取这两个 crate 在开发构建里也要优化：它们是逐像素热路径，
+# 未优化时同一张跨页的 compose+resize 实测 1256ms（优化后为百毫秒量级）。
+[profile.dev.package.comic-imaging]
+opt-level = 2
+
+[profile.dev.package.comic-reader-core]
+opt-level = 2

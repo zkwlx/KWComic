@@ -210,6 +210,16 @@ fn reader_cli_path(state: tauri::State<'_, ReaderState>) -> Option<String> {
     state.cli_path.clone()
 }
 
+/// 前端日志（排查 WebView 侧问题：图片是否真的加载成功）。
+#[tauri::command]
+fn frontend_log(level: String, message: String) {
+    match level.as_str() {
+        "error" => tracing::error!(target: "frontend", "{message}"),
+        "warn" => tracing::warn!(target: "frontend", "{message}"),
+        _ => tracing::info!(target: "frontend", "{message}"),
+    }
+}
+
 /// 页尺寸清单（连续滚动占位；首次调用会探测各页头部）。
 #[tauri::command]
 fn reader_page_info(
@@ -336,7 +346,8 @@ pub fn run() {
             reader_recent,
             reader_close,
             reader_page_info,
-            reader_cli_path
+            reader_cli_path,
+            frontend_log
         ]);
 
     let builder = register_with_renderer(builder, renderer);

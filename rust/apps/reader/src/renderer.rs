@@ -11,16 +11,82 @@ use comic_reader_core::{
 
 pub struct ReaderRenderer {
     manager: Arc<SessionManager>,
+    /// 已交付图片的字节缓存（键 = 完整 `comic://` URL）。
+    /// 目的：翻回上一屏、预取后再次请求同一屏时直接命中，避免每页重解码 + 重编码（实测单页 3.6–4.6s）。
+    cache: std::sync::Mutex<CacheState>,
 }
+
+struct CacheState {
+    entries: std::collections::HashMap<String, (std::sync::Arc<Vec<u8>>, String)>,
+    order: std::collections::VecDeque<String>,
+}
+
+/// 缓存条目上限：约等于"前后各几屏 + 单页模式若干页"，避免无限占用内存。
+const CACHE_ENTRY_LIMIT: usize = 24;
 
 impl ReaderRenderer {
     pub fn new(manager: Arc<SessionManager>) -> Self {
-        Self { manager }
+        Self {
+            manager,
+            cache: std::sync::Mutex::new(CacheState {
+                entries: std::collections::HashMap::new(),
+                order: std::collections::VecDeque::new(),
+            }),
+        }
+    }
+
+    fn cache_get(&self, key: &str) -> Option<RenderedBytes> {
+        let mut cache = self.cache.lock().ok()?;
+        let (bytes, content_type) = cache.entries.get(key)?.clone();
+        // 命中后移到队尾（最近使用）
+        cache.order.retain(|item| item != key);
+        cache.order.push_back(key.to_string());
+        Some(RenderedBytes {
+            bytes: bytes.as_ref().clone(),
+            content_type,
+        })
+    }
+
+    fn cache_put(&self, key: &str, rendered: &RenderedBytes) {
+        let Ok(mut cache) = self.cache.lock() else {
+            return;
+        };
+        if cache
+            .entries
+            .insert(
+                key.to_string(),
+                (
+                    std::sync::Arc::new(rendered.bytes.clone()),
+                    rendered.content_type.clone(),
+                ),
+            )
+            .is_none()
+        {
+            cache.order.push_back(key.to_string());
+        }
+        while cache.order.len() > CACHE_ENTRY_LIMIT {
+            if let Some(oldest) = cache.order.pop_front() {
+                cache.entries.remove(&oldest);
+            }
+        }
     }
 }
 
 impl PageRenderer for ReaderRenderer {
     fn render(&self, url: &ComicUrl) -> Result<RenderedBytes, RenderError> {
+        let key = url.to_cache_key();
+        if let Some(hit) = self.cache_get(&key) {
+            tracing::debug!(url = %key, "comic:// 命中缓存");
+            return Ok(hit);
+        }
+        let rendered = self.render_uncached(url)?;
+        self.cache_put(&key, &rendered);
+        Ok(rendered)
+    }
+}
+
+impl ReaderRenderer {
+    fn render_uncached(&self, url: &ComicUrl) -> Result<RenderedBytes, RenderError> {
         match url {
             ComicUrl::Ping => Ok(RenderedBytes {
                 bytes: PLACEHOLDER_PNG.to_vec(),

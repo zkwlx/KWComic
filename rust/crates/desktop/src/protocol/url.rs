@@ -246,6 +246,11 @@ impl ComicUrl {
             other => Err(ComicUrlError::Unsupported(format!("/{other}"))),
         }
     }
+
+    /// 稳定缓存键：由解析后的全部字段生成（同 URL 必然同键，不同 quality/尺寸则是不同键）。
+    pub fn to_cache_key(&self) -> String {
+        format!("{self:?}")
+    }
 }
 
 /// 取路径段，缺失时报 `Unsupported`（路径结构错误）。

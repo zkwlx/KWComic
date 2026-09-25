@@ -74,14 +74,23 @@ export function App({ client }: AppProps) {
       : null;
 
   // 预取下一屏（见 docs/06 M2-8）
+  // 注意：依赖必须用原始值，不能用每次渲染都新建的对象（否则会变成无限预取循环）
+  const targetWidth = target.width;
+  const targetHeight = target.height;
   useEffect(() => {
     if (!session || !spread || zoom > TILE_ZOOM_THRESHOLD || typeof Image === "undefined") return;
     const nextIndex = Math.min(spreadIndex + 1, session.spreads.length - 1);
     const pages = session.spreads[nextIndex];
     if (!pages || nextIndex === spreadIndex) return;
     const prefetch = new Image();
-    prefetch.src = spreadUrl(session, pages, target, 75);
-  }, [session, spread, spreadIndex, target, zoom]);
+    // 与主视图用同一 URL，命中同一份服务端缓存
+    prefetch.src = spreadUrl(session, pages, { width: targetWidth, height: targetHeight });
+  }, [session, spread, spreadIndex, targetWidth, targetHeight, zoom]);
+
+  // 图片地址变化时进入加载态，避免"空白窗口 + 无反馈"
+  useEffect(() => {
+    if (imageUrl) setLoading(true);
+  }, [imageUrl]);
 
   // 主题与阅读背景（见 docs/07 第 6 节）
   useEffect(() => {
@@ -500,8 +509,19 @@ export function App({ client }: AppProps) {
             data-testid="page-image"
             src={imageUrl}
             alt={spread?.label ?? "页面"}
-            onLoad={() => setLoading(false)}
-            onError={() => setError("页面加载失败")}
+            onLoad={(event) => {
+              setLoading(false);
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              void ipc.log(
+                "info",
+                `页面图片已渲染 ${naturalWidth}x${naturalHeight} · ${imageUrl ?? ""}`,
+              );
+            }}
+            onError={() => {
+              setLoading(false);
+              setError("页面加载失败（图片未能从 comic:// 取回）");
+              void ipc.log("error", `页面图片加载失败 · ${imageUrl ?? ""}`);
+            }}
             className="max-h-full max-w-full rounded object-contain"
             style={{ boxShadow: "0 6px 24px rgb(0 0 0 / 35%)" }}
           />
@@ -515,12 +535,12 @@ export function App({ client }: AppProps) {
             </p>
           </div>
         )}
-        {loading ? (
+        {loading && imageUrl ? (
           <span
             data-testid="loading"
-            className="absolute bottom-4 right-4 rounded bg-black/60 px-2 py-1 text-[11px] text-white"
+            className="absolute bottom-4 right-4 rounded bg-black/70 px-3 py-1.5 text-[12px] text-white"
           >
-            加载中…
+            {`正在渲染 ${spread?.label ?? "页面"}…（首次打开每页需 1–5 秒）`}
           </span>
         ) : null}
       </div>
