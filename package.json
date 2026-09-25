@@ -14,6 +14,8 @@
     "build:web": "pnpm -r --parallel build",
     "dev:reader": "pnpm --dir rust/apps/reader dev",
     "dev:library": "pnpm --dir rust/apps/library dev",
+    "dev:reader:sh": "./scripts/dev-reader.sh",
+    "dev:library:sh": "./scripts/dev-library.sh",
     "build:reader": "pnpm --dir rust/apps/reader build",
     "build:library": "pnpm --dir rust/apps/library build",
     "test:rust": "cargo test --workspace",

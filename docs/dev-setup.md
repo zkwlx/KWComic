@@ -68,6 +68,22 @@ pnpm dev:reader     # Comic Reader（tauri dev，自动启动 Vite dev server 52
 pnpm dev:library    # Comic Library（Vite dev server 5274）
 ```
 
+不装 pnpm 也能跑（脚本自带 PATH 与 Vite 兜底）：
+
+```bash
+./scripts/dev-reader.sh     # 阅读器
+./scripts/dev-library.sh    # 书库管理
+```
+
+**两个应用长什么样（别搞混）**
+
+| | Comic Reader（阅读器） | Comic Library（书库管理） |
+|---|---|---|
+| 窗口标题 | `Comic Reader` | `Comic Library` |
+| 布局 | 沉浸式：只有顶部一组工具栏 + 满屏页面区，无侧栏 | 三栏：左侧分类/标签/列表/文件夹，中间封面网格，右侧信息面板 |
+| 首次打开 | 显示"还没有打开漫画"卡片，拖 zip 进去即读 | 显示"还没有库"卡片 + 封面网格骨架，库功能在 M3 落地 |
+| 端口 | 5273 | 5274 |
+
 Tauri 首次构建需要编译 WebKit 绑定等依赖，约 3–8 分钟；之后增量构建在秒级。
 
 ### 3.2 只在浏览器里开发 UI（无需 Tauri）
