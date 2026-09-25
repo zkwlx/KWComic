@@ -15,7 +15,8 @@
     "@comic-suite/ipc": "workspace:*",
     "@comic-suite/ui": "workspace:*",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "@tauri-apps/plugin-dialog": "^2.4.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",

@@ -3,7 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type {
   AppInfo,
+  ComicRowDto,
   ErrorCode,
+  LibraryCreateRequest,
+  LibraryInfoDto,
   IpcError,
   OpenComicRequest,
   OpenComicResult,
@@ -12,6 +15,7 @@ import type {
   ReaderStateDto,
   RecentComicDto,
   SetLayoutRequest,
+  ScanSummaryDto,
   SettingKey,
   SettingValue,
 } from "./types";
@@ -83,6 +87,20 @@ export interface IpcClient {
   cliPath(): Promise<string | null>;
   /** 把前端日志写进同一份日志文件（排查 WebView 侧问题用）。 */
   log(level: "info" | "warn" | "error", message: string): Promise<void>;
+  /** 建库（在选定目录创建 .comiclibrarian/ 并设为当前库）。 */
+  libraryCreate(request: LibraryCreateRequest): Promise<LibraryInfoDto>;
+  /** 打开已有库。 */
+  libraryOpen(path: string): Promise<LibraryInfoDto>;
+  /** 当前库信息；未打开库时返回 null。 */
+  libraryInfo(): Promise<LibraryInfoDto | null>;
+  /** 扫描当前库（首次含封面生成）。 */
+  libraryScan(): Promise<ScanSummaryDto>;
+  /** 列出当前库漫画（limit = 0 表示全部）。 */
+  libraryComics(limit: number): Promise<ComicRowDto[]>;
+  /** 用阅读器打开指定漫画（相对库根的路径）。 */
+  openInReader(comicPath: string): Promise<void>;
+  /** 启动参数里的目录（命令行/拖放打开库）。 */
+  libraryCliPath(): Promise<string | null>;
   /** 关闭会话。 */
   closeSession(sessionId: string): Promise<boolean>;
 }
@@ -115,6 +133,13 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     pageInfo: (sessionId) => call<PageInfoDto>("reader_page_info", { sessionId }),
     cliPath: () => call<string | null>("reader_cli_path"),
     log: (level, message) => call<void>("frontend_log", { level, message }),
+    libraryCreate: (request) => call<LibraryInfoDto>("library_create", { request }),
+    libraryOpen: (path) => call<LibraryInfoDto>("library_open", { path }),
+    libraryInfo: () => call<LibraryInfoDto | null>("library_info"),
+    libraryScan: () => call<ScanSummaryDto>("library_scan"),
+    libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
+    openInReader: (comicPath) => call<void>("library_open_in_reader", { comicPath }),
+    libraryCliPath: () => call<string | null>("library_cli_path"),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),
   };
 }

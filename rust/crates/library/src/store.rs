@@ -1,0 +1,194 @@
+//! 库的建立、打开与库信息（见 `docs/03` 第 1、2 节）。
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+
+use comic_core::clock::Clock;
+
+use crate::error::LibraryError;
+
+/// 库根目录下的元数据目录名。
+pub const METADATA_DIR: &str = ".comiclibrarian";
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryInfo {
+    pub name: String,
+    pub root_path: String,
+    pub comic_count: u32,
+    pub folder_count: u32,
+}
+
+pub struct LibraryStore {
+    root: PathBuf,
+    connection: Mutex<Connection>,
+}
+
+impl std::fmt::Debug for LibraryStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LibraryStore")
+            .field("root", &self.root)
+            .finish()
+    }
+}
+
+impl LibraryStore {
+    /// 在指定目录建立新库（已存在则直接打开，不覆盖用户数据）。
+    pub fn create(root: impl AsRef<Path>, name: &str) -> Result<Self, LibraryError> {
+        let root = root.as_ref().to_path_buf();
+        if !root.is_dir() {
+            return Err(LibraryError::Invalid(format!(
+                "目录不存在: {}",
+                root.display()
+            )));
+        }
+        let meta = root.join(METADATA_DIR);
+        std::fs::create_dir_all(meta.join("cache").join("thumbs"))?;
+        let store = Self::open_connection(root.clone())?;
+        store.migrate()?;
+        let root_path = root.to_string_lossy().to_string();
+        let now = comic_core::clock::SystemClock.now_unix();
+        {
+            let connection = store.connection()?;
+            connection.execute(
+                "INSERT INTO library_info (id, name, root_path, created_at)
+                 VALUES (1, ?1, ?2, ?3)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, root_path = excluded.root_path",
+                rusqlite::params![name, root_path, now],
+            )?;
+        }
+        Ok(store)
+    }
+
+    /// 打开已有库；没有元数据目录时报 `NotFound`。
+    pub fn open(root: impl AsRef<Path>) -> Result<Self, LibraryError> {
+        let root = root.as_ref().to_path_buf();
+        if !root.join(METADATA_DIR).join("library.db").exists() {
+            return Err(LibraryError::NotFound(root.display().to_string()));
+        }
+        let store = Self::open_connection(root)?;
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn open_connection(root: PathBuf) -> Result<Self, LibraryError> {
+        let meta = root.join(METADATA_DIR);
+        std::fs::create_dir_all(&meta)?;
+        let connection = Connection::open(meta.join("library.db"))?;
+        Ok(Self {
+            root,
+            connection: Mutex::new(connection),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn cover_dir(&self) -> PathBuf {
+        self.root.join(METADATA_DIR).join("cache").join("thumbs")
+    }
+
+    pub fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, LibraryError> {
+        self.connection
+            .lock()
+            .map_err(|_| LibraryError::Database("库锁失效".to_string()))
+    }
+
+    /// 建表（`docs/03` 第 2 节的运行时子集：库信息 / 目录 / 漫画 / 元数据）。
+    fn migrate(&self) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        connection.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS library_info (
+                 id         INTEGER PRIMARY KEY CHECK (id = 1),
+                 name       TEXT NOT NULL,
+                 root_path  TEXT NOT NULL,
+                 created_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS folder (
+                 id        INTEGER PRIMARY KEY,
+                 parent_id INTEGER NOT NULL DEFAULT 0,
+                 name      TEXT NOT NULL,
+                 path      TEXT NOT NULL UNIQUE
+             );
+             CREATE TABLE IF NOT EXISTS comic_info (
+                 id         INTEGER PRIMARY KEY,
+                 hash       TEXT NOT NULL UNIQUE,
+                 num_pages  INTEGER,
+                 cover_page INTEGER NOT NULL DEFAULT 1,
+                 cover_file TEXT,
+                 added      INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS comic (
+                 id             INTEGER PRIMARY KEY,
+                 parent_id      INTEGER NOT NULL DEFAULT 0,
+                 comic_info_id  INTEGER NOT NULL REFERENCES comic_info(id),
+                 file_name      TEXT NOT NULL,
+                 path           TEXT NOT NULL UNIQUE,
+                 size_bytes     INTEGER NOT NULL DEFAULT 0,
+                 added          INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS comic_info_idx ON comic(comic_info_id);",
+        )?;
+        Ok(())
+    }
+
+    /// 库信息与计数。
+    pub fn info(&self) -> Result<LibraryInfo, LibraryError> {
+        let connection = self.connection()?;
+        let name: String = connection
+            .query_row("SELECT name FROM library_info WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .map_err(|_| LibraryError::NotFound(self.root.display().to_string()))?;
+        let comic_count: i64 =
+            connection.query_row("SELECT COUNT(*) FROM comic", [], |row| row.get(0))?;
+        let folder_count: i64 =
+            connection.query_row("SELECT COUNT(*) FROM folder", [], |row| row.get(0))?;
+        Ok(LibraryInfo {
+            name,
+            root_path: self.root.to_string_lossy().to_string(),
+            comic_count: comic_count as u32,
+            folder_count: folder_count as u32,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_then_open_round_trip() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "我的漫画").expect("建库失败");
+        assert_eq!(store.info().expect("库信息").name, "我的漫画");
+        assert!(dir.path().join(METADATA_DIR).join("library.db").exists());
+
+        let reopened = LibraryStore::open(dir.path()).expect("打开失败");
+        assert_eq!(reopened.info().expect("库信息").name, "我的漫画");
+    }
+
+    #[test]
+    fn open_missing_library_reports_not_found() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let err = LibraryStore::open(dir.path()).expect_err("应报错");
+        assert!(matches!(err, LibraryError::NotFound(_)), "{err:?}");
+    }
+
+    #[test]
+    fn create_rejects_missing_directory() {
+        let err = LibraryStore::create("/definitely/not/here", "x").expect_err("应报错");
+        assert!(matches!(err, LibraryError::Invalid(_)), "{err:?}");
+    }
+
+    #[test]
+    fn cover_dir_is_inside_metadata_directory() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "x").expect("建库");
+        assert!(store.cover_dir().starts_with(dir.path().join(METADATA_DIR)));
+    }
+}

@@ -556,11 +556,31 @@ dependencies = [
  "comic-core",
  "comic-desktop",
  "comic-ipc",
+ "comic-library-core",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tauri-plugin-dialog",
  "tracing",
+]
+
+[[package]]
+name = "comic-library-core"
+version = "0.1.0"
+dependencies = [
+ "comic-archive",
+ "comic-core",
+ "comic-imaging",
+ "image",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tracing",
+ "walkdir",
+ "zip",
 ]
 
 [[package]]

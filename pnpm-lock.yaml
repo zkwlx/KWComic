@@ -238,6 +238,9 @@ importers:
       '@comic-suite/ui':
         specifier: workspace:*
         version: link:../ui
+      '@tauri-apps/plugin-dialog':
+        specifier: ^2.4.0
+        version: 2.7.3
       react:
         specifier: 19.3.0
         version: 19.3.0

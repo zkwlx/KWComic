@@ -1,28 +1,61 @@
-//! 书库应用：M0 只装配骨架；建库/扫描/网格在 M3 实现（`docs/05`）。
+//! 书库应用：Tauri 装配 + IPC 命令。业务逻辑在 `comic-library-core`。
+//!
+//! 数据流（见 AGENTS.md）：库句柄由 `LibraryState.current` 持有（唯一写入方是
+//! `library_create` / `library_open`），消费方是扫描、查询与 `cover://` 协议。
 
-use std::sync::Arc;
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+use std::sync::{Arc, Mutex};
 
 use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
-use comic_ipc::{AppInfo, PingResult, SettingKey, SettingValue, SettingsSetRequest};
+use comic_ipc::{
+    AppInfo, ComicRowDto, LibraryCreateRequest, LibraryInfoDto, PingResult, ScanSummaryDto,
+    SettingKey, SettingValue, SettingsSetRequest,
+};
+use comic_library_core::{LibraryInfo, LibraryStore, ScanOptions, ScanSummary, scan_library};
+use tauri::Manager;
+use tauri::http::{Response, StatusCode};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub struct LibraryState(pub Arc<AppState>);
+/// 书库应用状态：应用信息 + 当前打开的库。
+pub struct LibraryState {
+    pub app: Arc<AppState>,
+    /// 当前库句柄；`None` 表示还没有选择库。
+    pub current: Mutex<Option<Arc<LibraryStore>>>,
+    /// 启动参数里的目录（拖放/命令行打开库或建库时由前端取走）。
+    pub cli_path: Option<String>,
+}
 
 impl LibraryState {
     pub fn new() -> Self {
         let data_root = paths::default_app_data_root()
             .unwrap_or_else(|| std::path::PathBuf::from(".comic-suite"));
-        let state = AppState::new(
+        let app = Arc::new(AppState::new(
             "Comic Library",
             VERSION,
             option_env!("CS_BUILD_ID").unwrap_or("dev"),
             &data_root,
             paths::library_settings_path(&data_root),
-        );
-        Self(Arc::new(state))
+        ));
+        let cli_path = std::env::args()
+            .skip(1)
+            .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).is_dir());
+        Self {
+            app,
+            current: Mutex::new(None),
+            cli_path,
+        }
+    }
+
+    fn store(&self) -> Result<Arc<LibraryStore>, IpcError> {
+        self.current
+            .lock()
+            .map_err(|_| internal("库状态锁失效"))?
+            .clone()
+            .ok_or_else(|| not_found("还没有打开任何库"))
     }
 }
 
@@ -32,16 +65,48 @@ impl Default for LibraryState {
     }
 }
 
+fn internal(message: &str) -> IpcError {
+    IpcError::from(comic_core::error::AppError::Internal(message.to_string()))
+}
+
+fn not_found(message: &str) -> IpcError {
+    IpcError::from(comic_core::error::AppError::NotFound(message.to_string()))
+}
+
+fn to_ipc(err: comic_library_core::LibraryError) -> IpcError {
+    IpcError::from(comic_core::error::AppError::from(err))
+}
+
+fn info_dto(info: LibraryInfo) -> LibraryInfoDto {
+    LibraryInfoDto {
+        name: info.name,
+        root_path: info.root_path,
+        comic_count: info.comic_count,
+        folder_count: info.folder_count,
+    }
+}
+
+fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
+    rows.into_iter()
+        .map(|row| ComicRowDto {
+            id: row.id,
+            file_name: row.file_name,
+            path: row.path,
+            page_count: row.page_count,
+            has_cover: row.cover_file.is_some(),
+        })
+        .collect()
+}
+
 #[tauri::command]
 fn app_info(state: tauri::State<'_, LibraryState>) -> AppInfo {
-    // 前端启动后第一个调用，作为“窗口已渲染 + IPC 通路可用”的证据写入日志
     tracing::info!("前端已连接（app_info）");
-    comic_desktop::commands::app_info(&state.0)
+    comic_desktop::commands::app_info(&state.app)
 }
 
 #[tauri::command]
 fn ping(state: tauri::State<'_, LibraryState>) -> PingResult {
-    comic_desktop::commands::ping(&state.0)
+    comic_desktop::commands::ping(&state.app)
 }
 
 #[tauri::command]
@@ -49,7 +114,7 @@ fn settings_get(
     state: tauri::State<'_, LibraryState>,
     key: SettingKey,
 ) -> Result<SettingValue, IpcError> {
-    comic_desktop::commands::settings_get(&state.0, key)
+    comic_desktop::commands::settings_get(&state.app, key)
 }
 
 #[tauri::command]
@@ -57,7 +122,165 @@ fn settings_set(
     state: tauri::State<'_, LibraryState>,
     request: SettingsSetRequest,
 ) -> Result<(), IpcError> {
-    comic_desktop::commands::settings_set(&state.0, request)
+    comic_desktop::commands::settings_set(&state.app, request)
+}
+
+/// 建库：在选定目录创建 `.comiclibrarian/` 并设为当前库。
+#[tauri::command]
+fn library_create(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryCreateRequest,
+) -> Result<LibraryInfoDto, IpcError> {
+    let store = LibraryStore::create(&request.path, &request.name).map_err(to_ipc)?;
+    tracing::info!(path = %request.path, name = %request.name, "已创建库");
+    let info = store.info().map_err(to_ipc)?;
+    *state.current.lock().map_err(|_| internal("库状态锁失效"))? = Some(Arc::new(store));
+    Ok(info_dto(info))
+}
+
+/// 打开已有库。
+#[tauri::command]
+fn library_open(
+    state: tauri::State<'_, LibraryState>,
+    path: String,
+) -> Result<LibraryInfoDto, IpcError> {
+    let store = LibraryStore::open(&path).map_err(to_ipc)?;
+    let info = store.info().map_err(to_ipc)?;
+    tracing::info!(path = %path, comics = info.comic_count, "已打开库");
+    *state.current.lock().map_err(|_| internal("库状态锁失效"))? = Some(Arc::new(store));
+    Ok(info_dto(info))
+}
+
+/// 当前库信息；没有库时返回 null。
+#[tauri::command]
+fn library_info(state: tauri::State<'_, LibraryState>) -> Result<Option<LibraryInfoDto>, IpcError> {
+    let current = state
+        .current
+        .lock()
+        .map_err(|_| internal("库状态锁失效"))?
+        .clone();
+    match current {
+        Some(store) => Ok(Some(info_dto(store.info().map_err(to_ipc)?))),
+        None => Ok(None),
+    }
+}
+
+/// 扫描当前库（同步执行；封面在首次扫描时生成）。
+#[tauri::command]
+fn library_scan(state: tauri::State<'_, LibraryState>) -> Result<ScanSummaryDto, IpcError> {
+    let store = state.store()?;
+    let summary: ScanSummary = scan_library(&store, ScanOptions::default()).map_err(to_ipc)?;
+    tracing::info!(
+        added = summary.added,
+        skipped = summary.skipped,
+        failed = summary.failed,
+        "库扫描完成"
+    );
+    Ok(ScanSummaryDto {
+        added: summary.added,
+        skipped: summary.skipped,
+        failed: summary.failed,
+    })
+}
+
+/// 列出当前库的漫画（`limit = 0` 表示全部）。
+#[tauri::command]
+fn library_comics(
+    state: tauri::State<'_, LibraryState>,
+    limit: u32,
+) -> Result<Vec<ComicRowDto>, IpcError> {
+    let store = state.store()?;
+    Ok(rows_dto(store.list_comics(limit).map_err(to_ipc)?))
+}
+
+/// 用阅读器打开指定漫画（同目录下的 `comic-reader`，失败时回退 `open -a`）。
+#[tauri::command]
+fn library_open_in_reader(
+    state: tauri::State<'_, LibraryState>,
+    comic_path: String,
+) -> Result<(), IpcError> {
+    let store = state.store()?;
+    let absolute = store.root().join(&comic_path);
+    if !absolute.exists() {
+        return Err(not_found(&format!("找不到漫画: {}", absolute.display())));
+    }
+    let reader = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("comic-reader")))
+        .filter(|path| path.exists());
+
+    let result = match reader {
+        Some(reader) => std::process::Command::new(reader).arg(&absolute).spawn(),
+        None => std::process::Command::new("open")
+            .args(["-a", "Comic Reader"])
+            .arg(&absolute)
+            .spawn(),
+    };
+    match result {
+        Ok(_) => {
+            tracing::info!(path = %absolute.display(), "已请求阅读器打开");
+            Ok(())
+        }
+        Err(err) => Err(internal(&format!("启动阅读器失败: {err}"))),
+    }
+}
+
+/// `cover://thumb/<comicId>`：返回该漫画的封面缩略图。
+fn cover_response(state: &LibraryState, url: &str) -> (StatusCode, String, Vec<u8>) {
+    let content_type = "text/plain; charset=utf-8".to_string();
+    let comic_id: i64 = match url
+        .strip_prefix("cover://thumb/")
+        .and_then(|rest| rest.split(['?', '/']).next())
+        .and_then(|id| id.parse().ok())
+    {
+        Some(id) => id,
+        None => {
+            return (
+                StatusCode::BAD_REQUEST,
+                content_type,
+                b"bad cover url".to_vec(),
+            );
+        }
+    };
+
+    let Ok(store) = state.store() else {
+        return (StatusCode::NOT_FOUND, content_type, b"no library".to_vec());
+    };
+    let cover_file = {
+        let Ok(connection) = store.connection() else {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                content_type,
+                b"db lock".to_vec(),
+            );
+        };
+        connection
+            .query_row(
+                "SELECT ci.cover_file FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                [comic_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+    };
+
+    match cover_file {
+        Some(file) => match std::fs::read(store.cover_dir().join(file)) {
+            Ok(bytes) => (StatusCode::OK, "image/jpeg".to_string(), bytes),
+            Err(_) => (
+                StatusCode::NOT_FOUND,
+                content_type,
+                b"cover missing".to_vec(),
+            ),
+        },
+        None => (StatusCode::NOT_FOUND, content_type, b"no cover".to_vec()),
+    }
+}
+
+/// 启动参数里的目录（前端挂载后调用一次）。
+#[tauri::command]
+fn library_cli_path(state: tauri::State<'_, LibraryState>) -> Option<String> {
+    state.cli_path.clone()
 }
 
 pub fn run() {
@@ -69,7 +292,7 @@ pub fn run() {
         "info"
     };
     if let Ok(guard) =
-        comic_core::logging::init(&paths::logs_dir(&state.0.data_root), "library", log_level)
+        comic_core::logging::init(&paths::logs_dir(&state.app.data_root), "library", log_level)
     {
         std::mem::forget(guard);
     }
@@ -77,20 +300,39 @@ pub fn run() {
     tracing::info!(
         version = VERSION,
         build = option_env!("CS_BUILD_ID").unwrap_or("dev"),
-        data_root = %state.0.data_root.display(),
+        data_root = %state.app.data_root.to_string_lossy(),
         "Comic Library 启动"
     );
 
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             app_info,
             ping,
             settings_get,
-            settings_set
-        ]);
-
-    let builder = comic_desktop::protocol::register(builder);
+            settings_set,
+            library_create,
+            library_open,
+            library_info,
+            library_scan,
+            library_comics,
+            library_open_in_reader,
+            library_cli_path
+        ])
+        .register_asynchronous_uri_scheme_protocol("cover", move |ctx, request, responder| {
+            let url = request.uri().to_string();
+            let state = ctx.app_handle().state::<LibraryState>();
+            let (status, content_type, body) = cover_response(&state, &url);
+            tracing::debug!(url = %url, status = status.as_u16(), bytes = body.len(), "cover:// 请求");
+            let response = Response::builder()
+                .status(status)
+                .header("Content-Type", content_type)
+                .header("Cache-Control", "private, max-age=31536000, immutable")
+                .body(body)
+                .unwrap_or_else(|_| Response::new(Vec::new()));
+            responder.respond(response);
+        });
 
     match builder.run(tauri::generate_context!()) {
         Ok(()) => {}

@@ -1,11 +1,13 @@
 //! IPC 数据传输对象。命名与字段一律 camelCase（前端直接消费）。
 
 mod app;
+mod library;
 mod page;
 mod reader;
 mod settings;
 
 pub use app::{AppInfo, PingResult, PlatformInfo};
+pub use library::{ComicRowDto, LibraryCreateRequest, LibraryInfoDto, ScanSummaryDto};
 pub use page::Page;
 pub use reader::{
     LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, ReaderStateDto,

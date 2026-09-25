@@ -17,9 +17,11 @@ tauri-build.workspace = true
 comic-core = { path = "../../crates/core" }
 comic-desktop = { path = "../../crates/desktop" }
 comic-ipc = { path = "../../crates/ipc" }
+comic-library-core = { path = "../../crates/library" }
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
+tauri-plugin-dialog.workspace = true
 tracing.workspace = true
 
 [lints]

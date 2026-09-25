@@ -21,3 +21,7 @@ export type { SettingKey } from "../generated/SettingKey";
 export type { SettingsSetRequest } from "../generated/SettingsSetRequest";
 export type { SettingValue } from "../generated/SettingValue";
 export type { ViewMode } from "../generated/ViewMode";
+export type { ComicRowDto } from "../generated/ComicRowDto";
+export type { LibraryCreateRequest } from "../generated/LibraryCreateRequest";
+export type { LibraryInfoDto } from "../generated/LibraryInfoDto";
+export type { ScanSummaryDto } from "../generated/ScanSummaryDto";

@@ -1,0 +1,17 @@
+//! 书库核心：建库、扫描入库、封面提取与查询（见 `docs/05` L1/L2/L7、`docs/03` 第 1–2 节）。
+//!
+//! 数据来源：用户指定的库根目录。
+//! 被谁消费：`apps/library`（Tauri 命令）与后续的整理/维护功能。
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+pub mod cover;
+pub mod error;
+pub mod query;
+pub mod scan;
+pub mod store;
+
+pub use error::LibraryError;
+pub use query::{ComicRow, LibraryCounts};
+pub use scan::{ScanOptions, ScanSummary, scan_library};
+pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};

@@ -1,12 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   createIpcClient,
   createMockClient,
+  describeError,
   shouldUseMock,
   type AppInfo,
+  type ComicRowDto,
   type IpcClient,
+  type LibraryInfoDto,
   type PingResult,
+  type ScanSummaryDto,
 } from "@comic-suite/ipc";
 import {
   AppShell,
@@ -28,64 +32,179 @@ export interface AppProps {
   client?: IpcClient;
 }
 
-/** 书库应用：分类侧栏 + 封面网格 + 信息面板（详见 docs/05，M3 落地功能）*/
+/** 书库应用：建库 → 扫描 → 网格（见 docs/05 L1/L2/L7）。 */
 export function App({ client }: AppProps) {
   const [ipc] = useState(() => client ?? createDefaultClient());
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [ping, setPing] = useState<PingResult | null>(null);
+  const [library, setLibrary] = useState<LibraryInfoDto | null>(null);
+  const [comics, setComics] = useState<ComicRowDto[]>([]);
+  const [scanSummary, setScanSummary] = useState<ScanSummaryDto | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [activeView, setActiveView] = useState("继续阅读");
+  const [activeView, setActiveView] = useState("全部漫画");
+
+  const refreshComics = useCallback(async () => {
+    const rows = await ipc.libraryComics(0);
+    setComics(rows);
+  }, [ipc]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const [appInfo, pingResult] = await Promise.all([ipc.appInfo(), ipc.ping()]);
-        if (!cancelled) {
-          setInfo(appInfo);
-          setPing(pingResult);
-        }
+        const [appInfo, pingResult, current] = await Promise.all([
+          ipc.appInfo(),
+          ipc.ping(),
+          ipc.libraryInfo(),
+        ]);
+        if (cancelled) return;
+        setInfo(appInfo);
+        setPing(pingResult);
+        setLibrary(current);
+        if (current) await refreshComics();
       } catch (cause) {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
+        if (!cancelled) setError(describeError(cause));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [ipc]);
+  }, [ipc, refreshComics]);
+
+  /** 建库：选目录 → 建库 → 首次扫描（含封面）→ 刷新网格。 */
+  const createLibrary = useCallback(async () => {
+    setError(null);
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({ directory: true, multiple: false, title: "选择漫画根目录" });
+      if (typeof picked !== "string") return;
+      const name = picked.split("/").filter(Boolean).pop() ?? "我的漫画";
+      setBusy(true);
+      const created = await ipc.libraryCreate({ path: picked, name });
+      setLibrary(created);
+      const summary = await ipc.libraryScan();
+      setScanSummary(summary);
+      await refreshComics();
+      const refreshed = await ipc.libraryInfo();
+      if (refreshed) setLibrary(refreshed);
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [ipc, refreshComics]);
+
+  const openExistingLibrary = useCallback(async () => {
+    setError(null);
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({ directory: true, multiple: false, title: "选择已有库目录" });
+      if (typeof picked !== "string") return;
+      setBusy(true);
+      const opened = await ipc.libraryOpen(picked);
+      setLibrary(opened);
+      await refreshComics();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [ipc, refreshComics]);
+
+  const rescan = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const summary = await ipc.libraryScan();
+      setScanSummary(summary);
+      await refreshComics();
+      const refreshed = await ipc.libraryInfo();
+      if (refreshed) setLibrary(refreshed);
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [ipc, refreshComics]);
+
+  const openInReader = useCallback(
+    async (comicPath: string) => {
+      try {
+        await ipc.openInReader(comicPath);
+      } catch (cause) {
+        setError(describeError(cause));
+      }
+    },
+    [ipc],
+  );
+
+  /** 命令行/拖放带目录启动时：直接建库并扫描（便于自动化验证与快速上手）。 */
+  useEffect(() => {
+    void (async () => {
+      try {
+        const cliPath = await ipc.libraryCliPath();
+        if (!cliPath) return;
+        const existing = await ipc.libraryInfo();
+        if (existing) {
+          setLibrary(existing);
+          await refreshComics();
+          return;
+        }
+        const name = cliPath.split("/").filter(Boolean).pop() ?? "我的漫画";
+        setBusy(true);
+        const created = await ipc.libraryCreate({ path: cliPath, name });
+        setLibrary(created);
+        const summary = await ipc.libraryScan();
+        setScanSummary(summary);
+        await refreshComics();
+        const refreshed = await ipc.libraryInfo();
+        if (refreshed) setLibrary(refreshed);
+      } catch (cause) {
+        setError(describeError(cause));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }, [ipc, refreshComics]);
+
+  const visibleComics = comics.filter((comic) =>
+    search.trim() ? comic.fileName.toLowerCase().includes(search.trim().toLowerCase()) : true,
+  );
 
   return (
     <AppShell
       toolbar={
         <>
           <ToolbarGroup>
-            <ToolbarButton disabled>库：未创建…</ToolbarButton>
-            <ToolbarButton disabled>新建库</ToolbarButton>
-            <ToolbarButton disabled>添加已有库</ToolbarButton>
-          </ToolbarGroup>
-          <ToolbarField
-            aria-label="搜索漫画"
-            placeholder="搜索：标题 / 系列 / 作者，支持 series: 等语法"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            disabled
-          />
-          <ToolbarGroup>
-            <ToolbarButton disabled>网格</ToolbarButton>
-            <ToolbarButton disabled>封面流</ToolbarButton>
-            <ToolbarButton disabled>列表</ToolbarButton>
-          </ToolbarGroup>
-          <ToolbarGroup>
-            <ToolbarButton disabled shortcut="⌘R">
+            <ToolbarButton disabled={busy} onClick={() => void createLibrary()}>
+              新建库
+            </ToolbarButton>
+            <ToolbarButton disabled={busy} onClick={() => void openExistingLibrary()}>
+              打开库
+            </ToolbarButton>
+            <ToolbarButton disabled={busy || !library} shortcut="⌘R" onClick={() => void rescan()}>
               更新库
             </ToolbarButton>
           </ToolbarGroup>
+          <ToolbarField
+            aria-label="搜索漫画"
+            placeholder="按文件名搜索"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            disabled={!library}
+          />
+          <ToolbarGroup>
+            {["网格", "封面流", "列表"].map((mode) => (
+              <ToolbarButton key={mode} disabled={mode !== "网格"}>
+                {mode}
+              </ToolbarButton>
+            ))}
+          </ToolbarGroup>
           <ToolbarLabel>
             <span data-testid="backend-status">
-              {ping ? `后端就绪 v${ping.version}` : error ? `后端异常：${error}` : "连接中…"}
+              {ping ? `后端就绪 v${ping.version}` : error ? `错误：${error}` : "连接中…"}
             </span>
           </ToolbarLabel>
         </>
@@ -94,7 +213,7 @@ export function App({ client }: AppProps) {
         <nav>
           <section className={styles.sidebarSection}>
             <h2 className={styles.sidebarTitle}>图书馆</h2>
-            {["继续阅读", "收藏", "最近添加", "未读", "在读"].map((item) => (
+            {["全部漫画", "继续阅读", "收藏", "最近添加", "未读", "在读"].map((item) => (
               <button
                 key={item}
                 type="button"
@@ -104,29 +223,47 @@ export function App({ client }: AppProps) {
                 }`}
               >
                 {item}
-                <span className={styles.sidebarCount}>0</span>
+                <span className={styles.sidebarCount}>
+                  {item === "全部漫画" ? comics.length : 0}
+                </span>
               </button>
             ))}
           </section>
           <section className={styles.sidebarSection}>
             <h2 className={styles.sidebarTitle}>标签</h2>
-            <p className={styles.sidebarCount}>M3 提供标签与颜色</p>
+            <p className={styles.sidebarCount}>M5 提供标签与颜色</p>
           </section>
           <section className={styles.sidebarSection}>
             <h2 className={styles.sidebarTitle}>阅读列表</h2>
-            <p className={styles.sidebarCount}>M3 支持拖拽排序</p>
-          </section>
-          <section className={styles.sidebarSection}>
-            <h2 className={styles.sidebarTitle}>文件夹</h2>
-            <p className={styles.sidebarCount}>建库后显示目录树</p>
+            <p className={styles.sidebarCount}>M5 支持拖拽排序</p>
           </section>
         </nav>
       }
       inspector={
         <>
           <div className={styles.inspectorBlock}>
-            <div className={styles.inspectorLabel}>当前视图</div>
-            <div className={styles.inspectorValue}>{activeView}</div>
+            <div className={styles.inspectorLabel}>当前库</div>
+            <div className={styles.inspectorValue} data-testid="library-name">
+              {library?.name ?? "未创建"}
+            </div>
+          </div>
+          <div className={styles.inspectorBlock}>
+            <div className={styles.inspectorLabel}>路径</div>
+            <div className={styles.inspectorValue}>{library?.rootPath ?? "—"}</div>
+          </div>
+          <div className={styles.inspectorBlock}>
+            <div className={styles.inspectorLabel}>漫画 / 目录</div>
+            <div className={styles.inspectorValue}>
+              {library ? `${library.comicCount} / ${library.folderCount}` : "—"}
+            </div>
+          </div>
+          <div className={styles.inspectorBlock}>
+            <div className={styles.inspectorLabel}>最近一次扫描</div>
+            <div className={styles.inspectorValue}>
+              {scanSummary
+                ? `新增 ${scanSummary.added} · 跳过 ${scanSummary.skipped} · 失败 ${scanSummary.failed}`
+                : "—"}
+            </div>
           </div>
           <div className={styles.inspectorBlock}>
             <div className={styles.inspectorLabel}>应用</div>
@@ -134,59 +271,76 @@ export function App({ client }: AppProps) {
               {info?.name ?? "加载中…"}
             </div>
           </div>
-          <div className={styles.inspectorBlock}>
-            <div className={styles.inspectorLabel}>版本</div>
-            <div className={styles.inspectorValue}>
-              {info ? `${info.version}（${info.build}）` : "—"}
-            </div>
-          </div>
-          <div className={styles.inspectorBlock}>
-            <div className={styles.inspectorLabel}>平台</div>
-            <div className={styles.inspectorValue}>
-              {info ? `${info.platform.os} / ${info.platform.arch}` : "—"}
-            </div>
-          </div>
-          <div className={styles.inspectorBlock}>
-            <div className={styles.inspectorLabel}>数据库</div>
-            <div className={styles.inspectorValue}>M3 建立后显示库统计</div>
-          </div>
         </>
       }
       statusBar={
         <>
-          <span>0 个库 · 0 部漫画</span>
-          <span>M3：建库 / 扫描 / 元数据 / 搜索 / 整理</span>
+          <span>{`${comics.length} 部漫画`}</span>
+          <span>{busy ? "正在扫描…" : "双击封面用阅读器打开"}</span>
         </>
       }
     >
       <div className={styles.content}>
-        <div className={styles.breadcrumb}>全部漫画</div>
+        <div className={styles.breadcrumb}>{activeView}</div>
+        {busy ? <div className={styles.scanningBar}>正在扫描库并生成封面，请稍候…</div> : null}
+        {error ? <div className={styles.scanningBar}>{error}</div> : null}
         <div className={styles.gridArea}>
-          <div className={styles.emptyWrap}>
-            <div className={styles.emptyCard}>
-              <p className={styles.emptyTitle}>还没有库</p>
-              <p className={styles.emptyHint}>
-                选一个漫画根目录建立库，Comic Library 会扫描它的全部子目录与压缩包，
-                <br />
-                生成封面网格、元数据与阅读进度索引（你的文件不会被移动或改名）。
-              </p>
-              <button type="button" className={styles.primaryAction} disabled>
-                创建库（M3）
-              </button>
-              <button type="button" className={styles.secondaryAction} disabled>
-                添加已有库
-              </button>
-            </div>
-          </div>
-          <div className={styles.grid} aria-hidden>
-            {Array.from({ length: 6 }, (_value, index) => (
-              <div key={index} className={styles.gridCard}>
-                <div className={styles.gridCover} />
-                <div className={styles.gridTitle} />
-                <div className={styles.gridSubtitle} />
+          {comics.length === 0 ? (
+            <div className={styles.emptyWrap}>
+              <div className={styles.emptyCard}>
+                <p className={styles.emptyTitle}>
+                  {library ? "这个库还没有漫画" : "还没有库"}
+                </p>
+                <p className={styles.emptyHint}>
+                  选一个漫画根目录建立库，Comic Library 会扫描它的全部子目录与压缩包，
+                  <br />
+                  生成封面网格与页数信息（不会移动或改名你的文件）。
+                </p>
+                <button
+                  type="button"
+                  className={styles.primaryAction}
+                  disabled={busy}
+                  onClick={() => void createLibrary()}
+                >
+                  创建库
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryAction}
+                  disabled={busy}
+                  onClick={() => void openExistingLibrary()}
+                >
+                  打开已有库
+                </button>
               </div>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className={styles.grid}>
+              {visibleComics.map((comic) => (
+                <button
+                  key={comic.id}
+                  type="button"
+                  className={styles.comicCard}
+                  data-testid="comic-card"
+                  onDoubleClick={() => void openInReader(comic.path)}
+                  title={`${comic.fileName}（双击用阅读器打开）`}
+                >
+                  {comic.hasCover ? (
+                    <img
+                      className={styles.comicCover}
+                      src={`cover://thumb/${comic.id}`}
+                      alt={comic.fileName}
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className={styles.gridCover} />
+                  )}
+                  <span className={styles.comicTitle}>{comic.fileName}</span>
+                  <span className={styles.comicMeta}>{`${comic.pageCount} 页`}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </AppShell>

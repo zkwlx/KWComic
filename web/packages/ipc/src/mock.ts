@@ -1,7 +1,9 @@
 // 浏览器开发模式（VITE_IPC_MOCK=1）与前端单测使用的内存实现。
 import type { IpcClient } from "./client";
 import type {
+  ComicRowDto,
   AppInfo,
+  LibraryInfoDto,
   OpenComicResult,
   ReaderStateDto,
   RecentComicDto,
@@ -148,5 +150,22 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     },
     cliPath: async () => null,
     log: async () => undefined,
+    libraryCreate: async (request): Promise<LibraryInfoDto> => ({
+      name: request.name,
+      rootPath: request.path,
+      comicCount: 0,
+      folderCount: 0,
+    }),
+    libraryOpen: async (path): Promise<LibraryInfoDto> => ({
+      name: path.split("/").pop() ?? path,
+      rootPath: path,
+      comicCount: 0,
+      folderCount: 0,
+    }),
+    libraryInfo: async () => null,
+    libraryScan: async () => ({ added: 0, skipped: 0, failed: 0 }),
+    libraryComics: async (): Promise<ComicRowDto[]> => [],
+    openInReader: async () => undefined,
+    libraryCliPath: async () => null,
   };
 }
