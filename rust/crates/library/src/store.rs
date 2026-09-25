@@ -120,6 +120,15 @@ impl LibraryStore {
                  num_pages  INTEGER,
                  cover_page INTEGER NOT NULL DEFAULT 1,
                  cover_file TEXT,
+                 title      TEXT NOT NULL DEFAULT '',
+                 series     TEXT NOT NULL DEFAULT '',
+                 number     TEXT NOT NULL DEFAULT '',
+                 volume     TEXT NOT NULL DEFAULT '',
+                 writer     TEXT NOT NULL DEFAULT '',
+                 publisher  TEXT NOT NULL DEFAULT '',
+                 year       INTEGER,
+                 genre      TEXT NOT NULL DEFAULT '',
+                 summary    TEXT NOT NULL DEFAULT '',
                  added      INTEGER NOT NULL
              );
              CREATE TABLE IF NOT EXISTS comic (

@@ -9,6 +9,7 @@ use std::path::Path;
 use comic_archive::{content_hash, open_path, supported_file_extensions};
 
 use crate::cover::extract_cover;
+use crate::metadata::read_metadata;
 use comic_core::clock::Clock;
 
 use crate::error::LibraryError;
@@ -126,6 +127,8 @@ fn insert_comic(
         None
     };
 
+    let metadata = read_metadata(path).unwrap_or_default();
+
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -136,10 +139,36 @@ fn insert_comic(
 
     let connection = store.connection()?;
     connection.execute(
-        "INSERT INTO comic_info (hash, num_pages, cover_page, cover_file, added)
-         VALUES (?1, ?2, 1, ?3, ?4)
-         ON CONFLICT(hash) DO UPDATE SET num_pages = excluded.num_pages",
-        rusqlite::params![hash, i64::from(page_count), cover_file, now],
+        "INSERT INTO comic_info
+             (hash, num_pages, cover_page, cover_file, title, series, number, volume,
+              writer, publisher, year, genre, summary, added)
+         VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+         ON CONFLICT(hash) DO UPDATE SET
+             num_pages = excluded.num_pages,
+             title = excluded.title,
+             series = excluded.series,
+             number = excluded.number,
+             volume = excluded.volume,
+             writer = excluded.writer,
+             publisher = excluded.publisher,
+             year = excluded.year,
+             genre = excluded.genre,
+             summary = excluded.summary",
+        rusqlite::params![
+            hash,
+            i64::from(page_count),
+            cover_file,
+            metadata.title,
+            metadata.series,
+            metadata.number,
+            metadata.volume,
+            metadata.writer,
+            metadata.publisher,
+            metadata.year,
+            metadata.genre,
+            metadata.summary,
+            now
+        ],
     )?;
     let comic_info_id: i64 = connection.query_row(
         "SELECT id FROM comic_info WHERE hash = ?1",

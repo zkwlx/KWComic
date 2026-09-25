@@ -42,4 +42,33 @@ pub struct ComicRowDto {
     pub page_count: u32,
     /// 是否有封面缩略图（决定网格显示封面还是占位）。
     pub has_cover: bool,
+    pub title: String,
+    pub series: String,
+    pub number: String,
+    pub writer: String,
+    pub publisher: String,
+    pub year: Option<i64>,
+}
+
+/// 排序键（与核心层 `SortKey` 一一对应）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum LibrarySortKey {
+    FileName,
+    Series,
+    Year,
+    PageCount,
+    Added,
+}
+
+/// 搜索请求：空 `query` 表示不过滤。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibrarySearchRequest {
+    pub query: String,
+    pub sort: LibrarySortKey,
+    /// 0 = 不限制（分页在 M3 后续接入）。
+    pub limit: u32,
 }

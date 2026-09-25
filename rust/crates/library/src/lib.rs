@@ -7,11 +7,13 @@
 
 pub mod cover;
 pub mod error;
+pub mod metadata;
 pub mod query;
 pub mod scan;
 pub mod store;
 
 pub use error::LibraryError;
-pub use query::{ComicRow, LibraryCounts};
+pub use metadata::{ComicMetadata, read_metadata};
+pub use query::{ComicRow, LibraryCounts, SortKey};
 pub use scan::{ScanOptions, ScanSummary, scan_library};
 pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};

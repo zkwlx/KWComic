@@ -10,6 +10,7 @@ import {
   type IpcClient,
   type LibraryInfoDto,
   type PingResult,
+  type LibrarySortKey,
   type ScanSummaryDto,
 } from "@comic-suite/ipc";
 import {
@@ -44,11 +45,16 @@ export function App({ client }: AppProps) {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [activeView, setActiveView] = useState("全部漫画");
+  const [sort, setSort] = useState<LibrarySortKey>("fileName");
 
-  const refreshComics = useCallback(async () => {
-    const rows = await ipc.libraryComics(0);
-    setComics(rows);
-  }, [ipc]);
+  /** 唯一写入方：搜索/排序/扫描后的网格数据都走这里。 */
+  const refreshComics = useCallback(
+    async (query: string, sortKey: LibrarySortKey) => {
+      const rows = await ipc.librarySearch({ query, sort: sortKey, limit: 0 });
+      setComics(rows);
+    },
+    [ipc],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -63,7 +69,7 @@ export function App({ client }: AppProps) {
         setInfo(appInfo);
         setPing(pingResult);
         setLibrary(current);
-        if (current) await refreshComics();
+        if (current) await refreshComics("", "fileName");
       } catch (cause) {
         if (!cancelled) setError(describeError(cause));
       }
@@ -86,7 +92,7 @@ export function App({ client }: AppProps) {
       setLibrary(created);
       const summary = await ipc.libraryScan();
       setScanSummary(summary);
-      await refreshComics();
+      await refreshComics("", "fileName");
       const refreshed = await ipc.libraryInfo();
       if (refreshed) setLibrary(refreshed);
     } catch (cause) {
@@ -105,7 +111,7 @@ export function App({ client }: AppProps) {
       setBusy(true);
       const opened = await ipc.libraryOpen(picked);
       setLibrary(opened);
-      await refreshComics();
+      await refreshComics("", "fileName");
     } catch (cause) {
       setError(describeError(cause));
     } finally {
@@ -119,7 +125,7 @@ export function App({ client }: AppProps) {
     try {
       const summary = await ipc.libraryScan();
       setScanSummary(summary);
-      await refreshComics();
+      await refreshComics(search, sort);
       const refreshed = await ipc.libraryInfo();
       if (refreshed) setLibrary(refreshed);
     } catch (cause) {
@@ -127,7 +133,7 @@ export function App({ client }: AppProps) {
     } finally {
       setBusy(false);
     }
-  }, [ipc, refreshComics]);
+  }, [ipc, refreshComics, search, sort]);
 
   const openInReader = useCallback(
     async (comicPath: string) => {
@@ -149,7 +155,7 @@ export function App({ client }: AppProps) {
         const existing = await ipc.libraryInfo();
         if (existing) {
           setLibrary(existing);
-          await refreshComics();
+          await refreshComics("", "fileName");
           return;
         }
         const name = cliPath.split("/").filter(Boolean).pop() ?? "我的漫画";
@@ -158,7 +164,7 @@ export function App({ client }: AppProps) {
         setLibrary(created);
         const summary = await ipc.libraryScan();
         setScanSummary(summary);
-        await refreshComics();
+        await refreshComics("", "fileName");
         const refreshed = await ipc.libraryInfo();
         if (refreshed) setLibrary(refreshed);
       } catch (cause) {
@@ -169,9 +175,7 @@ export function App({ client }: AppProps) {
     })();
   }, [ipc, refreshComics]);
 
-  const visibleComics = comics.filter((comic) =>
-    search.trim() ? comic.fileName.toLowerCase().includes(search.trim().toLowerCase()) : true,
-  );
+  const visibleComics = comics;
 
   return (
     <AppShell
@@ -192,13 +196,31 @@ export function App({ client }: AppProps) {
             aria-label="搜索漫画"
             placeholder="按文件名搜索"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              void refreshComics(event.target.value, sort);
+            }}
             disabled={!library}
           />
           <ToolbarGroup>
-            {["网格", "封面流", "列表"].map((mode) => (
-              <ToolbarButton key={mode} disabled={mode !== "网格"}>
-                {mode}
+            {(
+              [
+                ["fileName", "文件名"],
+                ["series", "系列"],
+                ["year", "年份"],
+                ["pageCount", "页数"],
+                ["added", "新增"],
+              ] as const
+            ).map(([key, label]) => (
+              <ToolbarButton
+                key={key}
+                disabled={!library}
+                onClick={() => {
+                  setSort(key);
+                  void refreshComics(search, key);
+                }}
+              >
+                {sort === key ? `▾ ${label}` : label}
               </ToolbarButton>
             ))}
           </ToolbarGroup>
@@ -335,8 +357,12 @@ export function App({ client }: AppProps) {
                   ) : (
                     <div className={styles.gridCover} />
                   )}
-                  <span className={styles.comicTitle}>{comic.fileName}</span>
-                  <span className={styles.comicMeta}>{`${comic.pageCount} 页`}</span>
+                  <span className={styles.comicTitle}>
+                    {comic.series ? `${comic.series}${comic.number ? ` #${comic.number}` : ""}` : comic.fileName}
+                  </span>
+                  <span className={styles.comicMeta}>
+                    {`${comic.pageCount} 页${comic.writer ? ` · ${comic.writer}` : ""}`}
+                  </span>
                 </button>
               ))}
             </div>

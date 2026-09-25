@@ -11,10 +11,12 @@ use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, ComicRowDto, LibraryCreateRequest, LibraryInfoDto, PingResult, ScanSummaryDto,
-    SettingKey, SettingValue, SettingsSetRequest,
+    AppInfo, ComicRowDto, LibraryCreateRequest, LibraryInfoDto, LibrarySearchRequest,
+    LibrarySortKey, PingResult, ScanSummaryDto, SettingKey, SettingValue, SettingsSetRequest,
 };
-use comic_library_core::{LibraryInfo, LibraryStore, ScanOptions, ScanSummary, scan_library};
+use comic_library_core::{
+    LibraryInfo, LibraryStore, ScanOptions, ScanSummary, SortKey, scan_library,
+};
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
 
@@ -94,6 +96,12 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             path: row.path,
             page_count: row.page_count,
             has_cover: row.cover_file.is_some(),
+            title: row.title,
+            series: row.series,
+            number: row.number,
+            writer: row.writer,
+            publisher: row.publisher,
+            year: row.year,
         })
         .collect()
 }
@@ -191,6 +199,33 @@ fn library_comics(
 ) -> Result<Vec<ComicRowDto>, IpcError> {
     let store = state.store()?;
     Ok(rows_dto(store.list_comics(limit).map_err(to_ipc)?))
+}
+
+fn sort_key_from_dto(key: LibrarySortKey) -> SortKey {
+    match key {
+        LibrarySortKey::FileName => SortKey::FileName,
+        LibrarySortKey::Series => SortKey::Series,
+        LibrarySortKey::Year => SortKey::Year,
+        LibrarySortKey::PageCount => SortKey::PageCount,
+        LibrarySortKey::Added => SortKey::Added,
+    }
+}
+
+/// 搜索 + 排序（网格与搜索框的数据来源）。
+#[tauri::command]
+fn library_search(
+    state: tauri::State<'_, LibraryState>,
+    request: LibrarySearchRequest,
+) -> Result<Vec<ComicRowDto>, IpcError> {
+    let store = state.store()?;
+    let rows = store
+        .search_comics(
+            &request.query,
+            sort_key_from_dto(request.sort),
+            request.limit,
+        )
+        .map_err(to_ipc)?;
+    Ok(rows_dto(rows))
 }
 
 /// 用阅读器打开指定漫画（同目录下的 `comic-reader`，失败时回退 `open -a`）。
@@ -317,6 +352,7 @@ pub fn run() {
             library_info,
             library_scan,
             library_comics,
+            library_search,
             library_open_in_reader,
             library_cli_path
         ])

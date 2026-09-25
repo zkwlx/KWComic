@@ -7,6 +7,7 @@ import type {
   ErrorCode,
   LibraryCreateRequest,
   LibraryInfoDto,
+  LibrarySearchRequest,
   IpcError,
   OpenComicRequest,
   OpenComicResult,
@@ -97,6 +98,8 @@ export interface IpcClient {
   libraryScan(): Promise<ScanSummaryDto>;
   /** 列出当前库漫画（limit = 0 表示全部）。 */
   libraryComics(limit: number): Promise<ComicRowDto[]>;
+  /** 搜索 + 排序（空 query 表示不过滤）。 */
+  librarySearch(request: LibrarySearchRequest): Promise<ComicRowDto[]>;
   /** 用阅读器打开指定漫画（相对库根的路径）。 */
   openInReader(comicPath: string): Promise<void>;
   /** 启动参数里的目录（命令行/拖放打开库）。 */
@@ -138,6 +141,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     libraryInfo: () => call<LibraryInfoDto | null>("library_info"),
     libraryScan: () => call<ScanSummaryDto>("library_scan"),
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
+    librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),
     openInReader: (comicPath) => call<void>("library_open_in_reader", { comicPath }),
     libraryCliPath: () => call<string | null>("library_cli_path"),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),

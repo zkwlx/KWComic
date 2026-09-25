@@ -54,3 +54,12 @@
 - **书库 UI**：工具栏（新建库/打开库/更新库/搜索/视图）＋三栏布局＋真实封面网格（`cover://` 图片、页数、双击用阅读器打开）＋信息面板（库名/路径/计数/最近扫描结果）。
 - **验证**：临时库实测——`已创建库 path=/tmp/...`、`库扫描完成 added=2 skipped=0 failed=0`、`cover://thumb/1` 与 `/2` 均返回 200（4829 字节）；SQLite 中 `comic` 计数 2、`comic_info.num_pages=3` 且 `cover_file` 落盘。Rust 254 测试、前端 38 测试、clippy/typecheck/lint 全绿。
 - **尚未做（M3 剩余）**：文件夹树与分类计数、ComicInfo.xml 元数据解析、增量更新与定时扫描、搜索语法、标签/阅读列表、排序与 Info 面板字段、批量操作。
+
+## 2026-09-25 — M3 第二步：ComicInfo.xml 元数据 + 搜索与排序
+
+- **新增 `metadata.rs`**：从压缩包读取 `ComicInfo.xml`（大小写不敏感、忽略 `__MACOSX`），解析 Title/Series/Number/Volume/Writer/Publisher/Year/Genre/Summary，含实体解码与缺失字段处理；解析失败不阻断入库。
+- **入库链路**：`comic_info` 新增元数据列（title/series/number/volume/writer/publisher/year/genre/summary），由 `scan_library` 唯一写入；重新扫描时按内容哈希更新元数据但不覆盖用户字段（当前阶段元数据列即为扫描结果）。
+- **查询能力**：`search_comics(query, sort, limit)`——命中文件名/标题/系列/作者/出版社；排序键白名单（文件名/系列/年份/页数/新增），SQL 用参数绑定，禁止拼接用户输入。
+- **界面**：搜索框实时走 `library_search`；工具栏新增排序按钮（文件名/系列/年份/页数/新增，当前键显示 ▾）；封面卡片改为优先显示「系列 #期号」与作者，无元数据时回退文件名。
+- **验证**：含 ComicInfo.xml 的两个样本库实测——`库扫描完成 added=2`，SQLite 中读出 `星落纪年|1|张三|2021`、`海畔纪事|2|李四|2021` 且封面已生成；Rust 265 测试、前端 39 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：文件夹树与分类计数、增量更新与定时扫描、阅读状态/评分与筛选预设、标签与阅读列表、批量操作、信息面板完整字段。

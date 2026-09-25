@@ -25,3 +25,5 @@ export type { ComicRowDto } from "../generated/ComicRowDto";
 export type { LibraryCreateRequest } from "../generated/LibraryCreateRequest";
 export type { LibraryInfoDto } from "../generated/LibraryInfoDto";
 export type { ScanSummaryDto } from "../generated/ScanSummaryDto";
+export type { LibrarySearchRequest } from "../generated/LibrarySearchRequest";
+export type { LibrarySortKey } from "../generated/LibrarySortKey";

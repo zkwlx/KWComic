@@ -7,7 +7,10 @@ mod reader;
 mod settings;
 
 pub use app::{AppInfo, PingResult, PlatformInfo};
-pub use library::{ComicRowDto, LibraryCreateRequest, LibraryInfoDto, ScanSummaryDto};
+pub use library::{
+    ComicRowDto, LibraryCreateRequest, LibraryInfoDto, LibrarySearchRequest, LibrarySortKey,
+    ScanSummaryDto,
+};
 pub use page::Page;
 pub use reader::{
     LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, ReaderStateDto,
