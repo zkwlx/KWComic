@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createIpcClient,
   createMockClient,
+  describeError,
   shouldUseMock,
   type IpcClient,
   type ReaderStateDto,
@@ -41,7 +42,7 @@ export function App({ client }: AppProps) {
   const [pathInput, setPathInput] = useState("");
   const [status, setStatus] = useState<string>("拖入漫画文件，或输入路径后按回车");
   const [error, setError] = useState<string | null>(null);
-  const [, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<RecentComicDto[]>([]);
   const [backendVersion, setBackendVersion] = useState<string>("");
   const [viewport, setViewport] = useState({ width: 1600, height: 2400 });
@@ -145,7 +146,7 @@ export function App({ client }: AppProps) {
         const info = await ipc.appInfo();
         setBackendVersion(`${info.name} v${info.version}`);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(describeError(cause));
       }
     })();
   }, [ipc]);
@@ -175,7 +176,7 @@ export function App({ client }: AppProps) {
       }
       await refreshRecent();
       } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause);
+        const message = describeError(cause);
         setError(message);
         setStatus(`打开失败：${message}`);
       } finally {
@@ -232,6 +233,21 @@ export function App({ client }: AppProps) {
     };
   }, [openPath]);
 
+  /** 双击文件 / 命令行带路径启动时，自动打开该漫画。 */
+  useEffect(() => {
+    void (async () => {
+      try {
+        const cliPath = await ipc.cliPath();
+        if (cliPath) {
+          setPathInput(cliPath);
+          await openPath(cliPath);
+        }
+      } catch {
+        // 无启动参数或浏览器模式：忽略
+      }
+    })();
+  }, [ipc, openPath]);
+
   /** 翻屏；防抖 800ms 后写回进度。 */
   const goToSpread = useCallback(
     (index: number) => {
@@ -264,7 +280,7 @@ export function App({ client }: AppProps) {
       setSpreadIndex(spreadIndexOfPage(updated.currentPage, updated.spreads));
       setStatus(nextLayout.mode === "double" ? "双页模式" : "单页模式");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(describeError(cause));
     }
   }, [ipc, session]);
 
@@ -282,7 +298,7 @@ export function App({ client }: AppProps) {
         setSession(updated);
         setStatus(current === page ? `已清除书签 ${slot + 1}` : `已设置书签 ${slot + 1}`);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(describeError(cause));
       }
     },
     [ipc, session, spread],
@@ -388,17 +404,19 @@ export function App({ client }: AppProps) {
           <ToolbarSeparator />
           <input
             aria-label="漫画路径"
-            placeholder="输入漫画路径后按回车"
+            placeholder="粘贴或拖入漫画路径，回车打开"
             value={pathInput}
             onChange={(event) => setPathInput(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") void openPath(pathInput);
             }}
-            className="h-8 w-80 rounded px-2 text-[12px]"
+            className="h-8 min-w-40 max-w-96 flex-1 rounded-md px-2.5 text-[12px]"
             style={{ background: "var(--cs-surface-2)", color: "var(--cs-text)" }}
           />
-          <ToolbarButton onClick={() => void openPath(pathInput)}>打开</ToolbarButton>
-          <ToolbarButton onClick={() => void openViaDialog()}>打开文件…</ToolbarButton>
+          <ToolbarButton shortcut="Enter" onClick={() => void openPath(pathInput)}>
+            打开
+          </ToolbarButton>
+          <ToolbarButton onClick={() => void openViaDialog()}>选择文件…</ToolbarButton>
           <ToolbarSeparator />
           <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex - 1)}>
             ‹ 上一屏
@@ -426,7 +444,9 @@ export function App({ client }: AppProps) {
             {`主题：${theme}`}
           </ToolbarButton>
           <ToolbarSeparator />
-          <span data-testid="spread-label">{spread ? spread.label : "未打开漫画"}</span>
+          <span data-testid="spread-label" className="whitespace-nowrap text-[12px]">
+            {spread ? spread.label : "未打开漫画"}
+          </span>
         </div>
       }
       sidebar={
@@ -466,7 +486,7 @@ export function App({ client }: AppProps) {
       }
     >
       <div
-        className="flex h-full w-full items-center justify-center"
+        className="relative flex h-full w-full items-center justify-center overflow-hidden p-3"
         style={{ background: "var(--cs-reader-bg)" }}
         onClick={onPageClick}
         role="presentation"
@@ -482,13 +502,27 @@ export function App({ client }: AppProps) {
             alt={spread?.label ?? "页面"}
             onLoad={() => setLoading(false)}
             onError={() => setError("页面加载失败")}
-            className="max-h-full max-w-full object-contain"
+            className="max-h-full max-w-full rounded object-contain"
+            style={{ boxShadow: "0 6px 24px rgb(0 0 0 / 35%)" }}
           />
         ) : (
-          <p style={{ color: "var(--cs-text-2)" }}>
-            把漫画文件拖到这里，或用上方输入框打开（支持 CBZ/CBR/CB7/图片目录）
-          </p>
+          <div className="max-w-md text-center" style={{ color: "var(--cs-text-2)" }}>
+            <p className="mb-2 text-[15px] font-medium">还没有打开漫画</p>
+            <p className="text-[12px] leading-relaxed">
+              把 CBZ / ZIP / CBR / CB7 / 图片目录拖进这个窗口，
+              <br />
+              或点上方"选择文件…"，左侧可直接继续最近读过的书。
+            </p>
+          </div>
         )}
+        {loading ? (
+          <span
+            data-testid="loading"
+            className="absolute bottom-4 right-4 rounded bg-black/60 px-2 py-1 text-[11px] text-white"
+          >
+            加载中…
+          </span>
+        ) : null}
       </div>
     </AppShell>
   );

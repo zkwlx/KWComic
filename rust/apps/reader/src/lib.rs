@@ -31,6 +31,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct ReaderState {
     pub app: Arc<AppState>,
     pub manager: Arc<SessionManager>,
+    /// 启动参数里的漫画路径（双击文件 / 命令行打开时由前端取走一次）。
+    pub cli_path: Option<String>,
 }
 
 impl ReaderState {
@@ -59,9 +61,15 @@ impl ReaderState {
             }
         };
 
+        // 只接受"真实存在且不像开关"的参数，避免把系统/调试参数当成漫画路径
+        let cli_path = std::env::args()
+            .skip(1)
+            .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).exists());
+
         Self {
             app,
             manager: Arc::new(SessionManager::new(store)),
+            cli_path,
         }
     }
 }
@@ -109,7 +117,10 @@ fn open_comic(
     let opened = state
         .manager
         .open(&request.path, request.page)
-        .map_err(to_ipc)?;
+        .map_err(|err| {
+            tracing::warn!(path = %request.path, error = %err, "打开漫画失败");
+            to_ipc(err)
+        })?;
     tracing::info!(path = %request.path, pages = opened.page_count, "已打开漫画");
     Ok(OpenComicResult {
         session_id: opened.session_id,
@@ -191,6 +202,12 @@ fn reader_recent(
 #[tauri::command]
 fn reader_close(state: tauri::State<'_, ReaderState>, session_id: String) -> bool {
     state.manager.close(&session_id)
+}
+
+/// 启动参数中的漫画路径（前端挂载后调用一次；无则为 null）。
+#[tauri::command]
+fn reader_cli_path(state: tauri::State<'_, ReaderState>) -> Option<String> {
+    state.cli_path.clone()
 }
 
 /// 页尺寸清单（连续滚动占位；首次调用会探测各页头部）。
@@ -318,7 +335,8 @@ pub fn run() {
             reader_set_layout,
             reader_recent,
             reader_close,
-            reader_page_info
+            reader_page_info,
+            reader_cli_path
         ]);
 
     let builder = register_with_renderer(builder, renderer);

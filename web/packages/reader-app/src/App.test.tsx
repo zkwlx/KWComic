@@ -105,7 +105,7 @@ describe("Reader App", () => {
 
   it("explains that the file dialog is desktop-only in browser mode", async () => {
     render(<App client={createMockClient()} />);
-    fireEvent.click(screen.getByRole("button", { name: "打开文件…" }));
+    fireEvent.click(screen.getByRole("button", { name: "选择文件…" }));
     await waitFor(() => {
       expect(screen.getByTestId("reader-error")).toHaveTextContent("仅在桌面应用中可用");
     });

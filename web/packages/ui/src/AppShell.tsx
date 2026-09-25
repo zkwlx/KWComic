@@ -21,7 +21,7 @@ export function AppShell({ toolbar, sidebar, inspector, statusBar, children }: A
     <div className="flex h-screen w-screen flex-col overflow-hidden" data-testid="app-shell">
       {toolbar ? (
         <header
-          className="flex h-12 shrink-0 items-center gap-2 border-b px-3"
+          className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5"
           style={{ borderColor: "var(--cs-border)", background: "var(--cs-surface)" }}
         >
           {toolbar}
@@ -38,7 +38,7 @@ export function AppShell({ toolbar, sidebar, inspector, statusBar, children }: A
           </aside>
         ) : null}
 
-        <main className="min-w-0 flex-1 overflow-auto" style={{ background: "var(--cs-bg)" }}>
+        <main className="min-h-0 min-w-0 flex-1 overflow-hidden" style={{ background: "var(--cs-bg)" }}>
           {children}
         </main>
 

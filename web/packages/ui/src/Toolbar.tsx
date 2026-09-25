@@ -18,7 +18,7 @@ export function ToolbarButton({
       type="button"
       title={title}
       aria-label={title}
-      className="inline-flex h-8 items-center gap-1 rounded px-2 text-[13px] hover:opacity-80 disabled:opacity-40"
+      className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[13px] transition-colors hover:bg-[var(--cs-surface-2)] disabled:opacity-40 disabled:hover:bg-transparent"
       style={{ color: "var(--cs-text)" }}
       {...rest}
     >

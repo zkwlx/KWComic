@@ -79,6 +79,8 @@ export interface IpcClient {
   recent(limit: number): Promise<RecentComicDto[]>;
   /** 页尺寸清单（连续滚动占位用）。 */
   pageInfo(sessionId: string): Promise<PageInfoDto>;
+  /** 启动参数里的漫画路径（双击文件 / 命令行打开；无则 null）。 */
+  cliPath(): Promise<string | null>;
   /** 关闭会话。 */
   closeSession(sessionId: string): Promise<boolean>;
 }
@@ -109,6 +111,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<ReaderStateDto>("reader_set_layout", { sessionId, request: layout }),
     recent: (limit) => call<RecentComicDto[]>("reader_recent", { limit }),
     pageInfo: (sessionId) => call<PageInfoDto>("reader_page_info", { sessionId }),
+    cliPath: () => call<string | null>("reader_cli_path"),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),
   };
 }
