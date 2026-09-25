@@ -9,8 +9,15 @@ import {
   type ReaderStateDto,
   type RecentComicDto,
 } from "@comic-suite/ipc";
-import { AppShell, ToolbarButton, ToolbarSeparator } from "@comic-suite/ui";
+import {
+  AppShell,
+  ToolbarButton,
+  ToolbarField,
+  ToolbarGroup,
+  ToolbarLabel,
+} from "@comic-suite/ui";
 
+import styles from "./reader.module.css";
 import {
   applyZoomDelta,
   currentSpread,
@@ -50,6 +57,7 @@ export function App({ client }: AppProps) {
   const [zoom, setZoom] = useState(1);
   const [theme, setTheme] = useState<ThemeMode>("dark");
   const [chromeHidden, setChromeHidden] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(false);
   const [pageInfo, setPageInfo] = useState<Record<number, { width: number; height: number }>>({});
   const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -405,13 +413,25 @@ export function App({ client }: AppProps) {
       toolbar={
         <div
           data-testid="reader-toolbar"
-          className={`flex w-full items-center gap-2 transition-opacity duration-300 ${
-            chromeHidden ? "pointer-events-none opacity-0" : "opacity-100"
-          }`}
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "4px 8px",
+            width: "100%",
+            opacity: chromeHidden ? 0 : 1,
+            pointerEvents: chromeHidden ? "none" : "auto",
+            transition: "opacity 200ms ease",
+          }}
         >
           <strong>Comic Reader</strong>
-          <ToolbarSeparator />
-          <input
+          <ToolbarGroup>
+            <ToolbarButton onClick={() => setRecentOpen((open) => !open)}>
+              最近
+            </ToolbarButton>
+            <ToolbarButton onClick={() => void openViaDialog()}>选择文件…</ToolbarButton>
+          </ToolbarGroup>
+          <ToolbarField
             aria-label="漫画路径"
             placeholder="粘贴或拖入漫画路径，回车打开"
             value={pathInput}
@@ -419,68 +439,54 @@ export function App({ client }: AppProps) {
             onKeyDown={(event) => {
               if (event.key === "Enter") void openPath(pathInput);
             }}
-            className="h-8 min-w-40 max-w-96 flex-1 rounded-md px-2.5 text-[12px]"
-            style={{ background: "var(--cs-surface-2)", color: "var(--cs-text)" }}
           />
           <ToolbarButton shortcut="Enter" onClick={() => void openPath(pathInput)}>
             打开
           </ToolbarButton>
-          <ToolbarButton onClick={() => void openViaDialog()}>选择文件…</ToolbarButton>
-          <ToolbarSeparator />
-          <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex - 1)}>
-            ‹ 上一屏
-          </ToolbarButton>
-          <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex + 1)}>
-            下一屏 ›
-          </ToolbarButton>
-          <ToolbarButton disabled={!session} shortcut="D" onClick={() => void toggleMode()}>
-            {session?.layout.mode === "double" ? "切到单页" : "切到双页"}
-          </ToolbarButton>
-          <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
-            {`适配：${fit}`}
-          </ToolbarButton>
-          <ToolbarButton disabled={!session} onClick={() => setZoom((value) => applyZoomDelta(value, -0.25))}>
-            −
-          </ToolbarButton>
-          <span data-testid="zoom-label">{`${Math.round(zoom * 100)}%`}</span>
-          <ToolbarButton disabled={!session} onClick={() => setZoom((value) => applyZoomDelta(value, 0.25))}>
-            +
-          </ToolbarButton>
-          <ToolbarButton shortcut="F11" onClick={() => void toggleFullscreen()}>
-            全屏
-          </ToolbarButton>
-          <ToolbarButton onClick={() => setTheme(theme === "dark" ? "paper" : "dark")}>
-            {`主题：${theme}`}
-          </ToolbarButton>
-          <ToolbarSeparator />
-          <span data-testid="spread-label" className="whitespace-nowrap text-[12px]">
-            {spread ? spread.label : "未打开漫画"}
-          </span>
-        </div>
-      }
-      sidebar={
-        <div className="space-y-2 text-[12px]">
-          <div className="font-semibold">最近打开</div>
-          {recent.length === 0 ? (
-            <p style={{ color: "var(--cs-text-2)" }}>还没有记录</p>
-          ) : (
-            recent.map((entry) => (
-              <button
-                key={`${entry.hash}-${entry.openedAt}`}
-                type="button"
-                onClick={() => void openPath(entry.path)}
-                className="block w-full truncate rounded px-2 py-1 text-left"
-                style={{ background: "var(--cs-surface-2)" }}
-                title={entry.path}
-              >
-                {entry.title}
-                <span style={{ color: "var(--cs-text-2)" }}>
-                  {" "}
-                  · {entry.currentPage}/{entry.pageCount}
-                </span>
-              </button>
-            ))
-          )}
+          <ToolbarGroup>
+            <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex - 1)}>
+              ‹
+            </ToolbarButton>
+            <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex + 1)}>
+              ›
+            </ToolbarButton>
+          </ToolbarGroup>
+          <ToolbarLabel>
+            <span data-testid="spread-label">{spread ? spread.label : "未打开漫画"}</span>
+          </ToolbarLabel>
+          <ToolbarGroup>
+            <ToolbarButton disabled={!session} shortcut="D" onClick={() => void toggleMode()}>
+              {session?.layout.mode === "double" ? "双页" : "单页"}
+            </ToolbarButton>
+            <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
+              {fit}
+            </ToolbarButton>
+          </ToolbarGroup>
+          <ToolbarGroup>
+            <ToolbarButton
+              disabled={!session}
+              onClick={() => setZoom((value) => applyZoomDelta(value, -0.25))}
+            >
+              −
+            </ToolbarButton>
+            <ToolbarLabel>
+              <span data-testid="zoom-label">{`${Math.round(zoom * 100)}%`}</span>
+            </ToolbarLabel>
+            <ToolbarButton
+              disabled={!session}
+              onClick={() => setZoom((value) => applyZoomDelta(value, 0.25))}
+            >
+              +
+            </ToolbarButton>
+          </ToolbarGroup>
+          <ToolbarGroup>
+            <ToolbarButton shortcut="F11" onClick={() => void toggleFullscreen()}>
+              全屏
+            </ToolbarButton>
+            <ToolbarButton onClick={() => setTheme(theme === "dark" ? "paper" : "dark")}>
+              {`主题：${theme}`}
+            </ToolbarButton>
+          </ToolbarGroup>
         </div>
       }
       statusBar={
@@ -511,8 +517,35 @@ export function App({ client }: AppProps) {
         onClick={onPageClick}
         role="presentation"
       >
+        {recentOpen ? (
+          <div className={styles.recentPanel} onClick={(event) => event.stopPropagation()}>
+            <div className={styles.recentTitle}>最近打开</div>
+            {recent.length === 0 ? (
+              <p className={styles.emptyHint}>还没有记录</p>
+            ) : (
+              recent.map((entry) => (
+                <button
+                  key={`${entry.hash}-${entry.openedAt}`}
+                  type="button"
+                  className={styles.recentItem}
+                  onClick={() => {
+                    setRecentOpen(false);
+                    void openPath(entry.path);
+                  }}
+                  title={entry.path}
+                >
+                  {entry.title}
+                  <span className={styles.recentMeta}>
+                    {` · ${entry.currentPage}/${entry.pageCount}`}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        ) : null}
+
         {error ? (
-          <p data-testid="reader-error" style={{ color: "var(--cs-danger)" }}>
+          <p data-testid="reader-error" className={styles.errorText}>
             {error}
           </p>
         ) : imageUrl ? (
@@ -547,20 +580,17 @@ export function App({ client }: AppProps) {
             }}
           />
         ) : (
-          <div className="max-w-md text-center" style={{ color: "var(--cs-text-2)" }}>
-            <p className="mb-2 text-[15px] font-medium">还没有打开漫画</p>
-            <p className="text-[12px] leading-relaxed">
+          <div className={styles.emptyCard}>
+            <p className={styles.emptyTitle}>还没有打开漫画</p>
+            <p className={styles.emptyHint}>
               把 CBZ / ZIP / CBR / CB7 / 图片目录拖进这个窗口，
               <br />
-              或点上方"选择文件…"，左侧可直接继续最近读过的书。
+              或点上方"选择文件…"；点"最近"可以继续读过的书。
             </p>
           </div>
         )}
         {loading && imageUrl ? (
-          <span
-            data-testid="loading"
-            className="absolute bottom-4 right-4 rounded bg-black/70 px-3 py-1.5 text-[12px] text-white"
-          >
+          <span data-testid="loading" className={styles.loadingPill}>
             {`正在渲染 ${spread?.label ?? "页面"}…（首次打开每页需 1–5 秒）`}
           </span>
         ) : null}

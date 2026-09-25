@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import styles from "./AppShell.module.css";
+
 export interface AppShellProps {
   /** 顶栏（工具栏） */
   toolbar?: ReactNode;
@@ -18,54 +20,21 @@ export interface AppShellProps {
  */
 export function AppShell({ toolbar, sidebar, inspector, statusBar, children }: AppShellProps) {
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden" data-testid="app-shell">
+    <div className={styles.shell} data-testid="app-shell">
       {toolbar ? (
-        <header
-          className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5"
-          style={{ borderColor: "var(--cs-border)", background: "var(--cs-surface)" }}
-        >
-          {toolbar}
-        </header>
+        <header className={styles.toolbar}>{toolbar}</header>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
-        {sidebar ? (
-          <aside
-            className="w-60 shrink-0 overflow-y-auto border-r p-2"
-            style={{ borderColor: "var(--cs-border)", background: "var(--cs-surface)" }}
-          >
-            {sidebar}
-          </aside>
-        ) : null}
+      <div className={styles.body}>
+        {sidebar ? <aside className={styles.sidebar}>{sidebar}</aside> : null}
 
-        <main
-          className="min-h-0 min-w-0 flex-1"
-          style={{ background: "var(--cs-bg)", position: "relative", overflow: "hidden" }}
-        >
-          {children}
-        </main>
+        <main className={styles.main}>{children}</main>
 
-        {inspector ? (
-          <aside
-            className="w-80 shrink-0 overflow-y-auto border-l p-3"
-            style={{ borderColor: "var(--cs-border)", background: "var(--cs-surface)" }}
-          >
-            {inspector}
-          </aside>
-        ) : null}
+        {inspector ? <aside className={styles.inspector}>{inspector}</aside> : null}
       </div>
 
       {statusBar ? (
-        <footer
-          className="flex h-7 shrink-0 items-center justify-between border-t px-3 text-[11px]"
-          style={{
-            borderColor: "var(--cs-border)",
-            background: "var(--cs-surface)",
-            color: "var(--cs-text-2)",
-          }}
-        >
-          {statusBar}
-        </footer>
+        <footer className={styles.statusBar}>{statusBar}</footer>
       ) : null}
     </div>
   );

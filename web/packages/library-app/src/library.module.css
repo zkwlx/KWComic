@@ -1,0 +1,177 @@
+/* 书库管理应用布局：侧栏（分类/标签/列表/目录树）+ 网格 + 信息面板（见 docs/07 第 2 节）*/
+.sidebarSection {
+  margin-bottom: 14px;
+}
+
+.sidebarTitle {
+  margin: 0 0 6px;
+  color: var(--cs-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sidebarItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cs-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebarItem:hover {
+  background: var(--cs-surface-2);
+}
+
+.sidebarItemActive {
+  background: var(--cs-surface-2);
+  font-weight: 600;
+}
+
+.sidebarCount {
+  color: var(--cs-text-2);
+  font-size: 11px;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--cs-border);
+  color: var(--cs-text-2);
+  font-size: 12px;
+}
+
+.gridArea {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 16px;
+}
+
+.gridCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gridCover {
+  aspect-ratio: 2 / 3;
+  border: 1px solid var(--cs-border);
+  border-radius: 8px;
+  background: linear-gradient(160deg, var(--cs-surface-2), var(--cs-surface));
+}
+
+.gridTitle {
+  height: 10px;
+  width: 80%;
+  border-radius: 4px;
+  background: var(--cs-surface-2);
+}
+
+.gridSubtitle {
+  height: 8px;
+  width: 55%;
+  border-radius: 4px;
+  background: var(--cs-surface-2);
+}
+
+.emptyWrap {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.emptyCard {
+  max-width: 480px;
+  padding: 24px 28px;
+  border: 1px dashed var(--cs-border);
+  border-radius: 12px;
+  background: var(--cs-surface);
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.emptyHint {
+  margin: 0 0 16px;
+  color: var(--cs-text-2);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.primaryAction {
+  height: 32px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 8px;
+  background: var(--cs-accent);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.primaryAction:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.secondaryAction {
+  height: 32px;
+  padding: 0 16px;
+  margin-left: 8px;
+  border: 1px solid var(--cs-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cs-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.secondaryAction:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.inspectorBlock {
+  margin-bottom: 16px;
+}
+
+.inspectorLabel {
+  color: var(--cs-text-2);
+  font-size: 11px;
+}
+
+.inspectorValue {
+  font-size: 12px;
+  word-break: break-all;
+}

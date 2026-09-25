@@ -67,11 +67,11 @@ describe("Reader App", () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();
 
-    fireEvent.click(screen.getByRole("button", { name: /切到单页/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^双页/ }));
     await waitFor(() => {
       expect(screen.getByTestId("page-image").getAttribute("src")).toContain("comic://page/");
     });
-    expect(screen.getByRole("button", { name: /切到双页/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^单页/ })).toBeInTheDocument();
   });
 
   it("sets a bookmark with the 1 key", async () => {
@@ -132,9 +132,9 @@ describe("Reader App", () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();
 
-    fireEvent.click(screen.getByRole("button", { name: /适配：contain/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^contain/ }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /适配：width/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^width/ })).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("button", { name: /主题：dark/ }));
