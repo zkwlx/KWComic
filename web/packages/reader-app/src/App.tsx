@@ -495,8 +495,19 @@ export function App({ client }: AppProps) {
       }
     >
       <div
-        className="relative flex h-full w-full items-center justify-center overflow-hidden p-3"
-        style={{ background: "var(--cs-reader-bg)" }}
+        style={{
+          // 关键布局用内联样式 + 视口推导出的像素尺寸：
+          // 不依赖 Tailwind 类名，也不依赖祖先的百分比高度是否解析成功
+          width: Math.max(320, viewport.width),
+          height: Math.max(240, viewport.height),
+          margin: "0 auto",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 12,
+          overflow: "hidden",
+          background: "var(--cs-reader-bg)",
+        }}
         onClick={onPageClick}
         role="presentation"
       >
@@ -510,11 +521,14 @@ export function App({ client }: AppProps) {
             src={imageUrl}
             alt={spread?.label ?? "页面"}
             onLoad={(event) => {
+              const image = event.currentTarget;
               setLoading(false);
-              const { naturalWidth, naturalHeight } = event.currentTarget;
+              const { naturalWidth, naturalHeight } = image;
+              // 记录实际显示框尺寸：0×0 或超出容器说明是布局问题而非渲染问题
+              const box = image.getBoundingClientRect();
               void ipc.log(
                 "info",
-                `页面图片已渲染 ${naturalWidth}x${naturalHeight} · ${imageUrl ?? ""}`,
+                `页面已渲染 原始=${naturalWidth}x${naturalHeight} 显示框=${Math.round(box.width)}x${Math.round(box.height)} 可见=${image.offsetParent !== null}`,
               );
             }}
             onError={() => {
@@ -522,8 +536,15 @@ export function App({ client }: AppProps) {
               setError("页面加载失败（图片未能从 comic:// 取回）");
               void ipc.log("error", `页面图片加载失败 · ${imageUrl ?? ""}`);
             }}
-            className="max-h-full max-w-full rounded object-contain"
-            style={{ boxShadow: "0 6px 24px rgb(0 0 0 / 35%)" }}
+            style={{
+              maxWidth: Math.max(300, viewport.width - 24),
+              maxHeight: Math.max(200, viewport.height - 24),
+              width: "auto",
+              height: "auto",
+              objectFit: "contain",
+              borderRadius: 4,
+              boxShadow: "0 6px 24px rgb(0 0 0 / 35%)",
+            }}
           />
         ) : (
           <div className="max-w-md text-center" style={{ color: "var(--cs-text-2)" }}>

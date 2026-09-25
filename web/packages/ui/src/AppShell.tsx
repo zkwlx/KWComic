@@ -38,7 +38,10 @@ export function AppShell({ toolbar, sidebar, inspector, statusBar, children }: A
           </aside>
         ) : null}
 
-        <main className="min-h-0 min-w-0 flex-1 overflow-hidden" style={{ background: "var(--cs-bg)" }}>
+        <main
+          className="min-h-0 min-w-0 flex-1"
+          style={{ background: "var(--cs-bg)", position: "relative", overflow: "hidden" }}
+        >
           {children}
         </main>
 
