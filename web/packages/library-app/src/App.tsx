@@ -10,6 +10,7 @@ import {
   type IpcClient,
   type LibraryInfoDto,
   type PingResult,
+  type LibraryFilter,
   type LibrarySortKey,
   type ScanSummaryDto,
 } from "@comic-suite/ipc";
@@ -47,14 +48,26 @@ export function App({ client }: AppProps) {
   const [activeView, setActiveView] = useState("全部漫画");
   const [sort, setSort] = useState<LibrarySortKey>("fileName");
 
-  /** 唯一写入方：搜索/排序/扫描后的网格数据都走这里。 */
+  /** 唯一写入方：搜索/排序/筛选/扫描后的网格数据都走这里。 */
   const refreshComics = useCallback(
-    async (query: string, sortKey: LibrarySortKey) => {
-      const rows = await ipc.librarySearch({ query, sort: sortKey, limit: 0 });
+    async (query: string, sortKey: LibrarySortKey, filter: LibraryFilter = "all") => {
+      const rows = await ipc.librarySearch({ query, sort: sortKey, filter, limit: 0 });
       setComics(rows);
     },
     [ipc],
   );
+
+  /** 侧栏默认列表 → 后端筛选（见 docs/05 LIB-12/LIB-17）。 */
+  const filterForView = (view: string): LibraryFilter =>
+    view === "未读"
+      ? "unread"
+      : view === "在读"
+        ? "inProgress"
+        : view === "高评分"
+          ? "highlyRated"
+          : view === "最近添加"
+            ? "recent"
+            : "all";
 
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +138,7 @@ export function App({ client }: AppProps) {
     try {
       const summary = await ipc.libraryScan();
       setScanSummary(summary);
-      await refreshComics(search, sort);
+      await refreshComics(search, sort, filterForView(activeView));
       const refreshed = await ipc.libraryInfo();
       if (refreshed) setLibrary(refreshed);
     } catch (cause) {
@@ -191,6 +204,18 @@ export function App({ client }: AppProps) {
             <ToolbarButton disabled={busy || !library} shortcut="⌘R" onClick={() => void rescan()}>
               更新库
             </ToolbarButton>
+            <ToolbarButton
+              disabled={busy || !library}
+              onClick={() => {
+                void (async () => {
+                  const updated = await ipc.syncReaderState();
+                  await refreshComics(search, sort, filterForView(activeView));
+                  setError(updated > 0 ? null : "阅读器暂无新进度");
+                })();
+              }}
+            >
+              同步进度
+            </ToolbarButton>
           </ToolbarGroup>
           <ToolbarField
             aria-label="搜索漫画"
@@ -235,11 +260,14 @@ export function App({ client }: AppProps) {
         <nav>
           <section className={styles.sidebarSection}>
             <h2 className={styles.sidebarTitle}>图书馆</h2>
-            {["全部漫画", "继续阅读", "收藏", "最近添加", "未读", "在读"].map((item) => (
+            {["全部漫画", "未读", "在读", "高评分", "最近添加"].map((item) => (
               <button
                 key={item}
                 type="button"
-                onClick={() => setActiveView(item)}
+                onClick={() => {
+                  setActiveView(item);
+                  void refreshComics(search, sort, filterForView(item));
+                }}
                 className={`${styles.sidebarItem} ${
                   activeView === item ? styles.sidebarItemActive : ""
                 }`}
@@ -362,6 +390,14 @@ export function App({ client }: AppProps) {
                   </span>
                   <span className={styles.comicMeta}>
                     {`${comic.pageCount} 页${comic.writer ? ` · ${comic.writer}` : ""}`}
+                  </span>
+                  <span className={styles.comicMeta}>
+                    {comic.read
+                      ? "☑ 已读"
+                      : comic.currentPage > 1
+                        ? `▶ 读到 ${comic.currentPage} 页`
+                        : "○ 未读"}
+                    {comic.rating > 0 ? ` · ★${comic.rating}` : ""}
                   </span>
                 </button>
               ))}

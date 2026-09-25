@@ -32,7 +32,7 @@ pub struct ScanSummaryDto {
 }
 
 /// 网格里的一部漫画。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ComicRowDto {
@@ -48,6 +48,40 @@ pub struct ComicRowDto {
     pub writer: String,
     pub publisher: String,
     pub year: Option<i64>,
+    pub read: bool,
+    pub current_page: u32,
+    pub rating: f64,
+}
+
+/// 侧栏默认列表筛选。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum LibraryFilter {
+    All,
+    Unread,
+    InProgress,
+    HighlyRated,
+    Recent,
+}
+
+/// 阅读进度请求。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryProgressRequest {
+    pub comic_id: i64,
+    pub page: u32,
+    pub read: bool,
+}
+
+/// 评分请求（0–5，允许半星；0 = 未评分）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryRatingRequest {
+    pub comic_id: i64,
+    pub rating: f64,
 }
 
 /// 排序键（与核心层 `SortKey` 一一对应）。
@@ -69,6 +103,7 @@ pub enum LibrarySortKey {
 pub struct LibrarySearchRequest {
     pub query: String,
     pub sort: LibrarySortKey,
+    pub filter: LibraryFilter,
     /// 0 = 不限制（分页在 M3 后续接入）。
     pub limit: u32,
 }

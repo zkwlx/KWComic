@@ -4,7 +4,7 @@ use crate::error::LibraryError;
 use crate::store::LibraryStore;
 
 /// 网格里的一部漫画（含元数据列，供信息面板与搜索使用）。
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComicRow {
     pub id: i64,
@@ -18,6 +18,32 @@ pub struct ComicRow {
     pub writer: String,
     pub publisher: String,
     pub year: Option<i64>,
+    pub read: bool,
+    pub current_page: u32,
+    pub rating: f64,
+}
+
+/// 侧栏默认列表（见 `docs/05` LIB-12/LIB-17）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryFilter {
+    All,
+    Unread,
+    InProgress,
+    HighlyRated,
+    Recent,
+}
+
+impl LibraryFilter {
+    fn where_clause(self) -> &'static str {
+        match self {
+            LibraryFilter::All => "1 = 1",
+            LibraryFilter::Unread => "ci.has_been_opened = 0",
+            LibraryFilter::InProgress => "ci.has_been_opened = 1 AND ci.read = 0",
+            LibraryFilter::HighlyRated => "ci.rating >= 4",
+            LibraryFilter::Recent => "c.added >= strftime('%s','now') - 7*86400",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -53,7 +79,8 @@ impl SortKey {
 
 const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 0), ci.cover_file,
      COALESCE(ci.title, ''), COALESCE(ci.series, ''), COALESCE(ci.number, ''),
-     COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year";
+     COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year,
+     ci.read, ci.current_page, ci.rating";
 
 fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
     Ok(ComicRow {
@@ -68,6 +95,9 @@ fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
         writer: row.get(8)?,
         publisher: row.get(9)?,
         year: row.get(10)?,
+        read: row.get::<_, i64>(11)? != 0,
+        current_page: row.get::<_, i64>(12)? as u32,
+        rating: row.get(13)?,
     })
 }
 
@@ -84,19 +114,32 @@ impl LibraryStore {
         sort: SortKey,
         limit: u32,
     ) -> Result<Vec<ComicRow>, LibraryError> {
+        self.search_filtered(query, sort, LibraryFilter::All, limit)
+    }
+
+    /// 搜索 + 排序 + 侧栏筛选。
+    pub fn search_filtered(
+        &self,
+        query: &str,
+        sort: SortKey,
+        filter: LibraryFilter,
+        limit: u32,
+    ) -> Result<Vec<ComicRow>, LibraryError> {
         let connection = self.connection()?;
         let pattern = format!("%{}%", query.trim());
         let sql = format!(
             "SELECT {SELECT_COLUMNS}
              FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
-             WHERE ?1 = '%%'
+             WHERE ({})
+               AND (?1 = '%%'
                 OR c.file_name LIKE ?1 COLLATE NOCASE
                 OR ci.title   LIKE ?1 COLLATE NOCASE
                 OR ci.series  LIKE ?1 COLLATE NOCASE
                 OR ci.writer  LIKE ?1 COLLATE NOCASE
-                OR ci.publisher LIKE ?1 COLLATE NOCASE
+                OR ci.publisher LIKE ?1 COLLATE NOCASE)
              ORDER BY {}
              LIMIT ?2",
+            filter.where_clause(),
             sort.order_by()
         );
         let mut statement = connection.prepare(&sql)?;

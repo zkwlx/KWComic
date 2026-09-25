@@ -27,3 +27,6 @@ export type { LibraryInfoDto } from "../generated/LibraryInfoDto";
 export type { ScanSummaryDto } from "../generated/ScanSummaryDto";
 export type { LibrarySearchRequest } from "../generated/LibrarySearchRequest";
 export type { LibrarySortKey } from "../generated/LibrarySortKey";
+export type { LibraryFilter } from "../generated/LibraryFilter";
+export type { LibraryProgressRequest } from "../generated/LibraryProgressRequest";
+export type { LibraryRatingRequest } from "../generated/LibraryRatingRequest";

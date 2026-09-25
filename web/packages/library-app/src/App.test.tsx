@@ -16,6 +16,9 @@ function row(overrides: Partial<ComicRowDto> & { id: number; fileName: string })
     writer: "",
     publisher: "",
     year: null,
+    read: false,
+    currentPage: 1,
+    rating: 0,
     ...overrides,
   };
 }

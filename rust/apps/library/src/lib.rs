@@ -11,11 +11,13 @@ use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, ComicRowDto, LibraryCreateRequest, LibraryInfoDto, LibrarySearchRequest,
-    LibrarySortKey, PingResult, ScanSummaryDto, SettingKey, SettingValue, SettingsSetRequest,
+    AppInfo, ComicRowDto, LibraryCreateRequest, LibraryFilter, LibraryInfoDto,
+    LibraryProgressRequest, LibraryRatingRequest, LibrarySearchRequest, LibrarySortKey, PingResult,
+    ScanSummaryDto, SettingKey, SettingValue, SettingsSetRequest,
 };
 use comic_library_core::{
-    LibraryInfo, LibraryStore, ScanOptions, ScanSummary, SortKey, scan_library,
+    LibraryFilter as CoreFilter, LibraryInfo, LibraryStore, ScanOptions, ScanSummary, SortKey,
+    scan_library,
 };
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
@@ -102,6 +104,9 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             writer: row.writer,
             publisher: row.publisher,
             year: row.year,
+            read: row.read,
+            current_page: row.current_page,
+            rating: row.rating,
         })
         .collect()
 }
@@ -211,6 +216,52 @@ fn sort_key_from_dto(key: LibrarySortKey) -> SortKey {
     }
 }
 
+fn filter_from_dto(filter: LibraryFilter) -> CoreFilter {
+    match filter {
+        LibraryFilter::All => CoreFilter::All,
+        LibraryFilter::Unread => CoreFilter::Unread,
+        LibraryFilter::InProgress => CoreFilter::InProgress,
+        LibraryFilter::HighlyRated => CoreFilter::HighlyRated,
+        LibraryFilter::Recent => CoreFilter::Recent,
+    }
+}
+
+/// 记录阅读进度（阅读器侧或手动标记）。
+#[tauri::command]
+fn library_set_progress(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryProgressRequest,
+) -> Result<(), IpcError> {
+    let store = state.store()?;
+    store
+        .set_progress(request.comic_id, request.page, request.read)
+        .map_err(to_ipc)
+}
+
+/// 设置评分（0–5）。
+#[tauri::command]
+fn library_set_rating(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryRatingRequest,
+) -> Result<(), IpcError> {
+    let store = state.store()?;
+    store
+        .set_rating(request.comic_id, request.rating)
+        .map_err(to_ipc)
+}
+
+/// 把阅读器独立状态库的进度合并进当前库（返回更新条数）。
+#[tauri::command]
+fn library_sync_reader_state(state: tauri::State<'_, LibraryState>) -> Result<u32, IpcError> {
+    let store = state.store()?;
+    let reader_db = comic_core::paths::default_app_data_root()
+        .map(|root| comic_core::paths::reader_state_db_path(&root))
+        .unwrap_or_default();
+    let updated = store.sync_from_reader_state(&reader_db).map_err(to_ipc)?;
+    tracing::info!(updated, path = %reader_db.display(), "已同步阅读器进度");
+    Ok(updated)
+}
+
 /// 搜索 + 排序（网格与搜索框的数据来源）。
 #[tauri::command]
 fn library_search(
@@ -219,9 +270,10 @@ fn library_search(
 ) -> Result<Vec<ComicRowDto>, IpcError> {
     let store = state.store()?;
     let rows = store
-        .search_comics(
+        .search_filtered(
             &request.query,
             sort_key_from_dto(request.sort),
+            filter_from_dto(request.filter),
             request.limit,
         )
         .map_err(to_ipc)?;
@@ -353,6 +405,9 @@ pub fn run() {
             library_scan,
             library_comics,
             library_search,
+            library_set_progress,
+            library_set_rating,
+            library_sync_reader_state,
             library_open_in_reader,
             library_cli_path
         ])

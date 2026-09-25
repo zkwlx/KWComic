@@ -129,6 +129,12 @@ impl LibraryStore {
                  year       INTEGER,
                  genre      TEXT NOT NULL DEFAULT '',
                  summary    TEXT NOT NULL DEFAULT '',
+                 -- 用户状态（扫描/元数据更新都不得覆盖）
+                 read             INTEGER NOT NULL DEFAULT 0,
+                 rating           REAL    NOT NULL DEFAULT 0,
+                 current_page     INTEGER NOT NULL DEFAULT 1,
+                 has_been_opened  INTEGER NOT NULL DEFAULT 0,
+                 last_time_opened INTEGER,
                  added      INTEGER NOT NULL
              );
              CREATE TABLE IF NOT EXISTS comic (

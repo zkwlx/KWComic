@@ -7,6 +7,7 @@ import type {
   ErrorCode,
   LibraryCreateRequest,
   LibraryInfoDto,
+  LibraryFilter,
   LibrarySearchRequest,
   IpcError,
   OpenComicRequest,
@@ -100,6 +101,14 @@ export interface IpcClient {
   libraryComics(limit: number): Promise<ComicRowDto[]>;
   /** 搜索 + 排序（空 query 表示不过滤）。 */
   librarySearch(request: LibrarySearchRequest): Promise<ComicRowDto[]>;
+  /** 记录阅读进度（页面钳制在有效范围，读完自动标记已读）。 */
+  setProgressForComic(comicId: number, page: number, read: boolean): Promise<void>;
+  /** 设置评分（0–5，允许半星）。 */
+  setRating(comicId: number, rating: number): Promise<void>;
+  /** 把阅读器独立状态库的进度合并进当前库（返回更新条数）。 */
+  syncReaderState(): Promise<number>;
+  /** 仅按筛选列出（等价于空查询 + filter）。 */
+  listByFilter(filter: LibraryFilter): Promise<ComicRowDto[]>;
   /** 用阅读器打开指定漫画（相对库根的路径）。 */
   openInReader(comicPath: string): Promise<void>;
   /** 启动参数里的目录（命令行/拖放打开库）。 */
@@ -142,6 +151,15 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     libraryScan: () => call<ScanSummaryDto>("library_scan"),
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
     librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),
+    setProgressForComic: (comicId, page, read) =>
+      call<void>("library_set_progress", { request: { comicId, page, read } }),
+    setRating: (comicId, rating) =>
+      call<void>("library_set_rating", { request: { comicId, rating } }),
+    syncReaderState: () => call<number>("library_sync_reader_state"),
+    listByFilter: (filter) =>
+      call<ComicRowDto[]>("library_search", {
+        request: { query: "", sort: "fileName", filter, limit: 0 },
+      }),
     openInReader: (comicPath) => call<void>("library_open_in_reader", { comicPath }),
     libraryCliPath: () => call<string | null>("library_cli_path"),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),
