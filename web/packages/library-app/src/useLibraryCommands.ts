@@ -92,6 +92,12 @@ export interface LibraryCommands {
   exportMetadata: (comicId: number) => void;
   /** 保存封面为图片（LIB-23）：目标目录由用户选择，重名追加序号。 */
   exportCovers: (comicId: number) => void;
+  /** Comic Vine 向导是否打开（LIB-24）；打开时用当前选中（或右键那一部）作为抓取目标。 */
+  comicVineOpen: boolean;
+  openComicVine: (comicId: number) => void;
+  closeComicVine: () => void;
+  /** 参与抓取的漫画（向导用）。 */
+  comicVineTargets: ComicRowDto[];
   /** 批量评分（0–5）。 */
   batchRate: (rating: number) => void;
   batchDelete: () => void;
@@ -113,6 +119,8 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     batchIds: number[];
     fileName: string;
   } | null>(null);
+  const [comicVineTargets, setComicVineTargets] = useState<ComicRowDto[]>([]);
+  const [comicVineOpen, setComicVineOpen] = useState(false);
   const [searchFields, setSearchFields] = useState<SearchFieldDto[]>([]);
   const { ipc, view } = data;
   const menuComicId = data.menuComicId;
@@ -452,6 +460,17 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
         );
       });
     },
+    comicVineOpen,
+    comicVineTargets,
+    openComicVine: (comicId) => {
+      // 多选且包含右键那一部 → 批量抓取；否则只抓这一部
+      const selected = data.selected.includes(comicId) ? data.selected : [comicId];
+      const targets = data.comics.filter((comic) => selected.includes(comic.id));
+      if (targets.length === 0) return;
+      setComicVineTargets(targets);
+      setComicVineOpen(true);
+    },
+    closeComicVine: () => setComicVineOpen(false),
     applySearchPreset: (query) => data.setSearchText(query),
     clearSearch: () => data.setSearchText(""),
 

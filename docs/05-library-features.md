@@ -256,8 +256,11 @@ Locations / Main Character / Review / Tags / Series Group 等字段尚未入库�
   `apply_comicvine_issue`（默认**只填空字段**，`overwrite = true` 才覆盖已有值；返回写入字段数）。
 - 传输层抽象 `ComicVineTransport`：测试用 mock + 录制 fixture（**不发真网络请求**）；真实实现 `CurlTransport` 走系统 `curl`，避免为一次抓取引入 Rust TLS 依赖（如需纯 Rust 客户端可替换该实现）。
 - IPC：`library_comicvine_search_volumes` / `_list_issues` / `_apply`（apply 可选下载封面写入自定义封面，不改原文件）；API Key 存设置键 `comicVineApiKey`。
-**仍待补**：三步向导 UI（当前只有命令与类型；UI 需在 M5-4 收尾）、Keychain 存储（现为设置文件，待换成 Security.framework）、
-`comic_vine_id` 落库与「只匹配未填元数据的漫画」批量入口、命中 characters/teams/locations/story arc 的字段（依赖 M5-1 的全量字段）。
+**三步向导已落地（2026-09-26）**：右键「从 Comic Vine 获取…」→ ①配置 Key（保存后立刻用预填关键词做连通性测试，Key 无效/限流都停在原步骤提示）
+②选卷（关键词可改，列出卷名/起始年/出版社/期数）③匹配期号（按期号精确匹配、缺失时按顺序回退，可手工改或选「不写入」；
+「覆盖已有值」默认关闭、「把封面写为自定义封面」默认开启；完成后提示写入字段数并刷新网格）。
+**仍待补**：Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、
+characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）、拖拽对齐（现为下拉选择）。
 
 **边界与错误**
 

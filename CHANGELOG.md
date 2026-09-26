@@ -11,7 +11,8 @@
   - 传输层抽象：测试用 mock 传输 + 录制 fixture（断言节流、退避、420 暂停、URL 编码与字段映射，**不发真网络请求**）；真实实现 `CurlTransport` 走系统 `curl`，避免为一次抓取引入 Rust TLS 依赖（可替换）。
   - IPC：`library_comicvine_search_volumes` / `_list_issues` / `_apply`（apply 可顺带把抓到的封面写成自定义封面，不改原文件）；API Key 存设置键 `comicVineApiKey`。
 - **验证**：`cargo test -p comic-library-core comicvine` 5 条（fixture 解析与字段映射、5xx 退避 1s/4s、420 暂停 60s、空/无效 Key 提示、URL 编码与 api_key 传递、只填空 vs 覆盖 + 空结果不写库）。
-- **仍待补**：三步向导 UI（命令与类型已就绪）、Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、characters/teams/locations/story arc 字段（依赖 M5-1 全量字段）。
+- **三步向导 UI（同日补齐）**：右键「从 Comic Vine 获取…」→ 配置 Key（保存即用预填关键词测试连通性）→ 选卷（名称/起始年/出版社/期数）→ 匹配期号（按期号精确匹配、缺失按顺序回退、可手工改或选「不写入」）；「覆盖已有值」默认关闭、「写为自定义封面」默认开启；完成提示写入字段数并刷新网格。前端新增 2 条用例（全流程写入 10 个字段 + Key 无效停留）与 3 条封面导出补充。
+- **仍待补**：Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、characters/teams/locations/story arc 字段（依赖 M5-1 全量字段）、拖拽对齐（现为下拉）。
 
 ## 2026-09-26 — 封面批量导出（M5-3 / LIB-23，部分）
 

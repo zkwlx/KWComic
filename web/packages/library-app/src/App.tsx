@@ -25,6 +25,7 @@ import { Inspector } from "./Inspector";
 import { ReadingListHeader } from "./ReadingListHeader";
 import { SearchBar } from "./SearchBar";
 import { SearchHelpDialog } from "./SearchHelpDialog";
+import { ComicVineDialog } from "./ComicVineDialog";
 import { MetadataEditor } from "./MetadataEditor";
 import { Sidebar } from "./Sidebar";
 import { startPerfProbe } from "./perf-probe";
@@ -322,6 +323,15 @@ export function App({ client }: AppProps) {
             }}
           />
         ) : null}
+        {commands.comicVineOpen ? (
+          <ComicVineDialog
+            ipc={ipc}
+            comics={commands.comicVineTargets}
+            onClose={commands.closeComicVine}
+            onStatus={setNotice}
+            onApplied={() => void data.loadComics(data.view)}
+          />
+        ) : null}
         <div className={styles.breadcrumb} data-testid="breadcrumb">
           <button
             type="button"
@@ -492,6 +502,11 @@ export function App({ client }: AppProps) {
               const comicId = data.menu?.comicId;
               commands.closeMenu();
               if (comicId !== undefined) commands.exportCovers(comicId);
+            }}
+            onComicVine={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.openComicVine(comicId);
             }}
             onRescan={() => {
               const comicId = data.menu?.comicId;
