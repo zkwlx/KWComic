@@ -135,6 +135,12 @@ export interface IpcClient {
   setCustomCover(comicId: number, imagePath: string): Promise<void>;
   /** 重置为默认封面。 */
   resetCover(comicId: number): Promise<void>;
+  /** 批量删除（返回成功条数）。 */
+  deleteMany(comicIds: number[], deleteFile: boolean): Promise<number>;
+  /** 清理缺失记录（返回清理条数）。 */
+  purgeMissing(): Promise<number>;
+  /** 缺失记录数量。 */
+  missingCount(): Promise<number>;
   /** 删除漫画：deleteFile=true 移入废纸篓，false 仅从库移除。 */
   removeComic(comicId: number, deleteFile: boolean): Promise<void>;
   /** 用阅读器打开指定漫画（相对库根的路径）。 */
@@ -203,6 +209,10 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     setCustomCover: (comicId, imagePath) =>
       call<void>("library_set_custom_cover", { comicId, imagePath }),
     resetCover: (comicId) => call<void>("library_reset_cover", { comicId }),
+    deleteMany: (comicIds, deleteFile) =>
+      call<number>("library_delete_many", { comicIds, deleteFile }),
+    purgeMissing: () => call<number>("library_purge_missing"),
+    missingCount: () => call<number>("library_missing_count"),
     removeComic: (comicId, deleteFile) =>
       call<void>("library_remove_comic", { comicId, deleteFile }),
     openInReader: (comicPath) => call<void>("library_open_in_reader", { comicPath }),

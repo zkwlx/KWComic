@@ -122,3 +122,11 @@
 - **语义区分**（与 docs/05 LIB-03 对齐）：路径不存在 → `missing`（记录保留）；内容变化 → `updated`（原记录刷新，不产生重复项）。
 - **验证**：新增测试"改文件后重扫"——把样本从 2 页改成 5 页，断言 `updated=1`、`page_count` 刷新为 5、评分 4.5 与阅读进度第 2 页均保留；Rust 293 测试、前端 42 测试、clippy/typecheck/lint 全绿。
 - **尚未做**：拖拽排序、文件夹树与分类计数、批量删除与清理缺失记录、`mtime` 相同但内容不同的极端情况（当前按"未变化"处理）。
+
+## 2026-09-26 — M3 第九步：批量删除与清理缺失记录
+
+- **核心层（`remove.rs`）**：`delete_many(ids, delete_file)`（逐条执行，单条失败只记日志不中断，返回成功条数）、`purge_missing()`（删除 `missing = 1` 的记录）、`count_missing()`。
+- **应用与客户端**：`library_delete_many` / `library_purge_missing` / `library_missing_count`；客户端 `deleteMany` / `purgeMissing` / `missingCount`。
+- **界面**：批量条新增「移入废纸篓…」（确认框写明数量与可恢复）；信息面板在存在缺失记录时显示数量与「清理缺失记录」入口。
+- **验证**：核心层新增"批量移除保留文件 → 重扫 → 删文件标记缺失 → 清理缺失"的完整用例；前端新增批量删除用例（确认后调用 `deleteMany([11,12], true)`）；Rust 294 测试、前端 43 测试、clippy/typecheck/lint 全绿。
+- **M3 剩余（供后续会话继续）**：文件夹树与分类计数（`folder` 表已建但扫描未填充目录层级）、拖拽排序（`ordering` 字段已就绪）、标签/列表的右键分配入口、阅读列表详情视图、`mtime` 相同但内容不同的强制重扫入口。

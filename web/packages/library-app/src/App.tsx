@@ -568,6 +568,28 @@ export function App({ client }: AppProps) {
               </div>
             </>
           ) : null}
+          {scanSummary && scanSummary.missing > 0 ? (
+            <div className={styles.inspectorBlock}>
+              <div className={styles.inspectorLabel}>缺失记录</div>
+              <div className={styles.inspectorValue}>{`${scanSummary.missing} 条`}</div>
+              <button
+                type="button"
+                className={styles.sidebarItem}
+                onClick={() => {
+                  if (!window.confirm(`将清理 ${scanSummary.missing} 条缺失记录（磁盘上已无文件）。继续？`)) return;
+                  void (async () => {
+                    const purged = await ipc.purgeMissing();
+                    await refreshComics(search, sort, filterForView(activeView), scope);
+                    const summary = await ipc.libraryScan();
+                    setScanSummary(summary);
+                    setError(purged > 0 ? null : "没有可清理的缺失记录");
+                  })();
+                }}
+              >
+                清理缺失记录
+              </button>
+            </div>
+          ) : null}
           <div className={styles.inspectorBlock}>
             <div className={styles.inspectorLabel}>应用</div>
             <div className={styles.inspectorValue} data-testid="app-name">
@@ -677,6 +699,21 @@ export function App({ client }: AppProps) {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={() => {
+                if (!window.confirm(`将把 ${selected.length} 部漫画移入废纸篓（可恢复）。继续？`)) return;
+                void (async () => {
+                  await ipc.deleteMany(selected, true);
+                  setSelected([]);
+                  await refreshComics(search, sort, filterForView(activeView), scope);
+                  await refreshTaxonomy();
+                })();
+              }}
+            >
+              移入废纸篓…
+            </button>
             <button
               type="button"
               className={styles.secondaryAction}

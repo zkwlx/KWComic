@@ -182,6 +182,34 @@ describe("App (library)", () => {
     confirmSpy.mockRestore();
   });
 
+  it("batch-deletes selected comics into the trash after confirmation", async () => {
+    const base = createMockClient();
+    const calls: Array<[number[], boolean]> = [];
+    const rows = [row({ id: 11, fileName: "x.cbz" }), row({ id: 12, fileName: "y.cbz" })];
+    const client: IpcClient = {
+      ...base,
+      libraryInfo: async () => ({ name: "x", rootPath: "/x", comicCount: 2, folderCount: 0 }),
+      libraryComics: async () => rows,
+      librarySearch: async () => rows,
+      deleteMany: async (comicIds, deleteFile) => {
+        calls.push([comicIds, deleteFile]);
+        return comicIds.length;
+      },
+    };
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByLabelText("选择 x.cbz"));
+    fireEvent.click(screen.getByLabelText("选择 y.cbz"));
+    fireEvent.click(screen.getByRole("button", { name: "移入废纸篓…" }));
+
+    await waitFor(() => {
+      expect(calls).toEqual([[[11, 12], true]]);
+    });
+    confirmSpy.mockRestore();
+  });
+
   it("asks the backend for sorted results when a sort key is chosen", async () => {
     const base = createMockClient();
     const searched: string[] = [];

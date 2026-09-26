@@ -431,6 +431,31 @@ fn library_reset_cover(
     state.store()?.reset_cover(comic_id).map_err(to_ipc)
 }
 
+/// 批量删除（`deleteFile = true` 移入废纸篓，`false` 仅移除记录）。
+#[tauri::command]
+fn library_delete_many(
+    state: tauri::State<'_, LibraryState>,
+    comic_ids: Vec<i64>,
+    delete_file: bool,
+) -> Result<u32, IpcError> {
+    state
+        .store()?
+        .delete_many(&comic_ids, delete_file)
+        .map_err(to_ipc)
+}
+
+/// 清理缺失记录（磁盘上已不存在的漫画记录）。
+#[tauri::command]
+fn library_purge_missing(state: tauri::State<'_, LibraryState>) -> Result<u32, IpcError> {
+    state.store()?.purge_missing().map_err(to_ipc)
+}
+
+/// 缺失记录数量。
+#[tauri::command]
+fn library_missing_count(state: tauri::State<'_, LibraryState>) -> Result<u32, IpcError> {
+    state.store()?.count_missing().map_err(to_ipc)
+}
+
 /// 删除漫画：`deleteFile = true` 移入废纸篓，`false` 仅从库移除。
 #[tauri::command]
 fn library_remove_comic(
@@ -584,6 +609,9 @@ pub fn run() {
             library_delete_list,
             library_set_list,
             library_remove_comic,
+            library_delete_many,
+            library_purge_missing,
+            library_missing_count,
             library_set_cover_page,
             library_set_custom_cover,
             library_reset_cover,
