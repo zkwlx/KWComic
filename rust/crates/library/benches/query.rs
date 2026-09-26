@@ -127,6 +127,13 @@ fn bench_queries(c: &mut Criterion) {
         };
         bench.iter(|| black_box(store.search(&query).expect("裸文本查询")));
     });
+    group.bench_function("free_text_ascii_ranked", |bench| {
+        let query = SearchQuery {
+            keyword: "author".to_string(),
+            ..Default::default()
+        };
+        bench.iter(|| black_box(store.search(&query).expect("ASCII 裸文本查询")));
+    });
     group.bench_function("compound_syntax", |bench| {
         let query = SearchQuery {
             keyword: "rating>=4 星落 added<30".to_string(),

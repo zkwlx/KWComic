@@ -309,9 +309,10 @@ CREATE VIRTUAL TABLE comic_fts USING fts5(
 
 > 中文检索：`unicode61` 不做中文分词。`search_engine` 检测到查询串含 CJK 时自动改走 `LIKE` 子串匹配。后续如需中文分词可切换 `simple` 分词器或引入 jieba 预处理（P2，需基准对比）。
 
-> **M3 运行时状态（2026-09）**：`comic_fts` 尚未创建；当前所有裸文本查询统一走 `LIKE`（含非 CJK 串），
-> 中文与非中文行为一致。搜索语法引擎（词法 → AST → 参数化 SQL）已落地，见 `rust/crates/library/src/search/`；
-> FTS 命中集与排序优化随 20,000 项性能基准一起接入（见 `08` 的 M3 剩余项）。
+> **M3 运行时状态（2026-09）**：`comic_fts` 已创建（列：title/series/writer/publisher/genre/summary 的运行时子集，
+> 触发器同步，首次创建时 `rebuild`）。**裸文本过滤仍走 `LIKE`**（保证 `starfall` 里搜 `fall` 这类子串召回），
+> FTS 只用于非 CJK 单关键词的 `bm25` 相关度排序——若用 FTS 命中集取交集会因分词语义漏结果，故未采用；
+> 中文串不进 FTS（unicode61 不分词），与本节说明一致。索引字段待 M5 元数据列补齐后再扩展。
 
 ### 2.6 维护与日志表
 

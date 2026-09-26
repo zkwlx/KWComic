@@ -4,6 +4,7 @@
 //! 纯逻辑层：不读时钟、不碰数据库（`now_unix` 由调用方从 IO 边界传入）。
 
 pub mod fields;
+pub mod fts;
 pub mod lexer;
 pub mod parser;
 pub mod sql;

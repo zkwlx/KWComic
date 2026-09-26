@@ -22,8 +22,11 @@ fn write_cbz(dir: &Path, relative: &str, pages: u32, series: &str, number: &str)
     writer.start_file("ComicInfo.xml", options).expect("条目");
     writer
         .write_all(
-            format!("<ComicInfo><Series>{series}</Series><Number>{number}</Number></ComicInfo>")
-                .as_bytes(),
+            format!(
+                "<ComicInfo><Series>{series}</Series><Number>{number}</Number>\
+                 <Penciller>Lee</Penciller><Count>12</Count><Notes>扫描版</Notes></ComicInfo>"
+            )
+            .as_bytes(),
         )
         .expect("写元数据");
     for page in 1..=pages {
@@ -173,6 +176,15 @@ fn scans_browses_orders_and_rescans_a_library() {
     assert_eq!(store.count_missing().expect("缺失计数"), 1);
     assert_eq!(store.purge_missing().expect("清理缺失"), 1);
     assert_eq!(store.count_missing().expect("缺失计数"), 0);
+
+    // ComicInfo 20 字段映射（M3-4）：新字段可被搜索语法命中
+    let by_penciller = store
+        .search(&SearchQuery {
+            keyword: "penciller:Lee".to_string(),
+            ..Default::default()
+        })
+        .expect("按画师搜索");
+    assert_eq!(by_penciller.len(), 3, "样本里有 3 本写了 Penciller");
 
     // 排序键照常工作（文件名）
     let by_name = store

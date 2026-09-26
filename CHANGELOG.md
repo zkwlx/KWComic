@@ -184,3 +184,12 @@
 - **顺手修掉的真实 bug**：`shouldUseMock()` 通过 `const meta = import.meta` 间接取 env，Vite 只做 `import.meta.env` 的静态替换 → 浏览器里 `VITE_IPC_MOCK=1` 静默失效、页面报“内部错误”。改为直接读 `import.meta.env` 后浏览器开发模式恢复可用。
 - **实测（可见浏览器 + 20,000 项 / 10,000 目录合成库）**：首屏 252–301 ms；卡片 DOM 仅 20 个、树行 DOM 100–199 个（虚拟化生效）；滚动 3 秒 180–182 帧 = **59.7–60.3 fps**，p95 帧耗时 17.1–17.4 ms；目录树展开 22–64 ms。WKWebView 实机（20,000 项真实 SQLite 库）：首屏 585–1683 ms（含首次扫描把 20,000 条标记 missing）、卡片 DOM 25–36 个；WKWebView 被遮挡时 rAF 被系统节流，帧率改由可见浏览器采样（同一前端构建）。
 - **测试**：`pnpm -r test` 67 通过（新增“大网格虚拟化只渲染部分卡片 + 内容高度撑起滚动条”“大目录树虚拟化”两条）；`cargo test --workspace` 386 通过；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 第十六步：迁移框架、ComicInfo 20 字段映射与 FTS 相关度排序
+
+- **迁移框架（M3-1 交付）**：新增 `migrations/0002_metadata_fields.sql` 与 `migrate_versioned`（按 `PRAGMA user_version` 递增、只增不改、`include_str!` 内嵌），建库/打开库时自动应用；`0001` 仍是 `store::migrate` 的建表基线。
+- **ComicInfo 20 字段映射（M3-4 交付）**：`ComicMetadata` 扩展到 20 个字段（新增 Count/AlternateSeries/AlternateNumber/AlternateCount/Notes/Penciller/Inker/Colorist/Letterer/CoverArtist/Editor），`ingest` 入库与刷新都写这些列（刷新时顺带补上原先漏掉的 summary），`delete_metadata` 一并清空。黄金样本单测逐字段断言（含 `&amp;` 实体解码、非法数字按缺失处理）。
+- **搜索**：新增字段全部接入搜索语法（`penciller:` / `count>=` / `alternateseries:` …），裸文本扫描字段同步扩大；字段表里这些字段从“计划 M5”变为已接入。
+- **FTS（LIB-10 排序优化）**：新增 `comic_fts`（内容表 `comic_info`、unicode61、触发器同步、首次创建 rebuild），非 CJK 单关键词的裸文本查询按 `bm25` 相关度优先排序；**过滤仍走 `LIKE`**，因为 FTS 分词会把 `starfall` 里搜 `fall` 这类子串漏掉（原因写进 `docs/03` 第 2.5 节）。
+- **实测（10,000 部）**：ASCII 裸文本（FTS 相关度）1.9 ms、中文裸文本（LIKE）8.0 ms、复合语法 1.0 ms，均在 LIB-10 门槛（150/250 ms）内；`bench-results/library-query.json` 已更新。
+- **验证**：`cargo test --workspace` 394 通过（新增迁移幂等/列存在、黄金样本 20 字段、新字段搜索、FTS 同步与相关度排序等 12 条）；集成测试 `m3_library_flow` 增加 20 字段端到端搜索；clippy/fmt 全绿。

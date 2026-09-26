@@ -15,6 +15,8 @@ use crate::search::parser::{Expr, ParsedQuery};
 pub struct CompiledSearch {
     pub where_sql: String,
     pub params: Vec<Value>,
+    /// 整条查询就是一段裸文本时给出原文（供 FTS 相关度排序使用，见 `search::fts`）。
+    pub free_text: Option<String>,
 }
 
 /// 编译查询；`start_index` 是第一个 `?N` 的序号（与调用方已有参数衔接）。
@@ -28,8 +30,13 @@ pub fn compile(
         ParsedQuery::Empty => Ok(CompiledSearch {
             where_sql: "1 = 1".to_string(),
             params: Vec::new(),
+            free_text: None,
         }),
         ParsedQuery::Filter(expr) => {
+            let free_text = match expr {
+                Expr::FreeText { value, .. } => Some(value.clone()),
+                _ => None,
+            };
             let mut compiler = Compiler {
                 next_index: start_index,
                 params: Vec::new(),
@@ -39,6 +46,7 @@ pub fn compile(
             Ok(CompiledSearch {
                 where_sql,
                 params: compiler.params,
+                free_text,
             })
         }
     }
@@ -237,9 +245,16 @@ impl Compiler {
             "ci.title",
             "ci.series",
             "ci.writer",
+            "ci.penciller",
+            "ci.inker",
+            "ci.colorist",
+            "ci.letterer",
+            "ci.cover_artist",
+            "ci.editor",
             "ci.publisher",
             "ci.genre",
             "ci.summary",
+            "ci.notes",
         ];
         let clauses: Vec<String> = columns
             .iter()
@@ -264,6 +279,14 @@ fn text_column(name: &str) -> Option<&'static str> {
         "number" => Some("ci.number"),
         "volume" => Some("ci.volume"),
         "writer" => Some("ci.writer"),
+        "penciller" => Some("ci.penciller"),
+        "inker" => Some("ci.inker"),
+        "colorist" => Some("ci.colorist"),
+        "letterer" => Some("ci.letterer"),
+        "coverartist" => Some("ci.cover_artist"),
+        "editor" => Some("ci.editor"),
+        "alternateseries" => Some("ci.alternate_series"),
+        "alternatenumber" => Some("ci.alternate_number"),
         "publisher" => Some("ci.publisher"),
         "genre" => Some("ci.genre"),
         "synopsis" => Some("ci.summary"),
@@ -278,6 +301,8 @@ fn number_column(name: &str) -> Option<&'static str> {
     match name {
         "rating" => Some("ci.rating"),
         "numpages" => Some("COALESCE(ci.num_pages, 0)"),
+        "count" => Some("COALESCE(ci.count, 0)"),
+        "alternatecount" => Some("COALESCE(ci.alternate_count, 0)"),
         _ => None,
     }
 }

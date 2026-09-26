@@ -186,7 +186,7 @@
 |---|---|
 | M3-1 / M3-2 | `crates/library`：SQLite schema（`library_info` / `folder` / `comic` / `comic_info` + 标签/列表四表）、建库/打开/库信息、`library_*` 命令组 |
 | M3-3 | 扫描器：递归枚举 → 内容哈希去重 → 入库 → 元数据 → 封面；分文件失败不中断；按 `size`/`mtime` 增量刷新，`missing` 标记保留记录 |
-| M3-4 | ComicInfo.xml 宽容解析与字段映射（标题/系列/期号/卷/作者/出版社/年份/类型/摘要） |
+| M3-4 | ComicInfo.xml 宽容解析与 **20 字段映射**（标题/系列/期号/期数/卷/副系列/副期号/副期数/作者/画师/墨线/上色/字效/封面绘/编辑/出版社/年份/类型/备注/摘要，黄金样本单测）；新增 0002 版本化迁移补齐列 |
 | M3-5 | 封面缩略图（320×480 JPEG 落盘 + `cover://thumb/<comicId>`），含设为封面页/自定义封面/重置 |
 | M3-6 / M3-10 / M3-11 | 查询层（关键词 + 排序 + 默认筛选 + 标签/列表/目录范围）、信息面板完整字段、标签 CRUD 与阅读列表 CRUD/拖拽排序 |
 | M3-7 | 搜索语法引擎：词法 → AST → 参数化 SQL；字段白名单（49 个，未接入字段明确报错）、`label:` / `list:` 特殊字段、`LIKE` 通配符转义、语法错误带位置；搜索框去抖 180ms + `⌘F` / `Esc` + 快捷预设 + 语法帮助对话框 |
@@ -220,7 +220,7 @@
 
 **M3 剩余（后续会话继续）**
 
-1. **M3-7 后续**：FTS 命中集与排序优化（当前裸文本统一 `LIKE`，10,000 部实测 7.8 ms，远低于 150 ms 门槛）。
+1. **M3-7 后续**：FTS 索引字段随 M5 的元数据列扩展（当前索引 6 列 + 相关度排序；纯 `LIKE` 与 `FTS` 交集因分词语义会漏子串结果，已在 `docs/03` 记录原因）。
 2. **M3-8 / M3-9 性能项**：虚拟化与采样已完成（见下方证据）。**剩余**：用 `@tanstack/react-virtual` 替换自研 `use-virtual-rows`（pnpm 12 供应链校验阻塞安装，见 `docs/02` 选型表备注），以及在 WKWebView 前台可测时补一次原生 WebView 的帧率采样（本轮帧率来自可见浏览器的同一前端构建）。
 4. **M3-9 目录操作**：新建/重命名/删除/在访达中显示属于 LIB-33，跟随 M5 的文件夹操作实现；重命名后的状态迁移同批处理。
 5. **M3-16 删除元数据的边界**：`edited` 标记随 M5 元数据编辑器落地；当前清空后再次“更新库”会从文件内的 ComicInfo.xml 重新读入（已在代码与帮助文档标注）。
@@ -240,6 +240,8 @@
 | 实机语法查询（dev 窗口） | 临时库 + 默认搜索串 `series:连载` | 日志 `库搜索完成 rows=2 query=series:连载`（4 本库中命中 2 本连载），随后恢复为空查询 rows=4 |
 | socket 打开通道（第十四步） | `cargo test -p comic-core open_channel`、真机 socket 请求 | 4 条（发送/接收、无监听者回退、陈旧 socket 回收、重复监听拒绝）；实机：阅读器日志 `打开通道已监听` → 用 `AF_UNIX` 发路径 → `收到 socket 打开请求` → `已打开漫画 pages=3` → 页面渲染 `可见=true` |
 | 收藏与删除元数据（第十三步） | `cargo test --workspace`、`pnpm -r test` | 收藏：`set_comic_favorite`/`is_favorite`/`favorites_count`、`favorites_only` 范围、语法 `list:favorites`、`⌘D` 与右键/心形入口；删除元数据：清空 9 个字段并保留进度/评分/标签（含扫描会重新读入的边界用例） |
+| 迁移与 20 字段映射（第十六步） | `cargo test --workspace` | 0002 迁移：`PRAGMA user_version = 2` 且 `comic_info` 含 count/penciller/cover_artist/editor/notes 等列，重开库不重复应用；黄金样本 20 字段（含实体解码与非法数字降级）单测；真实文件库按 `penciller:Lee` / `count>=10` 搜索命中 |
+| FTS（第十六步） | `cargo bench -p comic-library-core --bench query -- free_text` | 索引随元数据写入/清空同步（触发器）；ASCII 裸文本相关度排序 1.9 ms（10,000 部，token 命中排在子串命中前且不丢结果）；中文仍 8.0 ms 走 `LIKE` |
 | 20,000 项网格 / 10,000 目录树（第十五步） | `VITE_IPC_MOCK=1 VITE_PERF_PROBE=1 VITE_MOCK_COMICS=20000 VITE_MOCK_FOLDERS=10000 pnpm dev`（可见浏览器） | 首屏 252–301 ms（挂载→首批卡片）；卡片 DOM 20 个（20,000 项）；树行 DOM 100–199 个（10,000 目录）；滚动 3 s：180–182 帧 = **59.7–60.3 fps**，p95 帧耗时 17.1–17.4 ms；目录树展开 22–64 ms |
 | 20,000 项（WKWebView 实机） | `comic-library /tmp/m3-perf-lib`（20,000 部 / 10,000 目录） | 首屏 585–1683 ms（含 fixture 首次扫描把 20,000 条标 missing）；卡片 DOM 25–36 个；树行 DOM 100–199 个（虚拟化生效；WKWebView 被遮挡时 rAF 被节流，帧率改由可见浏览器采样） |
 | 查询基准（第十二步） | `cargo bench -p comic-library-core --bench query` | 10,000 部：全量列举 9.2 ms、裸文本 7.8 ms、复合语法 1.0 ms、目录范围 0.4 ms、打开并首次列举 7.7 ms；10,000 目录：目录树 8.8 ms（详见 `bench-results/library-query.json`） |

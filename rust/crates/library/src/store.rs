@@ -153,6 +153,27 @@ impl LibraryStore {
         drop(connection);
         self.migrate_taxonomy()?;
         self.migrate_favorites()?;
+        self.migrate_fts()?;
+        self.migrate_versioned()?;
+        Ok(())
+    }
+
+    /// 版本化迁移：按 `PRAGMA user_version` 递增应用 `migrations/*.sql`（只增不改）。
+    ///
+    /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
+    fn migrate_versioned(&self) -> Result<(), LibraryError> {
+        const MIGRATIONS: [(i64, &str); 1] =
+            [(2, include_str!("../migrations/0002_metadata_fields.sql"))];
+        let connection = self.connection()?;
+        let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        for (version, sql) in MIGRATIONS {
+            if current >= version {
+                continue;
+            }
+            connection.execute_batch(sql)?;
+            connection.execute_batch(&format!("PRAGMA user_version = {version}"))?;
+            tracing::info!(version, "已应用库结构迁移");
+        }
         Ok(())
     }
 
@@ -256,6 +277,41 @@ mod tests {
     fn create_rejects_missing_directory() {
         let err = LibraryStore::create("/definitely/not/here", "x").expect_err("应报错");
         assert!(matches!(err, LibraryError::Invalid(_)), "{err:?}");
+    }
+
+    #[test]
+    fn versioned_migrations_are_applied_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let version: i64 = store
+            .connection()
+            .expect("连接")
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("版本");
+        assert_eq!(version, 2, "0002 迁移应已应用");
+
+        let columns: Vec<String> = {
+            let connection = store.connection().expect("连接");
+            let mut statement = connection
+                .prepare("PRAGMA table_info(comic_info)")
+                .expect("表信息");
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(1))
+                .expect("列");
+            rows.filter_map(Result::ok).collect()
+        };
+        for column in ["count", "penciller", "cover_artist", "editor", "notes"] {
+            assert!(columns.iter().any(|name| name == column), "缺少列 {column}");
+        }
+
+        // 重新打开不应重复应用（ALTER 会报重复列）
+        let reopened = LibraryStore::open(dir.path()).expect("重开");
+        let version: i64 = reopened
+            .connection()
+            .expect("连接")
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("版本");
+        assert_eq!(version, 2);
     }
 
     #[test]

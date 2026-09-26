@@ -103,7 +103,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "penciller",
         FieldKind::Text,
         "创作",
-        false,
+        true,
         "penciller:Smith",
     ),
     spec(
@@ -111,7 +111,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "inker",
         FieldKind::Text,
         "创作",
-        false,
+        true,
         "inker:Smith",
     ),
     spec(
@@ -119,7 +119,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "colorist",
         FieldKind::Text,
         "创作",
-        false,
+        true,
         "colorist:Smith",
     ),
     spec(
@@ -127,7 +127,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "letterer",
         FieldKind::Text,
         "创作",
-        false,
+        true,
         "letterer:Smith",
     ),
     spec(
@@ -135,7 +135,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "coverartist",
         FieldKind::Text,
         "创作",
-        false,
+        true,
         "coverartist:Smith",
     ),
     spec(
@@ -143,7 +143,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "editor",
         FieldKind::Text,
         "创作",
-        false,
+        true,
         "editor:Smith",
     ),
     // 剧情
@@ -274,7 +274,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "alternateseries",
         FieldKind::Text,
         "出版",
-        false,
+        true,
         "alternateseries:Starfall",
     ),
     spec(
@@ -282,7 +282,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "alternatenumber",
         FieldKind::Text,
         "出版",
-        false,
+        true,
         "alternatenumber:=1",
     ),
     spec(
@@ -290,7 +290,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "alternatecount",
         FieldKind::Number,
         "出版",
-        false,
+        true,
         "alternatecount:12",
     ),
     spec(
@@ -298,7 +298,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         "count",
         FieldKind::Number,
         "出版",
-        false,
+        true,
         "count:12",
     ),
     // 阅读与文件

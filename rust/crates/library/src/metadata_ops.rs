@@ -18,7 +18,10 @@ impl LibraryStore {
         let affected = connection.execute(
             "UPDATE comic_info SET
                  title = '', series = '', number = '', volume = '',
-                 writer = '', publisher = '', year = NULL, genre = '', summary = ''
+                 writer = '', publisher = '', year = NULL, genre = '', summary = '',
+                 count = NULL, alternate_series = '', alternate_number = '',
+                 alternate_count = NULL, notes = '', penciller = '', inker = '',
+                 colorist = '', letterer = '', cover_artist = '', editor = ''
              WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?1)",
             [comic_id],
         )?;

@@ -6,18 +6,29 @@
 
 use std::path::Path;
 
-/// 关注的元数据子集（空字符串表示缺失）。
+/// 关注的元数据子集（空字符串表示缺失；共 20 个字段，见 `docs/08` M3-4 的黄金样本）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComicMetadata {
     pub title: String,
     pub series: String,
     pub number: String,
+    pub count: Option<i64>,
     pub volume: String,
+    pub alternate_series: String,
+    pub alternate_number: String,
+    pub alternate_count: Option<i64>,
     pub writer: String,
+    pub penciller: String,
+    pub inker: String,
+    pub colorist: String,
+    pub letterer: String,
+    pub cover_artist: String,
+    pub editor: String,
     pub publisher: String,
     pub year: Option<i64>,
     pub genre: String,
+    pub notes: String,
     pub summary: String,
 }
 
@@ -37,32 +48,37 @@ pub fn read_metadata(comic_path: &Path) -> Option<ComicMetadata> {
 /// 仅解析 XML 文本（便于单测）。
 pub fn parse_comic_info(xml: &str) -> Option<ComicMetadata> {
     let mut metadata = ComicMetadata::default();
-    for field in [
-        "Title",
-        "Series",
-        "Number",
-        "Volume",
-        "Writer",
-        "Publisher",
-        "Genre",
-        "Summary",
+    for (tag, target) in [
+        ("Title", &mut metadata.title),
+        ("Series", &mut metadata.series),
+        ("Number", &mut metadata.number),
+        ("Volume", &mut metadata.volume),
+        ("AlternateSeries", &mut metadata.alternate_series),
+        ("AlternateNumber", &mut metadata.alternate_number),
+        ("Writer", &mut metadata.writer),
+        ("Penciller", &mut metadata.penciller),
+        ("Inker", &mut metadata.inker),
+        ("Colorist", &mut metadata.colorist),
+        ("Letterer", &mut metadata.letterer),
+        ("CoverArtist", &mut metadata.cover_artist),
+        ("Editor", &mut metadata.editor),
+        ("Publisher", &mut metadata.publisher),
+        ("Genre", &mut metadata.genre),
+        ("Notes", &mut metadata.notes),
+        ("Summary", &mut metadata.summary),
     ] {
-        if let Some(value) = element_text(xml, field) {
-            match field {
-                "Title" => metadata.title = value,
-                "Series" => metadata.series = value,
-                "Number" => metadata.number = value,
-                "Volume" => metadata.volume = value,
-                "Writer" => metadata.writer = value,
-                "Publisher" => metadata.publisher = value,
-                "Genre" => metadata.genre = value,
-                "Summary" => metadata.summary = value,
-                _ => {}
-            }
+        if let Some(value) = element_text(xml, tag) {
+            *target = value;
         }
     }
-    if let Some(value) = element_text(xml, "Year") {
-        metadata.year = value.trim().parse::<i64>().ok();
+    for (tag, target) in [
+        ("Year", &mut metadata.year),
+        ("Count", &mut metadata.count),
+        ("AlternateCount", &mut metadata.alternate_count),
+    ] {
+        if let Some(value) = element_text(xml, tag) {
+            *target = value.trim().parse::<i64>().ok();
+        }
     }
     Some(metadata)
 }
@@ -191,5 +207,70 @@ mod tests {
         writer.write_all(b"data").expect("写入");
         writer.finish().expect("收尾");
         assert!(read_metadata(&path).is_none());
+    }
+}
+
+#[cfg(test)]
+mod golden_tests {
+    use super::*;
+
+    /// 黄金样本：20 个字段（见 docs/08 M3-4）全部从 ComicInfo.xml 解析出来。
+    const GOLDEN_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<ComicInfo>
+  <Title>星落 vol.1</Title>
+  <Series>星落纪年</Series>
+  <Number>7</Number>
+  <Count>12</Count>
+  <Volume>2</Volume>
+  <AlternateSeries>Starfall</AlternateSeries>
+  <AlternateNumber>7.5</AlternateNumber>
+  <AlternateCount>24</AlternateCount>
+  <Writer>张三 &amp; Smith</Writer>
+  <Penciller>Lee</Penciller>
+  <Inker>Kim</Inker>
+  <Colorist>Chen</Colorist>
+  <Letterer>Wang</Letterer>
+  <CoverArtist>Zhao</CoverArtist>
+  <Editor>Liu</Editor>
+  <Publisher>示例社</Publisher>
+  <Year>2024</Year>
+  <Genre>科幻,冒险</Genre>
+  <Notes>扫描自纸质版</Notes>
+  <Summary>一次关于星落的旅程。</Summary>
+</ComicInfo>"#;
+
+    #[test]
+    fn parses_twenty_golden_fields() {
+        let metadata = parse_comic_info(GOLDEN_XML).expect("应能解析");
+        assert_eq!(metadata.title, "星落 vol.1");
+        assert_eq!(metadata.series, "星落纪年");
+        assert_eq!(metadata.number, "7");
+        assert_eq!(metadata.count, Some(12));
+        assert_eq!(metadata.volume, "2");
+        assert_eq!(metadata.alternate_series, "Starfall");
+        assert_eq!(metadata.alternate_number, "7.5");
+        assert_eq!(metadata.alternate_count, Some(24));
+        assert_eq!(metadata.writer, "张三 & Smith", "实体应解码");
+        assert_eq!(metadata.penciller, "Lee");
+        assert_eq!(metadata.inker, "Kim");
+        assert_eq!(metadata.colorist, "Chen");
+        assert_eq!(metadata.letterer, "Wang");
+        assert_eq!(metadata.cover_artist, "Zhao");
+        assert_eq!(metadata.editor, "Liu");
+        assert_eq!(metadata.publisher, "示例社");
+        assert_eq!(metadata.year, Some(2024));
+        assert_eq!(metadata.genre, "科幻,冒险");
+        assert_eq!(metadata.notes, "扫描自纸质版");
+        assert_eq!(metadata.summary, "一次关于星落的旅程。");
+    }
+
+    #[test]
+    fn tolerates_missing_and_broken_numbers() {
+        let metadata =
+            parse_comic_info("<ComicInfo><Count>abc</Count><Series>x</Series></ComicInfo>")
+                .expect("缺字段也要能解析");
+        assert_eq!(metadata.count, None, "非数字字段按缺失处理");
+        assert_eq!(metadata.series, "x");
+        assert_eq!(metadata.title, "");
     }
 }

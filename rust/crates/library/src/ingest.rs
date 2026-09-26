@@ -118,8 +118,11 @@ pub(crate) fn ingest_comic(
     connection.execute(
         "INSERT INTO comic_info
              (hash, num_pages, cover_page, cover_file, title, series, number, volume,
-              writer, publisher, year, genre, summary, added)
-         VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+              writer, publisher, year, genre, summary, count, alternate_series,
+              alternate_number, alternate_count, notes, penciller, inker, colorist,
+              letterer, cover_artist, editor, added)
+         VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+                 ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
          ON CONFLICT(hash) DO UPDATE SET
              num_pages = excluded.num_pages,
              title = excluded.title,
@@ -130,7 +133,18 @@ pub(crate) fn ingest_comic(
              publisher = excluded.publisher,
              year = excluded.year,
              genre = excluded.genre,
-             summary = excluded.summary",
+             summary = excluded.summary,
+             count = excluded.count,
+             alternate_series = excluded.alternate_series,
+             alternate_number = excluded.alternate_number,
+             alternate_count = excluded.alternate_count,
+             notes = excluded.notes,
+             penciller = excluded.penciller,
+             inker = excluded.inker,
+             colorist = excluded.colorist,
+             letterer = excluded.letterer,
+             cover_artist = excluded.cover_artist,
+             editor = excluded.editor",
         rusqlite::params![
             hash,
             i64::from(page_count),
@@ -144,6 +158,17 @@ pub(crate) fn ingest_comic(
             metadata.year,
             metadata.genre,
             metadata.summary,
+            metadata.count,
+            metadata.alternate_series,
+            metadata.alternate_number,
+            metadata.alternate_count,
+            metadata.notes,
+            metadata.penciller,
+            metadata.inker,
+            metadata.colorist,
+            metadata.letterer,
+            metadata.cover_artist,
+            metadata.editor,
             now
         ],
     )?;
@@ -247,8 +272,11 @@ fn refresh_comic(
         "UPDATE comic_info SET
              num_pages = ?1, title = ?2, series = ?3, number = ?4, volume = ?5,
              writer = ?6, publisher = ?7, year = ?8, genre = ?9,
-             cover_file = COALESCE(?10, cover_file)
-         WHERE id = ?11",
+             count = ?10, alternate_series = ?11, alternate_number = ?12,
+             alternate_count = ?13, notes = ?14, penciller = ?15, inker = ?16,
+             colorist = ?17, letterer = ?18, cover_artist = ?19, editor = ?20,
+             summary = ?21, cover_file = COALESCE(?22, cover_file)
+         WHERE id = ?23",
         rusqlite::params![
             i64::from(page_count),
             metadata.title,
@@ -259,6 +287,18 @@ fn refresh_comic(
             metadata.publisher,
             metadata.year,
             metadata.genre,
+            metadata.count,
+            metadata.alternate_series,
+            metadata.alternate_number,
+            metadata.alternate_count,
+            metadata.notes,
+            metadata.penciller,
+            metadata.inker,
+            metadata.colorist,
+            metadata.letterer,
+            metadata.cover_artist,
+            metadata.editor,
+            metadata.summary,
             cover_file,
             comic_info_id
         ],

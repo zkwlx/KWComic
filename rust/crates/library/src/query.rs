@@ -186,7 +186,23 @@ impl LibraryStore {
         let limit_index = list_index + 1;
         let folder_index = limit_index + 1;
         let favorites_index = folder_index + 1;
-        let order_by = if params.list_id.is_some() {
+        let rank_index = favorites_index + 1;
+        // 裸文本查询（非列表视图）用 FTS 相关度优先排序；过滤仍走 LIKE 保证子串召回（见 search::fts）
+        let rank = if params.list_id.is_none() {
+            compiled
+                .free_text
+                .as_deref()
+                .and_then(|text| LibraryStore::fts_rank_clause(text, rank_index))
+        } else {
+            None
+        };
+        let order_by = if let Some((rank_order, _)) = &rank {
+            format!(
+                "{rank_order},
+{}",
+                params.sort.order_by()
+            )
+        } else if params.list_id.is_some() {
             format!(
                 "(SELECT cr.ordering FROM comic_reading_list cr
                    WHERE cr.comic_id = c.id AND cr.reading_list_id = ?{list_index}) ASC, c.id ASC"
@@ -240,6 +256,9 @@ impl LibraryStore {
         bindings.push(rusqlite::types::Value::Integer(i64::from(
             params.favorites_only,
         )));
+        if let Some((_, match_value)) = rank {
+            bindings.push(match_value);
+        }
         let rows = statement.query_map(rusqlite::params_from_iter(bindings), row_from)?;
         let mut comics = Vec::new();
         for row in rows {
@@ -283,7 +302,8 @@ mod tests {
         writer_zip
             .write_all(
                 format!(
-                    "<ComicInfo><Series>{series}</Series><Number>{number}</Number><Writer>{writer}</Writer><Year>2020</Year></ComicInfo>"
+                    "<ComicInfo><Series>{series}</Series><Number>{number}</Number><Writer>{writer}</Writer>\
+                     <Penciller>Lee</Penciller><Count>12</Count><Year>2020</Year></ComicInfo>"
                 )
                 .as_bytes(),
             )
@@ -582,6 +602,26 @@ mod tests {
             2,
             "数据不应受影响"
         );
+    }
+
+    #[test]
+    fn search_syntax_covers_the_new_metadata_fields() {
+        let (_dir, store) = seeded_library();
+        let by_penciller = store
+            .search(&SearchQuery {
+                keyword: "penciller:Lee".to_string(),
+                ..Default::default()
+            })
+            .expect("按画师");
+        assert_eq!(by_penciller.len(), 2, "两本样本都写了 Penciller");
+
+        let by_count = store
+            .search(&SearchQuery {
+                keyword: "count>=10".to_string(),
+                ..Default::default()
+            })
+            .expect("按期数");
+        assert_eq!(by_count.len(), 2);
     }
 
     #[test]
