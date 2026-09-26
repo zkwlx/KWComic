@@ -285,6 +285,41 @@ fn library_info(state: tauri::State<'_, LibraryState>) -> Result<Option<LibraryI
     }
 }
 
+/// 新建目录（LIB-33）。
+#[tauri::command]
+fn library_create_folder(
+    state: tauri::State<'_, LibraryState>,
+    parent_id: Option<i64>,
+    name: String,
+) -> Result<i64, IpcError> {
+    state
+        .store()?
+        .create_folder(parent_id, &name)
+        .map_err(to_ipc)
+}
+
+/// 重命名目录（磁盘 + 库内路径前缀一起更新）。
+#[tauri::command]
+fn library_rename_folder(
+    state: tauri::State<'_, LibraryState>,
+    folder_id: i64,
+    name: String,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .rename_folder(folder_id, &name)
+        .map_err(to_ipc)
+}
+
+/// 删除目录（整棵目录树移入废纸篓，并删除库记录），返回删除的漫画记录数。
+#[tauri::command]
+fn library_delete_folder(
+    state: tauri::State<'_, LibraryState>,
+    folder_id: i64,
+) -> Result<u32, IpcError> {
+    state.store()?.delete_folder(folder_id).map_err(to_ipc)
+}
+
 /// 拖入导入：把外部文件/目录复制进当前库（或指定目录），随后增量扫描。
 #[tauri::command]
 fn library_import_paths(
@@ -1317,6 +1352,9 @@ pub fn run() {
             library_scan,
             library_scan_start,
             library_import_paths,
+            library_create_folder,
+            library_rename_folder,
+            library_delete_folder,
             library_scan_cancel,
             library_comics,
             library_search,

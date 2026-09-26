@@ -197,6 +197,12 @@ export interface IpcClient {
   revealInFinder(comicId: number): Promise<void>;
   /** 在访达中显示库内目录（LIB-09）。 */
   revealFolder(folderId: number): Promise<void>;
+  /** 新建目录（LIB-33）：`parentId` 为 null 表示建在库根。 */
+  createFolder(parentId: number | null, name: string): Promise<number>;
+  /** 重命名目录（磁盘 + 库内路径前缀）。 */
+  renameFolder(folderId: number, name: string): Promise<void>;
+  /** 删除目录（移入废纸篓 + 删库记录），返回删除的漫画记录数。 */
+  deleteFolder(folderId: number): Promise<number>;
   /** 封面缓存统计（文件数 / 字节数）。 */
   cacheStats(): Promise<CoverCacheStatsDto>;
   /** 清理封面缓存（返回删除的文件数）。 */
@@ -352,6 +358,10 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     resetCover: (comicId) => call<void>("library_reset_cover", { comicId }),
     revealInFinder: (comicId) => call<void>("library_reveal_in_finder", { comicId }),
     revealFolder: (folderId) => call<void>("library_reveal_folder", { folderId }),
+    createFolder: (parentId, name) =>
+      call<number>("library_create_folder", { parentId, name }),
+    renameFolder: (folderId, name) => call<void>("library_rename_folder", { folderId, name }),
+    deleteFolder: (folderId) => call<number>("library_delete_folder", { folderId }),
     cacheStats: () => call<CoverCacheStatsDto>("library_cache_stats"),
     clearCache: () => call<number>("library_clear_cache"),
     deleteMany: (comicIds, deleteFile) =>

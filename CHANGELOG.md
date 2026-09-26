@@ -275,3 +275,9 @@
 - **虚拟化 hook 复用**：`use-virtual-rows` 从书库应用移到 `@comic-suite/ui` 并导出（书库网格/目录树改从 ui 引入），供两个应用共享。
 - **内存降级（M2-15）**：阅读器的交付缓存从"条目数上限 24"改为**按字节预算**（内存预算的 1/4，夹在 32–256 MB），新增 `renderer.memory_info()`（占用/预算/条目数/是否 ≥80%）与命令 `reader_memory_info` / `reader_clear_cache`；前端每 10 秒轮询，降级时显示横幅（不可点击穿透）并**暂停预取**，可一键「释放缓存」。
 - **验证**：`cargo test -p comic-reader` 13 通过（新增预算换算、占用统计与释放、≥80% 降级 3 条）；`pnpm --dir web/packages/reader-app test` 22 通过（新增 `C` 进入连续滚动并渲染页图、内存横幅与释放缓存 2 条）；typecheck/lint 全绿。
+
+## 2026-09-26 — M5 先行：库内文件夹操作（LIB-33 / M5-10）
+
+- **核心层 `folder_ops.rs`**：`create_folder`（校验名称并落盘 + 建行）、`rename_folder`（磁盘 rename + **同一事务**更新自身/子孙目录与 `comic.path` 前缀）、`delete_folder`（整棵目录树移入废纸篓 + 递归删库记录）与 `remove_folder_records`（只删记录，便于测试与后续复用）；名称校验禁止 `/`、`:`、`.` 开头与重名。
+- **命令与界面**：`library_create_folder` / `library_rename_folder` / `library_delete_folder`；目录右键菜单新增「新建文件夹… / 重命名… / 移入废纸篓…」，删除要求**输入目录名**二次确认（LIB-18 的目录删除语义）。
+- **验证**：`cargo test --workspace` 432 通过（新增名称校验与新建、重命名后子孙目录与漫画路径同步、递归删记录 3 条）；`pnpm -r test` 83 通过（新增目录新建/重命名/删除确认 1 条）；clippy/fmt/lint/typecheck 全绿。

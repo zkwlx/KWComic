@@ -359,6 +359,39 @@ export function App({ client }: AppProps) {
             >
               在访达中显示
             </button>
+            <button
+              type="button"
+              className={styles.menuItem}
+              onClick={() => {
+                const folderId = folderMenu.folderId;
+                setFolderMenu(null);
+                commands.createFolder(folderId);
+              }}
+            >
+              新建文件夹…
+            </button>
+            <button
+              type="button"
+              className={styles.menuItem}
+              onClick={() => {
+                const folder = data.folders.find((item) => item.id === folderMenu.folderId);
+                setFolderMenu(null);
+                if (folder) commands.renameFolder(folder.id, folder.name);
+              }}
+            >
+              重命名…
+            </button>
+            <button
+              type="button"
+              className={styles.menuItem}
+              onClick={() => {
+                const folder = data.folders.find((item) => item.id === folderMenu.folderId);
+                setFolderMenu(null);
+                if (folder) commands.deleteFolder(folder.id, folder.name);
+              }}
+            >
+              移入废纸篓…
+            </button>
           </div>
         ) : null}
         {!continueDismissed && !data.view.query ? (

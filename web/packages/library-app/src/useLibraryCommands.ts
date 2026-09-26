@@ -69,6 +69,10 @@ export interface LibraryCommands {
   clearCoverCache: () => void;
   /** 在系统文件管理器中显示（LIB-14）。 */
   revealInFinder: (comicId: number) => void;
+  /** 目录操作（LIB-33）：新建 / 重命名 / 删除。 */
+  createFolder: (parentId: number | null) => void;
+  renameFolder: (folderId: number, currentName: string) => void;
+  deleteFolder: (folderId: number, name: string) => void;
   markRead: (comicId: number, read: boolean) => void;
   rateComic: (comicId: number, rating: number) => void;
   toggleSelected: (comicId: number) => void;
@@ -612,6 +616,39 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     },
 
     revealInFinder: (comicId) => run(() => ipc.revealInFinder(comicId)),
+
+    createFolder: (parentId) => {
+      const name = window.prompt("新文件夹名称");
+      if (!name) return;
+      run(async () => {
+        const id = await ipc.createFolder(parentId, name);
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+        data.selectFolder(id);
+      });
+    },
+    renameFolder: (folderId, currentName) => {
+      const name = window.prompt("重命名文件夹", currentName);
+      if (!name || name === currentName) return;
+      run(async () => {
+        await ipc.renameFolder(folderId, name);
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+      });
+    },
+    deleteFolder: (folderId, name) => {
+      // 强确认：要求输入目录名（LIB-18 的目录删除语义）
+      const typed = window.prompt(
+        `将把《${name}》及其全部内容移入废纸篓（可恢复），并从库中移除记录。\n请输入目录名确认：`,
+      );
+      if (typed !== name) return;
+      run(async () => {
+        await ipc.deleteFolder(folderId);
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+        await data.refreshLibraryInfo();
+      });
+    },
 
     clearCoverCache: () => {
       const stats = data.cacheStats;

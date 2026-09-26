@@ -912,6 +912,60 @@ describe("App (library)", () => {
     await waitFor(() => {
       expect(revealed).toEqual([9]);
     });
+
+  });
+
+  it("creates, renames and deletes folders from the context menu", async () => {
+    const created: Array<[number | null, string]> = [];
+    const renamed: Array<[number, string]> = [];
+    const deleted: number[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      folders: async () => [folder(9, 0, "连载", "连载", { totalComicCount: 1 })],
+      createFolder: async (parentId, name) => {
+        created.push([parentId, name]);
+        return 10;
+      },
+      renameFolder: async (folderId, name) => {
+        renamed.push([folderId, name]);
+      },
+      deleteFolder: async (folderId) => {
+        deleted.push(folderId);
+        return 1;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+    const folderItem = await screen.findByTestId("folder-item");
+
+    // 新建：prompt 返回新名字
+    const promptSpy = vi.spyOn(window, "prompt").mockReturnValue("新卷");
+    fireEvent.contextMenu(folderItem);
+    fireEvent.click(within(screen.getByTestId("folder-menu")).getByRole("button", { name: "新建文件夹…" }));
+    await waitFor(() => {
+      expect(created).toEqual([[9, "新卷"]]);
+    });
+
+    // 重命名
+    fireEvent.contextMenu(folderItem);
+    fireEvent.click(within(screen.getByTestId("folder-menu")).getByRole("button", { name: "重命名…" }));
+    await waitFor(() => {
+      expect(renamed).toEqual([[9, "新卷"]]);
+    });
+
+    // 删除：必须输入目录名确认
+    fireEvent.contextMenu(folderItem);
+    fireEvent.click(within(screen.getByTestId("folder-menu")).getByRole("button", { name: "移入废纸篓…" }));
+    await waitFor(() => {
+      expect(deleted).toEqual([]);
+    }, { timeout: 200 });
+    promptSpy.mockReturnValue("连载");
+    fireEvent.contextMenu(folderItem);
+    fireEvent.click(within(screen.getByTestId("folder-menu")).getByRole("button", { name: "移入废纸篓…" }));
+    await waitFor(() => {
+      expect(deleted).toEqual([9]);
+    });
+    promptSpy.mockRestore();
   });
 
   it("renames labels and changes their color from the sidebar", async () => {
