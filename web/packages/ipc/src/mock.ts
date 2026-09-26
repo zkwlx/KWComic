@@ -34,6 +34,7 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   imageFiltersDefault: "",
   thumbnailFlowSoftware: false,
   thumbnailFlowPreset: "stripe",
+  continuousMode: "normal",
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {

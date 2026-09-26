@@ -9,6 +9,9 @@ use crate::error::ReaderError;
 use crate::layout::ReadingDirection;
 use crate::session::ReaderSession;
 
+/// 解码后的页面位图（RGBA8）：条漫切片在调用方缓存后复用（READ-28）。
+pub type DecodedPage = image::RgbaImage;
+
 /// 单次渲染请求。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageRenderRequest {
@@ -81,6 +84,14 @@ pub fn render_tile(
     scale: f32,
     request: &PageRenderRequest,
 ) -> Result<Rendered, ReaderError> {
+    let image = decode_page_image(session, page)?;
+    render_tile_from_image(&image, region, scale, request)
+}
+
+/// 解码一页原始像素（条漫切片调用方可缓存后复用，见 READ-28）。
+///
+/// 用 [`comic_imaging::decode_wide`]：长条页单边可超过 12000，像素上限不变。
+pub fn decode_page_image(session: &ReaderSession, page: u32) -> Result<DecodedPage, ReaderError> {
     if page == 0 || page > session.page_count {
         return Err(ReaderError::PageOutOfRange {
             page,
@@ -88,13 +99,32 @@ pub fn render_tile(
         });
     }
     let bytes = session.source.read_page((page - 1) as usize)?;
-    let mut image = decode_image(&bytes)?.image;
-    if !request.filters.is_none() {
-        comic_imaging::apply_filters(&mut image, &request.filters);
-    }
-    if request.rotation != Rotation::None {
-        image = comic_imaging::apply_rotation(&image, request.rotation);
-    }
+    Ok(comic_imaging::decode_wide(&bytes)?.image)
+}
+
+/// 从已解码的源图渲染瓦片（`region`/`scale` 语义同 [`render_tile`]）。
+pub fn render_tile_from_image(
+    image: &DecodedPage,
+    region: (u32, u32, u32, u32),
+    scale: f32,
+    request: &PageRenderRequest,
+) -> Result<Rendered, ReaderError> {
+    // 需要滤镜/旋转时才复制源图；否则直接在缓存的源图上裁剪（READ-28 切片复用）
+    let transformed = if request.filters.is_none() && request.rotation == Rotation::None {
+        None
+    } else {
+        let mut working = image.clone();
+        if !request.filters.is_none() {
+            comic_imaging::apply_filters(&mut working, &request.filters);
+        }
+        let working = if request.rotation != Rotation::None {
+            comic_imaging::apply_rotation(&working, request.rotation)
+        } else {
+            working
+        };
+        Some(working)
+    };
+    let image = transformed.as_ref().unwrap_or(image);
 
     let scale = if scale <= 0.0 { 1.0 } else { scale };
     let (x, y, width, height) = region;
@@ -108,7 +138,7 @@ pub fn render_tile(
     let src_w = src_w.min(image.width() - src_x).max(1);
     let src_h = src_h.min(image.height() - src_y).max(1);
 
-    let cropped = image::imageops::crop_imm(&image, src_x, src_y, src_w, src_h).to_image();
+    let cropped = image::imageops::crop_imm(image, src_x, src_y, src_w, src_h).to_image();
     let resized = if (src_w, src_h) != (width.max(1), height.max(1)) {
         resize_to(
             &cropped,

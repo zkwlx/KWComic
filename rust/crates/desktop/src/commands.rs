@@ -61,6 +61,7 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::ThumbnailFlowPreset => {
             SettingValue::Text(settings.thumbnail_flow_preset.clone())
         }
+        SettingKey::ContinuousMode => SettingValue::Text(settings.continuous_mode.clone()),
     }
 }
 
@@ -76,6 +77,12 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
                 return Err(AppError::InvalidInput(format!("未知缩略图流预设: {value}")));
             }
             settings.thumbnail_flow_preset = value;
+        }
+        (SettingKey::ContinuousMode, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "normal" | "webtoon") {
+                return Err(AppError::InvalidInput(format!("未知连续滚动模式: {value}")));
+            }
+            settings.continuous_mode = value;
         }
         (SettingKey::ImageFiltersDefault, SettingValue::Text(value)) => {
             crate::state::validate_filters_default(&value).map_err(AppError::InvalidInput)?;

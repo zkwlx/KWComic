@@ -15,6 +15,7 @@ import {
   fileNameOf,
   previewTarget,
   RANGE_HINT,
+  scrollPercent,
   rotationForPage,
   rotationParam,
   DEFAULT_MAGNIFIER,
@@ -33,6 +34,9 @@ import {
   spreadUrl,
   targetForFit,
   tileUrlForPage,
+  WEBTOON_SLICE_HEIGHT,
+  webtoonSlicePlan,
+  webtoonSliceUrl,
 } from "./reader-view";
 
 function state(overrides: Partial<ReaderStateDto> = {}): ReaderStateDto {
@@ -272,5 +276,45 @@ describe("rotation (READ-10)", () => {
     expect(checkPageRange("0", 12)).toBe(RANGE_HINT);
     expect(checkPageRange("1,,2", 12)).toBe(RANGE_HINT);
     expect(checkPageRange("abc", 12)).toBe(RANGE_HINT);
+  });
+
+  it("plans webtoon slices for long pages", () => {
+    // 普通页：不切片，输出尺寸 = 列宽 × 比例 × dpr
+    const normal = webtoonSlicePlan({ width: 800, height: 1200 }, 800, 2);
+    expect(normal.sliced).toBe(false);
+    expect(normal.count).toBe(1);
+    expect(normal.width).toBe(1600);
+    expect(normal.scale).toBe(2);
+
+    // 800×25000 长图（READ-28 验收样本）：交付 50000 px → 按 2048 切片
+    const long = webtoonSlicePlan({ width: 800, height: 25000 }, 800, 2);
+    expect(long.sliced).toBe(true);
+    expect(long.width).toBe(1600);
+    expect(long.scale).toBe(2);
+    expect(long.count).toBe(Math.ceil(50000 / WEBTOON_SLICE_HEIGHT));
+
+    // 超过 30000 px 的源图即使列宽很小也强制切片
+    const forced = webtoonSlicePlan({ width: 800, height: 40000 }, 200, 1);
+    expect(forced.sliced).toBe(true);
+    expect(forced.sliceHeight).toBe(WEBTOON_SLICE_HEIGHT);
+
+    // 尺寸未知时用 2:3 占位比例，不切片
+    const unknown = webtoonSlicePlan(null, 600, 1);
+    expect(unknown.sliced).toBe(false);
+    expect(unknown.width).toBe(600);
+  });
+
+  it("builds webtoon slice urls and the scroll percentage", () => {
+    const state = { key: "f:abc:100", pageCount: 5 } as ReaderStateDto;
+    const url = webtoonSliceUrl(state, 3, { y: 4096, width: 1600, height: 2048, scale: 2 }, "b10", 90);
+    expect(url).toContain("comic://tile/f%3Aabc%3A100/3");
+    expect(url).toContain("x=0&y=4096&w=1600&h=2048&scale=2");
+    expect(url).toContain("b10");
+    expect(url).toContain("r=90");
+
+    expect(scrollPercent(0, 10000, 1000)).toBe(0);
+    expect(scrollPercent(4500, 10000, 1000)).toBe(50);
+    expect(scrollPercent(9000, 10000, 1000)).toBe(100);
+    expect(scrollPercent(0, 500, 1000)).toBe(100);
   });
 });

@@ -255,6 +255,26 @@ describe("Reader App", () => {
     await waitFor(() => expect(screen.queryByTestId("next-comic-hint")).not.toBeInTheDocument());
   });
 
+  it("enables webtoon mode from the toolbar and persists the setting", async () => {
+    const base = createMockClient({ pageCount: 3 });
+    const saved: Array<[string, unknown]> = [];
+    const client: IpcClient = {
+      ...base,
+      settingsSet: async (key, value) => {
+        saved.push([key, value]);
+        await base.settingsSet(key, value);
+      },
+    };
+    render(<App client={client} />);
+    await openFixture();
+
+    fireEvent.click(screen.getByRole("button", { name: /^条漫模式/ }));
+    await waitFor(() => expect(screen.getByTestId("continuous-view")).toBeInTheDocument());
+    expect(saved).toContainEqual(["continuousMode", "webtoon"]);
+    expect(screen.getByTestId("webtoon-percent")).toBeInTheDocument();
+    expect(screen.getByTestId("status-message")).toHaveTextContent("条漫模式");
+  });
+
   it("changes zoom with the +/- keys and shows the percentage", async () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();

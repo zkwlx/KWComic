@@ -25,7 +25,10 @@ pub use export::{
 };
 pub use layout::{LayoutOptions, ReadingDirection, ViewMode, spread_index, spread_label, spreads};
 pub use queue::{QueueDirection, ReadingQueue, queue_title};
-pub use render::{PageRenderRequest, Rendered, render_page, render_spread, render_tile};
+pub use render::{
+    DecodedPage, PageRenderRequest, Rendered, decode_page_image, render_page, render_spread,
+    render_tile, render_tile_from_image,
+};
 pub use session::{
     OpenedComic, ReaderSession, SessionManager, SessionState, hash_from_key, session_key,
 };

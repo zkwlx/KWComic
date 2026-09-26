@@ -21,6 +21,8 @@ pub struct AppSettings {
     pub thumbnail_flow_software: bool,
     /// 缩略图流预设：`stripe`（默认）或 `overlapped`。
     pub thumbnail_flow_preset: String,
+    /// 连续滚动呈现方式（READ-28）：`normal`（默认）或 `webtoon`。
+    pub continuous_mode: String,
 }
 
 impl Default for AppSettings {
@@ -34,6 +36,7 @@ impl Default for AppSettings {
             image_filters_default: String::new(),
             thumbnail_flow_software: false,
             thumbnail_flow_preset: "stripe".to_string(),
+            continuous_mode: "normal".to_string(),
         }
     }
 }
@@ -55,6 +58,9 @@ impl SettingsSpec for AppSettings {
         crate::state::validate_filters_default(&self.image_filters_default)?;
         if !matches!(self.thumbnail_flow_preset.as_str(), "stripe" | "overlapped") {
             return Err(format!("未知缩略图流预设: {}", self.thumbnail_flow_preset));
+        }
+        if !matches!(self.continuous_mode.as_str(), "normal" | "webtoon") {
+            return Err(format!("未知连续滚动模式: {}", self.continuous_mode));
         }
         Ok(())
     }

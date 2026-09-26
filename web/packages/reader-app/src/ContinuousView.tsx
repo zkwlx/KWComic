@@ -1,8 +1,17 @@
-// 连续滚动视图（M2-5）：按页尺寸占位 + 可变高度虚拟化 + 懒加载当前页附近的图片。
-// 数据来源：`reader_page_info` 的逐页尺寸与 `comic://page/<key>/<n>` 渲染通道。
+// 连续滚动视图（M2-5 + READ-28 条漫模式）：按页尺寸占位 + 可变高度虚拟化 + 懒加载附近页。
+// 数据来源：`reader_page_info` 的逐页尺寸与 `comic://page` / `comic://tile` 渲染通道。
 // 消费方：`App` 在 `mode === "continuous"` 时渲染，并把可见页回报用于进度写回。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { ReaderStateDto } from "@comic-suite/ipc";
+
+import {
+  continuousPageUrl,
+  rotationForPage,
+  scrollPercent,
+  webtoonSlicePlan,
+  webtoonSliceUrl,
+} from "./reader-view";
 import styles from "./reader.module.css";
 
 /** 尺寸未知时的占位比例（宽/高）。 */
@@ -11,32 +20,48 @@ const FALLBACK_RATIO = 2 / 3;
 const OVERSCAN = 1;
 /** jsdom / 首帧读不到高度时的兜底视口。 */
 const FALLBACK_VIEWPORT_HEIGHT = 800;
+/** 滚动活动通知的最小间隔（毫秒）。 */
+const ACTIVITY_INTERVAL = 200;
 
 export interface ContinuousViewProps {
-  /** 会话 key（`f:<hash>:<pages>`），用于拼接 `comic://page/...`。 */
-  sessionKey: string;
+  /** 会话状态：key 用于 `comic://`，旋转按页解析（READ-10）。 */
+  state: ReaderStateDto;
   pageCount: number;
   /** 逐页尺寸（1 起）；缺失的页用占位比例。 */
   sizes: Record<number, { width: number; height: number }>;
   /** 当前页（1 起）：切换模式或跳页时滚动到它。 */
   currentPage: number;
+  /** 当前图像调整串（`b-10c0g20`），随请求下发（READ-19）。 */
+  filters: string;
+  /** 条漫模式（READ-28）：页间无间距、长图切片、显示滚动百分比。 */
+  webtoon: boolean;
   /** 顶部可见页变化（父组件做 800ms 防抖写回）。 */
   onVisiblePage: (page: number) => void;
+  /** 滚动活动（条漫模式下父组件临时隐藏工具栏）。 */
+  onScrollActivity?: () => void;
 }
 
 export function ContinuousView({
-  sessionKey,
+  state,
   pageCount,
   sizes,
   currentPage,
+  filters,
+  webtoon,
   onVisiblePage,
+  onScrollActivity,
 }: ContinuousViewProps) {
+  /** 屏幕像素比：条漫切片按屏幕像素交付（最多 2×）。 */
+  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT);
   const [scrollTop, setScrollTop] = useState(0);
+  const [scrollHeight, setScrollHeight] = useState(0);
   /** 只对用户滚动做回报，避免程序化滚动覆盖进度。 */
   const lastReported = useRef<number | null>(null);
+  /** 滚动活动通知节流。 */
+  const lastActivity = useRef(0);
 
   // 容器尺寸（列宽决定每页的显示高度）
   useEffect(() => {
@@ -45,6 +70,7 @@ export function ContinuousView({
     const measure = () => {
       if (element.clientWidth > 0) setViewportWidth(element.clientWidth);
       if (element.clientHeight > 0) setViewportHeight(element.clientHeight);
+      setScrollHeight(element.scrollHeight);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -53,17 +79,24 @@ export function ContinuousView({
     return () => observer.disconnect();
   }, []);
 
-  // 每页的显示高度（宽度取视口宽度，高度按原始比例）
+  // 每页的显示高度（宽度取视口宽度；90°/270° 旋转时宽高互换）
   const rowHeights = useMemo(() => {
     const width = viewportWidth > 0 ? viewportWidth : 800;
     const heights: number[] = [];
     for (let page = 1; page <= pageCount; page += 1) {
       const size = sizes[page];
-      const ratio = size && size.width > 0 ? size.height / size.width : 1 / FALLBACK_RATIO;
+      const rotation = rotationForPage(state, page);
+      const swapped = rotation === 90 || rotation === 270;
+      const sourceWidth = swapped ? size?.height : size?.width;
+      const sourceHeight = swapped ? size?.width : size?.height;
+      const ratio =
+        sourceWidth && sourceWidth > 0 && sourceHeight
+          ? sourceHeight / sourceWidth
+          : 1 / FALLBACK_RATIO;
       heights.push(Math.round(width * ratio));
     }
     return heights;
-  }, [pageCount, sizes, viewportWidth]);
+  }, [pageCount, sizes, state, viewportWidth]);
 
   // 前缀和：由滚动位置二分出第一页可见页
   const offsets = useMemo(() => {
@@ -102,7 +135,13 @@ export function ContinuousView({
     const element = scrollRef.current;
     if (!element) return;
     setScrollTop(element.scrollTop);
-  }, []);
+    setScrollHeight(element.scrollHeight);
+    const now = Date.now();
+    if (onScrollActivity && now - lastActivity.current > ACTIVITY_INTERVAL) {
+      lastActivity.current = now;
+      onScrollActivity();
+    }
+  }, [onScrollActivity]);
 
   // 可见页变化 → 回报给父组件（只在变化时）
   useEffect(() => {
@@ -130,10 +169,13 @@ export function ContinuousView({
     rendered.push(index);
   }
 
+  const columnWidth = viewportWidth > 0 ? viewportWidth : 800;
+  const percent = scrollPercent(scrollTop, scrollHeight, viewportHeight);
+
   return (
     <div
       ref={scrollRef}
-      className={styles.continuousScroll}
+      className={webtoon ? styles.webtoonScroll : styles.continuousScroll}
       data-testid="continuous-view"
       onScroll={handleScroll}
     >
@@ -141,21 +183,60 @@ export function ContinuousView({
         {rendered.map((index) => {
           const page = index + 1;
           const height = rowHeights[index] ?? 0;
-          const width = viewportWidth > 0 ? viewportWidth : 800;
-          const targetWidth = Math.min(2048, Math.round(width * 2));
+          const rotation = rotationForPage(state, page);
+          const plan = webtoon ? webtoonSlicePlan(sizes[page] ?? null, columnWidth, dpr) : null;
+          if (plan?.sliced) {
+            return (
+              <div
+                key={page}
+                className={styles.webtoonPage}
+                style={{ top: offsets[index], height }}
+                data-testid="webtoon-page"
+              >
+                {Array.from({ length: plan.count }, (_value, slice) => {
+                  const y = slice * plan.sliceHeight;
+                  const delivered = Math.max(1, Math.round(height * plan.scale) - y);
+                  const sliceHeight = Math.min(plan.sliceHeight, delivered);
+                  return (
+                    <img
+                      key={slice}
+                      data-testid="continuous-page"
+                      className={styles.webtoonSlice}
+                      style={{ top: y / plan.scale, height: sliceHeight / plan.scale }}
+                      src={webtoonSliceUrl(
+                        state,
+                        page,
+                        { y, width: plan.width, height: sliceHeight, scale: plan.scale },
+                        filters,
+                        rotation,
+                      )}
+                      alt={`第 ${page} 页（第 ${slice + 1} 片）`}
+                      loading="lazy"
+                    />
+                  );
+                })}
+              </div>
+            );
+          }
+          const targetWidth = Math.min(2048, Math.round(columnWidth * 2));
           return (
             <img
               key={page}
               data-testid="continuous-page"
-              className={styles.continuousPage}
+              className={webtoon ? styles.webtoonSlice : styles.continuousPage}
               style={{ top: offsets[index], height }}
-              src={`comic://page/${encodeURIComponent(sessionKey)}/${page}?w=${targetWidth}&fit=width&q=80`}
+              src={continuousPageUrl(state, page, targetWidth, filters, rotation)}
               alt={`第 ${page} 页`}
               loading="lazy"
             />
           );
         })}
       </div>
+      {webtoon ? (
+        <span className={styles.webtoonPercent} data-testid="webtoon-percent">
+          {`${percent}%`}
+        </span>
+      ) : null}
     </div>
   );
 }

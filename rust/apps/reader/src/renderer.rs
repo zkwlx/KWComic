@@ -6,7 +6,8 @@ use comic_desktop::protocol::url::{ComicUrl, FitMode as UrlFitMode, OutputFormat
 use comic_desktop::protocol::{PLACEHOLDER_PNG, PageRenderer, RenderError, RenderedBytes};
 use comic_imaging::{Filters, FitMode, OutputFormat, Rotation};
 use comic_reader_core::{
-    PageRenderRequest, SessionManager, render_page, render_spread, render_tile,
+    DecodedPage, PageRenderRequest, ReaderSession, SessionManager, decode_page_image, render_page,
+    render_spread, render_tile_from_image,
 };
 
 /// 交付缓存的内存占用快照（供 M2-15 的内存压力提示使用）。
@@ -26,6 +27,82 @@ pub struct ReaderRenderer {
     /// 目的：翻回上一屏、预取后再次请求同一屏时直接命中，避免每页重解码 + 重编码（实测单页 3.6–4.6s）。
     /// 按**字节预算**淘汰（docs/04 第 7 节），预算默认取内存预算的 1/4。
     cache: std::sync::Mutex<CacheState>,
+    /// 已解码源图缓存（READ-28）：条漫长页逐片请求时复用同一张源图。
+    decoded: std::sync::Mutex<DecodedCache>,
+}
+
+/// 已解码源图缓存：按字节预算 LRU（键 = `comicKey:page`）。
+///
+/// 为什么需要：800×25000 的长页解码一次约 1–2 秒，条漫一页有 10+ 个切片，
+/// 逐片重新解码会让滚动卡顿（验收要求"流畅滚动且不出现白块"）。
+struct DecodedCache {
+    entries: std::collections::HashMap<String, (Arc<DecodedPage>, u64)>,
+    used_bytes: usize,
+    capacity_bytes: usize,
+    clock: u64,
+}
+
+impl DecodedCache {
+    fn new(capacity_bytes: usize) -> Self {
+        Self {
+            entries: std::collections::HashMap::new(),
+            used_bytes: 0,
+            capacity_bytes,
+            clock: 0,
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<Arc<DecodedPage>> {
+        self.clock += 1;
+        let clock = self.clock;
+        let (image, last_used) = self.entries.get_mut(key)?;
+        *last_used = clock;
+        Some(Arc::clone(image))
+    }
+
+    fn put(&mut self, key: String, image: Arc<DecodedPage>) {
+        let bytes = image_bytes(&image);
+        if bytes > self.capacity_bytes {
+            return;
+        }
+        self.remove(&key);
+        self.clock += 1;
+        self.used_bytes += bytes;
+        self.entries.insert(key, (image, self.clock));
+        while self.used_bytes > self.capacity_bytes {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, last_used))| *last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            self.remove(&oldest);
+        }
+    }
+
+    fn remove(&mut self, key: &str) {
+        if let Some((image, _)) = self.entries.remove(key) {
+            self.used_bytes = self.used_bytes.saturating_sub(image_bytes(&image));
+        }
+    }
+
+    fn stats(&self) -> (usize, usize, usize) {
+        (self.used_bytes, self.capacity_bytes, self.entries.len())
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.used_bytes = 0;
+    }
+}
+
+/// 位图字节数（RGBA8）。
+fn image_bytes(image: &DecodedPage) -> usize {
+    (image.width() as usize)
+        .saturating_mul(image.height() as usize)
+        .saturating_mul(4)
 }
 
 /// 交付缓存：字节预算 + LRU 淘汰（键 = 完整 `comic://` URL）。
@@ -104,6 +181,12 @@ pub fn delivery_cache_capacity_bytes(memory_budget_mb: u64) -> usize {
     quarter.clamp(32 * 1024 * 1024, 256 * 1024 * 1024) as usize
 }
 
+/// 已解码源图缓存预算：内存预算（MB）的 1/3，夹在 64–384 MB 之间。
+pub fn decoded_cache_capacity_bytes(memory_budget_mb: u64) -> usize {
+    let third = memory_budget_mb.saturating_mul(1024 * 1024) / 3;
+    third.clamp(64 * 1024 * 1024, 384 * 1024 * 1024) as usize
+}
+
 impl ReaderRenderer {
     pub fn new(manager: Arc<SessionManager>, memory_budget_mb: u64) -> Self {
         Self {
@@ -111,6 +194,39 @@ impl ReaderRenderer {
             cache: std::sync::Mutex::new(CacheState::new(delivery_cache_capacity_bytes(
                 memory_budget_mb,
             ))),
+            decoded: std::sync::Mutex::new(DecodedCache::new(decoded_cache_capacity_bytes(
+                memory_budget_mb,
+            ))),
+        }
+    }
+
+    /// 取一页的已解码源图（命中缓存则复用，见 READ-28）。
+    fn decoded_source(
+        &self,
+        session: &ReaderSession,
+        key: &str,
+        page: u32,
+    ) -> Result<Arc<DecodedPage>, RenderError> {
+        let cache_key = format!("{key}:{page}");
+        let mut cache = self
+            .decoded
+            .lock()
+            .map_err(|_| RenderError::Failed("解码缓存锁失效".to_string()))?;
+        if let Some(hit) = cache.get(&cache_key) {
+            return Ok(hit);
+        }
+        let image = Arc::new(
+            decode_page_image(session, page).map_err(|err| RenderError::Failed(err.to_string()))?,
+        );
+        cache.put(cache_key, Arc::clone(&image));
+        Ok(image)
+    }
+
+    /// 已解码源图缓存统计（内存快照与日志用）。
+    pub fn decoded_cache_stats(&self) -> (usize, usize, usize) {
+        match self.decoded.lock() {
+            Ok(cache) => cache.stats(),
+            Err(_) => (0, 0, 0),
         }
     }
 
@@ -145,11 +261,21 @@ impl ReaderRenderer {
             };
         };
         let (used_bytes, capacity_bytes, entries) = cache.stats();
+        // 解码缓存（READ-28）也占内存：一起纳入降级判断，日志里保留两类占用
+        let (decoded_bytes, decoded_capacity, decoded_entries) = self.decoded_cache_stats();
+        tracing::debug!(
+            cache_bytes = used_bytes,
+            decoded_bytes,
+            decoded_entries,
+            "渲染缓存占用"
+        );
+        let delivery_pressure = capacity_bytes > 0 && used_bytes * 5 >= capacity_bytes * 4;
+        let decoded_pressure = decoded_capacity > 0 && decoded_bytes * 5 >= decoded_capacity * 4;
         RendererMemory {
             cache_bytes: used_bytes,
             capacity_bytes,
             entries,
-            degraded: capacity_bytes > 0 && used_bytes * 5 >= capacity_bytes * 4,
+            degraded: delivery_pressure || decoded_pressure,
         }
     }
 
@@ -160,6 +286,9 @@ impl ReaderRenderer {
         };
         let (_, _, entries) = cache.stats();
         cache.clear();
+        if let Ok(mut decoded) = self.decoded.lock() {
+            decoded.clear();
+        }
         entries
     }
 }
@@ -255,9 +384,9 @@ impl ReaderRenderer {
                     format: OutputFormat::Auto,
                     gap: 8,
                 };
-                let rendered = render_tile(
-                    &guard,
-                    tile.page,
+                let source = self.decoded_source(&guard, tile.key.as_str(), tile.page)?;
+                let rendered = render_tile_from_image(
+                    &source,
                     (tile.x, tile.y, tile.size.width, tile.size.height),
                     tile.scale,
                     &request,
@@ -403,6 +532,67 @@ mod tests {
             comic_desktop::protocol::respond("comic://page/f:deadbeef:12/1?w=64&h=96", &renderer);
         assert_eq!(status, 404);
         assert!(!body.is_empty(), "应返回错误说明");
+    }
+
+    #[test]
+    fn renders_webtoon_slice_at_requested_size() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (manager, key) = manager_with_session(dir.path());
+        let renderer = ReaderRenderer::new(manager, 768);
+        // 条漫切片（READ-28）：1600×2048 输出 = 源图 800 px 宽 × scale 2
+        let slice = ComicUrl::parse(&format!(
+            "comic://tile/{key}/1?x=0&y=0&w=1600&h=2048&scale=2&q=80"
+        ))
+        .expect("解析");
+        let rendered = renderer.render(&slice).expect("切片应能渲染");
+        let decoded = comic_imaging::decode(&rendered.bytes).expect("应能解码");
+        assert_eq!(
+            (decoded.image.width(), decoded.image.height()),
+            (1600, 2048),
+            "切片交付尺寸应与请求一致（条漫按宽度适配）"
+        );
+        // 同一页的第二片应复用已解码源图（READ-28：不逐片重解码）
+        let next = ComicUrl::parse(&format!(
+            "comic://tile/{key}/1?x=0&y=2048&w=1600&h=2048&scale=2&q=80"
+        ))
+        .expect("解析");
+        renderer.render(&next).expect("第二片应能渲染");
+        let (decoded_bytes, capacity, entries) = renderer.decoded_cache_stats();
+        assert_eq!(entries, 1, "同页只应缓存一份源图");
+        assert!(decoded_bytes > 0 && decoded_bytes <= capacity);
+    }
+
+    #[test]
+    #[ignore = "800×25000 长样本较慢；手动跑 --ignored 验证 READ-28 验收样本"]
+    fn slices_the_800x25000_acceptance_sample() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = crate::test_support::write_cbz(dir.path(), "webtoon.cbz", 1, 800, 25000);
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = Arc::new(SessionManager::new(store));
+        let opened = manager.open(&path, None).expect("打开长图");
+        let renderer = ReaderRenderer::new(manager, 768);
+
+        // 首/中/末切片都要按请求尺寸交付（末片 25 片中的最后一片 2096 px 高）
+        for (y, height) in [(0_u32, 2048_u32), (10240, 2048), (47904, 2096)] {
+            let url = ComicUrl::parse(&format!(
+                "comic://tile/{}/1?x=0&y={y}&w=1600&h={height}&scale=2&q=80",
+                opened.key
+            ))
+            .expect("解析");
+            let rendered = renderer.render(&url).expect("长图切片应能渲染");
+            let decoded = comic_imaging::decode(&rendered.bytes).expect("应能解码");
+            assert_eq!(
+                (decoded.image.width(), decoded.image.height()),
+                (1600, height),
+                "y={y} 的切片尺寸异常"
+            );
+        }
+        let (decoded_bytes, capacity, entries) = renderer.decoded_cache_stats();
+        assert_eq!(entries, 1, "25 片长图只应缓存一份 800×25000 源图");
+        assert!(
+            decoded_bytes > 0 && decoded_bytes <= capacity,
+            "解码缓存占用应在预算内：{decoded_bytes}/{capacity}"
+        );
     }
 
     #[test]

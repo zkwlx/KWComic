@@ -100,6 +100,41 @@
   background: var(--reader-page-background, #1d2026);
 }
 
+/* 条漫模式（READ-28）：页间无间距、无边框，只按宽度适配 */
+.webtoonScroll {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--cs-reader-bg, #14161a);
+}
+
+.webtoonPage {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.webtoonSlice {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  object-fit: fill;
+  background: var(--reader-page-background, #1d2026);
+}
+
+.webtoonPercent {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 62%);
+  color: var(--cs-text, #eee);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 /* 内存降级提示（M2-15） */
 .memoryBanner {
   position: absolute;

@@ -25,6 +25,12 @@ export const MIN_ZOOM = 0.5;
 export const MAX_TARGET_PIXELS = 8192;
 /** 页码范围非法时的提示文案（READ-22：范围非法 → 提示正确格式）。 */
 export const RANGE_HINT = "页码范围非法（示例：5-12 或 1,3,5-9）";
+/** 单张交付图的最大输出像素边长（与 `docs/02` 第 5.1 节的 8192 上限一致）。 */
+export const MAX_DELIVER_PIXELS = 8192;
+/** 条漫切片高度（READ-28：每片 2048 px）。 */
+export const WEBTOON_SLICE_HEIGHT = 2048;
+/** 源图高于此值时强制切片（READ-28）。 */
+export const WEBTOON_FORCE_SLICE_SOURCE_HEIGHT = 30000;
 
 /** 计算一屏请求的目标像素尺寸。 */
 export function targetForFit(
@@ -347,6 +353,74 @@ export function directoryOf(filePath: string): string {
 export function fileNameOf(filePath: string): string {
   const cut = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
   return filePath.slice(cut + 1);
+}
+
+/** 连续滚动的呈现方式（READ-28：普通 / 条漫）。 */
+export type ContinuousMode = "normal" | "webtoon";
+
+/** 条漫交付计划：按宽度适配，超长页纵向切片（READ-28）。 */
+export interface WebtoonSlicePlan {
+  /** 是否切成多片交付。 */
+  sliced: boolean;
+  /** 切片数量（不切片时为 1）。 */
+  count: number;
+  /** 每片输出像素高度。 */
+  sliceHeight: number;
+  /** 交付宽度（输出像素 = 源像素 × scale）。 */
+  width: number;
+  /** 源像素 → 输出像素比例（1 = 原始大小）。 */
+  scale: number;
+}
+
+/**
+ * 条漫交付计划：交付高度超过单图上限（8192）或源图高于 30000 px 时切片。
+ *
+ * `displayWidthCss` 是列宽（CSS 像素），`devicePixelRatio` 用于对齐屏幕像素；
+ * 交付宽度会按比例放大，切片 `y` 以输出像素为单位（与 `comic://tile` 的 `y` 一致）。
+ */
+export function webtoonSlicePlan(
+  source: TargetSize | null,
+  displayWidthCss: number,
+  devicePixelRatio: number,
+): WebtoonSlicePlan {
+  const width = Math.max(1, displayWidthCss);
+  const scale = Math.min(Math.max(devicePixelRatio, 1), 2);
+  const sourceWidth = source?.width ?? 0;
+  const sourceHeight = source?.height ?? 0;
+  const ratio = sourceWidth > 0 ? sourceHeight / sourceWidth : 1.5;
+  const deliverHeight = Math.max(1, Math.round(width * ratio * scale));
+  const sliced =
+    sourceHeight > WEBTOON_FORCE_SLICE_SOURCE_HEIGHT || deliverHeight > MAX_DELIVER_PIXELS;
+  return {
+    sliced,
+    count: sliced ? Math.max(1, Math.ceil(deliverHeight / WEBTOON_SLICE_HEIGHT)) : 1,
+    sliceHeight: sliced ? WEBTOON_SLICE_HEIGHT : deliverHeight,
+    width: Math.max(1, Math.round(width * scale)),
+    scale,
+  };
+}
+
+/** 条漫切片 URL：`y` / `w` / `h` 是输出像素，`scale` 把源像素映射到输出像素。 */
+export function webtoonSliceUrl(
+  state: ReaderStateDto,
+  page: number,
+  slice: { y: number; width: number; height: number; scale: number },
+  filters = "",
+  rotation = 0,
+): string {
+  const key = encodeURIComponent(state.key);
+  return `comic://tile/${key}/${page}?x=0&y=${slice.y}&w=${slice.width}&h=${slice.height}&scale=${slice.scale}&q=80${filtersParam(filters)}${rotationParam(rotation)}`;
+}
+
+/** 滚动位置百分比（0–100；不足一屏时返回 100）。 */
+export function scrollPercent(
+  scrollTop: number,
+  scrollHeight: number,
+  viewportHeight: number,
+): number {
+  const range = scrollHeight - viewportHeight;
+  if (range <= 0) return 100;
+  return Math.min(100, Math.max(0, Math.round((scrollTop / range) * 100)));
 }
 
 /** 范围表达式校验（与 Rust `parse_range` 同规则）；返回错误文案，合法则返回 null。 */

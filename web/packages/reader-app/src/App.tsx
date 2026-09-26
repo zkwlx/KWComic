@@ -49,6 +49,7 @@ import {
   exportFormatFromPath,
   exportNamePrefix,
   fileNameOf,
+  type ContinuousMode,
   DEFAULT_MAGNIFIER,
   MAGNIFIER_FACTOR_STEP,
   MAGNIFIER_SIZE_STEP,
@@ -116,6 +117,8 @@ export function App({ client }: AppProps) {
   const [thumbnailOpen, setThumbnailOpen] = useState(false);
   const [thumbnailSoftware, setThumbnailSoftware] = useState(false);
   const [thumbnailPreset, setThumbnailPreset] = useState<ThumbnailPreset>("stripe");
+  /** 条漫模式（READ-28）：持久化到 `continuous.mode`，工具栏可切换。 */
+  const [continuousMode, setContinuousMode] = useState<ContinuousMode>("normal");
   /** 放大镜（READ-20）：null = 关闭。 */
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
   /** 导出（READ-22）：null = 关闭；`save` = ⌘S 另存当前页，`range` = 导出页码范围…。 */
@@ -131,6 +134,15 @@ export function App({ client }: AppProps) {
     nextHintArmedRef.current = armed;
     setNextHintArmed(armed);
   }, []);
+  /** 条漫滚动时临时隐藏工具栏（READ-28）的复位定时器。 */
+  const chromeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 条漫模式滚动中隐藏工具栏，停手 900ms 后恢复（READ-28）。 */
+  const handleScrollActivity = useCallback(() => {
+    if (continuousMode !== "webtoon") return;
+    setChromeHidden(true);
+    if (chromeTimer.current) clearTimeout(chromeTimer.current);
+    chromeTimer.current = setTimeout(() => setChromeHidden(false), 900);
+  }, [continuousMode]);
   /** 光标位置：client 坐标用于摆放，source 坐标（原始像素）用于取图。 */
   const [magnifierCursor, setMagnifierCursor] = useState<{
     clientX: number;
@@ -332,6 +344,9 @@ export function App({ client }: AppProps) {
         if (typeof software === "boolean") setThumbnailSoftware(software);
         const preset = await ipc.settingsGet("thumbnailFlowPreset");
         if (preset === "stripe" || preset === "overlapped") setThumbnailPreset(preset);
+        // 条漫模式偏好（READ-28：重启后保持）
+        const mode = await ipc.settingsGet("continuousMode");
+        if (mode === "normal" || mode === "webtoon") setContinuousMode(mode);
       } catch {
         // 设置读取失败时用默认值
       }
@@ -1077,6 +1092,24 @@ export function App({ client }: AppProps) {
             </ToolbarButton>
             <ToolbarButton
               disabled={!session || session.rawOnly}
+              title="条漫模式（READ-28：整页按宽度适配、页间无间距、长图切片）"
+              onClick={() => {
+                const next: ContinuousMode = continuousMode === "webtoon" ? "normal" : "webtoon";
+                setContinuousMode(next);
+                void ipc.settingsSet("continuousMode", next).catch(() => undefined);
+                if (next === "webtoon") {
+                  void switchMode("continuous").then(() =>
+                    setStatus("条漫模式：按宽度适配、页间无间距、长图自动切片"),
+                  );
+                } else {
+                  setStatus("已退出条漫模式");
+                }
+              }}
+            >
+              {continuousMode === "webtoon" ? "条漫模式开" : "条漫模式"}
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
               onClick={() => setFiltersPanelOpen((open) => !open)}
             >
               {filtersPanelOpen ? "调整开" : "图像调整"}
@@ -1294,10 +1327,13 @@ export function App({ client }: AppProps) {
           </p>
         ) : session && session.layout.mode === "continuous" ? (
           <ContinuousView
-            sessionKey={session.key}
+            state={session}
             pageCount={session.pageCount}
             sizes={pageInfo}
             currentPage={session.currentPage}
+            filters={filtersSignature}
+            webtoon={continuousMode === "webtoon"}
+            onScrollActivity={handleScrollActivity}
             onVisiblePage={(page) => {
               if (session.currentPage === page) return;
               if (progressTimer.current) clearTimeout(progressTimer.current);
@@ -1410,7 +1446,7 @@ export function App({ client }: AppProps) {
             onStatus={setStatus}
           />
         ) : null}
-        {loading && imageUrl ? (
+        {loading && imageUrl && continuousMode !== "webtoon" ? (
           <span data-testid="loading" className={styles.loadingPill}>
             {`正在渲染 ${spread?.label ?? "页面"}…（首次打开每页需 1–5 秒）`}
           </span>
