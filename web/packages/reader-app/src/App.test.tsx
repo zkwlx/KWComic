@@ -275,6 +275,50 @@ describe("Reader App", () => {
     expect(screen.getByTestId("status-message")).toHaveTextContent("条漫模式");
   });
 
+  it("opens the shortcut editor with ⌘⌥, and saves a recorded binding", async () => {
+    const base = createMockClient({ pageCount: 3 });
+    const saved: Array<[string, unknown]> = [];
+    const client: IpcClient = {
+      ...base,
+      settingsSet: async (key, value) => {
+        saved.push([key, value]);
+        await base.settingsSet(key, value);
+      },
+    };
+    render(<App client={client} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: ",", metaKey: true, altKey: true });
+    expect(await screen.findByTestId("shortcut-editor")).toBeInTheDocument();
+    expect(screen.getByTestId("binding-pageNext")).toHaveTextContent("→");
+
+    fireEvent.click(screen.getByTestId("binding-pageNext"));
+    fireEvent.keyDown(window, { key: "j", metaKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(saved).toContainEqual(["shortcuts", '{"pageNext":"⌘J"}']));
+    expect(screen.getByTestId("status-message")).toHaveTextContent("快捷键已保存");
+  });
+
+  it("uses the rebound shortcut instead of the default key", async () => {
+    const base = createMockClient({ pageCount: 6 });
+    const client: IpcClient = {
+      ...base,
+      settingsGet: async (key) => (key === "shortcuts" ? '{"pageNext":"⌘J"}' : base.settingsGet(key)),
+    };
+    render(<App client={client} />);
+    await openFixture();
+
+    // 默认键位已让位给 ⌘J：→ 不再翻页
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.getByTestId("spread-label")).toHaveTextContent("第 1 页");
+
+    fireEvent.keyDown(window, { key: "j", metaKey: true });
+    await waitFor(() => {
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
+    });
+  });
+
   it("changes zoom with the +/- keys and shows the percentage", async () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();

@@ -62,6 +62,7 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
             SettingValue::Text(settings.thumbnail_flow_preset.clone())
         }
         SettingKey::ContinuousMode => SettingValue::Text(settings.continuous_mode.clone()),
+        SettingKey::Shortcuts => SettingValue::Text(settings.shortcuts.clone()),
     }
 }
 
@@ -83,6 +84,10 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
                 return Err(AppError::InvalidInput(format!("未知连续滚动模式: {value}")));
             }
             settings.continuous_mode = value;
+        }
+        (SettingKey::Shortcuts, SettingValue::Text(value)) => {
+            crate::state::validate_shortcuts(&value).map_err(AppError::InvalidInput)?;
+            settings.shortcuts = value;
         }
         (SettingKey::ImageFiltersDefault, SettingValue::Text(value)) => {
             crate::state::validate_filters_default(&value).map_err(AppError::InvalidInput)?;

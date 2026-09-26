@@ -23,6 +23,8 @@ pub struct AppSettings {
     pub thumbnail_flow_preset: String,
     /// 连续滚动呈现方式（READ-28）：`normal`（默认）或 `webtoon`。
     pub continuous_mode: String,
+    /// 快捷键覆盖（M4-9）：动作 id → 键位的 JSON 对象；空串 = 全部默认。
+    pub shortcuts: String,
 }
 
 impl Default for AppSettings {
@@ -37,6 +39,7 @@ impl Default for AppSettings {
             thumbnail_flow_software: false,
             thumbnail_flow_preset: "stripe".to_string(),
             continuous_mode: "normal".to_string(),
+            shortcuts: String::new(),
         }
     }
 }
@@ -62,6 +65,7 @@ impl SettingsSpec for AppSettings {
         if !matches!(self.continuous_mode.as_str(), "normal" | "webtoon") {
             return Err(format!("未知连续滚动模式: {}", self.continuous_mode));
         }
+        crate::state::validate_shortcuts(&self.shortcuts)?;
         Ok(())
     }
 }
@@ -113,6 +117,34 @@ pub fn validate_filters_default(raw: &str) -> Result<(), String> {
     crate::protocol::url::parse_filters_str(raw).map(|_| ())
 }
 
+/// 校验快捷键覆盖（M4-9）：必须是「动作 id → 非空键位」的扁平 JSON 对象。
+///
+/// 键位内容由前端模型校验（含冲突检测），后端只挡住结构与体积明显异常的输入。
+pub fn validate_shortcuts(raw: &str) -> Result<(), String> {
+    const MAX_LENGTH: usize = 8 * 1024;
+    if raw.trim().is_empty() {
+        return Ok(());
+    }
+    if raw.len() > MAX_LENGTH {
+        return Err("shortcuts 过大（应只保存与默认值不同的项）".to_string());
+    }
+    let parsed: serde_json::Value =
+        serde_json::from_str(raw).map_err(|err| format!("shortcuts 不是合法 JSON: {err}"))?;
+    let Some(object) = parsed.as_object() else {
+        return Err("shortcuts 必须是 JSON 对象".to_string());
+    };
+    for (action_id, binding) in object {
+        if action_id.trim().is_empty() {
+            return Err("shortcuts 的动作 id 不能为空".to_string());
+        }
+        match binding.as_str() {
+            Some(value) if !value.trim().is_empty() => {}
+            _ => return Err(format!("shortcuts[{action_id}] 必须是非空键位字符串")),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +162,21 @@ mod tests {
             ..AppSettings::default()
         };
         assert!(invalid.validate().is_err(), "非法调整串应被拒绝");
+    }
+
+    #[test]
+    fn shortcuts_setting_is_validated() {
+        assert!(validate_shortcuts("").is_ok(), "空串 = 全部默认");
+        assert!(validate_shortcuts(r#"{"pageNext":"⌘J"}"#).is_ok());
+        assert!(validate_shortcuts("not json").is_err());
+        assert!(validate_shortcuts(r#"["pageNext"]"#).is_err());
+        assert!(validate_shortcuts(r#"{"pageNext":""}"#).is_err());
+        assert!(validate_shortcuts(r#"{"pageNext":5}"#).is_err());
+        let oversized = format!(r#"{{"pageNext":"{}"}}"#, "x".repeat(9_000));
+        assert!(
+            validate_shortcuts(&oversized).is_err(),
+            "过大的设置应被拒绝"
+        );
     }
 
     fn state(dir: &Path) -> AppState {

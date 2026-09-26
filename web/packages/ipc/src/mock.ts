@@ -35,6 +35,7 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   thumbnailFlowSoftware: false,
   thumbnailFlowPreset: "stripe",
   continuousMode: "normal",
+  shortcuts: "",
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {

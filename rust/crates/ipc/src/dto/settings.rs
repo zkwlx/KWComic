@@ -16,6 +16,8 @@ pub enum SettingKey {
     ThumbnailFlowPreset,
     /// 连续滚动呈现方式（READ-28）：`normal` / `webtoon`。
     ContinuousMode,
+    /// 快捷键覆盖（M4-9：动作 id → 键位的 JSON 对象，空串 = 全部默认）。
+    Shortcuts,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

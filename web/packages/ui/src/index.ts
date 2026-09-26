@@ -8,3 +8,21 @@ export {
   type ToolbarButtonProps,
 } from "./Toolbar";
 export { ProgressBar, type ProgressBarProps } from "./ProgressBar";
+export { ShortcutEditor, type ShortcutEditorProps } from "./ShortcutEditor";
+export {
+  bindingFromEvent,
+  bindingIndex,
+  findConflicts,
+  formatBinding,
+  isReservedBinding,
+  parseBinding,
+  parseShortcutMap,
+  resetBinding,
+  resolveBinding,
+  resolveShortcutMap,
+  serializeShortcutMap,
+  RESERVED_BINDINGS,
+  type ShortcutAction,
+  type ShortcutBinding,
+  type ShortcutMap,
+} from "./shortcuts";

@@ -15,10 +15,14 @@ import {
 } from "@comic-suite/ipc";
 import {
   AppShell,
+  ShortcutEditor,
   ToolbarButton,
   ToolbarField,
   ToolbarGroup,
   ToolbarLabel,
+  parseShortcutMap,
+  serializeShortcutMap,
+  type ShortcutMap,
 } from "@comic-suite/ui";
 
 import {
@@ -36,6 +40,11 @@ import { FiltersPanel } from "./FiltersPanel";
 import { ThumbnailStrip, type ThumbnailPreset } from "./ThumbnailStrip";
 import { Magnifier } from "./Magnifier";
 import { PdfView } from "./PdfView";
+import {
+  READER_SHORTCUTS,
+  useReaderShortcuts,
+  type ReaderShortcutHandlers,
+} from "./reader-shortcuts";
 import styles from "./reader.module.css";
 import {
   applyZoomDelta,
@@ -119,6 +128,9 @@ export function App({ client }: AppProps) {
   const [thumbnailPreset, setThumbnailPreset] = useState<ThumbnailPreset>("stripe");
   /** 条漫模式（READ-28）：持久化到 `continuous.mode`，工具栏可切换。 */
   const [continuousMode, setContinuousMode] = useState<ContinuousMode>("normal");
+  /** 快捷键覆盖（M4-9）：来自设置 JSON；空对象表示全部用默认值。 */
+  const [shortcuts, setShortcuts] = useState<ShortcutMap>({});
+  const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
   /** 放大镜（READ-20）：null = 关闭。 */
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
   /** 导出（READ-22）：null = 关闭；`save` = ⌘S 另存当前页，`range` = 导出页码范围…。 */
@@ -347,6 +359,15 @@ export function App({ client }: AppProps) {
         // 条漫模式偏好（READ-28：重启后保持）
         const mode = await ipc.settingsGet("continuousMode");
         if (mode === "normal" || mode === "webtoon") setContinuousMode(mode);
+        // 快捷键覆盖（M4-9：非法项忽略并记日志，避免坏设置让快捷键全失效）
+        const rawShortcuts = await ipc.settingsGet("shortcuts");
+        if (typeof rawShortcuts === "string") {
+          const parsed = parseShortcutMap(rawShortcuts, READER_SHORTCUTS);
+          setShortcuts(parsed.map);
+          if (parsed.rejected.length > 0) {
+            void ipc.log("warn", `快捷键设置已忽略非法项：${parsed.rejected.join("、")}`);
+          }
+        }
       } catch {
         // 设置读取失败时用默认值
       }
@@ -719,52 +740,52 @@ export function App({ client }: AppProps) {
     [ipc, session, spread],
   );
 
-  // 键盘：←/→（按阅读方向）、空格翻页、Home/End、D 切换单双页、1/2/3 书签
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!session) return;
-      // 保存当前页（READ-22）：⌘S（输入框里也生效，避免 WebView 触发「保存网页」）
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        void saveCurrentPage();
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+  /** 阅读方向：LTR → +1，RTL → -1（←/→ 与空格都按这个方向翻页）。 */
+  const forward = session?.layout.direction === "leftToRight" ? 1 : -1;
 
-      // 自动滚动（READ-21）：⇧⌘↓ 启停、⌥↑/⌥↓ 调速
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "ArrowDown") {
-        event.preventDefault();
-        setAutoScrollRunning((running) => !running);
-        return;
-      }
-      // 上一部 / 下一部漫画（READ-03）：⇧⌘← / ⇧⌘→
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.shiftKey &&
-        (event.key === "ArrowLeft" || event.key === "ArrowRight")
-      ) {
-        event.preventDefault();
-        void openAdjacent(event.key === "ArrowLeft" ? "previous" : "next");
-        return;
-      }
-      if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-        event.preventDefault();
-        setAutoScroll((current) => ({
-          ...current,
-          speed: adjustSpeed(current.speed, event.key === "ArrowUp" ? 0.5 : -0.5),
-        }));
-        return;
-      }
-      // 缩略图流（READ-13）：⌘F 开关
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && !session.rawOnly) {
-        event.preventDefault();
+  /** 快捷键处理器（M4-9）：默认键位见 docs/07 第 5 节，可在「快捷键设置」里改。 */
+  const shortcutHandlers = useMemo<ReaderShortcutHandlers>(
+    () => ({
+      pageNext: () => {
+        if (!session) return;
+        if (session.rawOnly) goToPdfPage(pdfPage + 1);
+        else goToSpread(spreadIndex + forward);
+      },
+      pagePrev: () => {
+        if (!session) return;
+        if (session.rawOnly) goToPdfPage(pdfPage - 1);
+        else goToSpread(spreadIndex - forward);
+      },
+      spreadFirst: () => {
+        if (!session) return;
+        if (session.rawOnly) goToPdfPage(1);
+        else goToSpread(0);
+      },
+      spreadLast: () => {
+        if (!session) return;
+        if (session.rawOnly) goToPdfPage(pdfPageCount);
+        else goToSpread(session.spreads.length - 1);
+      },
+      layoutToggle: () => void toggleMode(),
+      continuousMode: () => void switchMode("continuous"),
+      fitNext: () => setFit((value) => nextFit(value)),
+      zoomIn: () => setZoom((value) => applyZoomDelta(value, 0.25)),
+      zoomOut: () => setZoom((value) => applyZoomDelta(value, -0.25)),
+      zoomReset: () => setZoom(1),
+      themeCycle: () =>
+        setTheme((value) =>
+          value === "system" ? "dark" : value === "dark" ? "paper" : value === "paper" ? "light" : "system",
+        ),
+      fullscreen: () => void toggleFullscreen(),
+      bookmark1: () => void toggleBookmark(0),
+      bookmark2: () => void toggleBookmark(1),
+      bookmark3: () => void toggleBookmark(2),
+      thumbnailFlow: () => {
+        if (!session || session.rawOnly) return;
         setThumbnailOpen((open) => !open);
-        return;
-      }
-      // 放大镜（READ-20）：⌘Y 开关、[ ] 尺寸、⌥[ ] 倍数、⌘0 重置
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y" && !session.rawOnly) {
-        event.preventDefault();
+      },
+      magnifier: () => {
+        if (!session || session.rawOnly) return;
         setMagnifier((current) => {
           if (current) {
             setMagnifierCursor(null);
@@ -772,139 +793,70 @@ export function App({ client }: AppProps) {
           }
           // 低内存模式：初始尺寸减半，并提示一次
           const base = memory?.degraded
-            ? { ...DEFAULT_MAGNIFIER, width: DEFAULT_MAGNIFIER.width / 2, height: DEFAULT_MAGNIFIER.height / 2 }
+            ? {
+                ...DEFAULT_MAGNIFIER,
+                width: DEFAULT_MAGNIFIER.width / 2,
+                height: DEFAULT_MAGNIFIER.height / 2,
+              }
             : DEFAULT_MAGNIFIER;
           if (memory?.degraded) setStatus("内存紧张：放大镜已使用较小尺寸");
           return base;
         });
-        return;
-      }
-      if (event.key === "[" || event.key === "]") {
-        const delta = event.key === "]" ? MAGNIFIER_SIZE_STEP : -MAGNIFIER_SIZE_STEP;
-        setMagnifier((current) => (current ? resizeMagnifier(current, delta) : current));
-        return;
-      }
-      if (event.altKey && event.key === "[") {
-        setMagnifier((current) => (current ? zoomMagnifier(current, -MAGNIFIER_FACTOR_STEP) : current));
-        return;
-      }
-      if (event.altKey && event.key === "]") {
-        setMagnifier((current) => (current ? zoomMagnifier(current, MAGNIFIER_FACTOR_STEP) : current));
-        return;
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key === "0" && magnifier) {
-        event.preventDefault();
-        setMagnifier(DEFAULT_MAGNIFIER);
-        return;
-      }
+      },
+      magnifierBigger: () =>
+        setMagnifier((current) =>
+          current ? resizeMagnifier(current, MAGNIFIER_SIZE_STEP) : current,
+        ),
+      magnifierSmaller: () =>
+        setMagnifier((current) =>
+          current ? resizeMagnifier(current, -MAGNIFIER_SIZE_STEP) : current,
+        ),
+      magnifierZoomIn: () =>
+        setMagnifier((current) =>
+          current ? zoomMagnifier(current, MAGNIFIER_FACTOR_STEP) : current,
+        ),
+      magnifierZoomOut: () =>
+        setMagnifier((current) =>
+          current ? zoomMagnifier(current, -MAGNIFIER_FACTOR_STEP) : current,
+        ),
+      magnifierReset: () => setMagnifier(DEFAULT_MAGNIFIER),
+      autoScrollToggle: () => setAutoScrollRunning((running) => !running),
+      autoScrollFaster: () =>
+        setAutoScroll((current) => ({ ...current, speed: adjustSpeed(current.speed, 0.5) })),
+      autoScrollSlower: () =>
+        setAutoScroll((current) => ({ ...current, speed: adjustSpeed(current.speed, -0.5) })),
+      savePage: () => void saveCurrentPage(),
+      exportRange: () => openRangeExport(),
+      previousComic: () => void openAdjacent("previous"),
+      nextComic: () => void openAdjacent("next"),
+      shortcutEditor: () => setShortcutEditorOpen(true),
+    }),
+    [
+      forward,
+      goToPdfPage,
+      goToSpread,
+      memory?.degraded,
+      openAdjacent,
+      openRangeExport,
+      pdfPage,
+      pdfPageCount,
+      saveCurrentPage,
+      session,
+      spreadIndex,
+      switchMode,
+      toggleBookmark,
+      toggleFullscreen,
+      toggleMode,
+    ],
+  );
 
-      const forward = session.layout.direction === "leftToRight" ? 1 : -1;
-      if (session.rawOnly) {
-        switch (event.key) {
-          case "ArrowRight":
-            goToPdfPage(pdfPage + forward);
-            break;
-          case "ArrowLeft":
-            goToPdfPage(pdfPage - forward);
-            break;
-          case " ":
-          case "PageDown":
-            goToPdfPage(pdfPage + 1);
-            break;
-          case "PageUp":
-            goToPdfPage(pdfPage - 1);
-            break;
-          case "Home":
-            goToPdfPage(1);
-            break;
-          case "End":
-            goToPdfPage(pdfPageCount);
-            break;
-          default:
-            break;
-        }
-        return;
-      }
-      switch (event.key) {
-        case "ArrowRight":
-          goToSpread(spreadIndex + forward);
-          break;
-        case "ArrowLeft":
-          goToSpread(spreadIndex - forward);
-          break;
-        case " ":
-        case "PageDown":
-          goToSpread(spreadIndex + forward);
-          break;
-        case "PageUp":
-          goToSpread(spreadIndex - forward);
-          break;
-        case "Home":
-          goToSpread(0);
-          break;
-        case "End":
-          goToSpread(session.spreads.length - 1);
-          break;
-        case "d":
-        case "D":
-          void toggleMode();
-          break;
-        case "c":
-        case "C":
-          void switchMode("continuous");
-          break;
-        case "+":
-        case "=":
-          setZoom((value) => applyZoomDelta(value, 0.25));
-          break;
-        case "-":
-        case "_":
-          setZoom((value) => applyZoomDelta(value, -0.25));
-          break;
-        case "0":
-          setZoom(1);
-          break;
-        case "f":
-        case "F":
-          setFit((value) => nextFit(value));
-          break;
-        case "t":
-        case "T":
-          setTheme((value) =>
-            value === "system" ? "dark" : value === "dark" ? "paper" : value === "paper" ? "light" : "system",
-          );
-          break;
-        case "F11":
-          void toggleFullscreen();
-          break;
-        case "1":
-        case "2":
-        case "3":
-          void toggleBookmark(Number(event.key) - 1);
-          break;
-        default:
-          return;
-      }
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    goToPdfPage,
-    session?.rawOnly,
-    magnifier,
-    memory?.degraded,
-    openAdjacent,
-    goToSpread,
-    pdfPage,
-    pdfPageCount,
-    session,
-    spreadIndex,
-    saveCurrentPage,
-    toggleBookmark,
-    toggleFullscreen,
-    toggleMode,
-  ]);
+  useReaderShortcuts({
+    bindings: shortcuts,
+    handlers: shortcutHandlers,
+    // 没有会话，或正在编辑快捷键时不分发（编辑器要高亮地捕获按键）
+    enabled: session !== null && !shortcutEditorOpen,
+  });
+
 
   // 视口尺寸（用于请求"够用"的像素）
   useEffect(() => {
@@ -1142,6 +1094,12 @@ export function App({ client }: AppProps) {
               onClick={openRangeExport}
             >
               导出页码范围…
+            </ToolbarButton>
+            <ToolbarButton
+              title="快捷键设置（M4-9）"
+              onClick={() => setShortcutEditorOpen(true)}
+            >
+              快捷键…
             </ToolbarButton>
             <ToolbarButton
               disabled={!session || !queue?.hasPrevious}
@@ -1444,6 +1402,21 @@ export function App({ client }: AppProps) {
             preset={exportPreset}
             onClose={() => setExportPreset(null)}
             onStatus={setStatus}
+          />
+        ) : null}
+        {shortcutEditorOpen ? (
+          <ShortcutEditor
+            actions={READER_SHORTCUTS}
+            value={shortcuts}
+            onSave={(map) => {
+              setShortcuts(map);
+              setShortcutEditorOpen(false);
+              void ipc
+                .settingsSet("shortcuts", serializeShortcutMap(READER_SHORTCUTS, map))
+                .then(() => setStatus("快捷键已保存"))
+                .catch((cause) => setError(describeError(cause)));
+            }}
+            onClose={() => setShortcutEditorOpen(false)}
           />
         ) : null}
         {loading && imageUrl && continuousMode !== "webtoon" ? (
