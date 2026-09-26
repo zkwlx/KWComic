@@ -572,6 +572,7 @@ dependencies = [
  "comic-archive",
  "comic-core",
  "comic-imaging",
+ "criterion",
  "image",
  "rusqlite",
  "serde",
