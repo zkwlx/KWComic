@@ -415,6 +415,29 @@ export function webtoonSliceUrl(
   return `comic://tile/${key}/${page}?x=0&y=${slice.y}&w=${slice.width}&h=${slice.height}&scale=${slice.scale}&q=80${filtersParam(filters)}${rotationParam(rotation)}`;
 }
 
+/** 缩放算法（M4-12 的 `image.scaling`）。 */
+export type ScalingAlgorithmKey = "nearest" | "bilinear" | "lanczos3";
+
+/** 追加 `algo=` 参数（默认 lanczos3 省略，保持既有 URL 形态）。 */
+export function withScaling(url: string, scaling: ScalingAlgorithmKey): string {
+  return scaling === "lanczos3" ? url : `${url}&algo=${scaling}`;
+}
+
+/** 低性能模式的交付尺寸系数（READ-19：降低交付分辨率 30%）。 */
+export const LOW_PERFORMANCE_SCALE = 0.7;
+
+/** 按性能模式缩放交付目标（低性能模式下面积约 51% → 内存峰值下降 ≥ 20%）。 */
+export function applyPerformanceScale(
+  target: { width: number; height: number },
+  lowPerformance: boolean,
+): { width: number; height: number } {
+  if (!lowPerformance) return target;
+  return {
+    width: Math.max(1, Math.round(target.width * LOW_PERFORMANCE_SCALE)),
+    height: Math.max(1, Math.round(target.height * LOW_PERFORMANCE_SCALE)),
+  };
+}
+
 /** 滚动位置百分比（0–100；不足一屏时返回 100）。 */
 export function scrollPercent(
   scrollTop: number,

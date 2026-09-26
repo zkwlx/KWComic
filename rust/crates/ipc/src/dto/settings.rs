@@ -18,6 +18,12 @@ pub enum SettingKey {
     ContinuousMode,
     /// 快捷键覆盖（M4-9：动作 id → 键位的 JSON 对象，空串 = 全部默认）。
     Shortcuts,
+    /// 缩放算法（M4-12）：`nearest` / `bilinear` / `lanczos3`。
+    ImageScaling,
+    /// 连续滚动用合成层（VSync）渲染（M4-12）。
+    ImageVsync,
+    /// 低性能设备模式（M4-12：降交付分辨率、关动画、缩略图流平铺）。
+    LowPerformanceMode,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

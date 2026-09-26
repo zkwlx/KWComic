@@ -306,11 +306,18 @@
 
 ### 渲染设置（P1，属于 READ-19 的设置分组）
 
-- `image.scaling`：Nearest（快、低质）/ Bilinear / Lanczos3（默认，最佳）；切换需清空交付图缓存。
-- `image.vsync`：影响滚动的合成策略（开启时对连续滚动使用 `transform` 合成而非重绘）。
-- 性能模式：提供"低性能设备"开关（降低交付分辨率 30%、关闭动画、缩略图流用平铺）。
+- `image.scaling`：Nearest（快、低质）/ Bilinear / Lanczos3（默认，最佳）；走 `comic://` 的 `algo=` 参数，
+  切换时前端调用 `reader_clear_cache` 清空交付图缓存（缓存键含 `algo`，天然不会命中旧算法）。
+- `image.vsync`：开启时连续滚动容器使用合成层（`translateZ(0)` + `will-change`）而非重绘。
+- 性能模式：`lowPerformanceMode` 开关 —— 交付分辨率 ×0.7（面积 49%）、关闭过渡/动画、缩略图流软件渲染、
+  自动滚动禁用（`isAutoScrollAllowed`）。
+- 设置面板（R12）已落地的分组：显示（主题、阅读区背景）、图像（缩放算法、低性能模式、默认调整）、
+  性能（预取页数、内存预算、合成层）、阅读（连续滚动模式、缩略图流预设与软件渲染）、快捷键（进入编辑器）；
+  语言 / 单实例 / 启动行为 / 放大镜默认值 / 主题编辑器 / 鼠标模式仍待补（见 `docs/03` 第 7.1 节）。
 
 **验收标准**：切换缩放算法后同一页的清晰度差异明显（截图对比）；低性能模式在 4K 页面上内存峰值下降 ≥ 20%。
+**实测**：`algo=lanczos3` 与 `algo=nearest` 同页交付字节不同（`cargo test -p comic-reader scaling_algorithm_changes_delivered_bytes`）；
+4K 页（4000×6000）交付 787,985 → 468,309 字节（**-40.6%**，`cargo test -p comic-reader -- --ignored low_performance_reduces_delivery_bytes_on_4k_page`）。
 
 ---
 

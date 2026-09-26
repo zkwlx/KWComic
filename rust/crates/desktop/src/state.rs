@@ -25,6 +25,12 @@ pub struct AppSettings {
     pub continuous_mode: String,
     /// 快捷键覆盖（M4-9）：动作 id → 键位的 JSON 对象；空串 = 全部默认。
     pub shortcuts: String,
+    /// 缩放算法（M4-12）：`nearest`（快）/ `bilinear` / `lanczos3`（默认，最佳）。
+    pub image_scaling: String,
+    /// 连续滚动是否用合成层渲染（M4-12 的 `image.vsync`）。
+    pub image_vsync: bool,
+    /// 低性能设备模式（M4-12）：交付分辨率 -30%、关闭动画、缩略图流平铺。
+    pub low_performance_mode: bool,
 }
 
 impl Default for AppSettings {
@@ -40,6 +46,9 @@ impl Default for AppSettings {
             thumbnail_flow_preset: "stripe".to_string(),
             continuous_mode: "normal".to_string(),
             shortcuts: String::new(),
+            image_scaling: "lanczos3".to_string(),
+            image_vsync: true,
+            low_performance_mode: false,
         }
     }
 }
@@ -66,6 +75,12 @@ impl SettingsSpec for AppSettings {
             return Err(format!("未知连续滚动模式: {}", self.continuous_mode));
         }
         crate::state::validate_shortcuts(&self.shortcuts)?;
+        if !matches!(
+            self.image_scaling.as_str(),
+            "nearest" | "bilinear" | "lanczos3"
+        ) {
+            return Err(format!("未知缩放算法: {}", self.image_scaling));
+        }
         Ok(())
     }
 }

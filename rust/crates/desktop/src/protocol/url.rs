@@ -73,6 +73,8 @@ pub struct PageRequest {
     pub version: u64,
     /// 旋转角度（0/90/180/270，见 READ-10）。
     pub rotation: u16,
+    /// 缩放算法（设置 `image.scaling`：`nearest` / `bilinear` / `lanczos3`）。
+    pub scaling: ScalingAlgorithm,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -86,6 +88,7 @@ pub struct TileRequest {
     pub filters: Filters,
     /// 旋转角度（0/90/180/270，见 READ-10）。
     pub rotation: u16,
+    pub scaling: ScalingAlgorithm,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +101,7 @@ pub struct SpreadRequest {
     pub filters: Filters,
     /// 旋转角度（0/90/180/270，见 READ-10）。
     pub rotation: u16,
+    pub scaling: ScalingAlgorithm,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -210,6 +214,7 @@ impl ComicUrl {
                     format: parse_format(&params)?,
                     filters: parse_filters(&params)?,
                     rotation: parse_rotation(&params)?,
+                    scaling: parse_scaling(&params)?,
                     version: parse_version(&params)?,
                 }))
             }
@@ -225,6 +230,7 @@ impl ComicUrl {
                     scale: parse_scale(&params)?,
                     filters: parse_filters(&params)?,
                     rotation: parse_rotation(&params)?,
+                    scaling: parse_scaling(&params)?,
                 }))
             }
             "spread" => {
@@ -239,6 +245,7 @@ impl ComicUrl {
                     quality: parse_quality(&params)?,
                     filters: parse_filters(&params)?,
                     rotation: parse_rotation(&params)?,
+                    scaling: parse_scaling(&params)?,
                 }))
             }
             "thumb" => {
@@ -336,6 +343,29 @@ pub fn parse_rotation(params: &Params) -> Result<u16, ComicUrlError> {
             name: "r",
             value: other.to_string(),
             expected: "0 | 90 | 180 | 270",
+        }),
+    }
+}
+
+/// 缩放算法（设置 `image.scaling`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScalingAlgorithm {
+    Nearest,
+    Bilinear,
+    #[default]
+    Lanczos3,
+}
+
+/// 解析缩放算法参数 `algo`（默认 `lanczos3`）。
+pub fn parse_scaling(params: &Params) -> Result<ScalingAlgorithm, ComicUrlError> {
+    match params.get("algo") {
+        None | Some("lanczos3") => Ok(ScalingAlgorithm::Lanczos3),
+        Some("nearest") => Ok(ScalingAlgorithm::Nearest),
+        Some("bilinear") => Ok(ScalingAlgorithm::Bilinear),
+        Some(other) => Err(ComicUrlError::InvalidParam {
+            name: "algo",
+            value: other.to_string(),
+            expected: "nearest | bilinear | lanczos3",
         }),
     }
 }
@@ -772,6 +802,37 @@ mod tests {
             ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200&fmt=bmp").expect_err("非法格式");
         assert!(
             matches!(err, ComicUrlError::InvalidParam { name: "fmt", .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn parses_scaling_algorithm_and_rejects_unknown() {
+        // M4-12：`algo=` 决定缩放算法，默认 lanczos3
+        let default = ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200").expect("解析");
+        let ComicUrl::Page(page) = default else {
+            panic!("应为 page 请求");
+        };
+        assert_eq!(page.scaling, ScalingAlgorithm::Lanczos3);
+
+        let nearest =
+            ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200&algo=nearest").expect("解析");
+        let ComicUrl::Page(page) = nearest else {
+            panic!("应为 page 请求");
+        };
+        assert_eq!(page.scaling, ScalingAlgorithm::Nearest);
+
+        let tile =
+            ComicUrl::parse("comic://tile/f:abc/1?x=0&y=0&w=64&h=64&algo=bilinear").expect("解析");
+        let ComicUrl::Tile(tile) = tile else {
+            panic!("应为 tile 请求");
+        };
+        assert_eq!(tile.scaling, ScalingAlgorithm::Bilinear);
+
+        let err = ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200&algo=lanczos9")
+            .expect_err("未知算法应报错");
+        assert!(
+            matches!(err, ComicUrlError::InvalidParam { name: "algo", .. }),
             "{err:?}"
         );
     }

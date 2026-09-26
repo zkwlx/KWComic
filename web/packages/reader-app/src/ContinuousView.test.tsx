@@ -43,6 +43,8 @@ describe("ContinuousView", () => {
         sizes={sizes}
         currentPage={1}
         filters=""
+        scaling="lanczos3"
+        vsync
         webtoon
         onVisiblePage={() => undefined}
       />,
@@ -66,6 +68,8 @@ describe("ContinuousView", () => {
         sizes={sizes}
         currentPage={1}
         filters=""
+        scaling="lanczos3"
+        vsync
         webtoon={false}
         onVisiblePage={() => undefined}
       />,
@@ -96,6 +100,8 @@ describe("ContinuousView", () => {
         sizes={sizes}
         currentPage={1}
         filters=""
+        scaling="lanczos3"
+        vsync
         webtoon={false}
         onVisiblePage={() => undefined}
       />,

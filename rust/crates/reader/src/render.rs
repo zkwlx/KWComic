@@ -24,6 +24,8 @@ pub struct PageRenderRequest {
     pub format: OutputFormat,
     /// 双页合成时的页间间距（像素）。
     pub gap: u32,
+    /// 缩放算法（设置 `image.scaling`，默认 Lanczos3）。
+    pub algorithm: ResizeAlgorithm,
 }
 
 impl Default for PageRenderRequest {
@@ -37,6 +39,7 @@ impl Default for PageRenderRequest {
             quality: 88,
             format: OutputFormat::Auto,
             gap: 8,
+            algorithm: ResizeAlgorithm::Lanczos3,
         }
     }
 }
@@ -140,11 +143,7 @@ pub fn render_tile_from_image(
 
     let cropped = image::imageops::crop_imm(image, src_x, src_y, src_w, src_h).to_image();
     let resized = if (src_w, src_h) != (width.max(1), height.max(1)) {
-        resize_to(
-            &cropped,
-            (width.max(1), height.max(1)),
-            ResizeAlgorithm::Lanczos3,
-        )?
+        resize_to(&cropped, (width.max(1), height.max(1)), request.algorithm)?
     } else {
         cropped
     };
@@ -232,7 +231,7 @@ pub fn render_spread(
         true,
     );
     if (image.width(), image.height()) != fit {
-        image = resize_to(&image, fit, ResizeAlgorithm::Lanczos3)?;
+        image = resize_to(&image, fit, request.algorithm)?;
     }
 
     let format = match request.format {
@@ -273,6 +272,7 @@ fn options_from(request: &PageRenderRequest) -> comic_imaging::RenderOptions {
         enlarge: true,
         allow_passthrough: true,
         zoom: request.zoom,
+        algorithm: request.algorithm,
     }
 }
 

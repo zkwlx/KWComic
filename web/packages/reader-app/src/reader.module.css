@@ -458,6 +458,23 @@
 }
 
 /* 文件问题面板（READ-30） */
+/* 低性能模式（M4-12）：关闭所有过渡与动画 */
+[data-low-performance="true"] *,
+[data-low-performance="true"] {
+  animation: none !important;
+  transition: none !important;
+}
+
+.settingsGroup {
+  margin-bottom: 10px;
+}
+
+.settingsGroupTitle {
+  margin-bottom: 4px;
+  color: var(--cs-text-2, #aaa);
+  font-size: 11px;
+}
+
 .problemList {
   max-height: 46vh;
   margin: 0;

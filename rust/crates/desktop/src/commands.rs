@@ -63,6 +63,9 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         }
         SettingKey::ContinuousMode => SettingValue::Text(settings.continuous_mode.clone()),
         SettingKey::Shortcuts => SettingValue::Text(settings.shortcuts.clone()),
+        SettingKey::ImageScaling => SettingValue::Text(settings.image_scaling.clone()),
+        SettingKey::ImageVsync => SettingValue::Boolean(settings.image_vsync),
+        SettingKey::LowPerformanceMode => SettingValue::Boolean(settings.low_performance_mode),
     }
 }
 
@@ -88,6 +91,18 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         (SettingKey::Shortcuts, SettingValue::Text(value)) => {
             crate::state::validate_shortcuts(&value).map_err(AppError::InvalidInput)?;
             settings.shortcuts = value;
+        }
+        (SettingKey::ImageScaling, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "nearest" | "bilinear" | "lanczos3") {
+                return Err(AppError::InvalidInput(format!("未知缩放算法: {value}")));
+            }
+            settings.image_scaling = value;
+        }
+        (SettingKey::ImageVsync, SettingValue::Boolean(value)) => {
+            settings.image_vsync = value;
+        }
+        (SettingKey::LowPerformanceMode, SettingValue::Boolean(value)) => {
+            settings.low_performance_mode = value;
         }
         (SettingKey::ImageFiltersDefault, SettingValue::Text(value)) => {
             crate::state::validate_filters_default(&value).map_err(AppError::InvalidInput)?;

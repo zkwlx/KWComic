@@ -4,6 +4,7 @@ import type { ReaderStateDto } from "@comic-suite/ipc";
 
 import {
   applyZoomDelta,
+  applyPerformanceScale,
   checkPageRange,
   cursorToSource,
   decodeFilters,
@@ -37,6 +38,7 @@ import {
   WEBTOON_SLICE_HEIGHT,
   webtoonSlicePlan,
   webtoonSliceUrl,
+  withScaling,
 } from "./reader-view";
 
 function state(overrides: Partial<ReaderStateDto> = {}): ReaderStateDto {
@@ -317,5 +319,22 @@ describe("rotation (READ-10)", () => {
     expect(scrollPercent(4500, 10000, 1000)).toBe(50);
     expect(scrollPercent(9000, 10000, 1000)).toBe(100);
     expect(scrollPercent(0, 500, 1000)).toBe(100);
+  });
+
+  it("adds the scaling algorithm and applies the low performance scale", () => {
+    expect(withScaling("comic://page/x/1?w=800", "lanczos3")).toBe("comic://page/x/1?w=800");
+    expect(withScaling("comic://page/x/1?w=800", "nearest")).toBe(
+      "comic://page/x/1?w=800&algo=nearest",
+    );
+
+    expect(applyPerformanceScale({ width: 1000, height: 2000 }, false)).toEqual({
+      width: 1000,
+      height: 2000,
+    });
+    // 4000×6000 的 4K 页在低性能模式下交付面积降到 49%
+    expect(applyPerformanceScale({ width: 4000, height: 6000 }, true)).toEqual({
+      width: 2800,
+      height: 4200,
+    });
   });
 });

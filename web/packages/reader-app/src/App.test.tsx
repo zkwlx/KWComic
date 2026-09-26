@@ -328,6 +328,50 @@ describe("Reader App", () => {
     );
   });
 
+  it("opens the settings panel with ⌘, and applies the low performance scale", async () => {
+    const base = createMockClient({ pageCount: 3 });
+    const saved: Array<[string, unknown]> = [];
+    const client: IpcClient = {
+      ...base,
+      settingsSet: async (key, value) => {
+        saved.push([key, value]);
+        await base.settingsSet(key, value);
+      },
+    };
+    render(<App client={client} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    expect(await screen.findByTestId("settings-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-group-图像")).toBeInTheDocument();
+
+    const before = screen.getByTestId("page-image").getAttribute("src") ?? "";
+    fireEvent.click(screen.getByLabelText("低性能模式"));
+    await waitFor(() => expect(saved).toContainEqual(["lowPerformanceMode", true]));
+    await waitFor(() => {
+      const after = screen.getByTestId("page-image").getAttribute("src") ?? "";
+      expect(after).not.toBe(before);
+      // 交付宽度降到 70%（面积 49% → 内存峰值下降 ≥ 20%）
+      const width = (url: string) => Number(/[?&]w=(\d+)/.exec(url)?.[1] ?? 0);
+      expect(width(after)).toBe(Math.round(width(before) * 0.7));
+    });
+  });
+
+  it("adds the scaling algorithm to render urls", async () => {
+    const base = createMockClient({ pageCount: 3 });
+    const client: IpcClient = {
+      ...base,
+      settingsGet: async (key) =>
+        key === "imageScaling" ? "nearest" : base.settingsGet(key),
+    };
+    render(<App client={client} />);
+    await openFixture();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("page-image").getAttribute("src")).toContain("algo=nearest");
+    });
+  });
+
   it("changes zoom with the +/- keys and shows the percentage", async () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();

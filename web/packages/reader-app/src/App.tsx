@@ -13,6 +13,8 @@ import {
   type ReaderQueueDto,
   type ReaderStateDto,
   type RecentComicDto,
+  type SettingKey,
+  type SettingValue,
 } from "@comic-suite/ipc";
 import {
   AppShell,
@@ -42,6 +44,7 @@ import { ThumbnailStrip, type ThumbnailPreset } from "./ThumbnailStrip";
 import { Magnifier } from "./Magnifier";
 import { PdfView } from "./PdfView";
 import { ProblemsPanel } from "./ProblemsPanel";
+import { SettingsPanel } from "./SettingsPanel";
 import {
   READER_SHORTCUTS,
   useReaderShortcuts,
@@ -50,6 +53,7 @@ import {
 import styles from "./reader.module.css";
 import {
   applyZoomDelta,
+  applyPerformanceScale,
   currentSpread,
   cursorToSource,
   decodeFilters,
@@ -61,6 +65,7 @@ import {
   exportNamePrefix,
   fileNameOf,
   type ContinuousMode,
+  type ScalingAlgorithmKey,
   DEFAULT_MAGNIFIER,
   MAGNIFIER_FACTOR_STEP,
   MAGNIFIER_SIZE_STEP,
@@ -75,6 +80,7 @@ import {
   targetForFit,
   TILE_ZOOM_THRESHOLD,
   tileUrlForPage,
+  withScaling,
   zoomMagnifier,
   type FitMode,
   type ImageFilters,
@@ -136,6 +142,65 @@ export function App({ client }: AppProps) {
   /** 文件问题（READ-30）：渲染失败的页清单与面板开关。 */
   const [problems, setProblems] = useState<PageProblemDto[]>([]);
   const [problemsOpen, setProblemsOpen] = useState(false);
+  /** 设置面板（M4-12）：⌘, 打开；值来自设置，改动立即生效。 */
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [imageScaling, setImageScaling] = useState<ScalingAlgorithmKey>("lanczos3");
+  const [imageVsync, setImageVsync] = useState(true);
+  const [lowPerformanceMode, setLowPerformanceMode] = useState(false);
+  const [backgroundColor, setBackgroundColor] = useState("#202020");
+  const [prefetchPages, setPrefetchPages] = useState(2);
+  const [memoryBudgetMb, setMemoryBudgetMb] = useState(768);
+  const [filtersDefault, setFiltersDefault] = useState("");
+
+  /** 设置面板改动：只改本地状态，持久化由面板自己负责（M4-12）。 */
+  const applySettingChange = useCallback(
+    (key: SettingKey, value: SettingValue) => {
+      switch (key) {
+        case "themeMode":
+          if (value === "system" || value === "light" || value === "dark" || value === "paper") {
+            setTheme(value);
+          }
+          break;
+        case "backgroundColor":
+          if (typeof value === "string") setBackgroundColor(value);
+          break;
+        case "prefetchPages":
+          if (typeof value === "number") setPrefetchPages(value);
+          break;
+        case "memoryBudgetMb":
+          if (typeof value === "number") setMemoryBudgetMb(value);
+          break;
+        case "imageFiltersDefault":
+          if (typeof value === "string") setFiltersDefault(value);
+          break;
+        case "imageScaling":
+          if (value === "nearest" || value === "bilinear" || value === "lanczos3") {
+            setImageScaling(value);
+            // 切换缩放算法需清空交付缓存（docs/06 渲染设置）
+            void ipc.clearReaderCache().catch(() => undefined);
+          }
+          break;
+        case "imageVsync":
+          if (typeof value === "boolean") setImageVsync(value);
+          break;
+        case "lowPerformanceMode":
+          if (typeof value === "boolean") setLowPerformanceMode(value);
+          break;
+        case "continuousMode":
+          if (value === "normal" || value === "webtoon") setContinuousMode(value);
+          break;
+        case "thumbnailFlowSoftware":
+          if (typeof value === "boolean") setThumbnailSoftware(value);
+          break;
+        case "thumbnailFlowPreset":
+          if (value === "stripe" || value === "overlapped") setThumbnailPreset(value);
+          break;
+        default:
+          break;
+      }
+    },
+    [ipc],
+  );
   /** 放大镜（READ-20）：null = 关闭。 */
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
   /** 导出（READ-22）：null = 关闭；`save` = ⌘S 另存当前页，`range` = 导出页码范围…。 */
@@ -251,28 +316,33 @@ export function App({ client }: AppProps) {
   );
   const filtersSignature = encodeFilters(filters);
   // 拖动滑杆时用 ≤1200px 的低分辨率预览（READ-19）；松手后回到正常尺寸/质量
-  const effectiveTarget = filtersDragging ? previewTarget(target) : target;
+  // 低性能模式（M4-12）再降 30% 交付分辨率
+  const performanceTarget = applyPerformanceScale(target, lowPerformanceMode);
+  const effectiveTarget = filtersDragging ? previewTarget(performanceTarget) : performanceTarget;
   const effectiveQuality = filtersDragging ? 60 : 88;
   const pageRotation = session ? rotationForPage(session, currentPage) : 0;
   const imageUrl =
     session && spread
-      ? zoom > TILE_ZOOM_THRESHOLD
-        ? tileUrlForPage(
-            session,
-            currentPage,
-            currentPageSize,
-            zoom,
-            filtersSignature,
-            pageRotation,
-          )
-        : spreadUrl(
-            session,
-            spread.pages,
-            effectiveTarget,
-            effectiveQuality,
-            filtersSignature,
-            pageRotation,
-          )
+      ? withScaling(
+          zoom > TILE_ZOOM_THRESHOLD
+            ? tileUrlForPage(
+                session,
+                currentPage,
+                currentPageSize,
+                zoom,
+                filtersSignature,
+                pageRotation,
+              )
+            : spreadUrl(
+                session,
+                spread.pages,
+                effectiveTarget,
+                effectiveQuality,
+                filtersSignature,
+                pageRotation,
+              ),
+          imageScaling,
+        )
       : null;
 
   // 预取下一屏（见 docs/06 M2-8）
@@ -284,13 +354,38 @@ export function App({ client }: AppProps) {
       return;
     // 内存降级：暂停预取，避免把预算顶满（M2-15）
     if (memory?.degraded) return;
-    const nextIndex = Math.min(spreadIndex + 1, session.spreads.length - 1);
-    const pages = session.spreads[nextIndex];
-    if (!pages || nextIndex === spreadIndex) return;
-    const prefetch = new Image();
-    // 与主视图用同一 URL，命中同一份服务端缓存
-    prefetch.src = spreadUrl(session, pages, { width: targetWidth, height: targetHeight });
-  }, [session, spread, spreadIndex, targetWidth, targetHeight, zoom, memory?.degraded]);
+    // 预取页数来自设置（M4-12：性能分组），0 = 关闭预取
+    for (let offset = 1; offset <= prefetchPages; offset += 1) {
+      const nextIndex = Math.min(spreadIndex + offset, session.spreads.length - 1);
+      const pages = session.spreads[nextIndex];
+      if (!pages || nextIndex === spreadIndex) continue;
+      const prefetch = new Image();
+      // 与主视图用同一 URL（含调整、旋转、缩放算法），命中同一份服务端缓存
+      const nextPage = pages[0] ?? 1;
+      prefetch.src = withScaling(
+        spreadUrl(
+          session,
+          pages,
+          { width: targetWidth, height: targetHeight },
+          88,
+          filtersSignature,
+          rotationForPage(session, nextPage),
+        ),
+        imageScaling,
+      );
+    }
+  }, [
+    session,
+    spread,
+    spreadIndex,
+    targetWidth,
+    targetHeight,
+    zoom,
+    memory?.degraded,
+    filtersSignature,
+    imageScaling,
+    prefetchPages,
+  ]);
 
   // 图片地址变化时进入加载态，避免"空白窗口 + 无反馈"
   useEffect(() => {
@@ -308,11 +403,14 @@ export function App({ client }: AppProps) {
     root.dataset["theme"] = resolved;
     if (theme === "paper") {
       root.style.setProperty("--cs-reader-bg", "#f0e6d2");
+    } else if (backgroundColor.trim().length > 0) {
+      // 设置面板里的阅读区背景（M4-12）
+      root.style.setProperty("--cs-reader-bg", backgroundColor);
     } else {
       root.style.removeProperty("--cs-reader-bg");
     }
     void ipc.settingsSet("themeMode", theme).catch(() => undefined);
-  }, [ipc, theme]);
+  }, [backgroundColor, ipc, theme]);
 
   // 全屏 + 工具栏自动隐藏（见 docs/06 READ-14）
   useEffect(() => {
@@ -373,6 +471,23 @@ export function App({ client }: AppProps) {
             void ipc.log("warn", `快捷键设置已忽略非法项：${parsed.rejected.join("、")}`);
           }
         }
+        // 渲染设置（M4-12）
+        const scaling = await ipc.settingsGet("imageScaling");
+        if (scaling === "nearest" || scaling === "bilinear" || scaling === "lanczos3") {
+          setImageScaling(scaling);
+        }
+        const vsync = await ipc.settingsGet("imageVsync");
+        if (typeof vsync === "boolean") setImageVsync(vsync);
+        const lowPerformance = await ipc.settingsGet("lowPerformanceMode");
+        if (typeof lowPerformance === "boolean") setLowPerformanceMode(lowPerformance);
+        const background = await ipc.settingsGet("backgroundColor");
+        if (typeof background === "string") setBackgroundColor(background);
+        const prefetch = await ipc.settingsGet("prefetchPages");
+        if (typeof prefetch === "number") setPrefetchPages(prefetch);
+        const budget = await ipc.settingsGet("memoryBudgetMb");
+        if (typeof budget === "number") setMemoryBudgetMb(budget);
+        const defaultFilters = await ipc.settingsGet("imageFiltersDefault");
+        if (typeof defaultFilters === "string") setFiltersDefault(defaultFilters);
       } catch {
         // 设置读取失败时用默认值
       }
@@ -861,7 +976,14 @@ export function App({ client }: AppProps) {
           current ? zoomMagnifier(current, -MAGNIFIER_FACTOR_STEP) : current,
         ),
       magnifierReset: () => setMagnifier(DEFAULT_MAGNIFIER),
-      autoScrollToggle: () => setAutoScrollRunning((running) => !running),
+      autoScrollToggle: () => {
+        // 低性能模式禁用自动滚动（READ-21；可在设置里退出该模式）
+        if (!isAutoScrollAllowed(autoScroll, lowPerformanceMode)) {
+          setStatus("自动滚动在低性能模式下被禁用");
+          return;
+        }
+        setAutoScrollRunning((running) => !running);
+      },
       autoScrollFaster: () =>
         setAutoScroll((current) => ({ ...current, speed: adjustSpeed(current.speed, 0.5) })),
       autoScrollSlower: () =>
@@ -871,6 +993,7 @@ export function App({ client }: AppProps) {
       previousComic: () => void openAdjacent("previous"),
       nextComic: () => void openAdjacent("next"),
       shortcutEditor: () => setShortcutEditorOpen(true),
+      settings: () => setSettingsOpen(true),
     }),
     [
       forward,
@@ -894,10 +1017,9 @@ export function App({ client }: AppProps) {
   useReaderShortcuts({
     bindings: shortcuts,
     handlers: shortcutHandlers,
-    // 没有会话，或正在编辑快捷键时不分发（编辑器要高亮地捕获按键）
-    enabled: session !== null && !shortcutEditorOpen,
+    // 没有会话，或正在编辑快捷键/设置时不分发（对话框要独占按键）
+    enabled: session !== null && !shortcutEditorOpen && !settingsOpen,
   });
-
 
   // 视口尺寸（用于请求"够用"的像素）
   useEffect(() => {
@@ -1053,6 +1175,10 @@ export function App({ client }: AppProps) {
                   : `自动滚动（方向 ${autoScroll.direction} · ${autoScroll.speed}×）`
               }
               onClick={() => {
+                if (!isAutoScrollAllowed(autoScroll, lowPerformanceMode)) {
+                  setStatus("自动滚动在低性能模式下被禁用");
+                  return;
+                }
                 if (autoScrollRunning) {
                   setAutoScrollRunning(false);
                   return;
@@ -1220,6 +1346,7 @@ export function App({ client }: AppProps) {
         }}
         onClick={onPageClick}
         role="presentation"
+        data-low-performance={lowPerformanceMode ? "true" : undefined}
         onMouseMove={(event) => {
           if (!magnifier || !session || session.rawOnly) return;
           const image = event.currentTarget.querySelector("img[data-testid='page-image']");
@@ -1344,6 +1471,8 @@ export function App({ client }: AppProps) {
             sizes={pageInfo}
             currentPage={session.currentPage}
             filters={filtersSignature}
+            scaling={imageScaling}
+            vsync={imageVsync}
             webtoon={continuousMode === "webtoon"}
             onScrollActivity={handleScrollActivity}
             onVisiblePage={(page) => {
@@ -1405,7 +1534,7 @@ export function App({ client }: AppProps) {
             state={session}
             currentPage={currentPage}
             preset={thumbnailPreset}
-            software={thumbnailSoftware}
+            software={thumbnailSoftware || lowPerformanceMode}
             filters={filtersSignature}
             onJump={(page) => goToSpread(spreadIndexOfPage(page, session.spreads))}
             onClose={() => setThumbnailOpen(false)}
@@ -1481,6 +1610,31 @@ export function App({ client }: AppProps) {
             problems={problems}
             onSkip={skipProblem}
             onClose={() => setProblemsOpen(false)}
+            onStatus={setStatus}
+          />
+        ) : null}
+        {settingsOpen ? (
+          <SettingsPanel
+            ipc={ipc}
+            values={{
+              themeMode: theme,
+              backgroundColor,
+              prefetchPages,
+              memoryBudgetMb,
+              imageFiltersDefault: filtersDefault,
+              imageScaling,
+              imageVsync,
+              lowPerformanceMode,
+              continuousMode,
+              thumbnailFlowSoftware: thumbnailSoftware,
+              thumbnailFlowPreset: thumbnailPreset,
+            }}
+            onChange={applySettingChange}
+            onOpenShortcuts={() => {
+              setSettingsOpen(false);
+              setShortcutEditorOpen(true);
+            }}
+            onClose={() => setSettingsOpen(false)}
             onStatus={setStatus}
           />
         ) : null}

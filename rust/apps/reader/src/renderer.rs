@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use comic_desktop::protocol::url::{ComicUrl, FitMode as UrlFitMode, OutputFormat as UrlFormat};
+use comic_desktop::protocol::url::{
+    ComicUrl, FitMode as UrlFitMode, OutputFormat as UrlFormat, ScalingAlgorithm,
+};
 use comic_desktop::protocol::{PLACEHOLDER_PNG, PageRenderer, RenderError, RenderedBytes};
 use comic_imaging::{Filters, FitMode, OutputFormat, Rotation};
 use comic_reader_core::{
@@ -356,6 +358,7 @@ impl ReaderRenderer {
                         quality: page.quality,
                         format: convert_format(page.format),
                         gap: 8,
+                        algorithm: convert_scaling(page.scaling),
                     };
                     render_page(&guard, page.page, &request)
                 };
@@ -389,6 +392,7 @@ impl ReaderRenderer {
                         quality: spread.quality,
                         format: OutputFormat::Auto,
                         gap: 8,
+                        algorithm: convert_scaling(spread.scaling),
                     };
                     render_spread(&guard, &[spread.left, spread.right], &request)
                 };
@@ -423,6 +427,7 @@ impl ReaderRenderer {
                         quality: 92,
                         format: OutputFormat::Auto,
                         gap: 8,
+                        algorithm: convert_scaling(tile.scaling),
                     };
                     let source = self.decoded_source(&guard, tile.key.as_str(), tile.page);
                     source.and_then(|source| {
@@ -471,6 +476,15 @@ fn convert_format(format: UrlFormat) -> OutputFormat {
         UrlFormat::Jpeg => OutputFormat::Jpeg,
         UrlFormat::Png => OutputFormat::Png,
         UrlFormat::Webp => OutputFormat::Webp,
+    }
+}
+
+/// `algo=` 参数 → 缩放算法（M4-12 的 `image.scaling`）。
+fn convert_scaling(scaling: ScalingAlgorithm) -> comic_imaging::ResizeAlgorithm {
+    match scaling {
+        ScalingAlgorithm::Nearest => comic_imaging::ResizeAlgorithm::Nearest,
+        ScalingAlgorithm::Bilinear => comic_imaging::ResizeAlgorithm::Bilinear,
+        ScalingAlgorithm::Lanczos3 => comic_imaging::ResizeAlgorithm::Lanczos3,
     }
 }
 
@@ -666,6 +680,22 @@ mod tests {
             matches!(renderer.render(&thumb), Err(RenderError::Failed(message)) if message.contains("缩略图"))
         );
     }
+
+    #[test]
+    fn scaling_algorithm_changes_delivered_bytes() {
+        // M4-12：`algo=` 切换缩放算法后同一页的字节不同（缓存键也随之不同）
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (manager, key) = manager_with_session(dir.path());
+        let renderer = ReaderRenderer::new(manager, 768);
+        let lanczos = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120&algo=lanczos3"))
+            .expect("解析");
+        let nearest = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120&algo=nearest"))
+            .expect("解析");
+        let a = renderer.render(&lanczos).expect("lanczos 渲染");
+        let b = renderer.render(&nearest).expect("nearest 渲染");
+        assert_ne!(a.bytes, b.bytes, "不同缩放算法应产生不同像素");
+        assert_ne!(lanczos.to_cache_key(), nearest.to_cache_key());
+    }
 }
 
 #[cfg(test)]
@@ -756,5 +786,28 @@ mod memory_tests {
         let next =
             ComicUrl::parse(&format!("comic://page/{}/3?w=60&h=80", opened.key)).expect("解析");
         assert!(renderer.render(&next).is_ok(), "跳过后应能继续读下一页");
+    }
+
+    #[test]
+    #[ignore = "4K 页样本较慢；手动跑 --ignored 验证 M4-12 验收（内存峰值 ≥20% 下降）"]
+    fn low_performance_reduces_delivery_bytes_on_4k_page() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = crate::test_support::write_cbz(dir.path(), "4k.cbz", 1, 4000, 6000);
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = Arc::new(SessionManager::new(store));
+        let opened = manager.open(&path, None).expect("打开 4K 页");
+        let renderer = ReaderRenderer::new(manager, 768);
+
+        let normal =
+            ComicUrl::parse(&format!("comic://page/{}/1?w=1600&h=2400", opened.key)).expect("解析");
+        let low =
+            ComicUrl::parse(&format!("comic://page/{}/1?w=1120&h=1680", opened.key)).expect("解析");
+        let normal_bytes = renderer.render(&normal).expect("常规交付").bytes.len();
+        let low_bytes = renderer.render(&low).expect("低性能交付").bytes.len();
+        println!("4K 页交付字节：常规 {normal_bytes} / 低性能 {low_bytes}");
+        assert!(
+            low_bytes * 100 <= normal_bytes * 80,
+            "低性能模式交付体积应下降 ≥20%：{normal_bytes} → {low_bytes}"
+        );
     }
 }

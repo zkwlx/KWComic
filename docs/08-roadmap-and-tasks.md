@@ -278,9 +278,24 @@
 | M4-9 | 快捷键系统（录制编辑器 + 冲突/保留键位检测 + 按动作持久化，30 个阅读器动作）✅ | 07 第 5 节 |
 | M4-10 | 文件问题面板与「跳过损坏页」（问题清单 + 脱敏原因 + 复制详情 + 占位交付）✅ | READ-30 |
 | M4-11 | 性能打磨：跨页预取（有界并发 2）+ 解码缓存复用 + 编码并行（并发请求）+ WebP 评估（已启用为显式选项）✅ | 性能门槛 |
-| M4-12 | 低性能模式与设置分组完善 | READ-19 渲染设置 |
+| M4-12 | 低性能模式（交付 -30%/关动画/禁用自动滚动）+ 设置面板分组（显示/图像/性能/阅读/快捷键）+ `image.scaling`/`image.vsync` ✅ | READ-19 渲染设置 |
 
 **M4 完成门槛**：READ-03、10、13、19、20、21、22、28、30 通过验收；性能指标不劣化。
+
+**M4 完成证据（2026-09-26）**
+
+| 检查项 | 命令 / 样本 | 结果 |
+|---|---|---|
+| Rust 全量 | `cargo test --workspace` | 482 通过（含 reader 19 / reader-core 54） |
+| Rust 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 无警告 |
+| 前端全量 | `pnpm -r test` | 146 通过（ui 18 / ipc 8 / library 46 / reader 75） |
+| 前端类型与 lint | `pnpm -r typecheck`、`pnpm -r lint` | 4 个包全部通过 |
+| IPC 类型生成 | `./scripts/gen-ipc.sh` | 60 个类型（新增导出/队列/问题/设置键）；无漂移 |
+| 条漫验收样本 | `cargo test -p comic-reader -- --ignored slices_the_800x25000_acceptance_sample` | 800×25000 长图首/中/末切片 1600×2048/2096、25 片共用一份解码缓存 |
+| 低性能模式验收 | `cargo test -p comic-reader -- --ignored low_performance_reduces_delivery_bytes_on_4k_page` | 4K 页交付 787,985 → 468,309 字节（-40.6%，≥20% 门槛） |
+| 编码基准（WebP 评估） | `cargo bench -p comic-imaging --bench encoding` | 照片 JPEG 1.17MB/35.0ms vs 无损 WebP 1.34MB/15.7ms vs PNG 7.82MB；线稿 PNG 253KB vs WebP 53KB（`bench-results/imaging-encoding.json`） |
+| 损坏页验收 | `cargo test -p comic-reader corrupt_page_is_reported_and_can_be_skipped` | 损坏页不崩溃 → 登记问题 → 跳过交付占位图 → 继续读下一页 |
+| 导出验收 | `cargo test -p comic-reader-core export` | 5-6 两页原始分辨率（90×140）、同名跳过/覆盖、非法范围不写盘、取消无 `.part` 残留 |
 
 ---
 

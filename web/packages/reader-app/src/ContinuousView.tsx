@@ -11,6 +11,8 @@ import {
   scrollPercent,
   webtoonSlicePlan,
   webtoonSliceUrl,
+  withScaling,
+  type ScalingAlgorithmKey,
 } from "./reader-view";
 import { createPrefetchQueue, loadImageInBackground, type PrefetchQueue } from "./prefetch";
 import styles from "./reader.module.css";
@@ -36,6 +38,10 @@ export interface ContinuousViewProps {
   currentPage: number;
   /** 当前图像调整串（`b-10c0g20`），随请求下发（READ-19）。 */
   filters: string;
+  /** 缩放算法（M4-12 的 `image.scaling`）。 */
+  scaling: ScalingAlgorithmKey;
+  /** 连续滚动是否使用合成层（M4-12 的 `image.vsync`）。 */
+  vsync: boolean;
   /** 条漫模式（READ-28）：页间无间距、长图切片、显示滚动百分比。 */
   webtoon: boolean;
   /** 顶部可见页变化（父组件做 800ms 防抖写回）。 */
@@ -50,6 +56,8 @@ export function ContinuousView({
   sizes,
   currentPage,
   filters,
+  scaling,
+  vsync,
   webtoon,
   onVisiblePage,
   onScrollActivity,
@@ -159,23 +167,29 @@ export function ContinuousView({
       const rotation = rotationForPage(state, page);
       const plan = webtoon ? webtoonSlicePlan(sizes[page] ?? null, columnWidth, dpr) : null;
       if (plan?.sliced) {
-        return webtoonSliceUrl(
-          state,
-          page,
-          { y: 0, width: plan.width, height: plan.sliceHeight, scale: plan.scale },
-          filters,
-          rotation,
+        return withScaling(
+          webtoonSliceUrl(
+            state,
+            page,
+            { y: 0, width: plan.width, height: plan.sliceHeight, scale: plan.scale },
+            filters,
+            rotation,
+          ),
+          scaling,
         );
       }
-      return continuousPageUrl(
-        state,
-        page,
-        Math.min(2048, Math.round(columnWidth * 2)),
-        filters,
-        rotation,
+      return withScaling(
+        continuousPageUrl(
+          state,
+          page,
+          Math.min(2048, Math.round(columnWidth * 2)),
+          filters,
+          rotation,
+        ),
+        scaling,
       );
     },
-    [columnWidth, dpr, filters, sizes, state, webtoon],
+    [columnWidth, dpr, filters, scaling, sizes, state, webtoon],
   );
 
   // 可见页变化 → 回报进度 + 预取后面几页（只在变化时）
@@ -223,6 +237,7 @@ export function ContinuousView({
       ref={scrollRef}
       className={webtoon ? styles.webtoonScroll : styles.continuousScroll}
       data-testid="continuous-view"
+      style={vsync ? { willChange: "transform", transform: "translateZ(0)" } : undefined}
       onScroll={handleScroll}
     >
       <div style={{ height: offsets[offsets.length - 1] ?? 0, position: "relative" }}>

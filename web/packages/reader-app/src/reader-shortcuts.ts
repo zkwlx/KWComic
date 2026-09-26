@@ -43,6 +43,7 @@ export const READER_SHORTCUTS: readonly ShortcutAction[] = [
   { id: "previousComic", label: "上一部漫画", group: "文件", defaultBinding: "⇧⌘←" },
   { id: "nextComic", label: "下一部漫画", group: "文件", defaultBinding: "⇧⌘→" },
   { id: "shortcutEditor", label: "快捷键设置", group: "设置", defaultBinding: "⌘⌥," },
+  { id: "settings", label: "选项", group: "设置", defaultBinding: "⌘," },
 ];
 
 /**
