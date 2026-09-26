@@ -24,4 +24,8 @@ comicId?: number,
 /**
  * 指定阅读模式
  */
-mode?: ViewMode, };
+mode?: ViewMode, 
+/**
+ * 多选打开时的队列顺序（READ-03；缺省时按同目录自然序推断）
+ */
+queue?: Array<string>, };

@@ -11,6 +11,7 @@
 pub mod error;
 pub mod export;
 pub mod layout;
+pub mod queue;
 pub mod render;
 pub mod session;
 pub mod state_store;
@@ -23,6 +24,7 @@ pub use export::{
     OverwritePolicy, parse_range,
 };
 pub use layout::{LayoutOptions, ReadingDirection, ViewMode, spread_index, spread_label, spreads};
+pub use queue::{QueueDirection, ReadingQueue, queue_title};
 pub use render::{PageRenderRequest, Rendered, render_page, render_spread, render_tile};
 pub use session::{
     OpenedComic, ReaderSession, SessionManager, SessionState, hash_from_key, session_key,

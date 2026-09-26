@@ -52,5 +52,6 @@ export type { ReaderMemoryDto } from "../generated/ReaderMemoryDto";
 export type { ReaderExportNaming } from "../generated/ReaderExportNaming";
 export type { ReaderExportRequest } from "../generated/ReaderExportRequest";
 export type { ReaderExportSummaryDto } from "../generated/ReaderExportSummaryDto";
+export type { ReaderQueueDto } from "../generated/ReaderQueueDto";
 export type { LibraryImportRequest } from "../generated/LibraryImportRequest";
 export type { LibraryImportResultDto } from "../generated/LibraryImportResultDto";

@@ -16,13 +16,13 @@ use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, PingResult,
     ReaderExportNaming, ReaderExportRequest, ReaderExportSummaryDto, ReaderFiltersRequest,
-    ReaderMemoryDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection, RecentComicDto,
-    SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
+    ReaderMemoryDto, ReaderQueueDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection,
+    RecentComicDto, SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
     ExportFormat, ExportJob, ExportNaming, ExportProgress, ExportRequest, ExportSummary,
-    LayoutOptions, OverwritePolicy, ReaderError, ReaderStateStore,
-    ReadingDirection as CoreDirection, SessionManager, ViewMode as CoreViewMode,
+    LayoutOptions, OverwritePolicy, QueueDirection, ReaderError, ReaderStateStore,
+    ReadingDirection as CoreDirection, SessionManager, ViewMode as CoreViewMode, queue_title,
 };
 
 use tauri::{Emitter, Manager};
@@ -134,14 +134,28 @@ fn open_comic(
     state: tauri::State<'_, ReaderState>,
     request: OpenComicRequest,
 ) -> Result<OpenComicResult, IpcError> {
+    let queue: Option<Vec<std::path::PathBuf>> = request
+        .queue
+        .as_ref()
+        .map(|paths| paths.iter().map(std::path::PathBuf::from).collect());
+    open_comic_inner(&state, &request.path, request.page, queue.as_deref())
+}
+
+/// 打开漫画的公共实现（`open_comic` 与「上一部 / 下一部」共用）。
+fn open_comic_inner(
+    state: &ReaderState,
+    path: &str,
+    page: Option<u32>,
+    queue: Option<&[std::path::PathBuf]>,
+) -> Result<OpenComicResult, IpcError> {
     let opened = state
         .manager
-        .open(&request.path, request.page)
+        .open_with_queue(path, page, queue)
         .map_err(|err| {
-            tracing::warn!(path = %request.path, error = %err, "打开漫画失败");
+            tracing::warn!(path = %path, error = %err, "打开漫画失败");
             to_ipc(err)
         })?;
-    tracing::info!(path = %request.path, pages = opened.page_count, "已打开漫画");
+    tracing::info!(path = %path, pages = opened.page_count, "已打开漫画");
     // 新漫画套用设置里的默认调整值（READ-19：逐条记忆，未调整过才用默认）
     if opened.image_filters.is_empty() {
         if let Ok(settings) = state.app.load_settings() {
@@ -162,6 +176,57 @@ fn open_comic(
         page_count: opened.page_count,
         current_page: opened.current_page,
     })
+}
+
+/// 阅读队列状态（READ-03：工具栏上一部/下一部与末尾提示）。
+#[tauri::command]
+fn reader_queue_info(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+) -> Result<ReaderQueueDto, IpcError> {
+    let queue = state
+        .manager
+        .queue_for_session(&session_id)
+        .map_err(to_ipc)?;
+    let previous = queue.peek(QueueDirection::Previous).map(queue_title);
+    let next = queue.peek(QueueDirection::Next).map(queue_title);
+    Ok(ReaderQueueDto {
+        position: queue.position() as u32,
+        total: queue.len() as u32,
+        has_previous: previous.is_some(),
+        has_next: next.is_some(),
+        previous_title: previous,
+        next_title: next,
+    })
+}
+
+/// 打开队列里的上一部 / 下一部（READ-03）；队列两端或打开失败时返回 `None` 并保持当前漫画。
+#[tauri::command]
+fn reader_open_adjacent(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+    direction: String,
+) -> Result<Option<OpenComicResult>, IpcError> {
+    let direction = QueueDirection::from_key(&direction).map_err(to_ipc)?;
+    let Some(path) = state
+        .manager
+        .adjacent_path(&session_id, direction)
+        .map_err(to_ipc)?
+    else {
+        return Ok(None);
+    };
+    let path = path.to_string_lossy().to_string();
+    match open_comic_inner(&state, &path, None, None) {
+        Ok(result) => {
+            tracing::info!(path = %path, direction = ?direction, "已切换到相邻漫画");
+            Ok(Some(result))
+        }
+        Err(err) => {
+            // 打开失败保持当前漫画（READ-03 边界）
+            tracing::warn!(path = %path, error = ?err, "相邻漫画打开失败");
+            Err(err)
+        }
+    }
 }
 
 /// 读取会话状态（含屏划分）。
@@ -679,6 +744,8 @@ pub fn run() {
             settings_get,
             settings_set,
             open_comic,
+            reader_queue_info,
+            reader_open_adjacent,
             reader_state,
             reader_set_progress,
             reader_set_bookmark,

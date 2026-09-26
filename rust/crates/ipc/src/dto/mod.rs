@@ -20,7 +20,7 @@ pub use page::Page;
 pub use reader::{
     LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, ReaderExportNaming,
     ReaderExportRequest, ReaderExportSummaryDto, ReaderFiltersRequest, ReaderMemoryDto,
-    ReaderRotationRequest, ReaderStateDto, ReadingDirection, RecentComicDto, SetLayoutRequest,
-    ViewMode,
+    ReaderQueueDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection, RecentComicDto,
+    SetLayoutRequest, ViewMode,
 };
 pub use settings::{SettingKey, SettingValue, SettingsSetRequest};

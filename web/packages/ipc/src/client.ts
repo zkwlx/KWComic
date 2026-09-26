@@ -24,6 +24,7 @@ import type {
   PingResult,
   ReaderMemoryDto,
   ReaderExportRequest,
+  ReaderQueueDto,
   ReaderStateDto,
   ReadingListDto,
   RecentComicDto,
@@ -117,6 +118,13 @@ export interface IpcClient {
   exportConflicts(request: ReaderExportRequest): Promise<string[]>;
   /** 取消正在运行的导出（已完成的部分保留）。 */
   cancelExport(): Promise<boolean>;
+  /** 阅读队列状态（READ-03：上一部 / 下一部与末尾提示）。 */
+  queueInfo(sessionId: string): Promise<ReaderQueueDto>;
+  /** 打开队列里的上一部 / 下一部；队列两端返回 null（前端给出「已到末尾」提示）。 */
+  openAdjacent(
+    sessionId: string,
+    direction: "previous" | "next",
+  ): Promise<OpenComicResult | null>;
   /** 阅读器内存快照（M2-15）。 */
   memoryInfo(): Promise<ReaderMemoryDto>;
   /** 释放交付缓存（内存压力降级），返回释放条目数。 */
@@ -316,6 +324,9 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     exportPages: (request) => call<void>("reader_export_pages", { request }),
     exportConflicts: (request) => call<string[]>("reader_export_conflicts", { request }),
     cancelExport: () => call<boolean>("reader_export_cancel"),
+    queueInfo: (sessionId) => call<ReaderQueueDto>("reader_queue_info", { sessionId }),
+    openAdjacent: (sessionId, direction) =>
+      call<OpenComicResult | null>("reader_open_adjacent", { sessionId, direction }),
     memoryInfo: () => call<ReaderMemoryDto>("reader_memory_info"),
     clearReaderCache: () => call<number>("reader_clear_cache"),
     log: (level, message) => call<void>("frontend_log", { level, message }),

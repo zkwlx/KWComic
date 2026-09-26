@@ -42,6 +42,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::ReaderRotationRequest::export_all(&cfg)?;
     crate::dto::ReaderExportRequest::export_all(&cfg)?;
     crate::dto::ReaderExportSummaryDto::export_all(&cfg)?;
+    crate::dto::ReaderQueueDto::export_all(&cfg)?;
     crate::dto::RecentComicDto::export_all(&cfg)?;
     crate::dto::SetLayoutRequest::export_all(&cfg)?;
     crate::dto::PageSize::export_all(&cfg)?;
@@ -89,7 +90,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 56] = [
+pub const EXPECTED_TYPES: [&str; 57] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -113,6 +114,7 @@ pub const EXPECTED_TYPES: [&str; 56] = [
     "ReaderExportRequest",
     "ReaderExportNaming",
     "ReaderExportSummaryDto",
+    "ReaderQueueDto",
     "RecentComicDto",
     "SetLayoutRequest",
     "PageSize",
@@ -278,9 +280,11 @@ mod tests {
             library_id: Some("uuid".into()),
             comic_id: Some(34),
             mode: Some(ViewMode::Double),
+            queue: Some(vec!["/x/y.cbz".into(), "/x/z.cbz".into()]),
         };
         let json = serde_json::to_value(&request).expect("序列化失败");
         assert_eq!(json["libraryId"], serde_json::json!("uuid"));
+        assert_eq!(json["queue"], serde_json::json!(["/x/y.cbz", "/x/z.cbz"]));
         assert_eq!(json["comicId"], serde_json::json!(34));
         assert_eq!(json["mode"], serde_json::json!("double"));
     }

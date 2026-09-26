@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ReaderError;
 use crate::layout::{LayoutOptions, ReadingDirection, ViewMode, spreads};
+use crate::queue::{QueueDirection, ReadingQueue};
 use crate::state_store::{PersistedState, ReaderStateStore, RecentEntry};
 
 /// 会话内的可变状态。
@@ -111,6 +112,8 @@ pub struct SessionSummary {
 pub struct SessionManager {
     store: Arc<ReaderStateStore>,
     sessions: Mutex<HashMap<String, Arc<Mutex<ReaderSession>>>>,
+    /// 阅读队列（READ-03）：多选顺序或同目录邻居，索引由 `retarget` 维护。
+    queue: Mutex<ReadingQueue>,
 }
 
 impl std::fmt::Debug for SessionManager {
@@ -124,6 +127,7 @@ impl SessionManager {
         Self {
             store,
             sessions: Mutex::new(HashMap::new()),
+            queue: Mutex::new(ReadingQueue::default()),
         }
     }
 
@@ -134,6 +138,73 @@ impl SessionManager {
         start_page: Option<u32>,
     ) -> Result<OpenedComic, ReaderError> {
         self.open_at(path, start_page, SystemClock.now_unix())
+    }
+
+    /// 打开漫画并更新阅读队列（READ-03）。
+    ///
+    /// 队列来源优先级：显式多选顺序 → 现有队列里已包含该文件（按队列继续）→ 同目录自然序推断。
+    pub fn open_with_queue(
+        &self,
+        path: impl AsRef<Path>,
+        start_page: Option<u32>,
+        explicit_queue: Option<&[PathBuf]>,
+    ) -> Result<OpenedComic, ReaderError> {
+        let current = path.as_ref().to_path_buf();
+        let opened = self.open(&current, start_page)?;
+        let mut queue = self
+            .queue
+            .lock()
+            .map_err(|_| ReaderError::State("队列锁失效".to_string()))?;
+        let mut next = match explicit_queue {
+            Some(paths) if !paths.is_empty() => ReadingQueue::from_paths(paths, &current),
+            _ => {
+                if queue.retarget(&current) {
+                    return Ok(opened);
+                }
+                ReadingQueue::from_directory(&current)
+            }
+        };
+        if next.is_empty() && explicit_queue.is_none() {
+            // 推断不出邻居时至少保留当前文件，避免队列在两端之间来回跳
+            next = ReadingQueue::from_paths(std::slice::from_ref(&current), &current);
+        }
+        *queue = next;
+        Ok(opened)
+    }
+
+    /// 当前会话所属队列（未登记时按目录推断，不改写已存队列）。
+    pub fn queue_for_session(&self, session_id: &str) -> Result<ReadingQueue, ReaderError> {
+        let session = self.session(session_id)?;
+        let path = {
+            let guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            guard.path.clone()
+        };
+        let queue = self
+            .queue
+            .lock()
+            .map_err(|_| ReaderError::State("队列锁失效".to_string()))?;
+        if queue.contains(&path) {
+            return Ok(queue.clone());
+        }
+        let inferred = ReadingQueue::from_directory(&path);
+        if inferred.is_empty() {
+            return Ok(ReadingQueue::from_paths(std::slice::from_ref(&path), &path));
+        }
+        Ok(inferred)
+    }
+
+    /// 相邻一部漫画的路径（只窥视，不移动索引；打开失败时当前漫画不受影响）。
+    pub fn adjacent_path(
+        &self,
+        session_id: &str,
+        direction: QueueDirection,
+    ) -> Result<Option<PathBuf>, ReaderError> {
+        Ok(self
+            .queue_for_session(session_id)?
+            .peek(direction)
+            .map(Path::to_path_buf))
     }
 
     /// 打开漫画（显式时间戳，便于测试）。
@@ -978,5 +1049,96 @@ mod tests {
 
         assert!(fixture.manager.close(&fixture.opened.session_id));
         assert!(!fixture.manager.close(&fixture.opened.session_id));
+    }
+
+    #[test]
+    fn multi_select_queue_keeps_selection_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let volumes: Vec<PathBuf> = ["第10卷.cbz", "第2卷.cbz", "第1卷.cbz"]
+            .iter()
+            .map(|name| crate::test_fixtures::write_cbz(dir.path(), name, 2, 60, 80))
+            .collect();
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = SessionManager::new(store);
+        let opened = manager
+            .open_with_queue(&volumes[0], None, Some(&volumes))
+            .expect("打开失败");
+
+        let queue = manager.queue_for_session(&opened.session_id).expect("队列");
+        assert_eq!(queue.paths(), volumes.as_slice(), "顺序应与选择顺序一致");
+        assert_eq!(queue.position(), 1);
+        assert_eq!(
+            manager
+                .adjacent_path(&opened.session_id, QueueDirection::Previous)
+                .expect("上一部"),
+            None
+        );
+        assert_eq!(
+            manager
+                .adjacent_path(&opened.session_id, QueueDirection::Next)
+                .expect("下一部"),
+            Some(volumes[1].clone())
+        );
+    }
+
+    #[test]
+    fn opening_the_next_volume_moves_the_queue_index() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = crate::test_fixtures::write_cbz(dir.path(), "第1卷.cbz", 2, 60, 80);
+        let second = crate::test_fixtures::write_cbz(dir.path(), "第2卷.cbz", 2, 60, 80);
+        let third = crate::test_fixtures::write_cbz(dir.path(), "第10卷.cbz", 2, 60, 80);
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = SessionManager::new(store);
+        manager.open(&first, None).expect("打开第一卷");
+
+        // 无显式队列时按同目录自然序推断（1 < 2 < 10）
+        let opened_first = manager
+            .open_with_queue(&first, None, None)
+            .expect("打开第一卷");
+        let queue = manager
+            .queue_for_session(&opened_first.session_id)
+            .expect("队列");
+        assert_eq!(
+            queue.paths(),
+            &[first.clone(), second.clone(), third.clone()]
+        );
+        assert_eq!(queue.position(), 1);
+
+        let next = manager
+            .adjacent_path(&opened_first.session_id, QueueDirection::Next)
+            .expect("下一部")
+            .expect("存在下一部");
+        assert_eq!(next, second);
+        let opened_second = manager
+            .open_with_queue(&next, None, None)
+            .expect("打开下一部");
+        let moved = manager
+            .queue_for_session(&opened_second.session_id)
+            .expect("队列");
+        assert_eq!(moved.position(), 2, "打开后索引应移动");
+        assert_eq!(moved.paths(), queue.paths(), "队列内容不应被重建");
+
+        // 队列两端：第三部之后没有下一部
+        let opened_third = manager
+            .open_with_queue(&third, None, None)
+            .expect("打开第三部");
+        assert_eq!(
+            manager
+                .adjacent_path(&opened_third.session_id, QueueDirection::Next)
+                .expect("下一部"),
+            None
+        );
+    }
+
+    #[test]
+    fn queue_falls_back_to_the_current_file_when_alone() {
+        let fixture = fixture(3);
+        let queue = fixture
+            .manager
+            .queue_for_session(&fixture.opened.session_id)
+            .expect("队列");
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.position(), 1);
+        assert!(!queue.contains(Path::new("/nope.cbz")));
     }
 }

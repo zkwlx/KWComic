@@ -34,6 +34,28 @@ pub struct OpenComicRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mode: Option<ViewMode>,
+    /// 多选打开时的队列顺序（READ-03；缺省时按同目录自然序推断）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub queue: Option<Vec<String>>,
+}
+
+/// 阅读队列状态（READ-03 的「上一部 / 下一部」与末尾提示）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderQueueDto {
+    /// 当前位置（1 起；队列为空时为 0）。
+    pub position: u32,
+    pub total: u32,
+    pub has_previous: bool,
+    pub has_next: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub previous_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_title: Option<String>,
 }
 
 /// 打开结果：会话建立后的基本信息。

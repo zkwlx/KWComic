@@ -164,6 +164,97 @@ describe("Reader App", () => {
     });
   });
 
+  it("switches to the next comic from the queue with ⇧⌘→", async () => {
+    const base = createMockClient({ pageCount: 6 });
+    const directions: string[] = [];
+    const client: IpcClient = {
+      ...base,
+      queueInfo: async () => ({
+        position: 1,
+        total: 2,
+        hasPrevious: false,
+        hasNext: true,
+        nextTitle: "第2卷",
+      }),
+      openAdjacent: async (_sessionId, direction) => {
+        directions.push(direction);
+        return base.openComic({ path: "/comics/第2卷.cbz" });
+      },
+    };
+    render(<App client={client} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: "ArrowRight", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(directions).toEqual(["next"]));
+    await waitFor(() => {
+      expect(screen.getByTestId("status-message")).toHaveTextContent("第2卷.cbz");
+    });
+    expect(screen.getByRole("button", { name: /^上一部/ })).toBeDisabled();
+  });
+
+  it("hints the next comic at the end and needs a second press to switch", async () => {
+    const base = createMockClient({ pageCount: 6 });
+    const directions: string[] = [];
+    const client: IpcClient = {
+      ...base,
+      queueInfo: async () => ({
+        position: 1,
+        total: 2,
+        hasPrevious: false,
+        hasNext: true,
+        nextTitle: "第2卷",
+      }),
+      openAdjacent: async (_sessionId, direction) => {
+        directions.push(direction);
+        return base.openComic({ path: "/comics/第2卷.cbz" });
+      },
+    };
+    render(<App client={client} />);
+    await openFixture();
+
+    for (let step = 0; step < 3; step += 1) {
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+    }
+    await waitFor(() => {
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 6 页");
+    });
+    expect(screen.getByTestId("next-comic-hint")).toHaveTextContent("下一部：第2卷");
+    expect(directions).toEqual([]);
+
+    // 第一次继续翻页只提示（READ-03：提示"下一部：XXX，按 → 继续"）
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => {
+      expect(screen.getByTestId("status-message")).toHaveTextContent("再按一次继续");
+    });
+    expect(screen.getByTestId("next-comic-hint")).toHaveTextContent("再按一次 → 继续");
+    expect(directions).toEqual([]);
+
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => expect(directions).toEqual(["next"]));
+  });
+
+  it("closes the end-of-comic hint", async () => {
+    const base = createMockClient({ pageCount: 4 });
+    const client: IpcClient = {
+      ...base,
+      queueInfo: async () => ({
+        position: 1,
+        total: 2,
+        hasPrevious: false,
+        hasNext: true,
+        nextTitle: "第2卷",
+      }),
+    };
+    render(<App client={client} />);
+    await openFixture();
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("next-comic-hint")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭下一部提示" }));
+    await waitFor(() => expect(screen.queryByTestId("next-comic-hint")).not.toBeInTheDocument());
+  });
+
   it("changes zoom with the +/- keys and shows the percentage", async () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();

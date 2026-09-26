@@ -6,6 +6,7 @@ import type {
   AppInfo,
   LibraryInfoDto,
   OpenComicResult,
+  ReaderQueueDto,
   ReaderStateDto,
   RecentComicDto,
   SettingKey,
@@ -42,6 +43,9 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
   const sessions = new Map<string, ReaderStateDto>();
   const recents: RecentComicDto[] = [];
   let nextSession = 1;
+  /** 阅读队列（READ-03）：浏览器模式只按传入的多选顺序，或只有当前文件。 */
+  let queue: string[] = [];
+  let queueIndex = 0;
   const mockComics: ComicRowDto[] = Array.from(
     { length: options.libraryComicCount ?? 0 },
     (_value, index) => ({
@@ -110,7 +114,14 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     return session;
   };
 
-  return {
+  /** 路径 → 标题（去扩展名；与 Rust 侧 `queue_title` 一致）。 */
+  const titleOf = (path: string): string => {
+    const name = path.split("/").pop() ?? path;
+    const dot = name.lastIndexOf(".");
+    return dot > 0 ? name.slice(0, dot) : name;
+  };
+
+  const client: IpcClient = {
     appInfo: async (): Promise<AppInfo> => ({
       name: appName,
       version,
@@ -131,6 +142,9 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       const sessionId = `mock-session-${nextSession++}`;
       const pageCount = options.pageCount ?? 10;
       const title = request.path.split("/").pop() ?? request.path;
+      // 队列：多选顺序优先，否则只有当前文件（浏览器模式没有目录扫描）
+      queue = (request.queue ?? [request.path]).slice();
+      queueIndex = Math.max(0, queue.indexOf(request.path));
       const state: ReaderStateDto = {
         rawOnly: false,
         imageFilters: "",
@@ -213,6 +227,27 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       throw new Error("导出仅在桌面应用中可用");
     },
     cancelExport: async () => false,
+    queueInfo: async (sessionId) => {
+      requireSession(sessionId);
+      const info: ReaderQueueDto = {
+        position: queue.length === 0 ? 0 : queueIndex + 1,
+        total: queue.length,
+        hasPrevious: queueIndex > 0,
+        hasNext: queueIndex >= 0 && queueIndex + 1 < queue.length,
+      };
+      if (queueIndex > 0) info.previousTitle = titleOf(queue[queueIndex - 1] ?? "");
+      if (queueIndex >= 0 && queueIndex + 1 < queue.length) {
+        info.nextTitle = titleOf(queue[queueIndex + 1] ?? "");
+      }
+      return info;
+    },
+    openAdjacent: async (sessionId, direction) => {
+      requireSession(sessionId);
+      const target = direction === "next" ? queueIndex + 1 : queueIndex - 1;
+      const path = queue[target];
+      if (path === undefined) return null;
+      return client.openComic({ path });
+    },
     memoryInfo: async () => ({
       cacheBytes: 0,
       capacityBytes: 192 * 1024 * 1024,
@@ -317,4 +352,5 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     openInReader: async () => undefined,
     libraryCliPath: async () => null,
   };
+  return client;
 }

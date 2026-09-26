@@ -7,7 +7,9 @@ import {
   shouldUseMock,
   subscribe,
   type IpcClient,
+  type OpenComicResult,
   type ReaderMemoryDto,
+  type ReaderQueueDto,
   type ReaderStateDto,
   type RecentComicDto,
 } from "@comic-suite/ipc";
@@ -118,6 +120,17 @@ export function App({ client }: AppProps) {
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
   /** 导出（READ-22）：null = 关闭；`save` = ⌘S 另存当前页，`range` = 导出页码范围…。 */
   const [exportPreset, setExportPreset] = useState<ExportPreset | null>(null);
+  /** 阅读队列（READ-03）：上一部 / 下一部与末尾提示。 */
+  const [queue, setQueue] = useState<ReaderQueueDto | null>(null);
+  /** 末尾提示：`armed` = 已提示过一次（再翻一次才切换）；`dismissed` = 用户关闭了横幅。 */
+  const [nextHintArmed, setNextHintArmed] = useState(false);
+  const [nextHintDismissed, setNextHintDismissed] = useState(false);
+  /** 同上，用 ref 供键盘回调读取，避免依赖 state 造成的闭包过期。 */
+  const nextHintArmedRef = useRef(false);
+  const armNextHint = useCallback((armed: boolean) => {
+    nextHintArmedRef.current = armed;
+    setNextHintArmed(armed);
+  }, []);
   /** 光标位置：client 坐标用于摆放，source 坐标（原始像素）用于取图。 */
   const [magnifierCursor, setMagnifierCursor] = useState<{
     clientX: number;
@@ -197,6 +210,9 @@ export function App({ client }: AppProps) {
   );
   const currentPage = spread?.pages[0] ?? 1;
   const currentPageSize = pageInfo[currentPage] ?? null;
+  /** 是否停在最后一屏（READ-03 的末尾提示条件）。 */
+  const atLastSpread =
+    session !== null && session.spreads.length > 0 && spreadIndex === session.spreads.length - 1;
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const target = targetForFit(
     fit,
@@ -334,19 +350,16 @@ export function App({ client }: AppProps) {
     })();
   }, [ipc]);
 
-  const openPath = useCallback(
-    async (path: string) => {
-      const trimmed = path.trim();
-      if (!trimmed) return;
-      setLoading(true);
-      setError(null);
-      try {
-        const opened = await ipc.openComic({ path: trimmed });
-        const state = await ipc.readerState(opened.sessionId);
+  /** 打开结果 → 界面状态（`openPath` 与上一部/下一部共用）。 */
+  const applyOpened = useCallback(
+    async (opened: OpenComicResult): Promise<ReaderStateDto> => {
+      const state = await ipc.readerState(opened.sessionId);
       setSession(state);
       setFilters(decodeFilters(state.imageFilters));
       setSpreadIndex(spreadIndexOfPage(state.currentPage, state.spreads));
-      setStatus(`已打开《${state.title}》 · ${state.pageCount} 页`);
+      nextHintArmedRef.current = false;
+      setNextHintArmed(false);
+      setNextHintDismissed(false);
       // 连续滚动与"原始尺寸"需要逐页尺寸；失败不阻塞阅读
       try {
         const info = await ipc.pageInfo(opened.sessionId);
@@ -358,7 +371,54 @@ export function App({ client }: AppProps) {
       } catch {
         setPageInfo({});
       }
-      await refreshRecent();
+      try {
+        setQueue(await ipc.queueInfo(opened.sessionId));
+      } catch {
+        setQueue(null);
+      }
+      return state;
+    },
+    [ipc],
+  );
+
+  /** 打开队列里的上一部 / 下一部（READ-03）；失败或到达两端时保持当前漫画。 */
+  const openAdjacent = useCallback(
+    async (direction: "previous" | "next") => {
+      if (!session) return;
+      const previousSessionId = session.sessionId;
+      try {
+        const opened = await ipc.openAdjacent(previousSessionId, direction);
+        if (!opened) {
+          setStatus(direction === "next" ? "已经是队列里的最后一部" : "已经是队列里的第一部");
+          return;
+        }
+        const state = await applyOpened(opened);
+        setStatus(`已打开《${state.title}》 · ${state.pageCount} 页`);
+        // 切换成功后关闭旧会话，避免连续阅读时堆积压缩包句柄
+        void ipc.closeSession(previousSessionId).catch(() => undefined);
+        await refreshRecent();
+      } catch (cause) {
+        const message = describeError(cause);
+        setError(message);
+        setStatus(`切换失败：${message}`);
+      }
+    },
+    [applyOpened, ipc, refreshRecent, session],
+  );
+
+  const openPath = useCallback(
+    async (path: string, queuePaths?: string[]) => {
+      const trimmed = path.trim();
+      if (!trimmed) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const opened = await ipc.openComic(
+          queuePaths && queuePaths.length > 1 ? { path: trimmed, queue: queuePaths } : { path: trimmed },
+        );
+        const state = await applyOpened(opened);
+        setStatus(`已打开《${state.title}》 · ${state.pageCount} 页`);
+        await refreshRecent();
       } catch (cause) {
         const message = describeError(cause);
         setError(message);
@@ -367,7 +427,7 @@ export function App({ client }: AppProps) {
         setLoading(false);
       }
     },
-    [ipc, refreshRecent],
+    [applyOpened, ipc, refreshRecent],
   );
 
   /** 通过系统文件对话框打开（仅桌面应用可用）。 */
@@ -375,7 +435,7 @@ export function App({ client }: AppProps) {
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const picked = await open({
-        multiple: false,
+        multiple: true,
         directory: false,
         filters: [
           {
@@ -384,10 +444,12 @@ export function App({ client }: AppProps) {
           },
         ],
       });
-      if (typeof picked === "string") {
-        setPathInput(picked);
-        await openPath(picked);
-      }
+      // 多选时按选择顺序建立阅读队列（READ-03）
+      const paths = typeof picked === "string" ? [picked] : (picked ?? []);
+      const first = paths[0];
+      if (!first) return;
+      setPathInput(first);
+      await openPath(first, paths.length > 1 ? paths : undefined);
     } catch {
       setError("文件对话框仅在桌面应用中可用；浏览器模式请手动输入路径");
     }
@@ -404,7 +466,11 @@ export function App({ client }: AppProps) {
             const first = event.payload.paths[0];
             if (first) {
               setPathInput(first);
-              void openPath(first);
+              // 拖入多个文件时按拖入顺序建立阅读队列（READ-03）
+              void openPath(
+                first,
+                event.payload.paths.length > 1 ? event.payload.paths : undefined,
+              );
             }
           }
         });
@@ -492,6 +558,20 @@ export function App({ client }: AppProps) {
   const goToSpread = useCallback(
     (index: number) => {
       if (!session) return;
+      const last = Math.max(0, session.spreads.length - 1);
+      // 越过末尾（按阅读方向）：提示下一部，再翻一次才切换（READ-03）
+      const beyondEnd = session.layout.direction === "leftToRight" ? index > last : index < 0;
+      if (beyondEnd) {
+        if (!queue?.hasNext) return;
+        if (nextHintArmedRef.current) {
+          void openAdjacent("next");
+          return;
+        }
+        armNextHint(true);
+        setStatus(`已到末尾 · 下一部：${queue.nextTitle ?? "未知"}，再按一次继续（⇧⌘→ 直接打开）`);
+        return;
+      }
+      armNextHint(false);
       const clamped = moveSpread(session, index, 0);
       setSpreadIndex(clamped);
 
@@ -505,7 +585,7 @@ export function App({ client }: AppProps) {
           .catch(() => undefined);
       }, 800);
     },
-    [ipc, session],
+    [armNextHint, ipc, openAdjacent, queue, session],
   );
 
   /** 切换版式：D 在单页/双页之间切换；C 直接进连续滚动（docs/07 快捷键表）。 */
@@ -641,6 +721,16 @@ export function App({ client }: AppProps) {
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "ArrowDown") {
         event.preventDefault();
         setAutoScrollRunning((running) => !running);
+        return;
+      }
+      // 上一部 / 下一部漫画（READ-03）：⇧⌘← / ⇧⌘→
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        event.preventDefault();
+        void openAdjacent(event.key === "ArrowLeft" ? "previous" : "next");
         return;
       }
       if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -789,6 +879,7 @@ export function App({ client }: AppProps) {
     session?.rawOnly,
     magnifier,
     memory?.degraded,
+    openAdjacent,
     goToSpread,
     pdfPage,
     pdfPageCount,
@@ -1019,6 +1110,22 @@ export function App({ client }: AppProps) {
             >
               导出页码范围…
             </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || !queue?.hasPrevious}
+              shortcut="⇧⌘←"
+              title={queue?.previousTitle ? `上一部：${queue.previousTitle}` : "上一部漫画"}
+              onClick={() => void openAdjacent("previous")}
+            >
+              上一部
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || !queue?.hasNext}
+              shortcut="⇧⌘→"
+              title={queue?.nextTitle ? `下一部：${queue.nextTitle}` : "下一部漫画"}
+              onClick={() => void openAdjacent("next")}
+            >
+              下一部
+            </ToolbarButton>
           </ToolbarGroup>
           <ToolbarGroup>
             <ToolbarButton
@@ -1156,6 +1263,28 @@ export function App({ client }: AppProps) {
               }}
             >
               释放缓存
+            </button>
+          </div>
+        ) : null}
+        {session && !session.rawOnly && atLastSpread && queue?.hasNext && !nextHintDismissed ? (
+          <div className={styles.endBanner} data-testid="next-comic-hint">
+            {`已到末尾 · 下一部：${queue.nextTitle ?? "未知"}${
+              nextHintArmed ? "（再按一次 → 继续）" : ""
+            }`}
+            <button
+              type="button"
+              className={styles.memoryAction}
+              onClick={() => void openAdjacent("next")}
+            >
+              打开下一部
+            </button>
+            <button
+              type="button"
+              className={styles.memoryAction}
+              aria-label="关闭下一部提示"
+              onClick={() => setNextHintDismissed(true)}
+            >
+              ×
             </button>
           </div>
         ) : null}
