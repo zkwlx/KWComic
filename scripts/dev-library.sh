@@ -11,13 +11,18 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$ROOT/rust/apps/library"
 WEB_DIR="$ROOT/web/packages/library-app"
+READER_WEB_DIR="$ROOT/web/packages/reader-app"
 PORT=5274
+READER_PORT=5273
 
 VITE_PID=""
+READER_VITE_PID=""
 cleanup() {
-  if [[ -n "$VITE_PID" ]] && kill -0 "$VITE_PID" 2>/dev/null; then
-    kill "$VITE_PID" 2>/dev/null || true
-  fi
+  for pid in "$VITE_PID" "$READER_VITE_PID"; do
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
 }
 trap cleanup EXIT
 
@@ -35,6 +40,18 @@ else
   (cd "$WEB_DIR" && node node_modules/vite/bin/vite.js) &
 fi
 VITE_PID=$!
+
+# 书库会 spawn 阅读器；dev 模式的阅读器需要它自己的 Vite（5273），
+# 否则新窗口会因为加载不到页面而白屏。这里一并启动。
+echo "→ 启动阅读器前端开发服务器（端口 ${READER_PORT}，供“双击打开”使用）"
+if command -v pnpm >/dev/null 2>&1; then
+  (cd "$ROOT" && pnpm --dir "$READER_WEB_DIR" dev) &
+elif command -v corepack >/dev/null 2>&1; then
+  (cd "$READER_WEB_DIR" && corepack pnpm dev) &
+else
+  (cd "$READER_WEB_DIR" && node node_modules/vite/bin/vite.js) &
+fi
+READER_VITE_PID=$!
 
 for _ in $(seq 1 60); do
   if curl -sf "http://localhost:${PORT}/" >/dev/null 2>&1; then

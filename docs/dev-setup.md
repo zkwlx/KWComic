@@ -75,6 +75,19 @@ pnpm dev:library    # Comic Library（Vite dev server 5274）
 ./scripts/dev-library.sh    # 书库管理
 ```
 
+**两种运行方式（重要：决定“双击打开”是否会白屏）**
+
+| 方式 | 命令 | 特点 |
+|---|---|---|
+| 开发模式 | `pnpm dev:reader` / `pnpm dev:library` | 前端走 Vite（5273/5274），改了代码即时生效 |
+| 独立运行（推荐日常用） | `./scripts/build-apps.sh` 然后直接跑 `./target/debug/comic-library` | 前端打包进二进制，**不依赖开发服务器** |
+
+⚠️ 常见白屏：只跑 `pnpm dev:library` 时，书库"双击封面"会启动 `target/debug/comic-reader`；
+如果那个二进制是 `tauri dev` 产物（指向 `http://localhost:5273`），而 5273 上没有开发服务器，
+新窗口就会白屏。两种解决办法：
+1. `./scripts/dev-library.sh` —— 脚本会**同时**启动阅读器的 Vite（5273）与书库的（5274）；
+2. `./scripts/build-apps.sh` —— 把两个应用都构建成独立版本，之后不需要任何开发服务器。
+
 **两个应用长什么样（别搞混）**
 
 | | Comic Reader（阅读器） | Comic Library（书库管理） |

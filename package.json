@@ -20,7 +20,8 @@
     "build:library": "pnpm --dir rust/apps/library build",
     "test:rust": "cargo test --workspace",
     "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings",
-    "fmt:rust": "cargo fmt --all -- --check"
+    "fmt:rust": "cargo fmt --all -- --check",
+    "build:apps": "./scripts/build-apps.sh"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
