@@ -60,6 +60,8 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       coverStamp: 0,
       missing: false,
       favorite: index % 7 === 0,
+      sizeBytes: 1_000_000 + index * 1_000,
+      addedAt: 1_800_000_000 - (index % 365) * 86_400,
     }),
   );
   const mockFolders: FolderNodeDto[] = Array.from(

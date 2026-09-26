@@ -404,6 +404,31 @@
   font-size: 12px;
 }
 
+/* 悬停简要信息卡（LIB-08，停留 600ms）*/
+.hoverCard {
+  position: fixed;
+  z-index: 55;
+  max-width: 320px;
+  padding: 10px 12px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  pointer-events: none;
+}
+
+.hoverTitle {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hoverMeta {
+  color: var(--cs-text-2);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 /* 搜索框（LIB-10）*/
 .searchBar {
   display: flex;

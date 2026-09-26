@@ -12,6 +12,8 @@ import { useVirtualRows } from "./use-virtual-rows";
 const GRID_CARD_MIN_WIDTH = 150;
 /** 固定行高（封面 2:3 + 文本两行 + 元信息），虚拟化按它计算偏移。 */
 export const GRID_ROW_HEIGHT = 264;
+/** 悬停多久后弹出简要信息卡（docs/05 LIB-08）。 */
+const HOVER_DELAY_MS = 600;
 /** 超过该数量才虚拟化（docs/10 第 6 节：> 200 项必须虚拟化；按漫画数而不是行数判断）。 */
 const VIRTUALIZE_THRESHOLD = 200;
 
@@ -27,7 +29,15 @@ export interface ComicGridProps {
   /** 传入表示当前视图支持拖拽排序（阅读列表），并在卡片上显示序号。 */
   onReorder?: (orderedIds: number[]) => void;
   onToggleSelected: (comicId: number) => void;
-  onActivate: (comicId: number) => void;
+  /** 单击卡片：`modifiers` 携带 ⌘/Ctrl 与 Shift，用于多选（LIB-08）。 */
+  onActivate: (
+    comicId: number,
+    modifiers: { toggle: boolean; range: boolean },
+  ) => void;
+  /** 悬停 600 ms 后的简要信息卡（null 表示收起）。 */
+  onHover?: (comicId: number | null, position: { x: number; y: number }) => void;
+  /** 键盘方向键移动后的焦点变化（供父组件同步选中/信息面板）。 */
+  onFocusComic?: (comicId: number) => void;
   onOpen: (comic: ComicRowDto) => void;
   onContextMenu: (comicId: number, x: number, y: number) => void;
   onRate: (comicId: number, rating: number) => void;
@@ -54,6 +64,8 @@ export function ComicGrid({
   onReorder,
   onToggleSelected,
   onActivate,
+  onHover,
+  onFocusComic,
   onOpen,
   onContextMenu,
   onRate,
@@ -62,7 +74,23 @@ export function ComicGrid({
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTargetId, setDropTargetId] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const hoverTimer = useRef<number | null>(null);
   const [viewportWidth, setViewportWidth] = useState(0);
+
+  /** 方向键移动焦点：目标卡片不在视口内时先滚动再聚焦。 */
+  const focusCard = (targetIndex: number) => {
+    if (targetIndex < 0 || targetIndex >= comics.length) return;
+    const element = scrollRef.current?.querySelector<HTMLElement>(
+      `[data-comic-index="${targetIndex}"]`,
+    );
+    if (element) {
+      element.focus();
+      return;
+    }
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = Math.floor(targetIndex / columns) * GRID_ROW_HEIGHT;
+    }
+  };
 
   // 列数随容器宽度自适应（3–10 列）；jsdom 下宽度为 0 → 兜底 6 列
   useEffect(() => {
@@ -140,14 +168,44 @@ export function ComicGrid({
               : ""
           }`}
           data-testid="comic-card"
+          data-comic-index={index}
           draggable={onReorder !== undefined}
-          onClick={() => onActivate(comic.id)}
+          onClick={(event) =>
+            onActivate(comic.id, {
+              toggle: event.metaKey || event.ctrlKey,
+              range: event.shiftKey,
+            })
+          }
           onDoubleClick={() => onOpen(comic)}
+          onMouseEnter={(event) => {
+            if (!onHover) return;
+            hoverTimer.current = window.setTimeout(() => {
+              onHover(comic.id, { x: event.clientX, y: event.clientY });
+            }, HOVER_DELAY_MS);
+          }}
+          onMouseLeave={() => {
+            if (hoverTimer.current !== null) {
+              window.clearTimeout(hoverTimer.current);
+              hoverTimer.current = null;
+            }
+            onHover?.(null, { x: 0, y: 0 });
+          }}
+          onFocus={() => onFocusComic?.(comic.id)}
           onKeyDown={(event) => {
             if (event.key === "Enter") onOpen(comic);
             if (event.key === " ") {
               event.preventDefault();
-              onActivate(comic.id);
+              onActivate(comic.id, { toggle: true, range: false });
+            }
+            if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+              event.preventDefault();
+              const step = event.key === "ArrowRight" ? 1 : -1;
+              focusCard(index + step);
+            }
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              focusCard(index + step * columns);
             }
           }}
           onContextMenu={(event) => {

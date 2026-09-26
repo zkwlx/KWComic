@@ -1,6 +1,13 @@
 // 书库数据层：库句柄、网格数据、侧栏数据的唯一加载与刷新入口。
 // 数据来源：IPC 客户端（Rust 侧 `comic-library-core`）；消费方：`useLibraryCommands` 与 `App`。
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 
 import {
   BackendError,
@@ -82,6 +89,10 @@ export interface LibraryData {
   setError: (message: string | null) => void;
   setBusy: (busy: boolean) => void;
   setSelected: Dispatch<SetStateAction<number[]>>;
+  /** 单击卡片：普通点击=单选并设为活动项；⌘/Ctrl=切换；Shift=从锚点范围选择（LIB-08）。 */
+  selectComic: (comicId: number, modifiers: { toggle: boolean; range: boolean }) => void;
+  /** ⌘A：全选当前网格。 */
+  selectAll: () => void;
   setActiveComicId: (comicId: number | null) => void;
   setMenu: (menu: MenuState | null) => void;
   setSearchText: (text: string) => void;
@@ -126,6 +137,8 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
   const [expandedFolders, setExpandedFolders] = useState<number[]>(loadExpandedFolders);
   const [missingCount, setMissingCount] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
+  /** Shift 多选的范围锚点（上一次单击的漫画）。 */
+  const selectionAnchor = useRef<number | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [activeComicId, setActiveComicId] = useState<number | null>(null);
   /** 搜索框即时值（去抖 180ms 后提交为 `view.query`，见 LIB-10）。 */
@@ -288,6 +301,34 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     })();
   }, [ipc, refreshLibraryInfo, refreshSidebar]);
 
+  /** 卡片单击：单选 / ⌘ 切换 / Shift 范围（锚点为上一次单击）。 */
+  const selectComic = (comicId: number, modifiers: { toggle: boolean; range: boolean }) => {
+    setActiveComicId(comicId);
+    if (modifiers.range && selectionAnchor.current !== null) {
+      const ids = comics.map((comic) => comic.id);
+      const from = ids.indexOf(selectionAnchor.current);
+      const to = ids.indexOf(comicId);
+      if (from >= 0 && to >= 0) {
+        const [start, end] = from <= to ? [from, to] : [to, from];
+        setSelected(ids.slice(start, end + 1));
+        return;
+      }
+    }
+    selectionAnchor.current = comicId;
+    if (modifiers.toggle) {
+      setSelected((current) =>
+        current.includes(comicId)
+          ? current.filter((id) => id !== comicId)
+          : [...current, comicId],
+      );
+      return;
+    }
+    setSelected([comicId]);
+  };
+
+  /** ⌘A 全选当前网格。 */
+  const selectAll = () => setSelected(comics.map((comic) => comic.id));
+
   const selectDefaultView = (item: string) => {
     setActiveView(item);
     setView((current) =>
@@ -404,6 +445,8 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     setBusy,
     setSelected,
     setActiveComicId,
+    selectComic,
+    selectAll,
     setMenu,
     setSearchText,
     setViewValue: setView,

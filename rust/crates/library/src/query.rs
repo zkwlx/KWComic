@@ -31,6 +31,10 @@ pub struct ComicRow {
     pub missing: bool,
     /// 是否收藏（系统默认列表 favorites）。
     pub favorite: bool,
+    /// 文件体积（字节，悬停信息卡用）。
+    pub size_bytes: i64,
+    /// 入库时间（UTC 秒）。
+    pub added_at: i64,
 }
 
 /// 侧栏默认列表（见 `docs/05` LIB-12/LIB-17）。
@@ -128,7 +132,7 @@ const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 
      COALESCE(ci.title, ''), COALESCE(ci.series, ''), COALESCE(ci.number, ''),
      COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year,
      ci.read, ci.current_page, ci.rating, ci.cover_page, ci.cover_stamp, c.missing,
-     fav.comic_id IS NOT NULL";
+     fav.comic_id IS NOT NULL, c.size_bytes, c.added";
 
 fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
     Ok(ComicRow {
@@ -150,6 +154,8 @@ fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
         cover_stamp: row.get(15)?,
         missing: row.get::<_, i64>(16)? != 0,
         favorite: row.get::<_, i64>(17)? != 0,
+        size_bytes: row.get(18)?,
+        added_at: row.get(19)?,
     })
 }
 

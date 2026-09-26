@@ -17,6 +17,7 @@ import {
 } from "@comic-suite/ui";
 
 import { BatchBar } from "./BatchBar";
+import { ComicHoverCard } from "./ComicHoverCard";
 import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
 import { Inspector } from "./Inspector";
@@ -51,6 +52,33 @@ export function App({ client }: AppProps) {
   const [ipc] = useState(() => client ?? createDefaultClient());
   const data = useLibraryData(ipc);
   const commands = useLibraryCommands(data);
+  const [hover, setHover] = useState<{
+    comicId: number;
+    x: number;
+    y: number;
+    labelNames: string[];
+  } | null>(null);
+
+  // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a" && !typing) {
+        event.preventDefault();
+        data.selectAll();
+      }
+      if (event.key === "Escape" && !typing) {
+        data.setSelected([]);
+        setHover(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [data]);
 
   // 开发期性能探针（VITE_PERF_PROBE=1 才生效，见 docs/08 的 M3 性能门槛）
   useEffect(() => {
@@ -265,6 +293,19 @@ export function App({ client }: AppProps) {
           </span>
         </div>
 
+        {hover ? (
+          (() => {
+            const comic = data.comics.find((item) => item.id === hover.comicId);
+            return comic ? (
+              <ComicHoverCard
+                comic={comic}
+                labelNames={hover.labelNames}
+                x={hover.x}
+                y={hover.y}
+              />
+            ) : null;
+          })()
+        ) : null}
         {data.menu && commands.menuComic ? (
           <ComicContextMenu
             comic={commands.menuComic}
@@ -402,7 +443,29 @@ export function App({ client }: AppProps) {
                 ? { onReorder: commands.reorderList }
                 : {})}
               onToggleSelected={commands.toggleSelected}
-              onActivate={commands.selectComic}
+              onActivate={data.selectComic}
+              onHover={(comicId, position) => {
+                if (comicId === null) {
+                  setHover(null);
+                  return;
+                }
+                const comic = data.comics.find((item) => item.id === comicId);
+                if (!comic) return;
+                setHover({ comicId, x: position.x, y: position.y, labelNames: [] });
+                // 标签按需拉取（600ms 之后才发生，代价可接受）
+                void ipc
+                  .comicTaxonomy(comicId)
+                  .then((taxonomy) => {
+                    const names = data.labels
+                      .filter((label) => taxonomy.labelIds.includes(label.id))
+                      .map((label) => label.name);
+                    setHover((current) =>
+                      current && current.comicId === comicId ? { ...current, labelNames: names } : current,
+                    );
+                  })
+                  .catch(() => undefined);
+              }}
+              onFocusComic={data.setActiveComicId}
               onOpen={(comic) => commands.openInReader(comic.path)}
               onContextMenu={commands.openMenu}
               onRate={commands.rateComic}

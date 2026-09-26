@@ -63,6 +63,10 @@ pub struct ComicRowDto {
     pub missing: bool,
     /// 是否收藏（系统默认列表 favorites，见 LIB-17）。
     pub favorite: bool,
+    /// 文件体积（字节）。
+    pub size_bytes: i64,
+    /// 入库时间（UTC 秒）。
+    pub added_at: i64,
 }
 
 /// 侧栏默认列表筛选。

@@ -142,6 +142,8 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             cover_stamp: row.cover_stamp,
             missing: row.missing,
             favorite: row.favorite,
+            size_bytes: row.size_bytes,
+            added_at: row.added_at,
         })
         .collect()
 }

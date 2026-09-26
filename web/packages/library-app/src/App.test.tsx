@@ -30,6 +30,8 @@ function row(overrides: Partial<ComicRowDto> & { id: number; fileName: string })
     coverStamp: 0,
     missing: false,
     favorite: false,
+    sizeBytes: 1_024_000,
+    addedAt: 1_800_000_000,
     ...overrides,
   };
 }
@@ -701,5 +703,90 @@ describe("App (library)", () => {
       expect(cleared).toBe(1);
     });
     confirmSpy.mockRestore();
+  });
+
+  it("supports modifier-click multi-select and command-A", async () => {
+    const rows = [
+      row({ id: 1, fileName: "a.cbz" }),
+      row({ id: 2, fileName: "b.cbz" }),
+      row({ id: 3, fileName: "c.cbz" }),
+    ];
+    const client = clientWithOverrides(rows, { librarySearch: async () => rows });
+    render(<App client={client} />);
+    const cards = await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(cards[0] as HTMLElement);
+    expect(screen.getByTestId("batch-bar")).toHaveTextContent("已选 1 部");
+
+    // ⌘ 点击切换第二张
+    fireEvent.click(cards[1] as HTMLElement, { metaKey: true });
+    expect(screen.getByTestId("batch-bar")).toHaveTextContent("已选 2 部");
+
+    // ⇧ 点击第三张：从锚点（第二张）到第三张
+    fireEvent.click(cards[2] as HTMLElement, { shiftKey: true });
+    expect(screen.getByTestId("batch-bar")).toHaveTextContent("已选 2 部");
+
+    // ⌘A 全选
+    fireEvent.keyDown(window, { key: "a", metaKey: true });
+    await waitFor(() => {
+      expect(screen.getByTestId("batch-bar")).toHaveTextContent("已选 3 部");
+    });
+  });
+
+  it("moves focus with arrow keys and opens with enter", async () => {
+    const opened: string[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" }), row({ id: 2, fileName: "b.cbz" })];
+    const client = clientWithOverrides(rows, {
+      librarySearch: async () => rows,
+      openInReader: async (path) => {
+        opened.push(path);
+      },
+    });
+    render(<App client={client} />);
+    const cards = await screen.findAllByTestId("comic-card");
+
+    (cards[0] as HTMLElement).focus();
+    fireEvent.keyDown(cards[0] as HTMLElement, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(cards[1]);
+
+    fireEvent.keyDown(cards[1] as HTMLElement, { key: "Enter" });
+    await waitFor(() => {
+      expect(opened).toEqual(["b.cbz"]);
+    });
+  });
+
+  it("shows a hover card after 600ms with size and added date", async () => {
+    const rows = [
+      row({
+        id: 1,
+        fileName: "hover.cbz",
+        series: "星落",
+        number: "7",
+        sizeBytes: 2 * 1024 * 1024,
+        addedAt: 1_800_000_000,
+      }),
+    ];
+    const client = clientWithOverrides(rows, {
+      librarySearch: async () => rows,
+      comicTaxonomy: async () => ({ labelIds: [], listIds: [], favorite: false }),
+    });
+    render(<App client={client} />);
+    const card = await screen.findByTestId("comic-card");
+
+    expect(screen.queryByTestId("hover-card")).not.toBeInTheDocument();
+    fireEvent.mouseEnter(card, { clientX: 10, clientY: 20 });
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("hover-card")).toBeInTheDocument();
+      },
+      { timeout: 2_000 },
+    );
+    expect(screen.getByTestId("hover-card")).toHaveTextContent("星落 #7");
+    expect(screen.getByTestId("hover-card")).toHaveTextContent("2.0 MB");
+    expect(screen.getByTestId("hover-card")).toHaveTextContent("2027-01-15");
+
+    fireEvent.mouseLeave(card);
+    expect(screen.queryByTestId("hover-card")).not.toBeInTheDocument();
   });
 });

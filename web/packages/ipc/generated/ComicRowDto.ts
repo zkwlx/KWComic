@@ -23,4 +23,12 @@ missing: boolean,
 /**
  * 是否收藏（系统默认列表 favorites，见 LIB-17）。
  */
-favorite: boolean, };
+favorite: boolean, 
+/**
+ * 文件体积（字节）。
+ */
+sizeBytes: number, 
+/**
+ * 入库时间（UTC 秒）。
+ */
+addedAt: number, };
