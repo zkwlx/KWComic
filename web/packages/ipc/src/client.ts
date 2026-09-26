@@ -105,6 +105,8 @@ export interface IpcClient {
   librarySearch(request: LibrarySearchRequest): Promise<ComicRowDto[]>;
   /** 记录阅读进度（页面钳制在有效范围，读完自动标记已读）。 */
   setProgressForComic(comicId: number, page: number, read: boolean): Promise<void>;
+  /** 标记已读 / 未读（标记未读不清空进度）。 */
+  setRead(comicId: number, read: boolean): Promise<void>;
   /** 设置评分（0–5，允许半星）。 */
   setRating(comicId: number, rating: number): Promise<void>;
   /** 把阅读器独立状态库的进度合并进当前库（返回更新条数）。 */
@@ -171,6 +173,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),
     setProgressForComic: (comicId, page, read) =>
       call<void>("library_set_progress", { request: { comicId, page, read } }),
+    setRead: (comicId, read) => call<void>("library_set_read", { comicId, read }),
     setRating: (comicId, rating) =>
       call<void>("library_set_rating", { request: { comicId, rating } }),
     syncReaderState: () => call<number>("library_sync_reader_state"),

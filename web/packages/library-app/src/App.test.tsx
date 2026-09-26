@@ -95,6 +95,63 @@ describe("App (library)", () => {
     });
   });
 
+  it("batch-marks selected comics as read", async () => {
+    const base = createMockClient();
+    const readCalls: Array<[number, boolean]> = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" }), row({ id: 2, fileName: "b.cbz" })];
+    const client: IpcClient = {
+      ...base,
+      libraryInfo: async () => ({ name: "x", rootPath: "/x", comicCount: 2, folderCount: 0 }),
+      libraryComics: async () => rows,
+      librarySearch: async () => rows,
+      setRead: async (comicId, read) => {
+        readCalls.push([comicId, read]);
+      },
+    };
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByLabelText("选择 a.cbz"));
+    fireEvent.click(screen.getByLabelText("选择 b.cbz"));
+    expect(screen.getByTestId("batch-bar")).toHaveTextContent("已选 2 部");
+
+    fireEvent.click(screen.getByRole("button", { name: "标记已读" }));
+
+    await waitFor(() => {
+      expect(readCalls).toEqual([
+        [1, true],
+        [2, true],
+      ]);
+    });
+  });
+
+  it("batch-assigns a label to selected comics", async () => {
+    const base = createMockClient();
+    const labelCalls: Array<[number, number]> = [];
+    const rows = [row({ id: 5, fileName: "c.cbz" })];
+    const client: IpcClient = {
+      ...base,
+      libraryInfo: async () => ({ name: "x", rootPath: "/x", comicCount: 1, folderCount: 0 }),
+      libraryComics: async () => rows,
+      librarySearch: async () => rows,
+      labels: async () => [{ id: 9, name: "待重读", color: "#2F6FEB", comicCount: 0 }],
+      setLabel: async (comicId, labelId) => {
+        labelCalls.push([comicId, labelId]);
+      },
+    };
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+    fireEvent.click(screen.getByLabelText("选择 c.cbz"));
+    // 标签列表是异步加载的：等选项出现再选择，避免 select 值为空导致不触发
+    await screen.findByRole("option", { name: "待重读" });
+
+    fireEvent.change(screen.getByLabelText("批量打标签"), { target: { value: "9" } });
+
+    await waitFor(() => {
+      expect(labelCalls).toEqual([[5, 9]]);
+    });
+  });
+
   it("asks the backend for sorted results when a sort key is chosen", async () => {
     const base = createMockClient();
     const searched: string[] = [];

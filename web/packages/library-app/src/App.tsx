@@ -54,6 +54,8 @@ export function App({ client }: AppProps) {
   const [scope, setScope] = useState<{ kind: "all" | "label" | "list"; id?: number }>({
     kind: "all",
   });
+  /** 多选集合（批量操作的输入；唯一写入方是本组件）。 */
+  const [selected, setSelected] = useState<number[]>([]);
 
   /** 唯一写入方：搜索/排序/筛选/扫描后的网格数据都走这里。 */
   const refreshComics = useCallback(
@@ -112,7 +114,11 @@ export function App({ client }: AppProps) {
         setInfo(appInfo);
         setPing(pingResult);
         setLibrary(current);
-        if (current) await refreshComics("", "fileName");
+        if (current) {
+          await refreshComics("", "fileName");
+          // 打开已有库时也要加载标签/列表，否则侧栏与批量操作是空的
+          await refreshTaxonomy();
+        }
       } catch (cause) {
         if (!cancelled) setError(describeError(cause));
       }
@@ -220,6 +226,20 @@ export function App({ client }: AppProps) {
   }, [ipc, refreshComics]);
 
   const visibleComics = comics;
+
+  const toggleSelected = (comicId: number) =>
+    setSelected((current) =>
+      current.includes(comicId) ? current.filter((id) => id !== comicId) : [...current, comicId],
+    );
+
+  /** 对选中项批量执行（空选中时不做任何事）。 */
+  const runBatch = async (action: (comicId: number) => Promise<unknown>) => {
+    for (const comicId of selected) {
+      await action(comicId);
+    }
+    await refreshComics(search, sort, filterForView(activeView), scope);
+    await refreshTaxonomy();
+  };
 
   return (
     <AppShell
@@ -437,6 +457,66 @@ export function App({ client }: AppProps) {
     >
       <div className={styles.content}>
         <div className={styles.breadcrumb}>{activeView}</div>
+        {selected.length > 0 ? (
+          <div className={styles.scanningBar} data-testid="batch-bar">
+            {`已选 ${selected.length} 部：`}
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={() => void runBatch((id) => ipc.setRead(id, true))}
+            >
+              标记已读
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={() => void runBatch((id) => ipc.setRead(id, false))}
+            >
+              标记未读
+            </button>
+            <select
+              aria-label="批量打标签"
+              defaultValue=""
+              onChange={(event) => {
+                const labelId = Number(event.target.value);
+                if (!labelId) return;
+                void runBatch((id) => ipc.setLabel(id, labelId, true));
+                event.target.value = "";
+              }}
+            >
+              <option value="">加入标签…</option>
+              {labels.map((label) => (
+                <option key={label.id} value={label.id}>
+                  {label.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="批量加入列表"
+              defaultValue=""
+              onChange={(event) => {
+                const listId = Number(event.target.value);
+                if (!listId) return;
+                void runBatch((id) => ipc.setList(id, listId, true));
+                event.target.value = "";
+              }}
+            >
+              <option value="">加入列表…</option>
+              {lists.map((list) => (
+                <option key={list.id} value={list.id}>
+                  {list.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={() => setSelected([])}
+            >
+              清除选择
+            </button>
+          </div>
+        ) : null}
         {busy ? <div className={styles.scanningBar}>正在扫描库并生成封面，请稍候…</div> : null}
         {error ? <div className={styles.scanningBar}>{error}</div> : null}
         <div className={styles.gridArea}>
@@ -480,6 +560,19 @@ export function App({ client }: AppProps) {
                   onDoubleClick={() => void openInReader(comic.path)}
                   title={`${comic.fileName}（双击用阅读器打开）`}
                 >
+                  <label
+                    className={styles.comicMeta}
+                    onClick={(event) => event.stopPropagation()}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`选择 ${comic.fileName}`}
+                      checked={selected.includes(comic.id)}
+                      onChange={() => toggleSelected(comic.id)}
+                    />
+                    {` ${comic.pageCount} 页`}
+                  </label>
                   {comic.hasCover ? (
                     <img
                       className={styles.comicCover}

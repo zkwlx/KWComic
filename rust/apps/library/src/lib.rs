@@ -334,6 +334,16 @@ fn library_set_progress(
         .map_err(to_ipc)
 }
 
+/// 标记已读 / 未读（标记未读不清空进度）。
+#[tauri::command]
+fn library_set_read(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+    read: bool,
+) -> Result<(), IpcError> {
+    state.store()?.set_read(comic_id, read).map_err(to_ipc)
+}
+
 /// 设置评分（0–5）。
 #[tauri::command]
 fn library_set_rating(
@@ -504,6 +514,7 @@ pub fn run() {
             library_comics,
             library_search,
             library_set_progress,
+            library_set_read,
             library_set_rating,
             library_sync_reader_state,
             library_labels,
