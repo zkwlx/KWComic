@@ -303,3 +303,15 @@
 - **`comic://raw` 支持 HTTP Range**：单段 `bytes=start-end` / 开放段 / 后缀段返回 206 + `Content-Range`，越界 416，多段回退 200；pdf.js 的分段拉取不再整文件重复下载。
 - **`@tanstack/react-virtual` 接入**：书库网格与目录树 > 200 项时改用 `useVirtualizer`（固定行高估计 + overscan；目录树键盘导航用 `scrollToIndex` 把目标行滚入视口），删除自研 `use-virtual-rows.ts` 与 ui 包导出；`docs/02` 选型表恢复为“已接入”。
 - **验证**：`cargo test --workspace` 439 通过（新增 Range 解析 1 条）；`pnpm -r test` 88 通过（新增 PdfView 4 条 + 阅读器 PDF 翻页 1 条，虚拟化用例补 `offsetWidth/offsetHeight` 视口打桩）；实机 3 页 PDF：`comic://raw` 交付 26,576 字节，pdf.js 分段请求正常；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — WKWebView 前台性能复采（bench-results/ui-perf.json）
+
+- **方法**：`VITE_PERF_PROBE=1` 构建前端 + `tauri build --debug` 产出 `.app`，用 `open` 启动（窗口前台）并打开 20,000 项 / 10,000 目录的合成库；探针通过 `frontend_log` 把采样写入 Rust 日志。
+- **结果（WKWebView）**：首屏 **1255 ms**（含首扫把 20,000 条标 missing）；卡片 DOM **25 个**（虚拟化生效）、树行 DOM 100 个；滚动 3 s 冷 **56.1 fps** / 热 **60.2 fps**（p95 18.0 ms）；10,000 节点首次展开 232 ms。
+- **对照（Chromium，同前端构建）**：首屏 252 ms、滚动 60.3 fps、树展开 22 ms。
+- 数据落盘 `bench-results/ui-perf.json`；M3 门槛“20,000 项滚动 ≥58 fps”在 WKWebView 前台达标（热态）。
+
+## 2026-09-26 — M4 第一步：放大镜（READ-20）
+
+- **实现**：`reader-view` 新增放大镜纯函数（尺寸 120–420 步进 40、倍数 1.5–8 步进 0.5、默认矩形 220×160 @2×、URL 以源坐标×倍数居中、越界翻转、光标→原始像素映射）；`Magnifier` 组件用 `comic://tile/...&scale=<factor>&q=92` 拉渲染图（与主视图共用同一渲染管线）；`⌘Y` 开关、`[`/`]` 尺寸、`⌥[`/`⌥]` 倍数、`⌘0` 重置、工具栏按钮；低内存降级时初始尺寸减半并提示一次；PDF（raw-only）下按钮禁用。
+- **验证**：`pnpm --dir web/packages/reader-app test` 32 通过（新增放大镜 URL/尺寸/倍数/翻转/坐标映射 4 条 + App 级 `⌘Y`+跟随光标 1 条）；typecheck/lint 全绿。

@@ -150,3 +150,89 @@ export function isLastSpread(state: ReaderStateDto, index: number): boolean {
 export function isFirstSpread(index: number): boolean {
   return index <= 0;
 }
+
+/** 放大镜规格（READ-20：矩形/圆形、尺寸与倍数可调）。 */
+export interface MagnifierSpec {
+  /** 显示宽度（px）。 */
+  width: number;
+  /** 显示高度（px）。 */
+  height: number;
+  /** 放大倍数。 */
+  factor: number;
+  shape: "rect" | "circle" | "ring";
+}
+
+export const MAGNIFIER_MIN_SIZE = 120;
+export const MAGNIFIER_MAX_SIZE = 420;
+export const MAGNIFIER_SIZE_STEP = 40;
+export const MAGNIFIER_MIN_FACTOR = 1.5;
+export const MAGNIFIER_MAX_FACTOR = 8;
+export const MAGNIFIER_FACTOR_STEP = 0.5;
+
+/** 默认：矩形 220×160、2 倍（docs/06 READ-20）。 */
+export const DEFAULT_MAGNIFIER: MagnifierSpec = {
+  width: 220,
+  height: 160,
+  factor: 2,
+  shape: "rect",
+};
+
+/** 按比例缩放尺寸（`[` / `]`），并夹在上下限内。 */
+export function resizeMagnifier(spec: MagnifierSpec, delta: number): MagnifierSpec {
+  const width = Math.min(Math.max(spec.width + delta, MAGNIFIER_MIN_SIZE), MAGNIFIER_MAX_SIZE);
+  const ratio = spec.height / spec.width;
+  return { ...spec, width, height: Math.max(1, Math.round(width * ratio)) };
+}
+
+/** 调整倍数（`⌥[` / `⌥]`），步进 0.5，范围 1.5–8。 */
+export function zoomMagnifier(spec: MagnifierSpec, delta: number): MagnifierSpec {
+  const factor = Math.min(
+    Math.max(spec.factor + delta, MAGNIFIER_MIN_FACTOR),
+    MAGNIFIER_MAX_FACTOR,
+  );
+  return { ...spec, factor: Math.round(factor * 2) / 2 };
+}
+
+/**
+ * 放大镜图片 URL：以 `sourcePoint`（原始像素坐标）为中心取窗口，按 `factor` 放大。
+ *
+ * 后端 `render_tile` 的 x/y 是“缩放后坐标系”，即源坐标 × scale，因此这里直接乘 factor。
+ */
+export function magnifierTileUrl(
+  state: ReaderStateDto,
+  page: number,
+  sourcePoint: { x: number; y: number },
+  spec: MagnifierSpec,
+): string {
+  const key = encodeURIComponent(state.key);
+  const x = Math.max(0, Math.round(sourcePoint.x * spec.factor - spec.width / 2));
+  const y = Math.max(0, Math.round(sourcePoint.y * spec.factor - spec.height / 2));
+  return `comic://tile/${key}/${page}?x=${x}&y=${y}&w=${spec.width}&h=${spec.height}&scale=${spec.factor}&q=92`;
+}
+
+/** 放大镜左上角位置：跟随光标，越界时向另一侧翻转（READ-20）。 */
+export function magnifierPlacement(
+  cursor: { x: number; y: number },
+  spec: MagnifierSpec,
+  viewport: { width: number; height: number },
+  offset = 16,
+): { left: number; top: number; flippedX: boolean; flippedY: boolean } {
+  const fitsRight = cursor.x + offset + spec.width <= viewport.width;
+  const fitsBelow = cursor.y + offset + spec.height <= viewport.height;
+  const left = fitsRight ? cursor.x + offset : Math.max(0, cursor.x - offset - spec.width);
+  const top = fitsBelow ? cursor.y + offset : Math.max(0, cursor.y - offset - spec.height);
+  return { left, top, flippedX: !fitsRight, flippedY: !fitsBelow };
+}
+
+/** 光标（显示坐标）→ 页面原始像素坐标；超出图片范围返回 null。 */
+export function cursorToSource(
+  cursor: { x: number; y: number },
+  imageRect: { left: number; top: number; width: number; height: number },
+  sourceSize: TargetSize | null,
+): { x: number; y: number } | null {
+  if (!sourceSize || imageRect.width <= 0 || imageRect.height <= 0) return null;
+  const x = (cursor.x - imageRect.left) / imageRect.width;
+  const y = (cursor.y - imageRect.top) / imageRect.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { x: x * sourceSize.width, y: y * sourceSize.height };
+}

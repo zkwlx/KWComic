@@ -159,3 +159,13 @@
   color: var(--cs-text-2, #aaa);
   font-size: 12px;
 }
+
+/* 放大镜（READ-20）：绝对定位跟随光标，超出边界由 App 翻转 */
+.magnifier {
+  position: fixed;
+  z-index: 8;
+  object-fit: cover;
+  background: #000;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}

@@ -248,7 +248,8 @@
 | 排序/基准/并发（第十七步） | `cargo test --workspace`、`cargo bench -p comic-library-core --bench scan` | 12 个排序键全部可查（含自然序 `1,2,10`）；2,000 文件扫描 364 ms；单封面 1.10 ms（≈900 张/s ≥ 20 张/s 门槛）；8 线程并发写无死锁/丢写 |
 | 迁移与 20 字段映射（第十六步） | `cargo test --workspace` | 0002 迁移：`PRAGMA user_version = 2` 且 `comic_info` 含 count/penciller/cover_artist/editor/notes 等列，重开库不重复应用；黄金样本 20 字段（含实体解码与非法数字降级）单测；真实文件库按 `penciller:Lee` / `count>=10` 搜索命中 |
 | FTS（第十六步） | `cargo bench -p comic-library-core --bench query -- free_text` | 索引随元数据写入/清空同步（触发器）；ASCII 裸文本相关度排序 1.9 ms（10,000 部，token 命中排在子串命中前且不丢结果）；中文仍 8.0 ms 走 `LIKE` |
-| 20,000 项网格 / 10,000 目录树（第十五步） | `VITE_IPC_MOCK=1 VITE_PERF_PROBE=1 VITE_MOCK_COMICS=20000 VITE_MOCK_FOLDERS=10000 pnpm dev`（可见浏览器） | 首屏 252–301 ms（挂载→首批卡片）；卡片 DOM 20 个（20,000 项）；树行 DOM 100–199 个（10,000 目录）；滚动 3 s：180–182 帧 = **59.7–60.3 fps**，p95 帧耗时 17.1–17.4 ms；目录树展开 22–64 ms |
+| 20,000 项网格 / 10,000 目录树（第十五步） | Chromium（可见浏览器，同前端构建） | 首屏 252–301 ms；卡片 DOM 20 个；树行 DOM 100–199 个；滚动 **60.3 fps**（p95 17.1 ms）；树展开 22–64 ms |
+| WKWebView 前台复采（第二十步） | debug `.app` + `open` 启动 + `VITE_PERF_PROBE=1`（前台窗口） | 首屏 **1255 ms**（含 20k fixture 首扫把 20,000 条标 missing）；卡片 DOM **25 个**、树行 DOM 100 个；滚动冷 **56.1 fps** / 热 **60.2 fps**（p95 18.0 ms）；10,000 节点展开 232 ms（首次展开，含 JIT 冷启动）|
 | 20,000 项（WKWebView 实机） | `comic-library /tmp/m3-perf-lib`（20,000 部 / 10,000 目录） | 首屏 585–1683 ms（含 fixture 首次扫描把 20,000 条标 missing）；卡片 DOM 25–36 个；树行 DOM 100–199 个（虚拟化生效；WKWebView 被遮挡时 rAF 被节流，帧率改由可见浏览器采样） |
 | 查询基准（第十二步） | `cargo bench -p comic-library-core --bench query` | 10,000 部：全量列举 9.2 ms、裸文本 7.8 ms、复合语法 1.0 ms、目录范围 0.4 ms、打开并首次列举 7.7 ms；10,000 目录：目录树 8.8 ms（详见 `bench-results/library-query.json`） |
 
@@ -266,7 +267,7 @@
 
 | ID | 任务 | 对应功能 |
 |---|---|---|
-| M4-1 | 放大镜（矩形/圆形/圆环/边缘缓动/尺寸与倍数） | READ-20 |
+| M4-1 | 放大镜（矩形/圆形/圆环/尺寸与倍数/边缘翻转）✅ | READ-20 |
 | M4-2 | 图像调整面板（实时预览 + 全分辨率应用 + 逐条记忆） | READ-19 |
 | M4-3 | 缩略图流（含软件渲染降级 + 2 套预设） | READ-13 |
 | M4-4 | 自动滚动（四方向 + 速度 + 暂停） | READ-21 |

@@ -20,19 +20,28 @@ import {
 } from "@comic-suite/ui";
 
 import { ContinuousView } from "./ContinuousView";
+import { Magnifier } from "./Magnifier";
 import { PdfView } from "./PdfView";
 import styles from "./reader.module.css";
 import {
   applyZoomDelta,
   currentSpread,
+  cursorToSource,
+  DEFAULT_MAGNIFIER,
+  MAGNIFIER_FACTOR_STEP,
+  MAGNIFIER_SIZE_STEP,
+  magnifierPlacement,
   moveSpread,
   nextFit,
-  TILE_ZOOM_THRESHOLD,
-  tileUrlForPage,
-  targetForFit,
+  resizeMagnifier,
   spreadIndexOfPage,
   spreadUrl,
+  targetForFit,
+  TILE_ZOOM_THRESHOLD,
+  tileUrlForPage,
+  zoomMagnifier,
   type FitMode,
+  type MagnifierSpec,
   type ThemeMode,
 } from "./reader-view";
 
@@ -68,6 +77,14 @@ export function App({ client }: AppProps) {
   /** PDF 页码与总页数（raw-only 会话由 pdf.js 提供，M2-14）。 */
   const [pdfPage, setPdfPage] = useState(1);
   const [pdfPageCount, setPdfPageCount] = useState(0);
+  /** 放大镜（READ-20）：null = 关闭。 */
+  const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
+  /** 光标位置：client 坐标用于摆放，source 坐标（原始像素）用于取图。 */
+  const [magnifierCursor, setMagnifierCursor] = useState<{
+    clientX: number;
+    clientY: number;
+    source: { x: number; y: number };
+  } | null>(null);
   const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const spread = useMemo(
@@ -422,6 +439,42 @@ export function App({ client }: AppProps) {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
+      // 放大镜（READ-20）：⌘Y 开关、[ ] 尺寸、⌥[ ] 倍数、⌘0 重置
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y" && !session.rawOnly) {
+        event.preventDefault();
+        setMagnifier((current) => {
+          if (current) {
+            setMagnifierCursor(null);
+            return null;
+          }
+          // 低内存模式：初始尺寸减半，并提示一次
+          const base = memory?.degraded
+            ? { ...DEFAULT_MAGNIFIER, width: DEFAULT_MAGNIFIER.width / 2, height: DEFAULT_MAGNIFIER.height / 2 }
+            : DEFAULT_MAGNIFIER;
+          if (memory?.degraded) setStatus("内存紧张：放大镜已使用较小尺寸");
+          return base;
+        });
+        return;
+      }
+      if (event.key === "[" || event.key === "]") {
+        const delta = event.key === "]" ? MAGNIFIER_SIZE_STEP : -MAGNIFIER_SIZE_STEP;
+        setMagnifier((current) => (current ? resizeMagnifier(current, delta) : current));
+        return;
+      }
+      if (event.altKey && event.key === "[") {
+        setMagnifier((current) => (current ? zoomMagnifier(current, -MAGNIFIER_FACTOR_STEP) : current));
+        return;
+      }
+      if (event.altKey && event.key === "]") {
+        setMagnifier((current) => (current ? zoomMagnifier(current, MAGNIFIER_FACTOR_STEP) : current));
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === "0" && magnifier) {
+        event.preventDefault();
+        setMagnifier(DEFAULT_MAGNIFIER);
+        return;
+      }
+
       const forward = session.layout.direction === "leftToRight" ? 1 : -1;
       if (session.rawOnly) {
         switch (event.key) {
@@ -515,6 +568,8 @@ export function App({ client }: AppProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     goToPdfPage,
+    magnifier,
+    memory?.degraded,
     goToSpread,
     pdfPage,
     pdfPageCount,
@@ -620,6 +675,20 @@ export function App({ client }: AppProps) {
             <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
               {fit}
             </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
+              shortcut="⌘Y"
+              onClick={() => {
+                if (magnifier) {
+                  setMagnifier(null);
+                  setMagnifierCursor(null);
+                } else {
+                  setMagnifier(DEFAULT_MAGNIFIER);
+                }
+              }}
+            >
+              {magnifier ? "放大镜开" : "放大镜"}
+            </ToolbarButton>
           </ToolbarGroup>
           <ToolbarGroup>
             <ToolbarButton
@@ -675,6 +744,25 @@ export function App({ client }: AppProps) {
         }}
         onClick={onPageClick}
         role="presentation"
+        onMouseMove={(event) => {
+          if (!magnifier || !session || session.rawOnly) return;
+          const image = event.currentTarget.querySelector("img[data-testid='page-image']");
+          if (!(image instanceof HTMLImageElement)) return;
+          const rect = image.getBoundingClientRect();
+          const point = cursorToSource(
+            { x: event.clientX, y: event.clientY },
+            { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+            currentPageSize,
+          );
+          if (point) {
+            setMagnifierCursor({
+              clientX: event.clientX,
+              clientY: event.clientY,
+              source: point,
+            });
+          }
+        }}
+        onMouseLeave={() => setMagnifierCursor(null)}
       >
         {recentOpen ? (
           <div className={styles.recentPanel} onClick={(event) => event.stopPropagation()}>
@@ -796,6 +884,19 @@ export function App({ client }: AppProps) {
             </p>
           </div>
         )}
+        {magnifier && magnifierCursor && session && !session.rawOnly ? (
+          <Magnifier
+            state={session}
+            page={currentPage}
+            spec={magnifier}
+            sourcePoint={magnifierCursor.source}
+            placement={magnifierPlacement(
+              { x: magnifierCursor.clientX, y: magnifierCursor.clientY },
+              magnifier,
+              { width: window.innerWidth, height: window.innerHeight },
+            )}
+          />
+        ) : null}
         {loading && imageUrl ? (
           <span data-testid="loading" className={styles.loadingPill}>
             {`正在渲染 ${spread?.label ?? "页面"}…（首次打开每页需 1–5 秒）`}

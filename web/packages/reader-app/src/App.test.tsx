@@ -279,4 +279,38 @@ describe("Reader App", () => {
       expect(screen.getByTestId("spread-label")).toHaveTextContent("PDF 2/3");
     });
   });
+
+  it("opens the magnifier with cmd-Y and follows the cursor", async () => {
+    const base = createMockClient({ pageCount: 6 });
+    const client: IpcClient = {
+      ...base,
+      pageInfo: async () => ({
+        pageCount: 6,
+        sizes: Array.from({ length: 6 }, () => ({ width: 1000, height: 1500 })),
+      }),
+    };
+    render(<App client={client} />);
+    fireEvent.change(screen.getByLabelText("漫画路径"), {
+      target: { value: "/comics/a.cbz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /打开/ }));
+    const image = await screen.findByTestId("page-image");
+
+    // 打桩图片显示框，让光标 → 原始像素的映射可测
+    image.getBoundingClientRect = () =>
+      ({ left: 100, top: 100, width: 500, height: 750 }) as DOMRect;
+
+    fireEvent.keyDown(window, { key: "y", metaKey: true });
+    fireEvent.mouseMove(image.parentElement as HTMLElement, { clientX: 350, clientY: 475 });
+
+    const magnifier = await screen.findByTestId("magnifier");
+    expect(magnifier.getAttribute("src")).toContain("comic://tile/");
+    expect(magnifier.getAttribute("src")).toContain("scale=2");
+
+    // 再按一次关闭
+    fireEvent.keyDown(window, { key: "y", metaKey: true });
+    await waitFor(() => {
+      expect(screen.queryByTestId("magnifier")).not.toBeInTheDocument();
+    });
+  });
 });

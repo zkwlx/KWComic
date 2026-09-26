@@ -52,14 +52,16 @@ export function startPerfProbe(logger: ProbeLogger): void {
       logger,
       `[perf] 首屏就绪 ${Math.round(performance.now() - mountedAt)} ms（等待 ${attempt} 次轮询）；卡片 DOM ${cards} 个；树行 DOM ${treeRows} 个`,
     );
-    measureScroll(grid, logger);
+    measureScroll(grid, logger, "冷");
+    // 冷启动的 JIT/布局成本会被算进第一轮：5 秒后再采一轮“热”帧率
+    window.setTimeout(() => measureScroll(grid, logger, "热"), SCROLL_SAMPLE_MS + 2_000);
     measureTreeExpand(logger);
   };
   waitForGrid(0);
 }
 
 /** 连续滚动 3 秒并统计帧间隔（平均帧率与 p95 帧耗时）。 */
-function measureScroll(element: HTMLElement | null, logger: ProbeLogger): void {
+function measureScroll(element: HTMLElement | null, logger: ProbeLogger, phase: string): void {
   if (!element) return;
   const frameDurations: number[] = [];
   let previous = performance.now();
@@ -75,12 +77,12 @@ function measureScroll(element: HTMLElement | null, logger: ProbeLogger): void {
     const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
     report(
       logger,
-      `[perf] 滚动 ${Math.round(elapsed)} ms：帧数 ${frameDurations.length}；平均 ${fps.toFixed(1)} fps；p95 帧耗时 ${p95.toFixed(1)} ms；滚动位移 ${Math.round(element.scrollTop)} px`,
+      `[perf] 滚动（${phase}）${Math.round(elapsed)} ms：帧数 ${frameDurations.length}；平均 ${fps.toFixed(1)} fps；p95 帧耗时 ${p95.toFixed(1)} ms；滚动位移 ${Math.round(element.scrollTop)} px`,
     );
   };
   // rAF 在窗口被遮挡时可能被浏览器节流：加一个定时兜底，至少把已采到的帧数报出来
   window.setTimeout(finish, SCROLL_SAMPLE_MS + 1_500);
-  report(logger, "[perf] 开始滚动采样");
+  report(logger, `[perf] 开始滚动采样（${phase}）`);
   const step = (now: number) => {
     if (finished) return;
     frameDurations.push(now - previous);

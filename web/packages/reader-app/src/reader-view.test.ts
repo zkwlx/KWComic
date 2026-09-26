@@ -4,6 +4,12 @@ import type { ReaderStateDto } from "@comic-suite/ipc";
 
 import {
   applyZoomDelta,
+  cursorToSource,
+  DEFAULT_MAGNIFIER,
+  magnifierPlacement,
+  magnifierTileUrl,
+  resizeMagnifier,
+  zoomMagnifier,
   continuousPageUrl,
   currentSpread,
   isFirstSpread,
@@ -117,5 +123,58 @@ describe("zoom and fit", () => {
     expect(continuousPageUrl(state(), 7, 900.4)).toBe(
       "comic://page/f%3Aabc123%3A4096/7?w=900&h=1&fit=width",
     );
+  });
+});
+
+describe("magnifier", () => {
+  const state = { key: "f:abc:100", pageCount: 10 } as ReaderStateDto;
+
+  it("builds a tile url centred on the cursor in source pixels", () => {
+    const url = magnifierTileUrl(state, 3, { x: 500, y: 400 }, DEFAULT_MAGNIFIER);
+    // 源点 × 倍数 − 半个窗口尺寸：500*2-110=890、400*2-80=720
+    expect(url).toContain("comic://tile/f%3Aabc%3A100/3");
+    expect(url).toContain("x=890");
+    expect(url).toContain("y=720");
+    expect(url).toContain("w=220&h=160&scale=2");
+  });
+
+  it("resizes and zooms within limits", () => {
+    const bigger = resizeMagnifier(DEFAULT_MAGNIFIER, 40);
+    expect(bigger.width).toBe(260);
+    expect(bigger.height).toBe(189);
+    expect(resizeMagnifier(DEFAULT_MAGNIFIER, -500).width).toBe(120);
+    expect(resizeMagnifier(DEFAULT_MAGNIFIER, 500).width).toBe(420);
+
+    expect(zoomMagnifier(DEFAULT_MAGNIFIER, 0.5).factor).toBe(2.5);
+    expect(zoomMagnifier(DEFAULT_MAGNIFIER, -5).factor).toBe(1.5);
+    expect(zoomMagnifier(DEFAULT_MAGNIFIER, 20).factor).toBe(8);
+  });
+
+  it("flips placement near window edges", () => {
+    const placement = magnifierPlacement(
+      { x: 900, y: 700 },
+      DEFAULT_MAGNIFIER,
+      { width: 1000, height: 800 },
+    );
+    expect(placement.flippedX).toBe(true);
+    expect(placement.flippedY).toBe(true);
+    expect(placement.left).toBeLessThan(900);
+    expect(placement.top).toBeLessThan(700);
+  });
+
+  it("maps display coordinates to source pixels", () => {
+    const point = cursorToSource(
+      { x: 150, y: 150 },
+      { left: 100, top: 100, width: 200, height: 400 },
+      { width: 1000, height: 2000 },
+    );
+    expect(point).toEqual({ x: 250, y: 250 });
+    expect(
+      cursorToSource(
+        { x: 50, y: 50 },
+        { left: 100, top: 100, width: 200, height: 400 },
+        { width: 1000, height: 2000 },
+      ),
+    ).toBeNull();
   });
 });
