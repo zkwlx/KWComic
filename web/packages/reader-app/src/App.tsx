@@ -29,6 +29,7 @@ import {
   type AutoScrollOptions,
 } from "./auto-scroll";
 import { ContinuousView } from "./ContinuousView";
+import { ExportPagesDialog, type ExportPreset } from "./ExportPagesDialog";
 import { FiltersPanel } from "./FiltersPanel";
 import { ThumbnailStrip, type ThumbnailPreset } from "./ThumbnailStrip";
 import { Magnifier } from "./Magnifier";
@@ -40,7 +41,12 @@ import {
   cursorToSource,
   decodeFilters,
   DEFAULT_FILTERS,
+  defaultExportName,
+  directoryOf,
   encodeFilters,
+  exportFormatFromPath,
+  exportNamePrefix,
+  fileNameOf,
   DEFAULT_MAGNIFIER,
   MAGNIFIER_FACTOR_STEP,
   MAGNIFIER_SIZE_STEP,
@@ -110,6 +116,8 @@ export function App({ client }: AppProps) {
   const [thumbnailPreset, setThumbnailPreset] = useState<ThumbnailPreset>("stripe");
   /** 放大镜（READ-20）：null = 关闭。 */
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
+  /** 导出（READ-22）：null = 关闭；`save` = ⌘S 另存当前页，`range` = 导出页码范围…。 */
+  const [exportPreset, setExportPreset] = useState<ExportPreset | null>(null);
   /** 光标位置：client 坐标用于摆放，source 坐标（原始像素）用于取图。 */
   const [magnifierCursor, setMagnifierCursor] = useState<{
     clientX: number;
@@ -525,6 +533,60 @@ export function App({ client }: AppProps) {
     await switchMode(next);
   }, [session, switchMode]);
 
+  /** ⌘S 保存当前页（READ-22）：系统保存对话框确认路径与格式，导出原始分辨率。 */
+  const saveCurrentPage = useCallback(async () => {
+    if (!session || session.rawOnly) return;
+    const fileName = defaultExportName(session.title, currentPage, "jpg");
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      let defaultPath = fileName;
+      try {
+        const { pictureDir, join } = await import("@tauri-apps/api/path");
+        defaultPath = await join(await pictureDir(), fileName);
+      } catch {
+        // 没有路径权限（浏览器模式）时只给文件名，由系统对话框决定目录
+      }
+      const picked = await save({
+        defaultPath,
+        filters: [
+          { name: "JPEG", extensions: ["jpg", "jpeg"] },
+          { name: "PNG", extensions: ["png"] },
+        ],
+      });
+      if (typeof picked !== "string") return;
+      const format = exportFormatFromPath(picked);
+      setExportPreset({
+        mode: "save",
+        range: String(currentPage),
+        dir: directoryOf(picked),
+        format,
+        quality: 90,
+        // 「保存当前页」导出原始页面；需要套用调整请在「导出页码范围…」里勾选
+        applyFilters: false,
+        naming: { kind: "exact", fileName: fileNameOf(picked) },
+      });
+    } catch {
+      setError("保存对话框仅在桌面应用中可用");
+    }
+  }, [currentPage, session]);
+
+  /** 「导出页码范围…」：默认范围 = 当前页，默认目录 = 当前漫画所在目录（若已知）。 */
+  const openRangeExport = useCallback(() => {
+    if (!session || session.rawOnly) return;
+    const current = recent.find(
+      (entry) => entry.title === session.title && entry.pageCount === session.pageCount,
+    );
+    setExportPreset({
+      mode: "range",
+      range: String(currentPage),
+      dir: current ? directoryOf(current.path) : "",
+      format: "jpg",
+      quality: 90,
+      applyFilters: false,
+      naming: { kind: "pattern", prefix: exportNamePrefix(session.title) },
+    });
+  }, [currentPage, recent, session]);
+
   /** PDF 翻页（raw-only 会话）：改页码 + 800ms 防抖写回进度。 */
   const goToPdfPage = useCallback(
     (page: number) => {
@@ -566,6 +628,12 @@ export function App({ client }: AppProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!session) return;
+      // 保存当前页（READ-22）：⌘S（输入框里也生效，避免 WebView 触发「保存网页」）
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveCurrentPage();
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
@@ -726,6 +794,7 @@ export function App({ client }: AppProps) {
     pdfPageCount,
     session,
     spreadIndex,
+    saveCurrentPage,
     toggleBookmark,
     toggleFullscreen,
     toggleMode,
@@ -934,6 +1003,21 @@ export function App({ client }: AppProps) {
               }}
             >
               {magnifier ? "放大镜开" : "放大镜"}
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
+              shortcut="⌘S"
+              title="保存当前页（原始分辨率）"
+              onClick={() => void saveCurrentPage()}
+            >
+              保存当前页
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
+              title="导出页码范围…（如 5-12 或 1,3,5-9）"
+              onClick={openRangeExport}
+            >
+              导出页码范围…
             </ToolbarButton>
           </ToolbarGroup>
           <ToolbarGroup>
@@ -1185,6 +1269,16 @@ export function App({ client }: AppProps) {
               { width: window.innerWidth, height: window.innerHeight },
             )}
             filters={filtersSignature}
+          />
+        ) : null}
+        {exportPreset && session && !session.rawOnly ? (
+          <ExportPagesDialog
+            ipc={ipc}
+            session={session}
+            namePrefix={exportNamePrefix(session.title)}
+            preset={exportPreset}
+            onClose={() => setExportPreset(null)}
+            onStatus={setStatus}
           />
         ) : null}
         {loading && imageUrl ? (

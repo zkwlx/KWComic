@@ -414,7 +414,11 @@
 - 导出的是**原始分辨率**（不是当前显示尺寸），可选"应用当前图像调整"开关；
 - 已存在同名文件 → 提示"覆盖 / 全部覆盖 / 跳过 / 取消"。
 
-**数据与接口**：`page_extract { range, dir, format, quality, applyFilters }`；写入前检查磁盘空间。
+**数据与接口**：IPC `reader_export_pages { sessionId, range, dir, format, quality, applyFilters, naming, overwrite }`
+（立即返回，进度与结果走 `reader-export-progress` / `reader-export-done` / `reader-export-failed` 事件；
+同名文件预检走 `reader_export_conflicts`，取消走 `reader_export_cancel`）；
+写入前检查磁盘空间（可用空间 < 估算输出体积 + 32 MiB 余量时拒绝并报错）。
+格式当前为 JPG/PNG：WebP 编码在成像层未启用（见 `docs/04` 第 6 节）。
 
 **边界与错误**：范围非法 → 提示正确格式；导出过程中文件被删除 → 跳过并汇总。
 

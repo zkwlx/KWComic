@@ -205,6 +205,14 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     takePendingPath: async () => null,
     setFilters: async (sessionId) => requireSession(sessionId),
     setRotation: async (sessionId) => requireSession(sessionId),
+    exportPages: async () => {
+      // 浏览器模式没有本地文件系统；导出走桌面端 IPC（READ-22）
+      throw new Error("导出仅在桌面应用中可用");
+    },
+    exportConflicts: async () => {
+      throw new Error("导出仅在桌面应用中可用");
+    },
+    cancelExport: async () => false,
     memoryInfo: async () => ({
       cacheBytes: 0,
       capacityBytes: 192 * 1024 * 1024,

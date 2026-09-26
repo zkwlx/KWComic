@@ -139,6 +139,31 @@ describe("Reader App", () => {
     });
   });
 
+  it("opens the range export dialog with the current page as the default range", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => {
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "导出页码范围…" }));
+    const dialog = await screen.findByTestId("export-dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByLabelText("页码范围")).toHaveValue("2");
+  });
+
+  it("reports that ⌘S saving needs the desktop app in browser mode", async () => {
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+
+    fireEvent.keyDown(window, { key: "s", metaKey: true });
+    await waitFor(() => {
+      expect(screen.getByTestId("reader-error")).toHaveTextContent("保存对话框仅在桌面应用中可用");
+    });
+  });
+
   it("changes zoom with the +/- keys and shows the percentage", async () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();

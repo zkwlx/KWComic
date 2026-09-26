@@ -105,6 +105,56 @@ pub struct ReaderFiltersRequest {
     pub filters: String,
 }
 
+/// 输出文件命名规则（READ-22）：范围导出按前缀生成，另存为沿用用户选定的文件名。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum ReaderExportNaming {
+    /// `前缀 - 第N页.扩展名`（如 `星落 7 - 第5页.jpg`）。
+    Pattern { prefix: String },
+    /// 另存为：保存对话框返回的完整文件名（只允许单页）。
+    Exact { file_name: String },
+}
+
+/// 保存当前页 / 导出页码范围（READ-22）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderExportRequest {
+    pub session_id: String,
+    /// 形如 `5-12` 或 `1,3,5-9`；空串表示全部页。
+    pub range: String,
+    /// 输出目录（另存为时为用户选定文件所在目录）。
+    pub dir: String,
+    /// `jpg` / `png`（WebP 编码未启用，见 `docs/04` 第 6 节）。
+    pub format: String,
+    /// JPEG 质量（1..=100）。
+    pub quality: u8,
+    /// 是否套用当前图像调整与旋转。
+    pub apply_filters: bool,
+    pub naming: ReaderExportNaming,
+    /// 同名文件策略：`overwrite` / `skip`。
+    pub overwrite: String,
+}
+
+/// 导出结果汇总（READ-22：已完成 / 跳过 / 失败 + 取消标记）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderExportSummaryDto {
+    pub written: u32,
+    pub skipped: u32,
+    pub failed: u32,
+    pub cancelled: bool,
+    /// 实际写出的页码（升序）。
+    pub pages: Vec<u32>,
+    pub dir: String,
+}
+
 /// 最近打开的一条记录。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

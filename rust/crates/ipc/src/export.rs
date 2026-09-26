@@ -40,6 +40,8 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::ReaderMemoryDto::export_all(&cfg)?;
     crate::dto::ReaderFiltersRequest::export_all(&cfg)?;
     crate::dto::ReaderRotationRequest::export_all(&cfg)?;
+    crate::dto::ReaderExportRequest::export_all(&cfg)?;
+    crate::dto::ReaderExportSummaryDto::export_all(&cfg)?;
     crate::dto::RecentComicDto::export_all(&cfg)?;
     crate::dto::SetLayoutRequest::export_all(&cfg)?;
     crate::dto::PageSize::export_all(&cfg)?;
@@ -87,7 +89,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 53] = [
+pub const EXPECTED_TYPES: [&str; 56] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -108,6 +110,9 @@ pub const EXPECTED_TYPES: [&str; 53] = [
     "ReaderMemoryDto",
     "ReaderFiltersRequest",
     "ReaderRotationRequest",
+    "ReaderExportRequest",
+    "ReaderExportNaming",
+    "ReaderExportSummaryDto",
     "RecentComicDto",
     "SetLayoutRequest",
     "PageSize",

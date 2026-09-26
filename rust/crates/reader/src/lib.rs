@@ -9,6 +9,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod error;
+pub mod export;
 pub mod layout;
 pub mod render;
 pub mod session;
@@ -17,6 +18,10 @@ pub mod state_store;
 pub(crate) mod test_fixtures;
 
 pub use error::ReaderError;
+pub use export::{
+    ExportFormat, ExportJob, ExportNaming, ExportProgress, ExportRequest, ExportSummary,
+    OverwritePolicy, parse_range,
+};
 pub use layout::{LayoutOptions, ReadingDirection, ViewMode, spread_index, spread_label, spreads};
 pub use render::{PageRenderRequest, Rendered, render_page, render_spread, render_tile};
 pub use session::{

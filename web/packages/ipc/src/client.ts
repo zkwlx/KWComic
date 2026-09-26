@@ -23,6 +23,7 @@ import type {
   PageInfoDto,
   PingResult,
   ReaderMemoryDto,
+  ReaderExportRequest,
   ReaderStateDto,
   ReadingListDto,
   RecentComicDto,
@@ -105,6 +106,17 @@ export interface IpcClient {
   setFilters(sessionId: string, filters: string): Promise<ReaderStateDto>;
   /** 设置旋转（READ-10：page=null 应用到全部页，否则只覆盖该页）。 */
   setRotation(sessionId: string, page: number | null, degrees: number): Promise<ReaderStateDto>;
+  /**
+   * 保存当前页 / 导出页码范围（READ-22）。
+   *
+   * 立即返回；进度与结果走事件：`reader-export-progress`（done/total/page）、
+   * `reader-export-done`（ReaderExportSummaryDto）、`reader-export-failed`（错误文案）。
+   */
+  exportPages(request: ReaderExportRequest): Promise<void>;
+  /** 同名文件预检（READ-22 的「覆盖 / 全部覆盖 / 跳过 / 取消」提示）。 */
+  exportConflicts(request: ReaderExportRequest): Promise<string[]>;
+  /** 取消正在运行的导出（已完成的部分保留）。 */
+  cancelExport(): Promise<boolean>;
   /** 阅读器内存快照（M2-15）。 */
   memoryInfo(): Promise<ReaderMemoryDto>;
   /** 释放交付缓存（内存压力降级），返回释放条目数。 */
@@ -301,6 +313,9 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<ReaderStateDto>("reader_set_filters", { request: { sessionId, filters } }),
     setRotation: (sessionId, page, degrees) =>
       call<ReaderStateDto>("reader_set_rotation", { request: { sessionId, page, degrees } }),
+    exportPages: (request) => call<void>("reader_export_pages", { request }),
+    exportConflicts: (request) => call<string[]>("reader_export_conflicts", { request }),
+    cancelExport: () => call<boolean>("reader_export_cancel"),
     memoryInfo: () => call<ReaderMemoryDto>("reader_memory_info"),
     clearReaderCache: () => call<number>("reader_clear_cache"),
     log: (level, message) => call<void>("frontend_log", { level, message }),

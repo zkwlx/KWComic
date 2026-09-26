@@ -23,6 +23,8 @@ export const MAX_ZOOM = 8;
 export const MIN_ZOOM = 0.5;
 /** 单次请求的最大像素边长（与服务端 MAX_DIMENSION 一致）。 */
 export const MAX_TARGET_PIXELS = 8192;
+/** 页码范围非法时的提示文案（READ-22：范围非法 → 提示正确格式）。 */
+export const RANGE_HINT = "页码范围非法（示例：5-12 或 1,3,5-9）";
 
 /** 计算一屏请求的目标像素尺寸。 */
 export function targetForFit(
@@ -309,4 +311,56 @@ export function decodeFilters(raw: string | undefined): ImageFilters {
     if (match[1] === "g") filters.gamma = value;
   }
   return filters;
+}
+
+/** 导出格式（READ-22 的 JPG/PNG；WebP 编码未启用，见 docs/04 第 6 节）。 */
+export type ExportFormatKey = "jpg" | "png";
+
+/** 保存对话框选中的扩展名 → 导出格式；未知扩展名按 JPG 处理。 */
+export function exportFormatFromPath(path: string): ExportFormatKey {
+  return path.toLowerCase().endsWith(".png") ? "png" : "jpg";
+}
+
+/** 导出文件名前缀：去掉扩展名的标题（`星落 7.cbz` → `星落 7`）。 */
+export function exportNamePrefix(sourceTitle: string): string {
+  return sourceTitle.replace(/\.[a-z0-9]{2,5}$/i, "").trim();
+}
+
+/** 另存为 / 范围导出的默认文件名（READ-22：`系列 期号 - 第N页.jpg`）。 */
+export function defaultExportName(
+  sourceTitle: string,
+  page: number,
+  extension: ExportFormatKey,
+): string {
+  const prefix = exportNamePrefix(sourceTitle);
+  const base = prefix.length > 0 ? `${prefix} - 第${page}页` : `第${page}页`;
+  return `${base}.${extension}`;
+}
+
+/** 取文件所在目录（`/a/b.cbz` → `/a`；没有分隔符时返回空串）。 */
+export function directoryOf(filePath: string): string {
+  const cut = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return cut > 0 ? filePath.slice(0, cut) : "";
+}
+
+/** 取文件名（`/a/b.cbz` → `b.cbz`）。 */
+export function fileNameOf(filePath: string): string {
+  const cut = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return filePath.slice(cut + 1);
+}
+
+/** 范围表达式校验（与 Rust `parse_range` 同规则）；返回错误文案，合法则返回 null。 */
+export function checkPageRange(expression: string, pageCount: number): string | null {
+  const trimmed = expression.trim();
+  if (trimmed.length === 0) return null;
+  for (const part of trimmed.split(",")) {
+    const piece = part.trim();
+    if (piece.length === 0) return RANGE_HINT;
+    const match = /^(\d+)(?:-(\d+))?$/.exec(piece);
+    if (!match) return RANGE_HINT;
+    const start = Number(match[1]);
+    const end = match[2] === undefined ? start : Number(match[2]);
+    if (start < 1 || end < 1 || start > end || end > pageCount) return RANGE_HINT;
+  }
+  return null;
 }

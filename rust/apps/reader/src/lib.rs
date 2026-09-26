@@ -6,6 +6,7 @@ pub mod renderer;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use comic_core::error::IpcError;
@@ -14,12 +15,14 @@ use comic_desktop::protocol::register_with_renderer;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, PingResult,
-    ReaderFiltersRequest, ReaderMemoryDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection,
-    RecentComicDto, SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
+    ReaderExportNaming, ReaderExportRequest, ReaderExportSummaryDto, ReaderFiltersRequest,
+    ReaderMemoryDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection, RecentComicDto,
+    SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
-    LayoutOptions, ReaderStateStore, ReadingDirection as CoreDirection, SessionManager,
-    ViewMode as CoreViewMode,
+    ExportFormat, ExportJob, ExportNaming, ExportProgress, ExportRequest, ExportSummary,
+    LayoutOptions, OverwritePolicy, ReaderError, ReaderStateStore,
+    ReadingDirection as CoreDirection, SessionManager, ViewMode as CoreViewMode,
 };
 
 use tauri::{Emitter, Manager};
@@ -39,6 +42,8 @@ pub struct ReaderState {
     pub cli_path: Option<String>,
     /// socket 收到、尚未被前端取走的打开请求（避免前端还没挂载时丢事件）。
     pub pending_open: Mutex<Option<String>>,
+    /// 正在运行的导出任务取消标志（同时只允许一个，见 READ-22）。
+    pub export_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl ReaderState {
@@ -84,6 +89,7 @@ impl ReaderState {
             renderer,
             cli_path,
             pending_open: Mutex::new(None),
+            export_cancel: Mutex::new(None),
         }
     }
 }
@@ -337,6 +343,133 @@ fn reader_take_pending_path(state: tauri::State<'_, ReaderState>) -> Option<Stri
         .and_then(|mut pending| pending.take())
 }
 
+/// 保存当前页 / 导出页码范围（READ-22）。
+///
+/// 导出可能持续数秒，命令立即返回；进度与结果通过事件推送：
+/// `reader-export-progress`（done/total/page）、`reader-export-done`（汇总）、
+/// `reader-export-failed`（错误文案）。取消用 [`reader_export_cancel`]。
+#[tauri::command]
+fn reader_export_pages(
+    state: tauri::State<'_, ReaderState>,
+    handle: tauri::AppHandle,
+    request: ReaderExportRequest,
+) -> Result<(), IpcError> {
+    let (session_id, core_request) = export_request_from_dto(request).map_err(to_ipc)?;
+    let filters = if core_request.apply_filters {
+        let raw = state
+            .manager
+            .summary(&session_id)
+            .map_err(to_ipc)?
+            .image_filters;
+        let parsed = comic_desktop::protocol::url::parse_filters_str(&raw).map_err(|reason| {
+            IpcError::from(comic_core::error::AppError::InvalidInput(format!(
+                "图像调整参数非法（{reason}）"
+            )))
+        })?;
+        comic_imaging::Filters {
+            brightness: parsed.brightness,
+            contrast: parsed.contrast,
+            gamma: parsed.gamma,
+        }
+    } else {
+        comic_imaging::Filters::NONE
+    };
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut slot = state.export_cancel.lock().map_err(|_| {
+            IpcError::from(comic_core::error::AppError::Internal("导出锁失效".into()))
+        })?;
+        if slot.is_some() {
+            return Err(IpcError::from(comic_core::error::AppError::InvalidInput(
+                "已有导出任务在进行，请等待完成或取消".to_string(),
+            )));
+        }
+        *slot = Some(Arc::clone(&cancel));
+    }
+
+    let manager = Arc::clone(&state.manager);
+    std::thread::spawn(move || {
+        let progress_handle = handle.clone();
+        let progress_cancel = Arc::clone(&cancel);
+        let mut on_progress = move |progress: ExportProgress| {
+            let _ = progress_handle.emit(
+                "reader-export-progress",
+                serde_json::json!({
+                    "done": progress.done,
+                    "total": progress.total,
+                    "page": progress.page,
+                }),
+            );
+            !progress_cancel.load(Ordering::Relaxed)
+        };
+        let outcome = manager.export_pages(
+            &session_id,
+            ExportJob {
+                request: &core_request,
+                filters,
+                on_progress: Some(&mut on_progress),
+            },
+        );
+        drop(on_progress);
+        match outcome {
+            Ok(summary) => {
+                if let Err(err) = handle.emit("reader-export-done", export_summary_to_dto(summary))
+                {
+                    tracing::warn!(error = %err, "导出完成事件发送失败");
+                }
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "导出失败");
+                if let Err(emit_err) = handle.emit("reader-export-failed", err.to_string()) {
+                    tracing::warn!(error = %emit_err, "导出失败事件发送失败");
+                }
+            }
+        }
+
+        // 只清理属于本次任务的标志，避免清掉后来的导出任务
+        let state = handle.state::<ReaderState>();
+        if let Ok(mut slot) = state.export_cancel.lock() {
+            if slot.as_ref().is_some_and(|flag| Arc::ptr_eq(flag, &cancel)) {
+                *slot = None;
+            }
+        }
+    });
+    Ok(())
+}
+
+/// 取消正在运行的导出任务（已完成的部分保留，见 READ-22）。
+#[tauri::command]
+fn reader_export_cancel(state: tauri::State<'_, ReaderState>) -> bool {
+    match state.export_cancel.lock() {
+        Ok(slot) => match slot.as_ref() {
+            Some(flag) => {
+                flag.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
+/// 导出前的同名文件预检（READ-22：提示「覆盖 / 全部覆盖 / 跳过 / 取消」）。
+#[tauri::command]
+fn reader_export_conflicts(
+    state: tauri::State<'_, ReaderState>,
+    request: ReaderExportRequest,
+) -> Result<Vec<String>, IpcError> {
+    let (session_id, core_request) = export_request_from_dto(request).map_err(to_ipc)?;
+    let conflicts = state
+        .manager
+        .export_conflicts(&session_id, &core_request)
+        .map_err(to_ipc)?;
+    Ok(conflicts
+        .into_iter()
+        .map(|path| path.display().to_string())
+        .collect())
+}
+
 /// 启动本机打开通道：书库应用优先通过它把路径交给**已运行**的阅读器（见 M3-14）。
 /// 已有实例在监听（正常情况：本应用就是那个实例）或平台不支持时只记日志。
 fn start_open_listener(handle: tauri::AppHandle) {
@@ -423,6 +556,41 @@ fn state_dto(manager: &SessionManager, session_id: &str) -> Result<ReaderStateDt
 
 fn to_ipc(err: comic_reader_core::ReaderError) -> IpcError {
     IpcError::from(comic_core::error::AppError::from(err))
+}
+
+/// IPC DTO → 会话层导出请求（格式 / 命名 / 覆盖策略都是字符串键，非法值在此拦下）。
+fn export_request_from_dto(
+    dto: ReaderExportRequest,
+) -> Result<(String, ExportRequest), ReaderError> {
+    let format = ExportFormat::from_key(&dto.format)?;
+    let overwrite = OverwritePolicy::from_key(&dto.overwrite)?;
+    let naming = match dto.naming {
+        ReaderExportNaming::Pattern { prefix } => ExportNaming::Pattern { prefix },
+        ReaderExportNaming::Exact { file_name } => ExportNaming::Exact { file_name },
+    };
+    Ok((
+        dto.session_id,
+        ExportRequest {
+            range: dto.range,
+            dir: std::path::PathBuf::from(dto.dir),
+            format,
+            quality: dto.quality,
+            apply_filters: dto.apply_filters,
+            naming,
+            overwrite,
+        },
+    ))
+}
+
+fn export_summary_to_dto(summary: ExportSummary) -> ReaderExportSummaryDto {
+    ReaderExportSummaryDto {
+        written: summary.written,
+        skipped: summary.skipped,
+        failed: summary.failed,
+        cancelled: summary.cancelled,
+        pages: summary.pages,
+        dir: summary.dir.display().to_string(),
+    }
 }
 
 fn layout_from_dto(dto: SetLayoutRequest) -> LayoutOptions {
@@ -522,6 +690,9 @@ pub fn run() {
             reader_memory_info,
             reader_set_filters,
             reader_set_rotation,
+            reader_export_pages,
+            reader_export_conflicts,
+            reader_export_cancel,
             reader_clear_cache,
             reader_take_pending_path,
             frontend_log
@@ -566,6 +737,67 @@ mod tests {
         for direction in [ReadingDirection::LeftToRight, ReadingDirection::RightToLeft] {
             assert_eq!(ipc_direction(core_direction(direction)), direction);
         }
+    }
+
+    #[test]
+    fn export_request_maps_keys_and_naming() {
+        let dto = ReaderExportRequest {
+            session_id: "sess-1".to_string(),
+            range: "5-6".to_string(),
+            dir: "/tmp/out".to_string(),
+            format: "png".to_string(),
+            quality: 80,
+            apply_filters: true,
+            naming: ReaderExportNaming::Exact {
+                file_name: "第5页.png".to_string(),
+            },
+            overwrite: "overwrite".to_string(),
+        };
+        let (session_id, request) = export_request_from_dto(dto).expect("映射导出请求");
+        assert_eq!(session_id, "sess-1");
+        assert_eq!(request.format, ExportFormat::Png);
+        assert_eq!(request.overwrite, OverwritePolicy::Overwrite);
+        assert_eq!(
+            request.naming,
+            ExportNaming::Exact {
+                file_name: "第5页.png".to_string()
+            }
+        );
+        assert_eq!(request.dir, std::path::PathBuf::from("/tmp/out"));
+    }
+
+    #[test]
+    fn export_request_rejects_unknown_keys() {
+        let dto = ReaderExportRequest {
+            session_id: "sess-1".to_string(),
+            range: "1".to_string(),
+            dir: "/tmp/out".to_string(),
+            format: "webp".to_string(),
+            quality: 80,
+            apply_filters: false,
+            naming: ReaderExportNaming::Pattern {
+                prefix: "星落 7".to_string(),
+            },
+            overwrite: "skip".to_string(),
+        };
+        let err = export_request_from_dto(dto).expect_err("webp 未启用应报错");
+        assert!(err.to_string().contains("导出格式不支持"), "实际：{err}");
+    }
+
+    #[test]
+    fn export_summary_maps_to_dto() {
+        let dto = export_summary_to_dto(ExportSummary {
+            written: 2,
+            skipped: 1,
+            failed: 0,
+            cancelled: true,
+            pages: vec![5, 6],
+            dir: std::path::PathBuf::from("/tmp/out"),
+        });
+        assert_eq!(dto.written, 2);
+        assert!(dto.cancelled);
+        assert_eq!(dto.pages, vec![5, 6]);
+        assert_eq!(dto.dir, "/tmp/out");
     }
 }
 

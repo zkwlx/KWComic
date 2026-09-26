@@ -4,10 +4,17 @@ import type { ReaderStateDto } from "@comic-suite/ipc";
 
 import {
   applyZoomDelta,
+  checkPageRange,
   cursorToSource,
   decodeFilters,
+  defaultExportName,
+  directoryOf,
   encodeFilters,
+  exportNamePrefix,
+  exportFormatFromPath,
+  fileNameOf,
   previewTarget,
+  RANGE_HINT,
   rotationForPage,
   rotationParam,
   DEFAULT_MAGNIFIER,
@@ -232,5 +239,38 @@ describe("rotation (READ-10)", () => {
     const state = { key: "f:abc:100", pageCount: 5 } as ReaderStateDto;
     expect(spreadUrl(state, [1], { width: 800, height: 1200 }, 88, "", 90)).toContain("&r=90");
     expect(tileUrlForPage(state, 2, { width: 1000, height: 1500 }, 2, "", 180)).toContain("&r=180");
+  });
+
+  it("builds the default export file name", () => {
+    expect(defaultExportName("星落 7.cbz", 5, "jpg")).toBe("星落 7 - 第5页.jpg");
+    expect(defaultExportName("  ", 3, "png")).toBe("第3页.png");
+    expect(defaultExportName("book.CBZ", 12, "png")).toBe("book - 第12页.png");
+  });
+
+  it("derives the export name prefix and directory", () => {
+    expect(exportNamePrefix("星落 7.cbz")).toBe("星落 7");
+    expect(exportNamePrefix("无扩展名")).toBe("无扩展名");
+  expect(directoryOf("/comics/系列/星落 7.cbz")).toBe("/comics/系列");
+    expect(directoryOf("C:\\comics\\book.cbz")).toBe("C:\\comics");
+    expect(directoryOf("book.cbz")).toBe("");
+    expect(fileNameOf("/comics/系列/星落 7.cbz")).toBe("星落 7.cbz");
+    expect(fileNameOf("book.cbz")).toBe("book.cbz");
+  });
+
+  it("maps the chosen extension to an export format", () => {
+    expect(exportFormatFromPath("/tmp/第5页.PNG")).toBe("png");
+    expect(exportFormatFromPath("/tmp/第5页.jpg")).toBe("jpg");
+    expect(exportFormatFromPath("/tmp/第5页")).toBe("jpg");
+  });
+
+  it("validates the range expression", () => {
+    expect(checkPageRange("", 10)).toBeNull();
+    expect(checkPageRange("5-12", 12)).toBeNull();
+    expect(checkPageRange("1,3,5-9", 10)).toBeNull();
+    expect(checkPageRange("13-14", 12)).toBe(RANGE_HINT);
+    expect(checkPageRange("9-5", 12)).toBe(RANGE_HINT);
+    expect(checkPageRange("0", 12)).toBe(RANGE_HINT);
+    expect(checkPageRange("1,,2", 12)).toBe(RANGE_HINT);
+    expect(checkPageRange("abc", 12)).toBe(RANGE_HINT);
   });
 });
