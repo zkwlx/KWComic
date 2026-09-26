@@ -22,6 +22,7 @@ import type {
   OpenComicResult,
   PageInfoDto,
   PingResult,
+  ReaderMemoryDto,
   ReaderStateDto,
   ReadingListDto,
   RecentComicDto,
@@ -100,6 +101,10 @@ export interface IpcClient {
   cliPath(): Promise<string | null>;
   /** 取走本机打开通道（socket）收到的待打开路径；无则 null。 */
   takePendingPath(): Promise<string | null>;
+  /** 阅读器内存快照（M2-15）。 */
+  memoryInfo(): Promise<ReaderMemoryDto>;
+  /** 释放交付缓存（内存压力降级），返回释放条目数。 */
+  clearReaderCache(): Promise<number>;
   /** 把前端日志写进同一份日志文件（排查 WebView 侧问题用）。 */
   log(level: "info" | "warn" | "error", message: string): Promise<void>;
   /** 建库（在选定目录创建 .comiclibrarian/ 并设为当前库）。 */
@@ -282,6 +287,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     pageInfo: (sessionId) => call<PageInfoDto>("reader_page_info", { sessionId }),
     cliPath: () => call<string | null>("reader_cli_path"),
     takePendingPath: () => call<string | null>("reader_take_pending_path"),
+    memoryInfo: () => call<ReaderMemoryDto>("reader_memory_info"),
+    clearReaderCache: () => call<number>("reader_clear_cache"),
     log: (level, message) => call<void>("frontend_log", { level, message }),
     libraryCreate: (request) => call<LibraryInfoDto>("library_create", { request }),
     libraryOpen: (path) => call<LibraryInfoDto>("library_open", { path }),

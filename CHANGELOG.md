@@ -268,3 +268,10 @@
   - 已完成：封面上限/失效/缓存管理、网格悬停与多选键盘、目录右键、搜索计数缓存、12 排序键 + 方向持久化、类型/半星/批量、信息面板字段与多选聚合、标签颜色与重命名、继续阅读横幅、扫描进度与取消、文件系统监听。
   - 仍留给后续里程碑：LIB-33 目录新建/重命名/删除（M5-10）、拖动单元格到目录与整理（LIB-27）、`comic_label.ordering` 与 `default_list` 其余 kind（M5）、FTS 索引扩列（M5）、空格预览（P2）、WebP 封面（待 imaging）、`@tanstack/react-virtual` 替换与 WKWebView 原生帧率复采（环境受限）。
 - 验证：`cargo test --workspace` 425 通过、`pnpm -r test` 80 通过、clippy/fmt/lint/typecheck 全绿、`gen-ipc` 无漂移。
+
+## 2026-09-26 — M2 补漏①：连续滚动与内存降级提示（M2-5 / M2-15）
+
+- **连续滚动（M2-5）**：新增 `ContinuousView`——按 `reader_page_info` 的逐页尺寸算出行高与前缀和，用二分定位可视区间做**可变高度虚拟化**（页图绝对定位、`loading="lazy"`），滚动时把顶部可见页回报给 `App` 走原有的 800ms 防抖进度写回；工具栏与快捷键 `C` 进入连续模式，切换模式/跳页会自动对齐到目标页。
+- **虚拟化 hook 复用**：`use-virtual-rows` 从书库应用移到 `@comic-suite/ui` 并导出（书库网格/目录树改从 ui 引入），供两个应用共享。
+- **内存降级（M2-15）**：阅读器的交付缓存从"条目数上限 24"改为**按字节预算**（内存预算的 1/4，夹在 32–256 MB），新增 `renderer.memory_info()`（占用/预算/条目数/是否 ≥80%）与命令 `reader_memory_info` / `reader_clear_cache`；前端每 10 秒轮询，降级时显示横幅（不可点击穿透）并**暂停预取**，可一键「释放缓存」。
+- **验证**：`cargo test -p comic-reader` 13 通过（新增预算换算、占用统计与释放、≥80% 降级 3 条）；`pnpm --dir web/packages/reader-app test` 22 通过（新增 `C` 进入连续滚动并渲染页图、内存横幅与释放缓存 2 条）；typecheck/lint 全绿。

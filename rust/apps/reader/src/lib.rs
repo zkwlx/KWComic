@@ -14,8 +14,8 @@ use comic_desktop::protocol::register_with_renderer;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, PingResult,
-    ReaderStateDto, ReadingDirection, RecentComicDto, SetLayoutRequest, SettingKey, SettingValue,
-    SettingsSetRequest, ViewMode,
+    ReaderMemoryDto, ReaderStateDto, ReadingDirection, RecentComicDto, SetLayoutRequest,
+    SettingKey, SettingValue, SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
     LayoutOptions, ReaderStateStore, ReadingDirection as CoreDirection, SessionManager,
@@ -33,6 +33,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct ReaderState {
     pub app: Arc<AppState>,
     pub manager: Arc<SessionManager>,
+    /// `comic://` 交付缓存（内存压力提示与“释放缓存”命令用，见 M2-15）。
+    pub renderer: Arc<ReaderRenderer>,
     /// 启动参数里的漫画路径（双击文件 / 命令行打开时由前端取走一次）。
     pub cli_path: Option<String>,
     /// socket 收到、尚未被前端取走的打开请求（避免前端还没挂载时丢事件）。
@@ -70,9 +72,16 @@ impl ReaderState {
             .skip(1)
             .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).exists());
 
+        let manager = Arc::new(SessionManager::new(store));
+        let memory_budget_mb = app
+            .load_settings()
+            .map(|settings| settings.memory_budget_mb as u64)
+            .unwrap_or(768);
+        let renderer = Arc::new(ReaderRenderer::new(Arc::clone(&manager), memory_budget_mb));
         Self {
             app,
-            manager: Arc::new(SessionManager::new(store)),
+            manager,
+            renderer,
             cli_path,
             pending_open: Mutex::new(None),
         }
@@ -240,6 +249,26 @@ fn reader_recent(
 #[tauri::command]
 fn reader_close(state: tauri::State<'_, ReaderState>, session_id: String) -> bool {
     state.manager.close(&session_id)
+}
+
+/// 内存快照（M2-15）：交付缓存占用、预算与是否进入降级。
+#[tauri::command]
+fn reader_memory_info(state: tauri::State<'_, ReaderState>) -> ReaderMemoryDto {
+    let info = state.renderer.memory_info();
+    ReaderMemoryDto {
+        cache_bytes: info.cache_bytes as u64,
+        capacity_bytes: info.capacity_bytes as u64,
+        entries: info.entries as u32,
+        degraded: info.degraded,
+    }
+}
+
+/// 释放交付缓存（内存压力下的立即降级动作），返回释放的条目数。
+#[tauri::command]
+fn reader_clear_cache(state: tauri::State<'_, ReaderState>) -> u32 {
+    let released = state.renderer.clear_cache() as u32;
+    tracing::info!(released, "已释放交付缓存");
+    released
 }
 
 /// 启动参数中的漫画路径（前端挂载后调用一次；无则为 null）。
@@ -412,7 +441,7 @@ pub fn run() {
         "Comic Reader 启动"
     );
 
-    let renderer = Arc::new(ReaderRenderer::new(state.manager.clone()));
+    let renderer = Arc::clone(&state.renderer);
 
     let builder = tauri::Builder::default()
         .setup(|app| {
@@ -435,6 +464,8 @@ pub fn run() {
             reader_close,
             reader_page_info,
             reader_cli_path,
+            reader_memory_info,
+            reader_clear_cache,
             reader_take_pending_path,
             frontend_log
         ]);

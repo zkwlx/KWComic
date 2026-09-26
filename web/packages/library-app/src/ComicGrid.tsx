@@ -7,7 +7,7 @@ import type { ComicRowDto } from "@comic-suite/ipc";
 
 import styles from "./library.module.css";
 import { COMIC_TYPES } from "./library-view";
-import { useVirtualRows } from "./use-virtual-rows";
+import { useVirtualRows } from "@comic-suite/ui";
 
 /** 卡片最小宽度（决定每行几列，见 docs/05 LIB-08：3–10 列自适应）。 */
 const GRID_CARD_MIN_WIDTH = 150;

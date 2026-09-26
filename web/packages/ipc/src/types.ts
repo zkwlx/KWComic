@@ -48,5 +48,6 @@ export type { LibrarySetTypeRequest } from "../generated/LibrarySetTypeRequest";
 export type { LibrarySortDirection } from "../generated/LibrarySortDirection";
 export type { LibraryPreferenceDto } from "../generated/LibraryPreferenceDto";
 export type { ScanProgressDto } from "../generated/ScanProgressDto";
+export type { ReaderMemoryDto } from "../generated/ReaderMemoryDto";
 export type { LibraryImportRequest } from "../generated/LibraryImportRequest";
 export type { LibraryImportResultDto } from "../generated/LibraryImportResultDto";

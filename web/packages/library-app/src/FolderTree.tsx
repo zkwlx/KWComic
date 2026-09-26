@@ -7,7 +7,7 @@ import type { FolderNodeDto } from "@comic-suite/ipc";
 
 import { buildFolderRows, type FolderTreeRow } from "./folder-tree";
 import styles from "./library.module.css";
-import { useVirtualRows } from "./use-virtual-rows";
+import { useVirtualRows } from "@comic-suite/ui";
 
 /** 树行高（px），虚拟化按它计算偏移。 */
 export const TREE_ROW_HEIGHT = 24;

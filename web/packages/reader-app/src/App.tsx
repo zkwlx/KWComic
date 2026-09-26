@@ -7,6 +7,7 @@ import {
   shouldUseMock,
   subscribe,
   type IpcClient,
+  type ReaderMemoryDto,
   type ReaderStateDto,
   type RecentComicDto,
 } from "@comic-suite/ipc";
@@ -18,6 +19,7 @@ import {
   ToolbarLabel,
 } from "@comic-suite/ui";
 
+import { ContinuousView } from "./ContinuousView";
 import styles from "./reader.module.css";
 import {
   applyZoomDelta,
@@ -60,6 +62,8 @@ export function App({ client }: AppProps) {
   const [chromeHidden, setChromeHidden] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
   const [pageInfo, setPageInfo] = useState<Record<number, { width: number; height: number }>>({});
+  /** 内存快照（M2-15：占用接近预算时提示并暂停预取）。 */
+  const [memory, setMemory] = useState<ReaderMemoryDto | null>(null);
   const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const spread = useMemo(
@@ -88,13 +92,15 @@ export function App({ client }: AppProps) {
   const targetHeight = target.height;
   useEffect(() => {
     if (!session || !spread || zoom > TILE_ZOOM_THRESHOLD || typeof Image === "undefined") return;
+    // 内存降级：暂停预取，避免把预算顶满（M2-15）
+    if (memory?.degraded) return;
     const nextIndex = Math.min(spreadIndex + 1, session.spreads.length - 1);
     const pages = session.spreads[nextIndex];
     if (!pages || nextIndex === spreadIndex) return;
     const prefetch = new Image();
     // 与主视图用同一 URL，命中同一份服务端缓存
     prefetch.src = spreadUrl(session, pages, { width: targetWidth, height: targetHeight });
-  }, [session, spread, spreadIndex, targetWidth, targetHeight, zoom]);
+  }, [session, spread, spreadIndex, targetWidth, targetHeight, zoom, memory?.degraded]);
 
   // 图片地址变化时进入加载态，避免"空白窗口 + 无反馈"
   useEffect(() => {
@@ -303,6 +309,25 @@ export function App({ client }: AppProps) {
     };
   }, [ipc, openPath]);
 
+  /** 内存快照轮询（M2-15）：10 秒一次，失败静默（不影响阅读）。 */
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const info = await ipc.memoryInfo();
+        if (!cancelled) setMemory(info);
+      } catch {
+        // 浏览器模式 / 后端未就绪：忽略
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [ipc]);
+
   /** 翻屏；防抖 800ms 后写回进度。 */
   const goToSpread = useCallback(
     (index: number) => {
@@ -323,21 +348,30 @@ export function App({ client }: AppProps) {
     [ipc, session],
   );
 
+  /** 切换版式：D 在单页/双页之间切换；C 直接进连续滚动（docs/07 快捷键表）。 */
+  const switchMode = useCallback(
+    async (mode: "single" | "double" | "continuous") => {
+      if (!session) return;
+      if (session.layout.mode === mode) return;
+      try {
+        const updated = await ipc.setLayout(session.sessionId, { ...session.layout, mode });
+        setSession(updated);
+        setSpreadIndex(spreadIndexOfPage(updated.currentPage, updated.spreads));
+        setStatus(
+          mode === "double" ? "双页模式" : mode === "continuous" ? "连续滚动" : "单页模式",
+        );
+      } catch (cause) {
+        setError(describeError(cause));
+      }
+    },
+    [ipc, session],
+  );
+
   const toggleMode = useCallback(async () => {
     if (!session) return;
-    const nextLayout =
-      session.layout.mode === "double"
-        ? { ...session.layout, mode: "single" as const }
-        : { ...session.layout, mode: "double" as const };
-    try {
-      const updated = await ipc.setLayout(session.sessionId, nextLayout);
-      setSession(updated);
-      setSpreadIndex(spreadIndexOfPage(updated.currentPage, updated.spreads));
-      setStatus(nextLayout.mode === "double" ? "双页模式" : "单页模式");
-    } catch (cause) {
-      setError(describeError(cause));
-    }
-  }, [ipc, session]);
+    const next = session.layout.mode === "double" ? "single" : "double";
+    await switchMode(next);
+  }, [session, switchMode]);
 
   const toggleBookmark = useCallback(
     async (slot: number) => {
@@ -390,6 +424,10 @@ export function App({ client }: AppProps) {
         case "d":
         case "D":
           void toggleMode();
+          break;
+        case "c":
+        case "C":
+          void switchMode("continuous");
           break;
         case "+":
         case "=":
@@ -496,6 +534,13 @@ export function App({ client }: AppProps) {
             <ToolbarButton disabled={!session} shortcut="D" onClick={() => void toggleMode()}>
               {session?.layout.mode === "double" ? "双页" : "单页"}
             </ToolbarButton>
+            <ToolbarButton
+              disabled={!session}
+              shortcut="C"
+              onClick={() => void switchMode("continuous")}
+            >
+              {session?.layout.mode === "continuous" ? "连续中" : "连续"}
+            </ToolbarButton>
             <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
               {fit}
             </ToolbarButton>
@@ -582,10 +627,48 @@ export function App({ client }: AppProps) {
           </div>
         ) : null}
 
+        {memory?.degraded ? (
+          <div className={styles.memoryBanner} data-testid="memory-banner">
+            {`内存接近上限：交付缓存 ${(memory.cacheBytes / 1024 / 1024).toFixed(0)} / ${(
+              memory.capacityBytes /
+              1024 /
+              1024
+            ).toFixed(0)} MB（已暂停预取）`}
+            <button
+              type="button"
+              className={styles.memoryAction}
+              onClick={() => {
+                void (async () => {
+                  await ipc.clearReaderCache();
+                  setMemory(await ipc.memoryInfo());
+                })();
+              }}
+            >
+              释放缓存
+            </button>
+          </div>
+        ) : null}
         {error ? (
           <p data-testid="reader-error" className={styles.errorText}>
             {error}
           </p>
+        ) : session && session.layout.mode === "continuous" ? (
+          <ContinuousView
+            sessionKey={session.key}
+            pageCount={session.pageCount}
+            sizes={pageInfo}
+            currentPage={session.currentPage}
+            onVisiblePage={(page) => {
+              if (session.currentPage === page) return;
+              if (progressTimer.current) clearTimeout(progressTimer.current);
+              progressTimer.current = setTimeout(() => {
+                void ipc
+                  .setProgress(session.sessionId, page, false)
+                  .then((updated) => setSession(updated))
+                  .catch(() => undefined);
+              }, 800);
+            }}
+          />
         ) : imageUrl ? (
           <img
             data-testid="page-image"

@@ -126,3 +126,15 @@ pub struct PageInfoDto {
     pub page_count: u32,
     pub sizes: Vec<Option<PageSize>>,
 }
+
+/// 阅读器内存快照（M2-15：交付缓存占用 / 预算 / 降级状态）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderMemoryDto {
+    pub cache_bytes: u64,
+    pub capacity_bytes: u64,
+    pub entries: u32,
+    /// 占用 ≥ 80% 预算：界面提示并暂停预取。
+    pub degraded: bool,
+}

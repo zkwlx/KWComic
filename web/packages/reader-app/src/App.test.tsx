@@ -143,4 +143,68 @@ describe("Reader App", () => {
     });
     expect(document.documentElement.dataset["theme"]).toBe("light");
   });
+
+  it("switches to continuous scroll with C and renders page images", async () => {
+    const base = createMockClient({ pageCount: 6 });
+    const layouts: string[] = [];
+    const client: IpcClient = {
+      ...base,
+      setLayout: async (sessionId, layout) => {
+        layouts.push(layout.mode);
+        return await base.setLayout(sessionId, layout);
+      },
+      pageInfo: async (sessionId) => await base.pageInfo(sessionId),
+    };
+    render(<App client={client} />);
+    fireEvent.change(screen.getByLabelText("漫画路径"), {
+      target: { value: "/comics/a.cbz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /打开/ }));
+    await screen.findByTestId("page-image");
+
+    fireEvent.keyDown(window, { key: "c" });
+
+    const view = await screen.findByTestId("continuous-view");
+    expect(view).toBeInTheDocument();
+    expect(layouts).toContain("continuous");
+    const pages = screen.getAllByTestId("continuous-page");
+    expect(pages.length).toBeGreaterThan(0);
+    expect(pages[0]).toHaveAttribute(
+      "src",
+      expect.stringContaining("comic://page/"),
+    );
+  });
+
+  it("shows the memory degraded banner and can release the cache", async () => {
+    let cleared = 0;
+    const base = createMockClient({ pageCount: 4 });
+    const client: IpcClient = {
+      ...base,
+      memoryInfo: async () => ({
+        cacheBytes: 180 * 1024 * 1024,
+        capacityBytes: 192 * 1024 * 1024,
+        entries: 24,
+        degraded: true,
+      }),
+      clearReaderCache: async () => {
+        cleared += 1;
+        return 24;
+      },
+    };
+    render(<App client={client} />);
+    fireEvent.change(screen.getByLabelText("漫画路径"), {
+      target: { value: "/comics/a.cbz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /打开/ }));
+    await screen.findByTestId("page-image");
+
+    const banner = await screen.findByTestId("memory-banner");
+    expect(banner).toHaveTextContent("内存接近上限");
+    expect(banner).toHaveTextContent("已暂停预取");
+
+    fireEvent.click(screen.getByRole("button", { name: "释放缓存" }));
+    await waitFor(() => {
+      expect(cleared).toBe(1);
+    });
+  });
 });

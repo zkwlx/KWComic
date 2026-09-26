@@ -195,6 +195,13 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     },
     cliPath: async () => null,
     takePendingPath: async () => null,
+    memoryInfo: async () => ({
+      cacheBytes: 0,
+      capacityBytes: 192 * 1024 * 1024,
+      entries: 0,
+      degraded: false,
+    }),
+    clearReaderCache: async () => 0,
     log: async () => undefined,
     libraryCreate: async (request): Promise<LibraryInfoDto> => ({
       name: request.name,

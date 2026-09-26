@@ -9,38 +9,114 @@ use comic_reader_core::{
     PageRenderRequest, SessionManager, render_page, render_spread, render_tile,
 };
 
+/// 交付缓存的内存占用快照（供 M2-15 的内存压力提示使用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RendererMemory {
+    pub cache_bytes: usize,
+    pub capacity_bytes: usize,
+    pub entries: usize,
+    /// 占用 ≥ 80% 预算（或预算被调小）时为 true：界面提示并暂停预取。
+    pub degraded: bool,
+}
+
 pub struct ReaderRenderer {
     manager: Arc<SessionManager>,
     /// 已交付图片的字节缓存（键 = 完整 `comic://` URL）。
     /// 目的：翻回上一屏、预取后再次请求同一屏时直接命中，避免每页重解码 + 重编码（实测单页 3.6–4.6s）。
+    /// 按**字节预算**淘汰（docs/04 第 7 节），预算默认取内存预算的 1/4。
     cache: std::sync::Mutex<CacheState>,
 }
 
+/// 交付缓存：字节预算 + LRU 淘汰（键 = 完整 `comic://` URL）。
 struct CacheState {
-    entries: std::collections::HashMap<String, (std::sync::Arc<Vec<u8>>, String)>,
-    order: std::collections::VecDeque<String>,
+    entries: std::collections::HashMap<String, (std::sync::Arc<Vec<u8>>, String, u64)>,
+    used_bytes: usize,
+    capacity_bytes: usize,
+    clock: u64,
 }
 
-/// 缓存条目上限：约等于"前后各几屏 + 单页模式若干页"，避免无限占用内存。
-const CACHE_ENTRY_LIMIT: usize = 24;
+impl CacheState {
+    fn new(capacity_bytes: usize) -> Self {
+        Self {
+            entries: std::collections::HashMap::new(),
+            used_bytes: 0,
+            capacity_bytes,
+            clock: 0,
+        }
+    }
+
+    fn get_entry(&mut self, key: &str) -> Option<(std::sync::Arc<Vec<u8>>, String)> {
+        self.clock += 1;
+        let clock = self.clock;
+        let (bytes, content_type, last_used) = self.entries.get_mut(key)?;
+        *last_used = clock;
+        Some((std::sync::Arc::clone(bytes), content_type.clone()))
+    }
+
+    fn put_entry(&mut self, key: String, bytes: Vec<u8>, content_type: String) {
+        if bytes.len() > self.capacity_bytes {
+            self.remove(&key);
+            return;
+        }
+        self.remove(&key);
+        self.clock += 1;
+        self.used_bytes += bytes.len();
+        self.entries
+            .insert(key, (std::sync::Arc::new(bytes), content_type, self.clock));
+        self.evict();
+    }
+
+    fn remove(&mut self, key: &str) {
+        if let Some((bytes, _, _)) = self.entries.remove(key) {
+            self.used_bytes = self.used_bytes.saturating_sub(bytes.len());
+        }
+    }
+
+    /// 超过预算时按最久未使用淘汰。
+    fn evict(&mut self) {
+        while self.used_bytes > self.capacity_bytes {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, _, last_used))| *last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            self.remove(&oldest);
+        }
+    }
+
+    fn stats(&self) -> (usize, usize, usize) {
+        (self.used_bytes, self.capacity_bytes, self.entries.len())
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.used_bytes = 0;
+    }
+}
+
+/// 交付缓存预算：内存预算（MB）的 1/4，夹在 32–256 MB 之间。
+pub fn delivery_cache_capacity_bytes(memory_budget_mb: u64) -> usize {
+    let quarter = memory_budget_mb.saturating_mul(1024 * 1024) / 4;
+    quarter.clamp(32 * 1024 * 1024, 256 * 1024 * 1024) as usize
+}
 
 impl ReaderRenderer {
-    pub fn new(manager: Arc<SessionManager>) -> Self {
+    pub fn new(manager: Arc<SessionManager>, memory_budget_mb: u64) -> Self {
         Self {
             manager,
-            cache: std::sync::Mutex::new(CacheState {
-                entries: std::collections::HashMap::new(),
-                order: std::collections::VecDeque::new(),
-            }),
+            cache: std::sync::Mutex::new(CacheState::new(delivery_cache_capacity_bytes(
+                memory_budget_mb,
+            ))),
         }
     }
 
     fn cache_get(&self, key: &str) -> Option<RenderedBytes> {
         let mut cache = self.cache.lock().ok()?;
-        let (bytes, content_type) = cache.entries.get(key)?.clone();
-        // 命中后移到队尾（最近使用）
-        cache.order.retain(|item| item != key);
-        cache.order.push_back(key.to_string());
+        let (bytes, content_type) = cache.get_entry(key)?;
         Some(RenderedBytes {
             bytes: bytes.as_ref().clone(),
             content_type,
@@ -51,24 +127,40 @@ impl ReaderRenderer {
         let Ok(mut cache) = self.cache.lock() else {
             return;
         };
-        if cache
-            .entries
-            .insert(
-                key.to_string(),
-                (
-                    std::sync::Arc::new(rendered.bytes.clone()),
-                    rendered.content_type.clone(),
-                ),
-            )
-            .is_none()
-        {
-            cache.order.push_back(key.to_string());
+        cache.put_entry(
+            key.to_string(),
+            rendered.bytes.clone(),
+            rendered.content_type.clone(),
+        );
+    }
+
+    /// 内存占用快照（M2-15）。
+    pub fn memory_info(&self) -> RendererMemory {
+        let Ok(cache) = self.cache.lock() else {
+            return RendererMemory {
+                cache_bytes: 0,
+                capacity_bytes: 0,
+                entries: 0,
+                degraded: false,
+            };
+        };
+        let (used_bytes, capacity_bytes, entries) = cache.stats();
+        RendererMemory {
+            cache_bytes: used_bytes,
+            capacity_bytes,
+            entries,
+            degraded: capacity_bytes > 0 && used_bytes * 5 >= capacity_bytes * 4,
         }
-        while cache.order.len() > CACHE_ENTRY_LIMIT {
-            if let Some(oldest) = cache.order.pop_front() {
-                cache.entries.remove(&oldest);
-            }
-        }
+    }
+
+    /// 释放交付缓存（内存压力下的“立即降级”动作）。
+    pub fn clear_cache(&self) -> usize {
+        let Ok(mut cache) = self.cache.lock() else {
+            return 0;
+        };
+        let (_, _, entries) = cache.stats();
+        cache.clear();
+        entries
     }
 }
 
@@ -235,7 +327,7 @@ mod tests {
     fn renders_page_request_through_core_pipeline() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager);
+        let renderer = ReaderRenderer::new(manager, 768);
 
         let url = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120")).expect("解析");
         let rendered = renderer.render(&url).expect("渲染");
@@ -247,7 +339,7 @@ mod tests {
     fn renders_spread_request() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager);
+        let renderer = ReaderRenderer::new(manager, 768);
 
         let url = ComicUrl::parse(&format!("comic://spread/{key}/2/3?w=320&h=240")).expect("解析");
         let rendered = renderer.render(&url).expect("渲染");
@@ -259,7 +351,7 @@ mod tests {
     fn unknown_session_maps_to_not_found() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, _key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager);
+        let renderer = ReaderRenderer::new(manager, 768);
         let url = ComicUrl::parse("comic://page/f:missing/1?w=80&h=120").expect("解析");
         assert!(matches!(
             renderer.render(&url),
@@ -272,7 +364,7 @@ mod tests {
         // 模拟前端真实调用链：打开漫画 → 构造 comic:// URL → 协议路由 → 可解码图片
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager);
+        let renderer = ReaderRenderer::new(manager, 768);
         let url = format!("comic://spread/{key}/2/3?w=320&h=240&fit=contain&q=88");
 
         let (status, content_type, body) = comic_desktop::protocol::respond(&url, &renderer);
@@ -296,7 +388,7 @@ mod tests {
     fn protocol_reports_missing_session_as_404() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, _key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager);
+        let renderer = ReaderRenderer::new(manager, 768);
         let (status, _content_type, body) =
             comic_desktop::protocol::respond("comic://page/f:deadbeef:12/1?w=64&h=96", &renderer);
         assert_eq!(status, 404);
@@ -307,7 +399,7 @@ mod tests {
     fn renders_tile_region_with_clamping() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager);
+        let renderer = ReaderRenderer::new(manager, 768);
         let tile =
             ComicUrl::parse(&format!("comic://tile/{key}/1?x=0&y=0&w=64&h=64")).expect("解析");
         let rendered = renderer.render(&tile).expect("瓦片应能渲染");
@@ -324,10 +416,66 @@ mod tests {
     fn thumb_reports_not_implemented() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager);
+        let renderer = ReaderRenderer::new(manager, 768);
         let thumb = ComicUrl::parse(&format!("comic://thumb/{key}?w=64&h=96")).expect("解析");
         assert!(
             matches!(renderer.render(&thumb), Err(RenderError::Failed(message)) if message.contains("缩略图"))
         );
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+    use comic_reader_core::ReaderStateStore;
+
+    fn renderer() -> ReaderRenderer {
+        let store = std::sync::Arc::new(ReaderStateStore::in_memory().expect("状态库"));
+        ReaderRenderer::new(std::sync::Arc::new(SessionManager::new(store)), 768)
+    }
+
+    #[test]
+    fn cache_budget_scales_with_memory_setting() {
+        assert_eq!(delivery_cache_capacity_bytes(768), 192 * 1024 * 1024);
+        assert_eq!(
+            delivery_cache_capacity_bytes(64),
+            32 * 1024 * 1024,
+            "下限 32MB"
+        );
+        assert_eq!(
+            delivery_cache_capacity_bytes(8_192),
+            256 * 1024 * 1024,
+            "上限 256MB"
+        );
+    }
+
+    #[test]
+    fn memory_info_reports_usage_and_clear_releases_it() {
+        let renderer = renderer();
+        let rendered = RenderedBytes {
+            bytes: vec![0_u8; 1024],
+            content_type: "image/jpeg".to_string(),
+        };
+        renderer.cache_put("comic://page/x/1", &rendered);
+        let info = renderer.memory_info();
+        assert_eq!(info.cache_bytes, 1024);
+        assert_eq!(info.entries, 1);
+        assert!(!info.degraded, "远低于预算时不应标记为降级");
+
+        assert_eq!(renderer.clear_cache(), 1);
+        assert_eq!(renderer.memory_info().cache_bytes, 0);
+    }
+
+    #[test]
+    fn reports_degraded_when_usage_crosses_eighty_percent() {
+        let renderer = renderer();
+        // 用小预算构造降级：直接放一条超过 80% 预算的图片
+        let capacity = renderer.memory_info().capacity_bytes;
+        let rendered = RenderedBytes {
+            bytes: vec![0_u8; capacity * 4 / 5 + 1],
+            content_type: "image/jpeg".to_string(),
+        };
+        renderer.cache_put("comic://spread/x/1/2", &rendered);
+        assert!(renderer.memory_info().degraded, "≥80% 预算应提示降级");
     }
 }
