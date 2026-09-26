@@ -101,6 +101,8 @@ export interface IpcClient {
   cliPath(): Promise<string | null>;
   /** 取走本机打开通道（socket）收到的待打开路径；无则 null。 */
   takePendingPath(): Promise<string | null>;
+  /** 设置图像调整（READ-19：`b{..}c{..}g{..}`，空串重置）。 */
+  setFilters(sessionId: string, filters: string): Promise<ReaderStateDto>;
   /** 阅读器内存快照（M2-15）。 */
   memoryInfo(): Promise<ReaderMemoryDto>;
   /** 释放交付缓存（内存压力降级），返回释放条目数。 */
@@ -293,6 +295,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     pageInfo: (sessionId) => call<PageInfoDto>("reader_page_info", { sessionId }),
     cliPath: () => call<string | null>("reader_cli_path"),
     takePendingPath: () => call<string | null>("reader_take_pending_path"),
+    setFilters: (sessionId, filters) =>
+      call<ReaderStateDto>("reader_set_filters", { request: { sessionId, filters } }),
     memoryInfo: () => call<ReaderMemoryDto>("reader_memory_info"),
     clearReaderCache: () => call<number>("reader_clear_cache"),
     log: (level, message) => call<void>("frontend_log", { level, message }),

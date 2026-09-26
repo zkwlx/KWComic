@@ -52,6 +52,9 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::BackgroundColor => SettingValue::Text(settings.background_color.clone()),
         SettingKey::PrefetchPages => SettingValue::Number(f64::from(settings.prefetch_pages)),
         SettingKey::MemoryBudgetMb => SettingValue::Number(f64::from(settings.memory_budget_mb)),
+        SettingKey::ImageFiltersDefault => {
+            SettingValue::Text(settings.image_filters_default.clone())
+        }
     }
 }
 
@@ -59,6 +62,10 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
     match (request.key, request.value) {
         (SettingKey::Language, SettingValue::Text(value)) => settings.language = value,
         (SettingKey::ThemeMode, SettingValue::Text(value)) => settings.theme_mode = value,
+        (SettingKey::ImageFiltersDefault, SettingValue::Text(value)) => {
+            crate::state::validate_filters_default(&value).map_err(AppError::InvalidInput)?;
+            settings.image_filters_default = value;
+        }
         (SettingKey::BackgroundColor, SettingValue::Text(value)) => {
             settings.background_color = value
         }

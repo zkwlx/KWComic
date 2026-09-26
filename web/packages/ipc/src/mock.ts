@@ -30,6 +30,7 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   backgroundColor: "#202020",
   prefetchPages: 2,
   memoryBudgetMb: 768,
+  imageFiltersDefault: "",
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {
@@ -130,6 +131,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       const title = request.path.split("/").pop() ?? request.path;
       const state: ReaderStateDto = {
         rawOnly: false,
+        imageFilters: "",
         sessionId,
         key: `f:mock-hash-${sessionId}:${pageCount}`,
         title,
@@ -197,6 +199,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     },
     cliPath: async () => null,
     takePendingPath: async () => null,
+    setFilters: async (sessionId) => requireSession(sessionId),
     memoryInfo: async () => ({
       cacheBytes: 0,
       capacityBytes: 192 * 1024 * 1024,

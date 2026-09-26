@@ -87,6 +87,18 @@ pub struct ReaderStateDto {
     pub layout: LayoutDto,
     /// 屏划分（每屏 1–2 页，读数顺序）。
     pub spreads: Vec<Vec<u32>>,
+    /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
+    pub image_filters: String,
+}
+
+/// 设置图像调整（READ-19）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderFiltersRequest {
+    pub session_id: String,
+    /// `b-10c0g20` 形式；空串表示重置。
+    pub filters: String,
 }
 
 /// 最近打开的一条记录。

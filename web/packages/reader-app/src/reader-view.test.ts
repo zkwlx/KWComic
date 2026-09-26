@@ -5,6 +5,9 @@ import type { ReaderStateDto } from "@comic-suite/ipc";
 import {
   applyZoomDelta,
   cursorToSource,
+  decodeFilters,
+  encodeFilters,
+  previewTarget,
   DEFAULT_MAGNIFIER,
   magnifierPlacement,
   magnifierTileUrl,
@@ -26,6 +29,7 @@ import {
 function state(overrides: Partial<ReaderStateDto> = {}): ReaderStateDto {
   return {
     rawOnly: false,
+    imageFilters: "",
     sessionId: "sess-1",
     key: "f:abc123:4096",
     title: "book.cbz",
@@ -176,5 +180,30 @@ describe("magnifier", () => {
         { width: 1000, height: 2000 },
       ),
     ).toBeNull();
+  });
+});
+
+describe("image filters (READ-19)", () => {
+  it("encodes and decodes the g= signature", () => {
+    expect(encodeFilters({ brightness: 0, contrast: 0, gamma: 0 })).toBe("");
+    expect(encodeFilters({ brightness: 10, contrast: -5, gamma: 20 })).toBe("b10c-5g20");
+    expect(decodeFilters("b10c-5g20")).toEqual({ brightness: 10, contrast: -5, gamma: 20 });
+    expect(decodeFilters("")).toEqual({ brightness: 0, contrast: 0, gamma: 0 });
+    expect(decodeFilters(undefined)).toEqual({ brightness: 0, contrast: 0, gamma: 0 });
+  });
+
+  it("caps the drag preview target at 1200px", () => {
+    expect(previewTarget({ width: 800, height: 1200 })).toEqual({ width: 800, height: 1200 });
+    const capped = previewTarget({ width: 4000, height: 6000 });
+    expect(Math.max(capped.width, capped.height)).toBe(1200);
+    expect(capped.width / capped.height).toBeCloseTo(4000 / 6000, 2);
+  });
+
+  it("adds the filters parameter to render urls", () => {
+    const state = { key: "f:abc:100", pageCount: 5 } as ReaderStateDto;
+    const plain = spreadUrl(state, [1], { width: 800, height: 1200 });
+    expect(plain).not.toContain("&g=");
+    const adjusted = spreadUrl(state, [1], { width: 800, height: 1200 }, 88, "b10");
+    expect(adjusted).toContain("&g=b10");
   });
 });

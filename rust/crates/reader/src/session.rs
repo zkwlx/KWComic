@@ -22,6 +22,8 @@ pub struct SessionState {
     pub filters: Filters,
     pub rotation: Rotation,
     pub layout: LayoutOptions,
+    /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
+    pub image_filters: String,
 }
 
 impl Default for SessionState {
@@ -30,6 +32,7 @@ impl Default for SessionState {
             current_page: 1,
             read: false,
             bookmarks: [-1, -1, -1],
+            image_filters: String::new(),
             filters: Filters::NONE,
             rotation: Rotation::None,
             layout: LayoutOptions::default(),
@@ -65,6 +68,8 @@ impl std::fmt::Debug for ReaderSession {
 #[serde(rename_all = "camelCase")]
 pub struct OpenedComic {
     pub session_id: String,
+    /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
+    pub image_filters: String,
     /// 纯原始字节会话（PDF 等交给前端自渲染的格式）：不提供页面流与缩略图。
     pub raw_only: bool,
     /// `comic://` 会话键（独立文件为 `f:<hash>`）。
@@ -90,6 +95,8 @@ pub struct SessionSummary {
     pub read: bool,
     pub bookmarks: [i32; 3],
     pub layout: LayoutOptions,
+    /// 图像调整（`b-10c0g20`；空串 = 不调整）。
+    pub image_filters: String,
 }
 
 pub struct SessionManager {
@@ -160,6 +167,7 @@ impl SessionManager {
         };
 
         let opened = OpenedComic {
+            image_filters: session.state.image_filters.clone(),
             session_id: id.clone(),
             raw_only,
             key: session_key(&session.hash),
@@ -178,6 +186,7 @@ impl SessionManager {
             &session.title,
             session.page_count,
             &PersistedState {
+                image_filters: session.state.image_filters.clone(),
                 current_page: session.state.current_page,
                 read: session.state.read,
                 bookmark1: session.state.bookmarks[0],
@@ -226,6 +235,31 @@ impl SessionManager {
             .lock()
             .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
         Ok(state_to_summary(&guard))
+    }
+
+    /// 设置图像调整并持久化（READ-19）；返回最新会话摘要。
+    pub fn set_filters(&self, id: &str, filters: &str) -> Result<SessionSummary, ReaderError> {
+        let session = self.session(id)?;
+        let (summary, target, state) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            guard.state.image_filters = filters.to_string();
+            (
+                state_to_summary(&guard),
+                PersistTarget::of(&guard),
+                persisted_from(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &state,
+            SystemClock.now_unix(),
+        )?;
+        Ok(summary)
     }
 
     /// 按 `comic://` 键查找会话（`f:<hash>` 或 `l:<uuid>:<id>:<hash>`）。
@@ -453,6 +487,7 @@ impl PersistTarget {
 /// 把会话状态转成持久化结构。
 pub(crate) fn persisted_from(session: &ReaderSession) -> PersistedState {
     PersistedState {
+        image_filters: session.state.image_filters.clone(),
         current_page: session.state.current_page,
         read: session.state.read,
         bookmark1: session.state.bookmarks[0],
@@ -501,6 +536,7 @@ pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionSta
         current_page: state.current_page.max(1),
         read: state.read,
         bookmarks: [state.bookmark1, state.bookmark2, state.bookmark3],
+        image_filters: state.image_filters.clone(),
         filters: Filters::NONE,
         rotation: Rotation::None,
         layout: LayoutOptions {
@@ -514,6 +550,7 @@ pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionSta
 
 pub(crate) fn state_to_summary(session: &ReaderSession) -> SessionSummary {
     SessionSummary {
+        image_filters: session.state.image_filters.clone(),
         session_id: session.id.clone(),
         key: session_key(&session.hash),
         title: session.title.clone(),
@@ -752,6 +789,23 @@ mod tests {
             .expect("重新打开");
         assert_eq!(reopened.layout, layout);
         assert_eq!(reopened.spreads.len(), 6, "单页模式每页一屏");
+    }
+
+    #[test]
+    fn persists_image_filters_per_comic() {
+        let fixture = fixture(4);
+        let updated = fixture
+            .manager
+            .set_filters(&fixture.opened.session_id, "b10c-5g20")
+            .expect("设置调整");
+        assert_eq!(updated.image_filters, "b10c-5g20");
+
+        // 重开同一文件：调整值随内容哈希持久化
+        let reopened = fixture
+            .manager
+            .open_at(&fixture.path, None, 1_700_000_500)
+            .expect("重开");
+        assert_eq!(reopened.image_filters, "b10c-5g20");
     }
 
     #[test]

@@ -11,15 +11,24 @@ export interface MagnifierProps {
   spec: MagnifierSpec;
   sourcePoint: { x: number; y: number };
   placement: { left: number; top: number };
+  /** 与主视图共用同一套图像调整（READ-20 要求颜色一致）。 */
+  filters?: string;
 }
 
-export function Magnifier({ state, page, spec, sourcePoint, placement }: MagnifierProps) {
+export function Magnifier({
+  state,
+  page,
+  spec,
+  sourcePoint,
+  placement,
+  filters = "",
+}: MagnifierProps) {
   const circle = spec.shape !== "rect";
   return (
     <img
       data-testid="magnifier"
       className={styles.magnifier}
-      src={magnifierTileUrl(state, page, sourcePoint, spec)}
+      src={magnifierTileUrl(state, page, sourcePoint, spec, filters)}
       alt="放大镜"
       style={{
         left: placement.left,

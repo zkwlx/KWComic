@@ -73,12 +73,27 @@ export function nextFit(fit: FitMode): FitMode {
   return order[(order.indexOf(fit) + 1) % order.length] ?? "contain";
 }
 
+/** 图像调整参数（READ-19）：空串表示不附加 `g=`。 */
+export function filtersParam(filters: string | undefined): string {
+  return filters && filters.length > 0 ? `&g=${filters}` : "";
+}
+
+/** 预览尺寸：拖动滑杆时限制到 ≤1200px（READ-19：防抖 + 低分辨率预览）。 */
+export function previewTarget(target: TargetSize, maxPixels = 1200): TargetSize {
+  const scale = Math.min(1, maxPixels / Math.max(target.width, target.height, 1));
+  return {
+    width: Math.max(1, Math.round(target.width * scale)),
+    height: Math.max(1, Math.round(target.height * scale)),
+  };
+}
+
 /** 高倍缩放时改用瓦片裁剪：请求整页在 `scale` 下的区域（服务端按原始像素裁剪）。 */
 export function tileUrlForPage(
   state: ReaderStateDto,
   page: number,
   pageSize: TargetSize | null,
   zoom: number,
+  filters = "",
 ): string {
   const key = encodeURIComponent(state.key);
   const scale = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
@@ -90,13 +105,18 @@ export function tileUrlForPage(
     MAX_TARGET_PIXELS,
     Math.round((pageSize?.height ?? 2400) * scale),
   );
-  return `comic://tile/${key}/${page}?x=0&y=0&w=${width}&h=${height}&scale=${scale}`;
+  return `comic://tile/${key}/${page}?x=0&y=0&w=${width}&h=${height}&scale=${scale}${filtersParam(filters)}`;
 }
 
 /** 连续滚动模式的页 URL（按宽度适配）。 */
-export function continuousPageUrl(state: ReaderStateDto, page: number, width: number): string {
+export function continuousPageUrl(
+  state: ReaderStateDto,
+  page: number,
+  width: number,
+  filters = "",
+): string {
   const key = encodeURIComponent(state.key);
-  return `comic://page/${key}/${page}?w=${Math.max(1, Math.round(width))}&h=1&fit=width`;
+  return `comic://page/${key}/${page}?w=${Math.max(1, Math.round(width))}&h=1&fit=width${filtersParam(filters)}`;
 }
 
 /** 页码（1 起）所在的屏索引；越界时回退到 0。 */
@@ -131,14 +151,15 @@ export function spreadUrl(
   pages: number[],
   target: TargetSize,
   quality = 88,
+  filters = "",
 ): string {
   const key = encodeURIComponent(state.key);
   const width = Math.max(1, Math.round(target.width));
   const height = Math.max(1, Math.round(target.height));
   if (pages.length >= 2) {
-    return `comic://spread/${key}/${pages[0]}/${pages[1]}?w=${width}&h=${height}&fit=contain&q=${quality}`;
+    return `comic://spread/${key}/${pages[0]}/${pages[1]}?w=${width}&h=${height}&fit=contain&q=${quality}${filtersParam(filters)}`;
   }
-  return `comic://page/${key}/${pages[0] ?? 1}?w=${width}&h=${height}&fit=contain&q=${quality}`;
+  return `comic://page/${key}/${pages[0] ?? 1}?w=${width}&h=${height}&fit=contain&q=${quality}${filtersParam(filters)}`;
 }
 
 /** 是否已是最后一屏。 */
@@ -203,11 +224,12 @@ export function magnifierTileUrl(
   page: number,
   sourcePoint: { x: number; y: number },
   spec: MagnifierSpec,
+  filters = "",
 ): string {
   const key = encodeURIComponent(state.key);
   const x = Math.max(0, Math.round(sourcePoint.x * spec.factor - spec.width / 2));
   const y = Math.max(0, Math.round(sourcePoint.y * spec.factor - spec.height / 2));
-  return `comic://tile/${key}/${page}?x=${x}&y=${y}&w=${spec.width}&h=${spec.height}&scale=${spec.factor}&q=92`;
+  return `comic://tile/${key}/${page}?x=${x}&y=${y}&w=${spec.width}&h=${spec.height}&scale=${spec.factor}&q=92${filtersParam(filters)}`;
 }
 
 /** 放大镜左上角位置：跟随光标，越界时向另一侧翻转（READ-20）。 */
@@ -235,4 +257,37 @@ export function cursorToSource(
   const y = (cursor.y - imageRect.top) / imageRect.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return null;
   return { x: x * sourceSize.width, y: y * sourceSize.height };
+}
+
+/** 图像调整值（READ-19：三个通道 -100..100）。 */
+export interface ImageFilters {
+  brightness: number;
+  contrast: number;
+  gamma: number;
+}
+
+export const DEFAULT_FILTERS: ImageFilters = { brightness: 0, contrast: 0, gamma: 0 };
+
+/** 图像调整 → `g=` 参数串（全 0 时返回空串，表示不附加参数）。 */
+export function encodeFilters(filters: ImageFilters): string {
+  const parts: string[] = [];
+  if (filters.brightness !== 0) parts.push(`b${Math.round(filters.brightness)}`);
+  if (filters.contrast !== 0) parts.push(`c${Math.round(filters.contrast)}`);
+  if (filters.gamma !== 0) parts.push(`g${Math.round(filters.gamma)}`);
+  return parts.join("");
+}
+
+/** `g=` 参数串 → 图像调整值（解析失败按默认值处理）。 */
+export function decodeFilters(raw: string | undefined): ImageFilters {
+  const filters: ImageFilters = { ...DEFAULT_FILTERS };
+  if (!raw) return filters;
+  const matches = raw.matchAll(/([bcg])(-?\d+)/g);
+  for (const match of matches) {
+    const value = Number(match[2]);
+    if (!Number.isFinite(value)) continue;
+    if (match[1] === "b") filters.brightness = value;
+    if (match[1] === "c") filters.contrast = value;
+    if (match[1] === "g") filters.gamma = value;
+  }
+  return filters;
 }

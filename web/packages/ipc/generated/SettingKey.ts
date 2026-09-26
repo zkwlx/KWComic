@@ -3,4 +3,4 @@
 /**
  * 设置键（点分命名，见 `docs/03` 第 7 节）。
  */
-export type SettingKey = "language" | "themeMode" | "backgroundColor" | "prefetchPages" | "memoryBudgetMb";
+export type SettingKey = "language" | "themeMode" | "backgroundColor" | "prefetchPages" | "memoryBudgetMb" | "imageFiltersDefault";

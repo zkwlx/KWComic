@@ -20,6 +20,7 @@ import {
 } from "@comic-suite/ui";
 
 import { ContinuousView } from "./ContinuousView";
+import { FiltersPanel } from "./FiltersPanel";
 import { Magnifier } from "./Magnifier";
 import { PdfView } from "./PdfView";
 import styles from "./reader.module.css";
@@ -27,11 +28,15 @@ import {
   applyZoomDelta,
   currentSpread,
   cursorToSource,
+  decodeFilters,
+  DEFAULT_FILTERS,
+  encodeFilters,
   DEFAULT_MAGNIFIER,
   MAGNIFIER_FACTOR_STEP,
   MAGNIFIER_SIZE_STEP,
   magnifierPlacement,
   moveSpread,
+  previewTarget,
   nextFit,
   resizeMagnifier,
   spreadIndexOfPage,
@@ -41,6 +46,7 @@ import {
   tileUrlForPage,
   zoomMagnifier,
   type FitMode,
+  type ImageFilters,
   type MagnifierSpec,
   type ThemeMode,
 } from "./reader-view";
@@ -77,6 +83,11 @@ export function App({ client }: AppProps) {
   /** PDF 页码与总页数（raw-only 会话由 pdf.js 提供，M2-14）。 */
   const [pdfPage, setPdfPage] = useState(1);
   const [pdfPageCount, setPdfPageCount] = useState(0);
+  /** 图像调整（READ-19）：来自会话，改动后防抖写回。 */
+  const [filters, setFilters] = useState<ImageFilters>(DEFAULT_FILTERS);
+  const [filtersDragging, setFiltersDragging] = useState(false);
+  const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
+  const filtersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 放大镜（READ-20）：null = 关闭。 */
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
   /** 光标位置：client 坐标用于摆放，source 坐标（原始像素）用于取图。 */
@@ -86,6 +97,23 @@ export function App({ client }: AppProps) {
     source: { x: number; y: number };
   } | null>(null);
   const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** 图像调整落库（400ms 防抖；读取时忽略失败，避免打断阅读）。 */
+  useEffect(() => {
+    if (!session) return;
+    if (filtersTimer.current) clearTimeout(filtersTimer.current);
+    const signature = encodeFilters(filters);
+    if (signature === session.imageFilters) return;
+    filtersTimer.current = setTimeout(() => {
+      void ipc
+        .setFilters(session.sessionId, signature)
+        .then((updated) => setSession(updated))
+        .catch(() => undefined);
+    }, 400);
+    return () => {
+      if (filtersTimer.current) clearTimeout(filtersTimer.current);
+    };
+  }, [filters, ipc, session]);
 
   const spread = useMemo(
     () => (session ? currentSpread(session, spreadIndex) : null),
@@ -100,11 +128,15 @@ export function App({ client }: AppProps) {
     currentPageSize,
     zoom,
   );
+  const filtersSignature = encodeFilters(filters);
+  // 拖动滑杆时用 ≤1200px 的低分辨率预览（READ-19）；松手后回到正常尺寸/质量
+  const effectiveTarget = filtersDragging ? previewTarget(target) : target;
+  const effectiveQuality = filtersDragging ? 60 : 88;
   const imageUrl =
     session && spread
       ? zoom > TILE_ZOOM_THRESHOLD
-        ? tileUrlForPage(session, currentPage, currentPageSize, zoom)
-        : spreadUrl(session, spread.pages, target)
+        ? tileUrlForPage(session, currentPage, currentPageSize, zoom, filtersSignature)
+        : spreadUrl(session, spread.pages, effectiveTarget, effectiveQuality, filtersSignature)
       : null;
 
   // 预取下一屏（见 docs/06 M2-8）
@@ -207,6 +239,7 @@ export function App({ client }: AppProps) {
         const opened = await ipc.openComic({ path: trimmed });
         const state = await ipc.readerState(opened.sessionId);
       setSession(state);
+      setFilters(decodeFilters(state.imageFilters));
       setSpreadIndex(spreadIndexOfPage(state.currentPage, state.spreads));
       setStatus(`已打开《${state.title}》 · ${state.pageCount} 页`);
       // 连续滚动与"原始尺寸"需要逐页尺寸；失败不阻塞阅读
@@ -677,6 +710,12 @@ export function App({ client }: AppProps) {
             </ToolbarButton>
             <ToolbarButton
               disabled={!session || session.rawOnly}
+              onClick={() => setFiltersPanelOpen((open) => !open)}
+            >
+              {filtersPanelOpen ? "调整开" : "图像调整"}
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
               shortcut="⌘Y"
               onClick={() => {
                 if (magnifier) {
@@ -884,6 +923,26 @@ export function App({ client }: AppProps) {
             </p>
           </div>
         )}
+        {filtersPanelOpen && session && !session.rawOnly ? (
+          <FiltersPanel
+            filters={filters}
+            onChange={(next, dragging) => {
+              setFilters(next);
+              setFiltersDragging(dragging);
+            }}
+            onReset={() => {
+              setFilters(DEFAULT_FILTERS);
+              setFiltersDragging(false);
+            }}
+            onSetDefault={() => {
+              void ipc
+                .settingsSet("imageFiltersDefault", encodeFilters(filters))
+                .then(() => setStatus("已把当前调整设为新漫画的默认值"))
+                .catch((cause) => setError(describeError(cause)));
+            }}
+            onClose={() => setFiltersPanelOpen(false)}
+          />
+        ) : null}
         {magnifier && magnifierCursor && session && !session.rawOnly ? (
           <Magnifier
             state={session}
@@ -895,6 +954,7 @@ export function App({ client }: AppProps) {
               magnifier,
               { width: window.innerWidth, height: window.innerHeight },
             )}
+            filters={filtersSignature}
           />
         ) : null}
         {loading && imageUrl ? (

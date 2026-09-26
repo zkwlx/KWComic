@@ -15,6 +15,8 @@ pub struct AppSettings {
     pub background_color: String,
     pub prefetch_pages: u8,
     pub memory_budget_mb: u32,
+    /// 新漫画默认图像调整值（`b-10c0g20` 形式；空串 = 不调整，见 READ-19）。
+    pub image_filters_default: String,
 }
 
 impl Default for AppSettings {
@@ -25,6 +27,7 @@ impl Default for AppSettings {
             background_color: "#202020".into(),
             prefetch_pages: 2,
             memory_budget_mb: 768,
+            image_filters_default: String::new(),
         }
     }
 }
@@ -43,6 +46,7 @@ impl SettingsSpec for AppSettings {
         ) {
             return Err(format!("未知主题模式: {}", self.theme_mode));
         }
+        crate::state::validate_filters_default(&self.image_filters_default)?;
         Ok(())
     }
 }
@@ -89,10 +93,29 @@ impl AppState {
     }
 }
 
+/// 校验默认图像调整值（与 `comic://` 的 `g=` 参数同一套语法）。
+pub fn validate_filters_default(raw: &str) -> Result<(), String> {
+    crate::protocol::url::parse_filters_str(raw).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use comic_core::paths;
+
+    #[test]
+    fn image_filters_default_is_validated() {
+        let valid = AppSettings {
+            image_filters_default: "b10c-5g20".to_string(),
+            ..AppSettings::default()
+        };
+        assert!(valid.validate().is_ok(), "合法调整串应通过校验");
+        let invalid = AppSettings {
+            image_filters_default: "x10".to_string(),
+            ..AppSettings::default()
+        };
+        assert!(invalid.validate().is_err(), "非法调整串应被拒绝");
+    }
 
     fn state(dir: &Path) -> AppState {
         let data_root = paths::app_data_root(dir);

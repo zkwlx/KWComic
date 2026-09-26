@@ -14,8 +14,8 @@ use comic_desktop::protocol::register_with_renderer;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, PingResult,
-    ReaderMemoryDto, ReaderStateDto, ReadingDirection, RecentComicDto, SetLayoutRequest,
-    SettingKey, SettingValue, SettingsSetRequest, ViewMode,
+    ReaderFiltersRequest, ReaderMemoryDto, ReaderStateDto, ReadingDirection, RecentComicDto,
+    SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
     LayoutOptions, ReaderStateStore, ReadingDirection as CoreDirection, SessionManager,
@@ -136,6 +136,19 @@ fn open_comic(
             to_ipc(err)
         })?;
     tracing::info!(path = %request.path, pages = opened.page_count, "已打开漫画");
+    // 新漫画套用设置里的默认调整值（READ-19：逐条记忆，未调整过才用默认）
+    if opened.image_filters.is_empty() {
+        if let Ok(settings) = state.app.load_settings() {
+            if !settings.image_filters_default.is_empty() {
+                if let Err(err) = state
+                    .manager
+                    .set_filters(&opened.session_id, &settings.image_filters_default)
+                {
+                    tracing::warn!(error = %err, "应用默认图像调整失败");
+                }
+            }
+        }
+    }
     Ok(OpenComicResult {
         raw_only: opened.raw_only,
         session_id: opened.session_id,
@@ -252,6 +265,24 @@ fn reader_close(state: tauri::State<'_, ReaderState>, session_id: String) -> boo
     state.manager.close(&session_id)
 }
 
+/// 设置图像调整（READ-19：亮度/对比度/伽马，`b{..}c{..}g{..}`）。
+#[tauri::command]
+fn reader_set_filters(
+    state: tauri::State<'_, ReaderState>,
+    request: ReaderFiltersRequest,
+) -> Result<ReaderStateDto, IpcError> {
+    comic_desktop::protocol::url::parse_filters_str(&request.filters).map_err(|reason| {
+        IpcError::from(comic_core::error::AppError::InvalidInput(format!(
+            "图像调整参数非法（{reason}）"
+        )))
+    })?;
+    state
+        .manager
+        .set_filters(&request.session_id, &request.filters)
+        .map_err(to_ipc)?;
+    state_dto(&state.manager, &request.session_id)
+}
+
 /// 内存快照（M2-15）：交付缓存占用、预算与是否进入降级。
 #[tauri::command]
 fn reader_memory_info(state: tauri::State<'_, ReaderState>) -> ReaderMemoryDto {
@@ -358,6 +389,7 @@ fn state_dto(manager: &SessionManager, session_id: &str) -> Result<ReaderStateDt
     Ok(ReaderStateDto {
         session_id: summary.session_id,
         raw_only,
+        image_filters: summary.image_filters,
         key: summary.key,
         title: summary.title,
         page_count: summary.page_count,
@@ -468,6 +500,7 @@ pub fn run() {
             reader_page_info,
             reader_cli_path,
             reader_memory_info,
+            reader_set_filters,
             reader_clear_cache,
             reader_take_pending_path,
             frontend_log

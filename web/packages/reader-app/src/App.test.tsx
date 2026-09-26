@@ -249,6 +249,7 @@ describe("Reader App", () => {
       }),
       readerState: async (sessionId) => ({
         rawOnly: true,
+        imageFilters: "",
         sessionId,
         key: "f:pdfhash:0",
         title: "sample.pdf",
@@ -311,6 +312,51 @@ describe("Reader App", () => {
     fireEvent.keyDown(window, { key: "y", metaKey: true });
     await waitFor(() => {
       expect(screen.queryByTestId("magnifier")).not.toBeInTheDocument();
+    });
+  });
+
+  it("applies image adjustments and persists them per comic", async () => {
+    const saved: Array<[string, string]> = [];
+    const base = createMockClient({ pageCount: 4 });
+    const client: IpcClient = {
+      ...base,
+      setFilters: async (sessionId, filters) => {
+        saved.push([sessionId, filters]);
+        return await base.setFilters(sessionId, filters);
+      },
+      pageInfo: async () => ({
+        pageCount: 4,
+        sizes: Array.from({ length: 4 }, () => ({ width: 1000, height: 1500 })),
+      }),
+    };
+    render(<App client={client} />);
+    fireEvent.change(screen.getByLabelText("漫画路径"), {
+      target: { value: "/comics/a.cbz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /打开/ }));
+    await screen.findByTestId("page-image");
+
+    fireEvent.click(screen.getByRole("button", { name: "图像调整" }));
+    const brightness = await screen.findByLabelText("亮度");
+    fireEvent.change(brightness, { target: { value: "20" } });
+
+    // 预览立即反映在 URL 上（g= 参数）
+    await waitFor(() => {
+      expect(screen.getByTestId("page-image").getAttribute("src")).toContain("g=b20");
+    });
+    // 松手后落库（400ms 防抖）
+    fireEvent.pointerUp(brightness);
+    await waitFor(
+      () => {
+        expect(saved.at(-1)?.[1]).toBe("b20");
+      },
+      { timeout: 2000 },
+    );
+
+    // 重置清掉参数
+    fireEvent.click(screen.getByRole("button", { name: "重置" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("page-image").getAttribute("src")).not.toContain("&g=");
     });
   });
 });

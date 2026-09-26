@@ -16,4 +16,8 @@ key: string, title: string, pageCount: number, currentPage: number, read: boolea
 /**
  * 屏划分（每屏 1–2 页，读数顺序）。
  */
-spreads: Array<Array<number>>, };
+spreads: Array<Array<number>>, 
+/**
+ * 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
+ */
+imageFilters: string, };

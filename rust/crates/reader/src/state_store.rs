@@ -12,6 +12,8 @@ use crate::error::ReaderError;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedState {
+    /// 图像调整（`b-10c0g20` 形式；空串 = 不调整，见 READ-19）。
+    pub image_filters: String,
     pub current_page: u32,
     pub read: bool,
     pub bookmark1: i32,
@@ -26,6 +28,7 @@ pub struct PersistedState {
 impl Default for PersistedState {
     fn default() -> Self {
         Self {
+            image_filters: String::new(),
             current_page: 1,
             read: false,
             bookmark1: -1,
@@ -139,6 +142,7 @@ impl ReaderStateStore {
                  reading_direction TEXT NOT NULL DEFAULT 'leftToRight',
                  cover_single      INTEGER NOT NULL DEFAULT 1,
                  offset            INTEGER NOT NULL DEFAULT 0,
+                 image_filters     TEXT NOT NULL DEFAULT '',
                  last_time_opened  INTEGER
              );
              CREATE TABLE IF NOT EXISTS recent_file (
@@ -150,6 +154,11 @@ impl ReaderStateStore {
              );
              CREATE INDEX IF NOT EXISTS recent_file_opened_idx ON recent_file (opened_at DESC);",
         )?;
+        // 旧库补列（SQLite 不支持 IF NOT EXISTS；重复添加会报错，忽略即可）
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN image_filters TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         Ok(())
     }
 
@@ -157,7 +166,7 @@ impl ReaderStateStore {
     pub fn load(&self, hash: &str) -> Result<Option<PersistedState>, ReaderError> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT current_page, read, bookmark1, bookmark2, bookmark3,
+            "SELECT image_filters, current_page, read, bookmark1, bookmark2, bookmark3,
                     view_mode, reading_direction, cover_single, offset
              FROM reader_state WHERE hash = ?1",
         )?;
@@ -166,15 +175,16 @@ impl ReaderStateStore {
             return Ok(None);
         };
         Ok(Some(PersistedState {
-            current_page: row.get::<_, i64>(0)? as u32,
-            read: row.get::<_, i64>(1)? != 0,
-            bookmark1: row.get(2)?,
-            bookmark2: row.get(3)?,
-            bookmark3: row.get(4)?,
-            view_mode: row.get(5)?,
-            reading_direction: row.get(6)?,
-            cover_single: row.get::<_, i64>(7)? != 0,
-            offset: row.get::<_, i64>(8)? as u8,
+            image_filters: row.get(0)?,
+            current_page: row.get::<_, i64>(1)? as u32,
+            read: row.get::<_, i64>(2)? != 0,
+            bookmark1: row.get(3)?,
+            bookmark2: row.get(4)?,
+            bookmark3: row.get(5)?,
+            view_mode: row.get(6)?,
+            reading_direction: row.get(7)?,
+            cover_single: row.get::<_, i64>(8)? != 0,
+            offset: row.get::<_, i64>(9)? as u8,
         }))
     }
 
@@ -191,14 +201,15 @@ impl ReaderStateStore {
         let connection = self.connection()?;
         connection.execute(
             "INSERT INTO reader_state
-                (hash, path, title, page_count, current_page, read,
+                (hash, path, title, page_count, image_filters, current_page, read,
                  bookmark1, bookmark2, bookmark3, view_mode, reading_direction,
                  cover_single, offset, last_time_opened)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(hash) DO UPDATE SET
                  path = excluded.path,
                  title = excluded.title,
                  page_count = excluded.page_count,
+                 image_filters = excluded.image_filters,
                  current_page = excluded.current_page,
                  read = excluded.read,
                  bookmark1 = excluded.bookmark1,
@@ -214,6 +225,7 @@ impl ReaderStateStore {
                 path.to_string_lossy(),
                 title,
                 page_count as i64,
+                state.image_filters,
                 state.current_page as i64,
                 i64::from(state.read),
                 state.bookmark1,

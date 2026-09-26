@@ -316,12 +316,21 @@ pub fn parse_filters(params: &Params) -> Result<Filters, ComicUrlError> {
     let Some(raw) = params.get("g") else {
         return Ok(Filters::NONE);
     };
-    let invalid = || ComicUrlError::InvalidParam {
+    parse_filters_str(raw).map_err(|_| ComicUrlError::InvalidParam {
         name: "g",
         value: raw.to_string(),
         expected: "形如 b-10c0g20，每项取值 -100..=100",
-    };
+    })
+}
 
+/// 解析单独给出的 filters 字符串（如 `b-10c0g20`）；空串表示不过滤。
+///
+/// 与 `parse_filters` 共用同一套语法，供设置校验与 `reader_set_filters` 使用。
+pub fn parse_filters_str(raw: &str) -> Result<Filters, String> {
+    if raw.is_empty() {
+        return Ok(Filters::NONE);
+    }
+    let invalid = || "形如 b-10c0g20，每项取值 -100..=100".to_string();
     let bytes = raw.as_bytes();
     let mut filters = Filters::NONE;
     let mut index = 0usize;
