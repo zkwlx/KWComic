@@ -11,13 +11,14 @@ use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, ComicRowDto, LibraryCreateRequest, LibraryFilter, LibraryInfoDto,
-    LibraryProgressRequest, LibraryRatingRequest, LibrarySearchRequest, LibrarySortKey, PingResult,
-    ScanSummaryDto, SettingKey, SettingValue, SettingsSetRequest,
+    AppInfo, ComicRowDto, LabelDto, LibraryCreateRequest, LibraryFilter, LibraryInfoDto,
+    LibraryProgressRequest, LibraryRatingRequest, LibrarySearchRequest, LibrarySortKey,
+    NameCreateRequest, PingResult, ReadingListDto, ScanSummaryDto, SettingKey, SettingValue,
+    SettingsSetRequest, TaxonomyAssignRequest,
 };
 use comic_library_core::{
-    LibraryFilter as CoreFilter, LibraryInfo, LibraryStore, ScanOptions, ScanSummary, SortKey,
-    scan_library,
+    Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryStore, ReadingList, ScanOptions,
+    ScanSummary, SortKey, scan_library,
 };
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
@@ -206,6 +207,101 @@ fn library_comics(
     Ok(rows_dto(store.list_comics(limit).map_err(to_ipc)?))
 }
 
+fn label_dto(label: Label) -> LabelDto {
+    LabelDto {
+        id: label.id,
+        name: label.name,
+        color: label.color,
+        comic_count: label.comic_count,
+    }
+}
+
+fn list_dto(list: ReadingList) -> ReadingListDto {
+    ReadingListDto {
+        id: list.id,
+        name: list.name,
+        comic_count: list.comic_count,
+    }
+}
+
+/// 全部标签（含计数）。
+#[tauri::command]
+fn library_labels(state: tauri::State<'_, LibraryState>) -> Result<Vec<LabelDto>, IpcError> {
+    let labels = state.store()?.list_labels().map_err(to_ipc)?;
+    Ok(labels.into_iter().map(label_dto).collect())
+}
+
+#[tauri::command]
+fn library_create_label(
+    state: tauri::State<'_, LibraryState>,
+    request: NameCreateRequest,
+) -> Result<LabelDto, IpcError> {
+    state
+        .store()?
+        .create_label(&request.name, None)
+        .map(label_dto)
+        .map_err(to_ipc)
+}
+
+#[tauri::command]
+fn library_delete_label(
+    state: tauri::State<'_, LibraryState>,
+    label_id: i64,
+) -> Result<(), IpcError> {
+    state.store()?.delete_label(label_id).map_err(to_ipc)
+}
+
+#[tauri::command]
+fn library_set_label(
+    state: tauri::State<'_, LibraryState>,
+    request: TaxonomyAssignRequest,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .set_comic_label(request.comic_id, request.target_id, request.assigned)
+        .map_err(to_ipc)
+}
+
+/// 全部阅读列表（含计数）。
+#[tauri::command]
+fn library_reading_lists(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<Vec<ReadingListDto>, IpcError> {
+    let lists = state.store()?.list_reading_lists().map_err(to_ipc)?;
+    Ok(lists.into_iter().map(list_dto).collect())
+}
+
+#[tauri::command]
+fn library_create_list(
+    state: tauri::State<'_, LibraryState>,
+    request: NameCreateRequest,
+) -> Result<ReadingListDto, IpcError> {
+    state
+        .store()?
+        .create_reading_list(&request.name)
+        .map(list_dto)
+        .map_err(to_ipc)
+}
+
+#[tauri::command]
+fn library_delete_list(
+    state: tauri::State<'_, LibraryState>,
+    list_id: i64,
+) -> Result<(), IpcError> {
+    state.store()?.delete_reading_list(list_id).map_err(to_ipc)
+}
+
+#[tauri::command]
+fn library_set_list(
+    state: tauri::State<'_, LibraryState>,
+    request: TaxonomyAssignRequest,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .set_comic_in_list(request.comic_id, request.target_id, request.assigned)
+        .map_err(to_ipc)
+}
+
 fn sort_key_from_dto(key: LibrarySortKey) -> SortKey {
     match key {
         LibrarySortKey::FileName => SortKey::FileName,
@@ -270,10 +366,12 @@ fn library_search(
 ) -> Result<Vec<ComicRowDto>, IpcError> {
     let store = state.store()?;
     let rows = store
-        .search_filtered(
+        .search_scoped(
             &request.query,
             sort_key_from_dto(request.sort),
             filter_from_dto(request.filter),
+            request.label_id,
+            request.list_id,
             request.limit,
         )
         .map_err(to_ipc)?;
@@ -408,6 +506,14 @@ pub fn run() {
             library_set_progress,
             library_set_rating,
             library_sync_reader_state,
+            library_labels,
+            library_create_label,
+            library_delete_label,
+            library_set_label,
+            library_reading_lists,
+            library_create_list,
+            library_delete_list,
+            library_set_list,
             library_open_in_reader,
             library_cli_path
         ])

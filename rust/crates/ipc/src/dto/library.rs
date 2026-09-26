@@ -104,6 +104,53 @@ pub struct LibrarySearchRequest {
     pub query: String,
     pub sort: LibrarySortKey,
     pub filter: LibraryFilter,
+    /// 只看该标签（null = 不限）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label_id: Option<i64>,
+    /// 只看该阅读列表（null = 不限）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub list_id: Option<i64>,
     /// 0 = 不限制（分页在 M3 后续接入）。
     pub limit: u32,
+}
+
+/// 标签（带颜色与漫画计数）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LabelDto {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub comic_count: u32,
+}
+
+/// 阅读列表。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReadingListDto {
+    pub id: i64,
+    pub name: String,
+    pub comic_count: u32,
+}
+
+/// 新建标签 / 阅读列表。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NameCreateRequest {
+    pub name: String,
+}
+
+/// 打标签 / 加入阅读列表（assigned=false 表示取消）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaxonomyAssignRequest {
+    pub comic_id: i64,
+    pub target_id: i64,
+    pub assigned: bool,
 }

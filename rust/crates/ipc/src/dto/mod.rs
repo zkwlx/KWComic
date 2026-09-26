@@ -8,8 +8,9 @@ mod settings;
 
 pub use app::{AppInfo, PingResult, PlatformInfo};
 pub use library::{
-    ComicRowDto, LibraryCreateRequest, LibraryFilter, LibraryInfoDto, LibraryProgressRequest,
-    LibraryRatingRequest, LibrarySearchRequest, LibrarySortKey, ScanSummaryDto,
+    ComicRowDto, LabelDto, LibraryCreateRequest, LibraryFilter, LibraryInfoDto,
+    LibraryProgressRequest, LibraryRatingRequest, LibrarySearchRequest, LibrarySortKey,
+    NameCreateRequest, ReadingListDto, ScanSummaryDto, TaxonomyAssignRequest,
 };
 pub use page::Page;
 pub use reader::{

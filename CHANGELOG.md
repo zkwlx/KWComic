@@ -72,3 +72,12 @@
 - **网格卡片**：显示「☑ 已读 / ▶ 读到 N 页 / ○ 未读」与 ★评分。
 - **验证**：核心层新增 4 项状态测试（含阅读器状态库回同步）；Rust 272 测试、前端 39 测试、clippy/typecheck/lint 全绿。
 - **尚未做（M3 剩余）**：标签与阅读列表、批量操作、文件夹树与分类计数、增量更新与定时扫描、信息面板完整字段、星级的手动打分入口（目前评分由接口写入，界面只读展示）。
+
+## 2026-09-26 — M3 第四步：标签、阅读列表与手动评分入口
+
+- **核心层 `taxonomy.rs`（唯一写入方）**：`label` / `comic_label` / `reading_list` / `comic_reading_list` 四张表（随建库一起创建）；`create_label`（重名与非法颜色校验、名称长度上限、颜色从调色板轮换）、`list_labels`（带计数）、`delete_label`（只删标签与关联）、`set_comic_label`（幂等）、`labels_of_comic`；阅读列表同构（`create_reading_list` / `list_reading_lists` / `delete_reading_list` / `set_comic_in_list`，加入时追加 ordering）。
+- **查询范围**：`search_scoped(query, sort, filter, labelId, listId, limit)` —— 标签与列表用 `EXISTS` 子查询限定，参数全部绑定；`search_filtered` 保持向后兼容。
+- **应用命令**：`library_labels` / `library_create_label` / `library_delete_label` / `library_set_label` / `library_reading_lists` / `library_create_list` / `library_delete_list` / `library_set_list`；`library_search` 支持 `labelId` / `listId`。
+- **界面**：侧栏新增「标签」「阅读列表」两节（彩色标签、计数、当前范围高亮、＋新建入口），点击即按该标签/列表过滤网格；网格卡片新增**五星评分按钮**（点击写入，再次点击同一星取消为未评分）。
+- **验证**：核心层新增 5 项测试（标签幂等与重名校验、列表成员计数、名称/颜色校验、删除标签不删漫画、按标签/列表范围查询）；Rust 281 测试、前端 39 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：标签/列表的右键分配与“Add to…”菜单（当前通过 API 可写，界面只做了筛选与新建）、拖拽排序、批量操作、文件夹树与分类计数、增量更新与定时扫描、信息面板完整字段。

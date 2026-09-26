@@ -117,12 +117,25 @@ impl LibraryStore {
         self.search_filtered(query, sort, LibraryFilter::All, limit)
     }
 
-    /// 搜索 + 排序 + 侧栏筛选。
+    /// 搜索 + 排序 + 侧栏筛选（可按标签或阅读列表限定范围）。
     pub fn search_filtered(
         &self,
         query: &str,
         sort: SortKey,
         filter: LibraryFilter,
+        limit: u32,
+    ) -> Result<Vec<ComicRow>, LibraryError> {
+        self.search_scoped(query, sort, filter, None, None, limit)
+    }
+
+    /// 完整查询：关键词 + 排序 + 默认列表筛选 + 标签 / 阅读列表范围。
+    pub fn search_scoped(
+        &self,
+        query: &str,
+        sort: SortKey,
+        filter: LibraryFilter,
+        label_id: Option<i64>,
+        list_id: Option<i64>,
         limit: u32,
     ) -> Result<Vec<ComicRow>, LibraryError> {
         let connection = self.connection()?;
@@ -131,6 +144,8 @@ impl LibraryStore {
             "SELECT {SELECT_COLUMNS}
              FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
              WHERE ({})
+               AND (?2 IS NULL OR EXISTS (SELECT 1 FROM comic_label cl WHERE cl.comic_id = c.id AND cl.label_id = ?2))
+               AND (?3 IS NULL OR EXISTS (SELECT 1 FROM comic_reading_list cr WHERE cr.comic_id = c.id AND cr.reading_list_id = ?3))
                AND (?1 = '%%'
                 OR c.file_name LIKE ?1 COLLATE NOCASE
                 OR ci.title   LIKE ?1 COLLATE NOCASE
@@ -138,7 +153,7 @@ impl LibraryStore {
                 OR ci.writer  LIKE ?1 COLLATE NOCASE
                 OR ci.publisher LIKE ?1 COLLATE NOCASE)
              ORDER BY {}
-             LIMIT ?2",
+             LIMIT ?4",
             filter.where_clause(),
             sort.order_by()
         );
@@ -148,9 +163,10 @@ impl LibraryStore {
         } else {
             i64::from(limit)
         };
-        let rows = statement.query_map(rusqlite::params![pattern, effective_limit], |row| {
-            row_from(row)
-        })?;
+        let rows = statement.query_map(
+            rusqlite::params![pattern, label_id, list_id, effective_limit],
+            row_from,
+        )?;
         let mut comics = Vec::new();
         for row in rows {
             comics.push(row?);
@@ -279,6 +295,57 @@ mod tests {
         assert_eq!(by_name[0].file_name, "a.cbz");
         let by_series = store.search_comics("", SortKey::Series, 0).expect("排序");
         assert_eq!(by_series[0].series, "星落纪年", "按系列排序时中文按码点序");
+    }
+
+    #[test]
+    fn scopes_by_label_and_reading_list() {
+        let (_dir, store) = seeded_library();
+        let comics = store.list_comics(0).expect("列表");
+        let label = store.create_label("值得重读", None).expect("标签");
+        let list = store.create_reading_list("2026 待读").expect("列表");
+        store
+            .set_comic_label(comics[0].id, label.id, true)
+            .expect("打标签");
+        store
+            .set_comic_in_list(comics[0].id, list.id, true)
+            .expect("加入列表");
+
+        let by_label = store
+            .search_scoped(
+                "",
+                SortKey::FileName,
+                LibraryFilter::All,
+                Some(label.id),
+                None,
+                0,
+            )
+            .expect("按标签");
+        assert_eq!(by_label.len(), 1);
+        assert_eq!(by_label[0].id, comics[0].id);
+
+        let by_list = store
+            .search_scoped(
+                "",
+                SortKey::FileName,
+                LibraryFilter::All,
+                None,
+                Some(list.id),
+                0,
+            )
+            .expect("按列表");
+        assert_eq!(by_list.len(), 1);
+
+        let none = store
+            .search_scoped(
+                "",
+                SortKey::FileName,
+                LibraryFilter::All,
+                Some(999),
+                None,
+                0,
+            )
+            .expect("不存在的标签");
+        assert!(none.is_empty());
     }
 
     #[test]

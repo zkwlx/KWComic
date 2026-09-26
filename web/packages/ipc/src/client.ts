@@ -5,19 +5,21 @@ import type {
   AppInfo,
   ComicRowDto,
   ErrorCode,
-  LibraryCreateRequest,
-  LibraryInfoDto,
-  LibraryFilter,
-  LibrarySearchRequest,
   IpcError,
+  LabelDto,
+  LibraryCreateRequest,
+  LibraryFilter,
+  LibraryInfoDto,
+  LibrarySearchRequest,
   OpenComicRequest,
   OpenComicResult,
   PageInfoDto,
   PingResult,
   ReaderStateDto,
+  ReadingListDto,
   RecentComicDto,
-  SetLayoutRequest,
   ScanSummaryDto,
+  SetLayoutRequest,
   SettingKey,
   SettingValue,
 } from "./types";
@@ -109,6 +111,22 @@ export interface IpcClient {
   syncReaderState(): Promise<number>;
   /** 仅按筛选列出（等价于空查询 + filter）。 */
   listByFilter(filter: LibraryFilter): Promise<ComicRowDto[]>;
+  /** 全部标签（含计数）。 */
+  labels(): Promise<LabelDto[]>;
+  /** 新建标签。 */
+  createLabel(name: string): Promise<LabelDto>;
+  /** 删除标签（只删标签与关联）。 */
+  deleteLabel(labelId: number): Promise<void>;
+  /** 打标签 / 取消标签。 */
+  setLabel(comicId: number, targetId: number, assigned: boolean): Promise<void>;
+  /** 全部阅读列表（含计数）。 */
+  readingLists(): Promise<ReadingListDto[]>;
+  /** 新建阅读列表。 */
+  createList(name: string): Promise<ReadingListDto>;
+  /** 删除阅读列表。 */
+  deleteList(listId: number): Promise<void>;
+  /** 加入 / 移出阅读列表。 */
+  setList(comicId: number, targetId: number, assigned: boolean): Promise<void>;
   /** 用阅读器打开指定漫画（相对库根的路径）。 */
   openInReader(comicPath: string): Promise<void>;
   /** 启动参数里的目录（命令行/拖放打开库）。 */
@@ -156,6 +174,16 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     setRating: (comicId, rating) =>
       call<void>("library_set_rating", { request: { comicId, rating } }),
     syncReaderState: () => call<number>("library_sync_reader_state"),
+    labels: () => call<LabelDto[]>("library_labels"),
+    createLabel: (name) => call<LabelDto>("library_create_label", { request: { name } }),
+    deleteLabel: (labelId) => call<void>("library_delete_label", { labelId }),
+    setLabel: (comicId, targetId, assigned) =>
+      call<void>("library_set_label", { request: { comicId, targetId, assigned } }),
+    readingLists: () => call<ReadingListDto[]>("library_reading_lists"),
+    createList: (name) => call<ReadingListDto>("library_create_list", { request: { name } }),
+    deleteList: (listId) => call<void>("library_delete_list", { listId }),
+    setList: (comicId, targetId, assigned) =>
+      call<void>("library_set_list", { request: { comicId, targetId, assigned } }),
     listByFilter: (filter) =>
       call<ComicRowDto[]>("library_search", {
         request: { query: "", sort: "fileName", filter, limit: 0 },

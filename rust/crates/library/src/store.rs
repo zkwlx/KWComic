@@ -148,6 +148,8 @@ impl LibraryStore {
              );
              CREATE INDEX IF NOT EXISTS comic_info_idx ON comic(comic_info_id);",
         )?;
+        drop(connection);
+        self.migrate_taxonomy()?;
         Ok(())
     }
 

@@ -30,3 +30,7 @@ export type { LibrarySortKey } from "../generated/LibrarySortKey";
 export type { LibraryFilter } from "../generated/LibraryFilter";
 export type { LibraryProgressRequest } from "../generated/LibraryProgressRequest";
 export type { LibraryRatingRequest } from "../generated/LibraryRatingRequest";
+export type { LabelDto } from "../generated/LabelDto";
+export type { ReadingListDto } from "../generated/ReadingListDto";
+export type { NameCreateRequest } from "../generated/NameCreateRequest";
+export type { TaxonomyAssignRequest } from "../generated/TaxonomyAssignRequest";

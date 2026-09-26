@@ -7,6 +7,14 @@ import type { LibrarySortKey } from "./LibrarySortKey";
  */
 export type LibrarySearchRequest = { query: string, sort: LibrarySortKey, filter: LibraryFilter, 
 /**
+ * 只看该标签（null = 不限）。
+ */
+labelId?: number, 
+/**
+ * 只看该阅读列表（null = 不限）。
+ */
+listId?: number, 
+/**
  * 0 = 不限制（分页在 M3 后续接入）。
  */
 limit: number, };

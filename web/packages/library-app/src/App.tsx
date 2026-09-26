@@ -10,7 +10,9 @@ import {
   type IpcClient,
   type LibraryInfoDto,
   type PingResult,
+  type LabelDto,
   type LibraryFilter,
+  type ReadingListDto,
   type LibrarySortKey,
   type ScanSummaryDto,
 } from "@comic-suite/ipc";
@@ -47,15 +49,43 @@ export function App({ client }: AppProps) {
   const [search, setSearch] = useState("");
   const [activeView, setActiveView] = useState("全部漫画");
   const [sort, setSort] = useState<LibrarySortKey>("fileName");
+  const [labels, setLabels] = useState<LabelDto[]>([]);
+  const [lists, setLists] = useState<ReadingListDto[]>([]);
+  const [scope, setScope] = useState<{ kind: "all" | "label" | "list"; id?: number }>({
+    kind: "all",
+  });
 
   /** 唯一写入方：搜索/排序/筛选/扫描后的网格数据都走这里。 */
   const refreshComics = useCallback(
-    async (query: string, sortKey: LibrarySortKey, filter: LibraryFilter = "all") => {
-      const rows = await ipc.librarySearch({ query, sort: sortKey, filter, limit: 0 });
+    async (
+      query: string,
+      sortKey: LibrarySortKey,
+      filter: LibraryFilter = "all",
+      currentScope: { kind: "all" | "label" | "list"; id?: number } = { kind: "all" },
+    ) => {
+      const rows = await ipc.librarySearch({
+        query,
+        sort: sortKey,
+        filter,
+        limit: 0,
+        ...(currentScope.kind === "label" && currentScope.id ? { labelId: currentScope.id } : {}),
+        ...(currentScope.kind === "list" && currentScope.id ? { listId: currentScope.id } : {}),
+      });
       setComics(rows);
     },
     [ipc],
   );
+
+  /** 标签与阅读列表（侧栏数据）。 */
+  const refreshTaxonomy = useCallback(async () => {
+    try {
+      const [nextLabels, nextLists] = await Promise.all([ipc.labels(), ipc.readingLists()]);
+      setLabels(nextLabels);
+      setLists(nextLists);
+    } catch {
+      // 标签加载失败不影响网格
+    }
+  }, [ipc]);
 
   /** 侧栏默认列表 → 后端筛选（见 docs/05 LIB-12/LIB-17）。 */
   const filterForView = (view: string): LibraryFilter =>
@@ -90,7 +120,7 @@ export function App({ client }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [ipc, refreshComics]);
+  }, [ipc, refreshComics, refreshTaxonomy]);
 
   /** 建库：选目录 → 建库 → 首次扫描（含封面）→ 刷新网格。 */
   const createLibrary = useCallback(async () => {
@@ -178,6 +208,7 @@ export function App({ client }: AppProps) {
         const summary = await ipc.libraryScan();
         setScanSummary(summary);
         await refreshComics("", "fileName");
+        await refreshTaxonomy();
         const refreshed = await ipc.libraryInfo();
         if (refreshed) setLibrary(refreshed);
       } catch (cause) {
@@ -281,11 +312,85 @@ export function App({ client }: AppProps) {
           </section>
           <section className={styles.sidebarSection}>
             <h2 className={styles.sidebarTitle}>标签</h2>
-            <p className={styles.sidebarCount}>M5 提供标签与颜色</p>
+            {labels.length === 0 ? (
+              <p className={styles.sidebarCount}>还没有标签</p>
+            ) : (
+              labels.map((label) => (
+                <button
+                  key={label.id}
+                  type="button"
+                  data-testid="label-item"
+                  onClick={() => {
+                    const next = { kind: "label" as const, id: label.id };
+                    setScope(next);
+                    setActiveView(`标签：${label.name}`);
+                    void refreshComics(search, sort, "all", next);
+                  }}
+                  className={`${styles.sidebarItem} ${
+                    scope.kind === "label" && scope.id === label.id ? styles.sidebarItemActive : ""
+                  }`}
+                >
+                  <span style={{ color: label.color }}>● {label.name}</span>
+                  <span className={styles.sidebarCount}>{label.comicCount}</span>
+                </button>
+              ))
+            )}
+            <button
+              type="button"
+              className={styles.sidebarItem}
+              disabled={!library}
+              onClick={() => {
+                const name = window.prompt("新标签名称");
+                if (!name) return;
+                void (async () => {
+                  await ipc.createLabel(name);
+                  await refreshTaxonomy();
+                })();
+              }}
+            >
+              ＋ 新建标签
+            </button>
           </section>
           <section className={styles.sidebarSection}>
             <h2 className={styles.sidebarTitle}>阅读列表</h2>
-            <p className={styles.sidebarCount}>M5 支持拖拽排序</p>
+            {lists.length === 0 ? (
+              <p className={styles.sidebarCount}>还没有列表</p>
+            ) : (
+              lists.map((list) => (
+                <button
+                  key={list.id}
+                  type="button"
+                  data-testid="list-item"
+                  onClick={() => {
+                    const next = { kind: "list" as const, id: list.id };
+                    setScope(next);
+                    setActiveView(`列表：${list.name}`);
+                    void refreshComics(search, sort, "all", next);
+                  }}
+                  className={`${styles.sidebarItem} ${
+                    scope.kind === "list" && scope.id === list.id ? styles.sidebarItemActive : ""
+                  }`}
+                >
+                  <span>{list.name}</span>
+                  <span className={styles.sidebarCount}>{list.comicCount}</span>
+                </button>
+              ))
+            )}
+            <button
+              type="button"
+              className={styles.sidebarItem}
+              disabled={!library}
+              onClick={() => {
+                const name = window.prompt("新阅读列表名称");
+                if (!name) return;
+                void (async () => {
+                  await ipc.createList(name);
+                  await refreshTaxonomy();
+                })();
+              }}
+            >
+              ＋ 新建列表
+            </button>
           </section>
         </nav>
       }
@@ -390,6 +495,36 @@ export function App({ client }: AppProps) {
                   </span>
                   <span className={styles.comicMeta}>
                     {`${comic.pageCount} 页${comic.writer ? ` · ${comic.writer}` : ""}`}
+                  </span>
+                  <span
+                    className={styles.comicMeta}
+                    onClick={(event) => event.stopPropagation()}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        aria-label={`评 ${star} 星`}
+                        data-testid={`rate-${star}`}
+                        onClick={() => {
+                          void (async () => {
+                            await ipc.setRating(comic.id, comic.rating === star ? 0 : star);
+                            await refreshComics(search, sort, filterForView(activeView), scope);
+                          })();
+                        }}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          cursor: "pointer",
+                          color: comic.rating >= star ? "var(--cs-warning)" : "var(--cs-border)",
+                          padding: 0,
+                          fontSize: 12,
+                        }}
+                      >
+                        ★
+                      </button>
+                    ))}
                   </span>
                   <span className={styles.comicMeta}>
                     {comic.read
