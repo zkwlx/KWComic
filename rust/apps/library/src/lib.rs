@@ -26,7 +26,7 @@ use comic_ipc::{
     OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
     PingResult, ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanProgressDto,
     ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
-    TaxonomyAssignRequest, ViewCountsDto,
+    TaxonomyAssignRequest, UnfinishedOrganizeDto, ViewCountsDto,
 };
 use comic_library_core::{
     ComicVineClient, CoverExportFormat, FolderNode, IssueHit, Label, LibraryError,
@@ -1149,6 +1149,60 @@ fn library_organize_preview(
     Ok(rows.into_iter().map(rename_row_to_dto).collect())
 }
 
+/// 整理到文件夹预览（LIB-27）：路径模板用 `/` 分层，最后一段可省略（以 `/` 结尾沿用原名）。
+#[tauri::command]
+fn library_organize_folder_preview(
+    state: tauri::State<'_, LibraryState>,
+    request: OrganizePreviewRequest,
+) -> Result<Vec<OrganizeRenameRowDto>, IpcError> {
+    let rows = state
+        .store()?
+        .organize_folder_preview(&request.comic_ids, &request.template)
+        .map_err(to_ipc)?;
+    Ok(rows.into_iter().map(rename_row_to_dto).collect())
+}
+
+/// 应用整理（LIB-27）：建目录 + 移动文件 + 同步 path/parent_id/folder 表，可整批撤销。
+#[tauri::command]
+fn library_organize_folder_apply(
+    state: tauri::State<'_, LibraryState>,
+    request: OrganizeApplyRequest,
+) -> Result<OrganizeApplyResultDto, IpcError> {
+    let rows = request
+        .rows
+        .into_iter()
+        .map(rename_row_from_dto)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(to_ipc)?;
+    let summary = state
+        .store()?
+        .organize_folder_apply(&rows, &request.template, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(OrganizeApplyResultDto {
+        run_id: summary.run_id,
+        renamed: summary.renamed,
+        skipped: summary.skipped,
+        failed: summary.failed,
+        failures: summary.failures,
+    })
+}
+
+/// 未完成的整理批次（崩溃后提示「上次整理未完成」）。
+#[tauri::command]
+fn library_organize_unfinished(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<Vec<UnfinishedOrganizeDto>, IpcError> {
+    let runs = state.store()?.unfinished_organize_runs().map_err(to_ipc)?;
+    Ok(runs
+        .into_iter()
+        .map(|(id, kind, started_at)| UnfinishedOrganizeDto {
+            run_id: id,
+            kind,
+            started_at,
+        })
+        .collect())
+}
+
 /// 应用重命名（LIB-26）：回传（可含手工改名的）预览行，返回汇总与批次 id。
 #[tauri::command]
 fn library_organize_apply(
@@ -1749,6 +1803,9 @@ pub fn run() {
             library_organize_preview,
             library_organize_apply,
             library_organize_undo,
+            library_organize_folder_preview,
+            library_organize_folder_apply,
+            library_organize_unfinished,
             library_set_progress,
             library_set_read,
             library_set_rating,

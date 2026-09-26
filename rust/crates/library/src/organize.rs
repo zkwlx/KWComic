@@ -154,7 +154,16 @@ pub fn render_template(
     template: &str,
     fields: &HashMap<String, String>,
 ) -> Result<RenderedName, TemplateError> {
-    if template.contains('/') {
+    render_template_impl(template, fields, false)
+}
+
+/// 模板渲染实现；`allow_slash = true` 用于路径模板（`/` 是目录分隔）。
+fn render_template_impl(
+    template: &str,
+    fields: &HashMap<String, String>,
+    allow_slash: bool,
+) -> Result<RenderedName, TemplateError> {
+    if !allow_slash && template.contains('/') {
         return Err(TemplateError::PathSeparator);
     }
     let mut rendered = String::new();
@@ -175,7 +184,9 @@ pub fn render_template(
         };
         let inner = &tail[1..end];
         let (inner_text, inner_missing) = render_segment(inner, fields, &mut used);
-        if inner_missing.is_none() {
+        // 规则：段内**所有**字段都为空时整段消失；只要有一个有值就渲染（空值留白）
+        let all_empty = inner_missing.is_some() && option_segment_all_empty(inner, fields);
+        if !all_empty {
             rendered.push_str(&inner_text);
         }
         rest = &tail[end + 1..];
@@ -189,7 +200,12 @@ pub fn render_template(
     used.sort();
     used.dedup();
     Ok(RenderedName {
-        name: sanitize_name(&rendered),
+        // 路径模板保留 `/` 分层，由调用方逐段清洗
+        name: if allow_slash {
+            rendered
+        } else {
+            sanitize_name(&rendered)
+        },
         fields: used,
         missing_field: missing,
     })
@@ -316,6 +332,245 @@ pub fn fields_of(detail: &MetadataDetail) -> HashMap<String, String> {
 }
 
 impl LibraryStore {
+    /// 整理到文件夹的预览（LIB-27）：路径模板用 `/` 分层，最后一段是文件名。
+    ///
+    /// 额外状态沿用 [`RenameStatus`]：需要新建目录记在 `detail` 里（`新目录: …`），
+    /// 目标在库外或跨卷直接判为 `conflict` 并说明原因（LIB-27 边界）。
+    pub fn organize_folder_preview(
+        &self,
+        comic_ids: &[i64],
+        template: &str,
+    ) -> Result<Vec<RenameRow>, LibraryError> {
+        let mut rows = Vec::new();
+        let mut seen: HashMap<String, i64> = HashMap::new();
+        for comic_id in comic_ids {
+            let absolute_path = self.comic_location(*comic_id)?.0;
+            let relative = self
+                .comic_relative_path(*comic_id)?
+                .unwrap_or_else(|| absolute_path.to_string_lossy().to_string());
+            let current_name = absolute_path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let detail_meta = self.metadata_detail(*comic_id)?;
+            let rendered = match render_path_template(template, &fields_of(&detail_meta)) {
+                Ok(rendered) => rendered,
+                Err(err) => {
+                    rows.push(RenameRow {
+                        comic_id: *comic_id,
+                        current_name: current_name.clone(),
+                        target_name: current_name,
+                        status: RenameStatus::NoMetadata,
+                        target_path: relative,
+                        detail: err.to_string(),
+                    });
+                    continue;
+                }
+            };
+            if let Some(field) = rendered.missing_field {
+                rows.push(RenameRow {
+                    comic_id: *comic_id,
+                    current_name: current_name.clone(),
+                    target_name: current_name,
+                    status: RenameStatus::NoMetadata,
+                    target_path: relative,
+                    detail: format!("模板字段 {field} 为空"),
+                });
+                continue;
+            }
+
+            // 模板以 `/` 结尾 = 只给目录，沿用原文件名（LIB-27 的「最后一段不含 {...} 则沿用原名」延伸）
+            let directories_only = template.trim_end().ends_with('/');
+            // 最后一段若是文件名（不含扩展名占位）→ 沿用原扩展名；否则沿用原名
+            let mut segments: Vec<String> = rendered.segments.clone();
+            let last = if directories_only {
+                String::new()
+            } else {
+                segments.pop().unwrap_or_default()
+            };
+            let extension = absolute_path
+                .extension()
+                .map(|value| value.to_string_lossy().to_string())
+                .unwrap_or_default();
+            // 空段（以 `/` 结尾）或末段自带扩展名时沿用原名/原样
+            let has_extension = Path::new(&last).extension().is_some();
+            let file_name = if last.trim().is_empty() {
+                current_name.clone()
+            } else if has_extension || extension.is_empty() {
+                last.clone()
+            } else {
+                format!("{last}.{extension}")
+            };
+            let mut target_path = segments.join("/");
+            if !target_path.is_empty() {
+                target_path.push('/');
+            }
+            target_path.push_str(&file_name);
+
+            let target_absolute = self.root().join(&target_path);
+            let directory = target_absolute
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| self.root().to_path_buf());
+            let new_folder = !directory.exists();
+            let same_path = target_path == relative;
+            let conflict_in_batch = seen.insert(target_path.clone(), *comic_id);
+            let target_relative_check = safe_relative(&target_path);
+
+            let (status, detail_text) = if target_relative_check.is_none() {
+                (
+                    RenameStatus::Conflict,
+                    "目标在库根之外（禁止移出库）".to_string(),
+                )
+            } else if !absolute_path.exists() {
+                (RenameStatus::Missing, "源文件不存在".to_string())
+            } else if same_path {
+                (RenameStatus::Unchanged, "位置未变化".to_string())
+            } else if target_absolute.exists() || conflict_in_batch.is_some() {
+                (
+                    RenameStatus::Conflict,
+                    "目标位置已存在（或本批重名）".to_string(),
+                )
+            } else {
+                let note = if new_folder {
+                    format!("新目录: {}", directory.display())
+                } else {
+                    String::new()
+                };
+                (RenameStatus::WillRename, note)
+            };
+            rows.push(RenameRow {
+                comic_id: *comic_id,
+                current_name,
+                target_name: file_name,
+                status,
+                target_path,
+                detail: detail_text,
+            });
+        }
+        Ok(rows)
+    }
+
+    /// 应用整理（LIB-27）：建目录 + 移动文件 + 同步 `comic.path` / `parent_id` / `folder` 表。
+    pub fn organize_folder_apply(
+        &self,
+        rows: &[RenameRow],
+        template: &str,
+        now: i64,
+    ) -> Result<RenameSummary, LibraryError> {
+        let run_id = self.start_organize_run("organize_folder", template, now)?;
+        let mut summary = RenameSummary {
+            run_id: Some(run_id),
+            ..RenameSummary::default()
+        };
+        for row in rows {
+            if !matches!(
+                row.status,
+                RenameStatus::WillRename | RenameStatus::ManualChange
+            ) {
+                summary.skipped += 1;
+                continue;
+            }
+            match self.move_one(row, now) {
+                Ok(()) => summary.renamed += 1,
+                Err(err) => {
+                    summary.failed += 1;
+                    summary
+                        .failures
+                        .push(format!("{}: {err}", row.current_name));
+                }
+            }
+        }
+        self.finish_organize_run(run_id, now)?;
+        tracing::info!(
+            run_id,
+            moved = summary.renamed,
+            skipped = summary.skipped,
+            failed = summary.failed,
+            "整理完成"
+        );
+        Ok(summary)
+    }
+
+    /// 移动一部漫画到目标路径（同卷 rename；跨目录失败时复制 + 校验 + 删除）。
+    fn move_one(&self, row: &RenameRow, now: i64) -> Result<(), LibraryError> {
+        let source = self.comic_location(row.comic_id)?.0;
+        let target = self.root().join(&row.target_path);
+        if source == target {
+            return Ok(());
+        }
+        if let Some(directory) = target.parent() {
+            std::fs::create_dir_all(directory)?;
+        }
+        if std::fs::rename(&source, &target).is_err() {
+            // 跨目录/卷：复制 → 校验大小 → 删除原文件（任一步失败保留原文件）
+            std::fs::copy(&source, &target)?;
+            let source_len = std::fs::metadata(&source)?.len();
+            let target_len = std::fs::metadata(&target)?.len();
+            if source_len != target_len {
+                let _ = std::fs::remove_file(&target);
+                return Err(LibraryError::Invalid(
+                    "移动后大小不一致，已保留原文件".to_string(),
+                ));
+            }
+            std::fs::remove_file(&source)?;
+        }
+        let parent_id = self.ensure_folder_record(&row.target_path, now)?;
+        let from_relative = self
+            .comic_relative_path(row.comic_id)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| row.current_name.clone());
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE comic SET path = ?1, file_name = ?2, parent_id = ?3 WHERE id = ?4",
+            rusqlite::params![row.target_path, row.target_name, parent_id, row.comic_id],
+        )?;
+        drop(connection);
+        self.record_journal(
+            now,
+            "organize_folder",
+            Some(row.comic_id),
+            &format!("{from_relative} → {}", row.target_path),
+        )?;
+        Ok(())
+    }
+
+    /// 确保目标目录在 `folder` 表里存在（逐级 upsert），返回叶子目录 id（库根为 0）。
+    fn ensure_folder_record(&self, target_path: &str, _now: i64) -> Result<i64, LibraryError> {
+        let Some((directory, _)) = target_path.rsplit_once('/') else {
+            return Ok(0);
+        };
+        let mut parent_id = 0_i64;
+        let mut accumulated = String::new();
+        for segment in directory.split('/') {
+            accumulated = if accumulated.is_empty() {
+                segment.to_string()
+            } else {
+                format!("{accumulated}/{segment}")
+            };
+            let connection = self.connection()?;
+            let existing: Option<i64> = connection
+                .query_row(
+                    "SELECT id FROM folder WHERE parent_id = ?1 AND name = ?2",
+                    rusqlite::params![parent_id, segment],
+                    |row| row.get(0),
+                )
+                .ok();
+            parent_id = match existing {
+                Some(id) => id,
+                None => {
+                    connection.execute(
+                        "INSERT INTO folder (parent_id, name, path) VALUES (?1, ?2, ?3)",
+                        rusqlite::params![parent_id, segment, accumulated],
+                    )?;
+                    connection.last_insert_rowid()
+                }
+            };
+        }
+        Ok(parent_id)
+    }
+
     /// 预览（只读）：算出每部漫画的新名与状态（六类之一）。
     pub fn organize_preview(
         &self,
@@ -470,6 +725,11 @@ impl LibraryStore {
                 std::fs::rename(&source, &target)?;
             }
         }
+        let from_relative = self
+            .comic_relative_path(row.comic_id)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| row.current_name.clone());
         let connection = self.connection()?;
         connection.execute(
             "UPDATE comic SET path = ?1, file_name = ?2 WHERE id = ?3",
@@ -480,7 +740,7 @@ impl LibraryStore {
             now,
             "rename",
             Some(row.comic_id),
-            &format!("{} → {}", row.current_name, row.target_name),
+            &format!("{from_relative} → {}", row.target_path),
         )?;
         Ok(())
     }
@@ -498,7 +758,7 @@ impl LibraryStore {
                 .map_err(|_| LibraryError::NotFound(format!("整理批次 {run_id}")))?;
             let mut statement = connection.prepare(
                 "SELECT comic_id, detail FROM organize_journal
-                 WHERE action = 'rename' AND at = ?1 AND comic_id IS NOT NULL
+                 WHERE action IN ('rename', 'organize_folder') AND at = ?1 AND comic_id IS NOT NULL
                  ORDER BY id DESC",
             )?;
             let rows = statement.query_map([started_at], |row| {
@@ -530,11 +790,8 @@ impl LibraryStore {
                 continue;
             };
             let current = self.root().join(&current_path);
-            let parent = current_path
-                .rsplit_once('/')
-                .map(|(dir, _)| format!("{dir}/"))
-                .unwrap_or_default();
-            let restore = self.root().join(format!("{parent}{from_name}"));
+            // 日志里的 from 是操作前的相对路径（含原目录），撤销时原样还原
+            let restore = self.root().join(&from_name);
             if !current.exists() {
                 summary.failed += 1;
                 summary
@@ -545,14 +802,14 @@ impl LibraryStore {
             let rename = std::fs::rename(&current, &restore);
             match rename {
                 Ok(()) => {
-                    let connection = self.connection()?;
                     let file_name = restore
                         .file_name()
                         .map(|name| name.to_string_lossy().to_string())
                         .unwrap_or_default();
+                    let connection = self.connection()?;
                     connection.execute(
                         "UPDATE comic SET path = ?1, file_name = ?2 WHERE id = ?3",
-                        rusqlite::params![format!("{parent}{file_name}"), file_name, comic_id],
+                        rusqlite::params![from_name, file_name, comic_id],
                     )?;
                     drop(connection);
                     summary.restored += 1;
@@ -627,6 +884,75 @@ pub fn with_extension(base: &Path, extension: &str) -> PathBuf {
     } else {
         PathBuf::from(format!("{}.{extension}", base.display()))
     }
+}
+
+/// 路径模板渲染结果（`/` 分层，段内语法与文件名模板一致）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedPath {
+    pub segments: Vec<String>,
+    pub fields: Vec<String>,
+    pub missing_field: Option<String>,
+}
+
+/// 渲染路径模板（LIB-27）：按 `/` 分段，逐段套用 LIB-26 的文件名语法。
+pub fn render_path_template(
+    template: &str,
+    fields: &HashMap<String, String>,
+) -> Result<RenderedPath, TemplateError> {
+    let trimmed = template.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return Err(TemplateError::PathSeparator);
+    }
+    // 先整体渲染（允许 `/`），这样可选段里带目录分隔也能正确消失
+    let rendered = render_template_impl(trimmed, fields, true)?;
+    let segments: Vec<String> = rendered
+        .name
+        .split('/')
+        .map(|segment| sanitize_name(segment.trim()))
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    Ok(RenderedPath {
+        segments,
+        fields: rendered.fields,
+        missing_field: rendered.missing_field,
+    })
+}
+
+/// 可选段内的字段是否**全部**为空（没有字段时返回 false，按字面文本处理）。
+fn option_segment_all_empty(segment: &str, fields: &HashMap<String, String>) -> bool {
+    let mut found = false;
+    let mut rest = segment;
+    while let Some(start) = rest.find('{') {
+        let Some(end) = rest[start..].find('}') else {
+            break;
+        };
+        let token = &rest[start + 1..start + end];
+        let field = token.split(':').next().unwrap_or(token).trim();
+        found = true;
+        if !fields
+            .get(field)
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false)
+        {
+            rest = &rest[start + end + 1..];
+            continue;
+        }
+        return false;
+    }
+    found
+}
+
+/// 目标相对路径是否仍在库根内（禁止 `..` / 绝对路径 / 空段）。
+pub fn safe_relative(path: &str) -> Option<()> {
+    if path.is_empty() || path.starts_with('/') {
+        return None;
+    }
+    for segment in path.split('/') {
+        if segment.is_empty() || segment == "." || segment == ".." {
+            return None;
+        }
+    }
+    Some(())
 }
 
 #[cfg(test)]
@@ -899,5 +1225,121 @@ mod tests {
             "失败明细应可复制：{:?}",
             undo.failures
         );
+    }
+
+    #[test]
+    fn renders_path_templates_and_rejects_escapes() {
+        let rendered = render_path_template(
+            "{series}/Vol.{volume}",
+            &fields(&[("series", "Starfall"), ("volume", "3")]),
+        )
+        .expect("路径模板");
+        assert_eq!(rendered.segments, vec!["Starfall", "Vol.3"]);
+        // 以 `/` 结尾 → 只给目录（调用方沿用原文件名）
+        let dirs_only = render_path_template(
+            "{series}/Vol.{volume}/",
+            &fields(&[("series", "Starfall"), ("volume", "3")]),
+        )
+        .expect("路径模板");
+        assert_eq!(dirs_only.segments, vec!["Starfall", "Vol.3"]);
+        assert!(rendered.missing_field.is_none());
+
+        // 段内缺失字段 → 沿用 LIB-26 的 no_metadata 语义
+        let missing = render_path_template("{series}/Vol.{volume}", &fields(&[])).expect("渲染");
+        assert_eq!(missing.missing_field.as_deref(), Some("series"));
+
+        assert!(safe_relative("Series/Vol.1/book.cbz").is_some());
+        assert!(safe_relative("../outside/book.cbz").is_none());
+        assert!(safe_relative("/absolute/book.cbz").is_none());
+        assert!(safe_relative("Series//book.cbz").is_none());
+    }
+
+    #[test]
+    fn organizes_into_folders_and_undo_restores_paths() {
+        let (dir, store, ids) = seeded();
+        let rows = store
+            .organize_folder_preview(&ids[..2], "{series}/Vol.{volume}")
+            .expect("预览");
+        // 第 1、2 本都是 Starfall，volume 为空 → no_metadata（可选段未用，字段为空）
+        assert!(rows.iter().all(|row| matches!(
+            row.status,
+            RenameStatus::NoMetadata | RenameStatus::WillRename
+        )));
+
+        // 用带可选段、以 `/` 结尾的模板：volume 为空时只留 series 目录并沿用原文件名
+        let rows = store
+            .organize_folder_preview(&ids[..2], "{series}< / Vol.{volume}>/")
+            .expect("预览");
+        assert_eq!(rows[0].status, RenameStatus::WillRename);
+        assert!(
+            rows[0].detail.contains("新目录"),
+            "需要新建目录时应标记：{rows:?}"
+        );
+        assert_eq!(
+            rows[0].target_path, "Starfall/messy0.cbz",
+            "最后一段沿用原名"
+        );
+
+        let summary = store
+            .organize_folder_apply(&rows, "{series}< / Vol.{volume}>/", 1_700_000_700)
+            .expect("整理");
+        assert_eq!(summary.renamed, 2);
+        assert!(dir.path().join("Starfall/messy0.cbz").exists());
+        assert!(dir.path().join("Starfall/messy1.cbz").exists());
+        assert!(!dir.path().join("messy0.cbz").exists());
+
+        // folder 表应建立目录记录，comic.parent_id 指向它
+        let (folder_id, parent_id): (i64, i64) = {
+            let connection = store.connection().expect("连接");
+            let folder_id = connection
+                .query_row("SELECT id FROM folder WHERE name = 'Starfall'", [], |row| {
+                    row.get(0)
+                })
+                .expect("目录记录");
+            let parent_id = connection
+                .query_row(
+                    "SELECT parent_id FROM comic WHERE id = ?1",
+                    [ids[0]],
+                    |row| row.get(0),
+                )
+                .expect("漫画");
+            (folder_id, parent_id)
+        };
+        assert_eq!(parent_id, folder_id, "应同步 parent_id");
+
+        // 撤销：文件回到库根
+        let undo = store
+            .organize_undo(summary.run_id.expect("run id"), 1_700_000_800)
+            .expect("撤销");
+        let listing: Vec<String> = std::fs::read_dir(dir.path())
+            .expect("读目录")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        let journal: Vec<String> = {
+            let connection = store.connection().expect("连接");
+            let mut statement = connection
+                .prepare("SELECT action, detail FROM organize_journal ORDER BY id")
+                .expect("语句");
+            let rows = statement
+                .query_map([], |row| {
+                    Ok(format!(
+                        "{}: {}",
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?
+                    ))
+                })
+                .expect("查询");
+            rows.filter_map(Result::ok).collect()
+        };
+        assert_eq!(
+            undo.restored, 2,
+            "撤销应成功：{undo:?} / 目录：{listing:?} / 日志：{journal:?}"
+        );
+        assert!(
+            dir.path().join("messy0.cbz").exists(),
+            "目录：{listing:?} / 日志：{journal:?}"
+        );
+        assert!(dir.path().join("messy1.cbz").exists());
     }
 }

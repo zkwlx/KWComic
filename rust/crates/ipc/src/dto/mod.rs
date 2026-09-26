@@ -19,7 +19,7 @@ pub use library::{
     MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest, OrganizeApplyResultDto,
     OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
     ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanProgressDto, ScanSummaryDto,
-    SearchFieldDto, TaxonomyAssignRequest, ViewCountsDto,
+    SearchFieldDto, TaxonomyAssignRequest, UnfinishedOrganizeDto, ViewCountsDto,
 };
 pub use page::Page;
 pub use reader::{

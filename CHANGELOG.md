@@ -2,6 +2,12 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-26 — 按元数据整理到文件夹（M5-6 / LIB-27，核心 + IPC）
+
+- **实现**：`render_path_template`（`/` 分层、逐段套用 LIB-26 语法、可选段内可含分隔符、以 `/` 结尾表示只给目录并沿用原文件名）；`organize_folder_preview`（复用六类状态，库外/`..` 路径判 conflict，需要建目录时在行内标注「新目录: …」）；`organize_folder_apply`（建目录 → `rename`，失败回退「复制 + 校验大小 + 删除」→ 同步 `comic.path`/`parent_id` 并逐步 upsert `folder` 表 → 写 `organize_journal`）；撤销复用 `organize_undo`（日志改为记录**相对路径**，跨目录也能还原到原位置）；IPC `library_organize_folder_preview/_apply` + `library_organize_unfinished`（崩溃后「上次整理未完成」入口）。
+- **验证**：`cargo test -p comic-library-core organize` 9 条 —— 路径模板（含可选段消失、以 `/` 结尾）、`safe_relative` 拒绝 `..`/绝对/空段、真实整理进 `Starfall/` 并建立 `folder` 记录 + `parent_id` 同步、撤销后文件回到库根、以及既有的六类状态/改名/大小写/失败明细用例。
+- **仍待补**：整理对话框 UI、空目录自动清理与汇总提示。
+
 ## 2026-09-26 — 按元数据重命名文件（M5-5 / LIB-26，核心 + IPC）
 
 - **实现**：迁移 0010 `organize_run`（批次状态，崩溃后可提示「上次整理未完成」）；模板引擎支持 `{field}`、`{field:000}`（数字补零、非数字原样）、`<可选段>`（段内全空整段消失）、文件名禁 `/`；

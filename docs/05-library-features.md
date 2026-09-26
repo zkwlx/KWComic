@@ -622,7 +622,13 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 
 **目标**：把散落的文件组织成 `系列/卷` 结构。
 
-**交互**：与 LIB-26 同一对话框，切换到"路径格式"输入（默认 `{series}/Vol.{volume}`）；预览列显示 `新位置 | 原位置 | 状态`；额外状态：`new_folder`（需要创建目录）、`moved_back`（撤销中）、`empty_folder`（整理后产生空目录，可自动清理并汇总提示）。
+**交互**：与 LIB-26 同一对话框，切换到"路径格式"输入（默认 `{series}/Vol.{volume}`）；预览列显示 `新位置 | 原位置 | 状态`；额外状态：`new_folder`（需要创建目录，记在行的 `detail` 里：`新目录: …`）、`moved_back`（撤销中）、`empty_folder`（整理后产生空目录，可自动清理并汇总提示）。
+
+**已实现（2026-09-26，核心 + IPC）**：`render_path_template`（按 `/` 分层、逐段套用 LIB-26 语法、段内可选段可含分隔符）、
+`organize_folder_preview`（复用六类状态；目标在库外/含 `..` 判为 conflict 并说明；需要建目录时在 `detail` 标注；模板以 `/` 结尾时只给目录、沿用原文件名）、
+`organize_folder_apply`（建目录 → 同卷 `rename`、失败回退「复制 + 校验 + 删除」→ 同步 `comic.path`/`parent_id` 与 `folder` 表 → 写 `organize_journal`），
+撤销复用 `organize_undo`（日志记相对路径，跨目录也能还原到原位置）；IPC `library_organize_folder_preview` / `_apply` 与 `library_organize_unfinished`（未完成批次）。
+**仍待补**：整理对话框 UI（与重命名同屏切换）、空目录自动清理与汇总提示。
 
 **规则**
 

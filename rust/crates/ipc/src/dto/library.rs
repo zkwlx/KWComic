@@ -672,3 +672,14 @@ pub struct OrganizeUndoResultDto {
     pub failed: u32,
     pub failures: Vec<String>,
 }
+
+/// 未完成的整理批次（LIB-26/27：崩溃后提示继续或撤销）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UnfinishedOrganizeDto {
+    pub run_id: i64,
+    /// `rename` / `organize_folder`。
+    pub kind: String,
+    pub started_at: i64,
+}
