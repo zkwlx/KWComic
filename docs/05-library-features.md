@@ -250,6 +250,15 @@ Locations / Main Character / Review / Tags / Series Group 等字段尚未入库�
 
 **数据与接口**：`metadata_comicvine_search_volume` / `_list_issues` / `_apply`；`comic_vine_id` 字段；请求节流 `comicvine.throttleMs`（默认 1200 ms，遵守官方限流）；失败重试 3 次指数退避（1s/4s/12s）；遇到 420/429 时暂停 60 s 并在 UI 提示。
 
+**已实现（2026-09-26，后端 + 命令）**：
+- 核心 `comicvine` 模块：`ComicVineClient`（节流 1200 ms、5xx/网络错误按 1s/4s/12s 退避重试、420/429 暂停 60 s 后重试一次并标记 `was_rate_limited`、401/403 提示 Key 无效）、
+  `/volumes/?filter=name:<关键词>` 与 `/issues/?filter=volume:<id>` 解析（`field_list` 限定字段）、
+  `apply_comicvine_issue`（默认**只填空字段**，`overwrite = true` 才覆盖已有值；返回写入字段数）。
+- 传输层抽象 `ComicVineTransport`：测试用 mock + 录制 fixture（**不发真网络请求**）；真实实现 `CurlTransport` 走系统 `curl`，避免为一次抓取引入 Rust TLS 依赖（如需纯 Rust 客户端可替换该实现）。
+- IPC：`library_comicvine_search_volumes` / `_list_issues` / `_apply`（apply 可选下载封面写入自定义封面，不改原文件）；API Key 存设置键 `comicVineApiKey`。
+**仍待补**：三步向导 UI（当前只有命令与类型；UI 需在 M5-4 收尾）、Keychain 存储（现为设置文件，待换成 Security.framework）、
+`comic_vine_id` 落库与「只匹配未填元数据的漫画」批量入口、命中 characters/teams/locations/story arc 的字段（依赖 M5-1 的全量字段）。
+
 **边界与错误**
 
 - API Key 无效 → 明确提示并提供重新输入入口。

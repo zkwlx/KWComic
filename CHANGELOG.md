@@ -2,6 +2,17 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-26 — Comic Vine 抓取后端与命令（M5-4 / LIB-24，部分）
+
+- **实现**：
+  - 核心 `comicvine` 模块：`ComicVineClient` 实现官方限流与容错 —— 请求间隔 1200 ms；5xx 与网络错误按 **1s/4s/12s** 指数退避重试 3 次；**420/429 暂停 60 s** 后重试一次并标记（供 UI 提示）；401/403 提示「API Key 无效或权限不足」；空 Key 直接提示去设置里配置。
+  - 解析 `/volumes/?filter=name:<关键词>`（名称/起始年/出版社/期数/简介/封面）与 `/issues/?filter=volume:<id>`（期号/标题/发行与铺货日期/简介/编剧/线稿/角色/队伍/地点/故事线/封面），关键词按百分号编码（中文与空格）。
+  - `apply_comicvine_issue`：默认**只填空字段**（`overwrite = true` 才覆盖），字段映射到库内已有列（series/number/title/summary/year/writer/penciller/publisher），返回写入字段数。
+  - 传输层抽象：测试用 mock 传输 + 录制 fixture（断言节流、退避、420 暂停、URL 编码与字段映射，**不发真网络请求**）；真实实现 `CurlTransport` 走系统 `curl`，避免为一次抓取引入 Rust TLS 依赖（可替换）。
+  - IPC：`library_comicvine_search_volumes` / `_list_issues` / `_apply`（apply 可顺带把抓到的封面写成自定义封面，不改原文件）；API Key 存设置键 `comicVineApiKey`。
+- **验证**：`cargo test -p comic-library-core comicvine` 5 条（fixture 解析与字段映射、5xx 退避 1s/4s、420 暂停 60s、空/无效 Key 提示、URL 编码与 api_key 传递、只填空 vs 覆盖 + 空结果不写库）。
+- **仍待补**：三步向导 UI（命令与类型已就绪）、Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、characters/teams/locations/story arc 字段（依赖 M5-1 全量字段）。
+
 ## 2026-09-26 — 封面批量导出（M5-3 / LIB-23，部分）
 
 - **实现**：

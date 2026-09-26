@@ -64,5 +64,8 @@ export type { MetadataWritebackResultDto } from "../generated/MetadataWritebackR
 export type { MetadataExportRequest } from "../generated/MetadataExportRequest";
 export type { CoverExportRequest } from "../generated/CoverExportRequest";
 export type { CoverExportSummaryDto } from "../generated/CoverExportSummaryDto";
+export type { ComicVineVolumeDto } from "../generated/ComicVineVolumeDto";
+export type { ComicVineIssueDto } from "../generated/ComicVineIssueDto";
+export type { ComicVineApplyRequest } from "../generated/ComicVineApplyRequest";
 export type { LibraryImportRequest } from "../generated/LibraryImportRequest";
 export type { LibraryImportResultDto } from "../generated/LibraryImportResultDto";

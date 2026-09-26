@@ -26,6 +26,8 @@ pub enum SettingKey {
     LowPerformanceMode,
     /// 元数据写回模式（LIB-21）：`sidecar`（默认）/ `skip`。
     MetadataWritebackMode,
+    /// Comic Vine API Key（LIB-24；空串 = 未配置）。
+    ComicVineApiKey,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

@@ -555,3 +555,55 @@ pub struct CoverExportSummaryDto {
     pub skipped: u32,
     pub dir: String,
 }
+
+/// Comic Vine 卷（LIB-24）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicVineVolumeDto {
+    pub id: i64,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start_year: Option<i64>,
+    pub publisher: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub count_of_issues: Option<i64>,
+    pub description: String,
+    pub cover_url: String,
+}
+
+/// Comic Vine 期号（LIB-24）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicVineIssueDto {
+    pub id: i64,
+    pub issue_number: String,
+    pub title: String,
+    pub cover_date: String,
+    pub store_date: String,
+    pub description: String,
+    pub writers: Vec<String>,
+    pub pencillers: Vec<String>,
+    pub characters: Vec<String>,
+    pub teams: Vec<String>,
+    pub locations: Vec<String>,
+    pub story_arcs: Vec<String>,
+    pub cover_url: String,
+}
+
+/// 应用 Comic Vine 结果的请求（LIB-24：默认只填空字段）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicVineApplyRequest {
+    pub comic_id: i64,
+    pub volume: ComicVineVolumeDto,
+    pub issue: ComicVineIssueDto,
+    /// true = 覆盖已有值（界面需明确警告）。
+    pub overwrite: bool,
+    /// 是否把封面写入自定义封面（不修改原文件）。
+    pub download_cover: bool,
+}

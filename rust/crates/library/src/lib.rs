@@ -5,6 +5,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod comicvine;
 pub mod cover;
 pub mod cover_export;
 pub mod cover_ops;
@@ -27,6 +28,7 @@ pub mod state;
 pub mod store;
 pub mod taxonomy;
 
+pub use comicvine::{ComicVineClient, ComicVinePolicy, IssueHit, VolumeHit};
 pub use cover::extract_cover;
 pub use cover_export::{CoverExportFormat, CoverExportSummary};
 pub use error::LibraryError;

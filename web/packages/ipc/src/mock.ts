@@ -42,6 +42,7 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   imageVsync: true,
   lowPerformanceMode: false,
   metadataWritebackMode: "sidecar",
+  comicVineApiKey: "",
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {
@@ -382,6 +383,9 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       hashConflict: false,
     }),
     exportMetadata: async (request) => request.comicIds.length,
+    comicVineSearchVolumes: async () => [],
+    comicVineListIssues: async () => [],
+    comicVineApply: async () => 0,
     exportCovers: async (request) => ({
       written: request.comicIds.length,
       skipped: 0,

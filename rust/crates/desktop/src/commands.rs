@@ -69,6 +69,7 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::MetadataWritebackMode => {
             SettingValue::Text(settings.metadata_writeback_mode.clone())
         }
+        SettingKey::ComicVineApiKey => SettingValue::Text(settings.comic_vine_api_key.clone()),
     }
 }
 
@@ -106,6 +107,9 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::LowPerformanceMode, SettingValue::Boolean(value)) => {
             settings.low_performance_mode = value;
+        }
+        (SettingKey::ComicVineApiKey, SettingValue::Text(value)) => {
+            settings.comic_vine_api_key = value.trim().to_string();
         }
         (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
             if !matches!(value.as_str(), "sidecar" | "skip") {

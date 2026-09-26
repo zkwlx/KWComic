@@ -4,6 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfo,
   ComicRowDto,
+  ComicVineApplyRequest,
+  ComicVineIssueDto,
+  ComicVineVolumeDto,
   CoverExportRequest,
   CoverExportSummaryDto,
   ComicMetadataDto,
@@ -208,6 +211,12 @@ export interface IpcClient {
   exportMetadata(request: MetadataExportRequest): Promise<number>;
   /** 批量导出封面（LIB-23：系列 期号.ext，重名追加序号）。 */
   exportCovers(request: CoverExportRequest): Promise<CoverExportSummaryDto>;
+  /** Comic Vine 搜卷（LIB-24）。 */
+  comicVineSearchVolumes(query: string): Promise<ComicVineVolumeDto[]>;
+  /** Comic Vine 列出某卷期号。 */
+  comicVineListIssues(volumeId: number): Promise<ComicVineIssueDto[]>;
+  /** 应用一期数据（默认只填空字段），返回写入字段数。 */
+  comicVineApply(request: ComicVineApplyRequest): Promise<number>;
   /** 把阅读器独立状态库的进度合并进当前库（返回更新条数）。 */
   syncReaderState(): Promise<number>;
   /** 仅按筛选列出（等价于空查询 + filter）。 */
@@ -399,6 +408,11 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     exportMetadata: (request) => call<number>("library_export_metadata", { request }),
     exportCovers: (request) =>
       call<CoverExportSummaryDto>("library_export_covers", { request }),
+    comicVineSearchVolumes: (query) =>
+      call<ComicVineVolumeDto[]>("library_comicvine_search_volumes", { query }),
+    comicVineListIssues: (volumeId) =>
+      call<ComicVineIssueDto[]>("library_comicvine_list_issues", { volumeId }),
+    comicVineApply: (request) => call<number>("library_comicvine_apply", { request }),
     syncReaderState: () => call<number>("library_sync_reader_state"),
     labels: () => call<LabelDto[]>("library_labels"),
     createLabel: (name) => call<LabelDto>("library_create_label", { request: { name } }),

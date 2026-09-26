@@ -15,9 +15,10 @@ use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, ComicMetadataDto, ComicMetadataPatchDto, ComicRowDto, ComicTaxonomyDto,
-    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, CoverCacheStatsDto,
-    CoverExportRequest, CoverExportSummaryDto, FolderNodeDto, LabelDto, LibraryCreateRequest,
-    LibraryEntryDto, LibraryFilter, LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto,
+    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, ComicVineApplyRequest,
+    ComicVineIssueDto, ComicVineVolumeDto, CoverCacheStatsDto, CoverExportRequest,
+    CoverExportSummaryDto, FolderNodeDto, LabelDto, LibraryCreateRequest, LibraryEntryDto,
+    LibraryFilter, LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto,
     LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
     LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
     LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MetadataExportRequest,
@@ -26,10 +27,10 @@ use comic_ipc::{
     SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
-    CoverExportFormat, FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo,
-    LibraryRegistry, LibraryStore, MetadataDetail, MetadataPatch, ReadingList, ScanOptions,
-    ScanSummary, SearchQuery, SortDirection as CoreSortDirection, SortKey, ViewCounts,
-    WritebackMode, rescan_comic, scan_library,
+    ComicVineClient, CoverExportFormat, FolderNode, IssueHit, Label, LibraryFilter as CoreFilter,
+    LibraryInfo, LibraryRegistry, LibraryStore, MetadataDetail, MetadataPatch, ReadingList,
+    ScanOptions, ScanSummary, SearchQuery, SortDirection as CoreSortDirection, SortKey, ViewCounts,
+    VolumeHit, WritebackMode, rescan_comic, scan_library,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager};
@@ -1132,6 +1133,132 @@ fn library_export_covers(
     })
 }
 
+/// Comic Vine：按关键词搜卷（LIB-24）。API Key 来自设置 `comicVineApiKey`。
+#[tauri::command]
+fn library_comicvine_search_volumes(
+    app: tauri::State<'_, AppState>,
+    query: String,
+) -> Result<Vec<ComicVineVolumeDto>, IpcError> {
+    let client = comicvine_client(&app)?;
+    let volumes = client.search_volumes(&query).map_err(to_ipc)?;
+    Ok(volumes.into_iter().map(volume_to_dto).collect())
+}
+
+/// Comic Vine：列出某卷的期号（LIB-24）。
+#[tauri::command]
+fn library_comicvine_list_issues(
+    app: tauri::State<'_, AppState>,
+    volume_id: i64,
+) -> Result<Vec<ComicVineIssueDto>, IpcError> {
+    let client = comicvine_client(&app)?;
+    let issues = client.list_issues(volume_id).map_err(to_ipc)?;
+    Ok(issues.into_iter().map(issue_to_dto).collect())
+}
+
+/// Comic Vine：把一期数据写入库内（默认只填空字段；可选下载封面）。
+#[tauri::command]
+fn library_comicvine_apply(
+    state: tauri::State<'_, LibraryState>,
+    app: tauri::State<'_, AppState>,
+    request: ComicVineApplyRequest,
+) -> Result<u32, IpcError> {
+    let store = state.store()?;
+    let volume = volume_from_dto(request.volume);
+    let issue = issue_from_dto(request.issue);
+    let written = store
+        .apply_comicvine_issue(
+            request.comic_id,
+            &volume,
+            &issue,
+            request.overwrite,
+            SystemClock.now_unix(),
+        )
+        .map_err(to_ipc)?;
+    if request.download_cover && !issue.cover_url.is_empty() {
+        match comicvine_client(&app)?.fetch_cover(&issue.cover_url) {
+            Ok(bytes) => {
+                if let Err(err) = store.set_custom_cover(request.comic_id, &bytes) {
+                    tracing::warn!(error = %err, "Comic Vine 封面写入失败");
+                }
+            }
+            Err(err) => tracing::warn!(error = %err, "Comic Vine 封面下载失败"),
+        }
+    }
+    Ok(written)
+}
+
+/// 用设置里的 API Key 构造客户端（未配置时在调用处报「未配置」）。
+fn comicvine_client(app: &AppState) -> Result<ComicVineClient, IpcError> {
+    let key = app
+        .load_settings()
+        .map(|settings| settings.comic_vine_api_key)
+        .unwrap_or_default();
+    Ok(ComicVineClient::new(
+        Box::new(comic_library_core::comicvine::CurlTransport),
+        key,
+    ))
+}
+
+fn volume_to_dto(volume: VolumeHit) -> ComicVineVolumeDto {
+    ComicVineVolumeDto {
+        id: volume.id,
+        name: volume.name,
+        start_year: volume.start_year,
+        publisher: volume.publisher,
+        count_of_issues: volume.count_of_issues,
+        description: volume.description,
+        cover_url: volume.cover_url,
+    }
+}
+
+fn volume_from_dto(dto: ComicVineVolumeDto) -> VolumeHit {
+    VolumeHit {
+        id: dto.id,
+        name: dto.name,
+        start_year: dto.start_year,
+        publisher: dto.publisher,
+        count_of_issues: dto.count_of_issues,
+        description: dto.description,
+        cover_url: dto.cover_url,
+    }
+}
+
+fn issue_to_dto(issue: IssueHit) -> ComicVineIssueDto {
+    ComicVineIssueDto {
+        id: issue.id,
+        issue_number: issue.issue_number,
+        title: issue.title,
+        cover_date: issue.cover_date,
+        store_date: issue.store_date,
+        description: issue.description,
+        writers: issue.writers,
+        pencillers: issue.pencillers,
+        characters: issue.characters,
+        teams: issue.teams,
+        locations: issue.locations,
+        story_arcs: issue.story_arcs,
+        cover_url: issue.cover_url,
+    }
+}
+
+fn issue_from_dto(dto: ComicVineIssueDto) -> IssueHit {
+    IssueHit {
+        id: dto.id,
+        issue_number: dto.issue_number,
+        title: dto.title,
+        cover_date: dto.cover_date,
+        store_date: dto.store_date,
+        description: dto.description,
+        writers: dto.writers,
+        pencillers: dto.pencillers,
+        characters: dto.characters,
+        teams: dto.teams,
+        locations: dto.locations,
+        story_arcs: dto.story_arcs,
+        cover_url: dto.cover_url,
+    }
+}
+
 /// DTO → 核心补丁（`None` 透传为「不改这一列」）。
 fn patch_from_dto(dto: ComicMetadataPatchDto) -> MetadataPatch {
     MetadataPatch {
@@ -1534,6 +1661,9 @@ pub fn run() {
             library_writeback_metadata,
             library_export_metadata,
             library_export_covers,
+            library_comicvine_search_volumes,
+            library_comicvine_list_issues,
+            library_comicvine_apply,
             library_set_progress,
             library_set_read,
             library_set_rating,

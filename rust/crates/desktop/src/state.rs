@@ -33,6 +33,8 @@ pub struct AppSettings {
     pub low_performance_mode: bool,
     /// 元数据写回模式（LIB-21）：`sidecar`（默认）/ `skip`。
     pub metadata_writeback_mode: String,
+    /// Comic Vine API Key（LIB-24；空串 = 未配置）。
+    pub comic_vine_api_key: String,
 }
 
 impl Default for AppSettings {
@@ -52,6 +54,7 @@ impl Default for AppSettings {
             image_vsync: true,
             low_performance_mode: false,
             metadata_writeback_mode: "sidecar".to_string(),
+            comic_vine_api_key: String::new(),
         }
     }
 }
