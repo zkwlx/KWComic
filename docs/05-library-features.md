@@ -225,8 +225,10 @@ Locations / Main Character / Review / Tags / Series Group 等字段尚未入库�
 写回前校验文件可写 + 剩余空间 ≥ 文件大小 × 1.2，ZIP 走「临时文件 → fsync → 原子替换」并保留条目顺序与压缩方式，
 条目被占用时重试 2 次；写回后重算哈希并按新哈希更新 `comic_info.hash`（**保留 `comic_info.id` 与进度/评分/标签**），
 成功写 `organize_journal(action = 'metadata_writeback')`。
-**仍待补**：写回后哈希与另一条记录冲突时的**记录合并**（当前保留旧哈希并提示，留给 M5-8 去重）、
-以及把 `page_index` 的尺寸/宽页标记写入 `<Pages>`（需要先落地逐页索引表）。
+写回后的哈希登记统一走 `merge_comic_info_into_hash`（M5-8 收口）：新哈希未被占用时直接更新，
+已被另一条记录占用时把本记录并入对方（用户状态取并集、空元数据补齐、副本重指向后删除被并记录），
+结果通过 `WritebackOutcome.merged_into` 返回，编辑器提示「与库中已有副本内容相同，记录已合并」。
+**仍待补**：把 `page_index` 的尺寸/宽页标记写入 `<Pages>`（需要先落地逐页索引表）。
 
 **边界与错误**
 
@@ -559,6 +561,15 @@ value      := quoted_string | bare_token
 
 **验收标准**：对 20 部漫画分配 `1..20` 后，网格按自然序显示与拖拽顺序一致；撤销后完全恢复原值。
 
+**已实现（2026-09-26，核心 + IPC + UI）**：迁移 0011 给 `organize_journal` 补 `run_id`，编号批次按批次精确回放旧值。
+`assign_numbers_preview`：按传入顺序（当前视图/拖拽顺序）生成新期号，`onlyEmpty` 时跳过的行不占号；
+新期号与**同系列、且不在本批改写范围内**的已有期号冲突时，该行标 `conflict` 并在冲突清单里列出占用者（同批一起分配时，被改写的行会腾出旧期号，不算冲突）。
+`assign_numbers_apply`：整批一个事务，只写 `will_change` 行，`number` 与 `edited` / `last_time_metadata_set` 同批更新，
+旧值以 JSON 快照写进 `organize_journal(run_id)`；`assign_numbers_undo` 按每份元数据最早的快照恢复，撤销过一次的批次拒绝再撤销；
+`last_assign_numbers_run` 提供「撤销上一次批量编号」。IPC：`library_assign_numbers_preview` / `_apply` / `_undo` / `_last`。
+UI：右键「按当前顺序分配期号…」→ 起始编号 / 步长 / 只处理未编号项 → 逐行预览（含冲突清单）→ 应用汇总（N 已编号 / M 跳过 / K 失败）→「撤销本次编号」，
+对话框底部另有「撤销上一次批量编号（N 部）」。阅读列表内的拖拽排序继续走 `library_reorder_list`（只写 `comic_reading_list.ordering`）。
+
 ### LIB-26 按元数据重命名文件（P1）
 
 **目标**：把命名混乱的文件整理成一致格式。
@@ -854,6 +865,28 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 
 **验收标准**：人为破坏 DB 文件头部 → 启动进入受损向导 → 从自动备份恢复成功；恢复后用户状态与文件记录一致。
 
+**已实现（2026-09-26，核心 + IPC + UI）**：核心 `maintenance` 模块；
+迁移 0012 建 `backup_history`；`maintenance.lock` 用 `fs4` 独占锁（最多等 10 s，超时提示「请关闭后重试」）。
+- **备份**：`backup_now(kind)` 走 SQLite Online Backup API（不阻塞读写），文件写
+  `.comiclibrarian/backups/<YYYY-MM-DDTHH-MM-SS>.db`，登记 `backup_history` 并按类型保留
+  （自动 5 / 手动 10 / 迁移前 3，超出删文件 + 删记录）；打开库时每日首次自动备份
+  （`library_settings.lastAutoBackupDay`）。
+- **恢复**：`restore_backup` 先校验备份（可打开 + `quick_check` + 含 `library_info`），
+  `wal_checkpoint(TRUNCATE)` 有活跃写入时报错，当前库先复制到 `.comiclibrarian/recovery/<时间戳>.db`，
+  再用 Online Backup API 覆盖当前连接（连接保持可用），最后补跑迁移。
+- **修复**：`repair(deep)` = `quick_check`（可选 `integrity_check`）+ `REINDEX` + 清理孤立 `comic_info` + `VACUUM`，
+  结果含检查原文、动作清单与问题清单；检查不通过时不改动数据，由界面引导恢复或重建。
+- **重建**：`rebuild_index` 先导出 `.comiclibrarian/rebuilt-state.json`（逐哈希的元数据 + 评分/进度/阅读状态 +
+  封面页/自定义封面 + 标签/列表/收藏名），再清空 `folder` / `comic` 重新扫描，随后按哈希回放状态与归属，
+  最后清理孤儿元数据；封面文件按哈希存放因此不受影响。
+- **损坏向导**：`diagnose_library` / `repair_library` / `restore_library` 不经过 `LibraryStore`，
+  库打不开时也能体检、修复、从备份恢复；书库应用在 `library_open` 返回 `databaseCorrupt` 时自动弹「库受损」对话框
+  （尝试修复 / 从备份恢复 / 重新打开）。
+IPC：`library_maintenance_backup` / `_backups` / `_delete_backup` / `_restore` / `_repair` / `_rebuild` /
+`_diagnose` / `_repair_path` / `_restore_path`；UI：工具栏「库维护」对话框（立即备份、备份历史恢复/删除、快速与深度检查、重建）。
+
+**仍待补**：设置里的「自动备份开关」（当前固定每日首次自动备份）、备份历史的「在访达中显示」入口。
+
 ### LIB-29 重复漫画检测（P1）
 
 **目标**：找出同一部漫画的多个副本，释放空间。
@@ -870,6 +903,20 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 **边界与错误**：同哈希不同文件名的"不同版本"（例如重新扫描）→ 报告中显示差异（页数/体积/修改时间）供用户判断；删除最后一份副本时禁止（至少保留一份）。
 
 **验收标准**：10 组重复、每组 2–3 份，识别准确率 100%，删除后释放空间与预期一致。
+
+**已实现（2026-09-26，核心 + IPC + UI）**：核心 `duplicates` 模块按内容哈希分组（`HAVING COUNT(*) >= minCopies`），
+每组列出副本的路径 / 体积 / 页数 / 修改时间 / 阅读状态，并给出**差异摘要**（页数、体积、修改时间不同时逐条列出）；
+默认保留项 = 最近打开优先、其次路径最短（副本共享 `comic_info`，因此通常按路径决定）。
+删除走 `delete_duplicate_copies(keep, deletes)`：后端强制「保留项不在删除列表、所有待删项与保留项同哈希」，
+逐条移入废纸篓并返回失败明细；`remove_comic` 现在会清理无人引用的 `comic_info`（避免孤儿记录占着 hash 唯一索引）。
+忽略列表存 `library_settings.duplicateIgnores`（JSON 哈希数组），检测默认略过、`includeIgnored` 时标 `ignored`。
+`export_duplicates_csv(dir, includeIgnored)` 写 `<目录>/duplicates.csv`（hash/系列/期号/文件名/路径/体积/页数/修改时间/阅读状态/保留/忽略）。
+IPC：`library_duplicates` / `_ignore` / `_delete` / `_export`；UI：工具栏「查找重复项」对话框（分组列表、逐组选保留项与待删副本、
+二次确认显示将释放的空间、忽略/取消忽略、导出 CSV）。
+
+**同哈希记录合并（M5-2 收口）**：`merge_comic_info_into_hash` 在写回后登记哈希——空闲则直接更新；被占用则把本记录并入对方
+（进度/评分取较大值、`read`/`has_been_opened` 取或、`last_time_opened` 取较晚、`added` 取较早、元数据空值补齐、
+`comic.comic_info_id` 重指向并删除被并记录、记 `organize_journal(action = 'merge_comic_info')`）。
 
 ---
 

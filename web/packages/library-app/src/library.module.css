@@ -755,7 +755,8 @@
 }
 
 .organizeStatus[data-status="will_rename"],
-.organizeStatus[data-status="manual_change"] {
+.organizeStatus[data-status="manual_change"],
+.organizeStatus[data-status="will_change"] {
   color: var(--cs-accent);
 }
 
@@ -763,6 +764,51 @@
 .organizeStatus[data-status="missing"],
 .organizeStatus[data-status="no_metadata"] {
   color: var(--cs-danger);
+}
+
+/* 分配期号预览表（LIB-28） */
+.assignRow {
+  display: grid;
+  grid-template-columns: 34px 84px 1.2fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--cs-border);
+  font-size: 12px;
+}
+
+.assignIndex {
+  color: var(--cs-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 重复项副本行（LIB-29） */
+.duplicateRow {
+  display: grid;
+  grid-template-columns: 64px 1fr auto 64px;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--cs-border);
+  font-size: 12px;
+}
+
+.duplicateRow label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--cs-text-2);
+}
+
+/* 备份历史行（LIB-30） */
+.backupRow {
+  display: grid;
+  grid-template-columns: 64px 1fr auto auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--cs-border);
+  font-size: 12px;
 }
 
 .organizeCurrent {

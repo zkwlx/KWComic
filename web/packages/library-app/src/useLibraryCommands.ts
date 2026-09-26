@@ -102,6 +102,10 @@ export interface LibraryCommands {
   organizeDialog: { mode: "rename" | "folder"; targets: ComicRowDto[] } | null;
   openOrganize: (comicId: number, mode: "rename" | "folder") => void;
   closeOrganize: () => void;
+  /** 分配期号对话框（LIB-28）：null = 关闭。 */
+  assignNumbersDialog: { targets: ComicRowDto[] } | null;
+  openAssignNumbers: (comicId: number) => void;
+  closeAssignNumbers: () => void;
   /** 批量评分（0–5）。 */
   batchRate: (rating: number) => void;
   batchDelete: () => void;
@@ -127,6 +131,9 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
   const [comicVineOpen, setComicVineOpen] = useState(false);
   const [organizeDialog, setOrganizeDialog] = useState<{
     mode: "rename" | "folder";
+    targets: ComicRowDto[];
+  } | null>(null);
+  const [assignNumbersDialog, setAssignNumbersDialog] = useState<{
     targets: ComicRowDto[];
   } | null>(null);
   const [searchFields, setSearchFields] = useState<SearchFieldDto[]>([]);
@@ -487,6 +494,15 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
       setOrganizeDialog({ mode, targets });
     },
     closeOrganize: () => setOrganizeDialog(null),
+    assignNumbersDialog,
+    // 多选时按当前视图顺序取选中项（顺序即分配顺序），未选中则只处理右键那一部
+    openAssignNumbers: (comicId) => {
+      const selected = data.selected.includes(comicId) ? data.selected : [comicId];
+      const targets = data.comics.filter((comic) => selected.includes(comic.id));
+      if (targets.length === 0) return;
+      setAssignNumbersDialog({ targets });
+    },
+    closeAssignNumbers: () => setAssignNumbersDialog(null),
     applySearchPreset: (query) => data.setSearchText(query),
     clearSearch: () => data.setSearchText(""),
 

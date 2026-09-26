@@ -179,8 +179,8 @@ export function MetadataEditor({
         onSaved(
           outcome === null
             ? `已保存 ${dirtyKeys.length} 个字段（写回文件失败，已保存到库内）`
-            : outcome.hashConflict
-              ? `已保存 ${dirtyKeys.length} 个字段（写回后检测到重复内容，去重见 M5-8）`
+            : outcome.mergedInto !== undefined
+              ? `已保存 ${dirtyKeys.length} 个字段（与库中已有副本内容相同，记录已合并）`
               : `已保存 ${dirtyKeys.length} 个字段${outcome.target ? "，并写回 ComicInfo.xml" : ""}`,
         );
       }

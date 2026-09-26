@@ -14,26 +14,33 @@ use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, ComicMetadataDto, ComicMetadataPatchDto, ComicRowDto, ComicTaxonomyDto,
-    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, ComicVineApplyRequest,
-    ComicVineIssueDto, ComicVineVolumeDto, CoverCacheStatsDto, CoverExportRequest,
-    CoverExportSummaryDto, FolderNodeDto, LabelDto, LibraryCreateRequest, LibraryEntryDto,
-    LibraryFilter, LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto,
-    LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
-    LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
-    LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MetadataExportRequest,
-    MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest, OrganizeApplyResultDto,
-    OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
-    PingResult, ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanProgressDto,
-    ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
-    TaxonomyAssignRequest, UnfinishedOrganizeDto, ViewCountsDto,
+    AppInfo, AssignNumberRowDto, AssignNumbersApplyRequest, AssignNumbersApplyResultDto,
+    AssignNumbersConflictDto, AssignNumbersLastRunDto, AssignNumbersOptionsDto,
+    AssignNumbersPreviewDto, AssignNumbersPreviewRequest, AssignNumbersUndoRequest,
+    AssignNumbersUndoResultDto, BackupEntryDto, ComicMetadataDto, ComicMetadataPatchDto,
+    ComicRowDto, ComicTaxonomyDto, ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest,
+    ComicVineApplyRequest, ComicVineIssueDto, ComicVineVolumeDto, CoverCacheStatsDto,
+    CoverExportRequest, CoverExportSummaryDto, DuplicateCopyDto, DuplicateGroupDto,
+    DuplicateIgnoreRequest, DuplicatesDeleteRequest, DuplicatesDeleteResultDto,
+    DuplicatesExportRequest, DuplicatesReportDto, DuplicatesRequest, FolderNodeDto, LabelDto,
+    LibraryCreateRequest, LibraryDiagnosisDto, LibraryEntryDto, LibraryFilter,
+    LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto,
+    LibraryProgressRequest, LibraryRatingRequest, LibraryRegistryRenameRequest,
+    LibraryRelocateRequest, LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection,
+    LibrarySortKey, MaintenanceBackupRequest, MaintenanceRepairRequest, MaintenanceRestoreRequest,
+    MetadataExportRequest, MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest,
+    OrganizeApplyResultDto, OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest,
+    OrganizeUndoResultDto, PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto,
+    RenameRequest, RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto,
+    SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest,
+    UnfinishedOrganizeDto, ViewCountsDto,
 };
 use comic_library_core::{
-    ComicVineClient, CoverExportFormat, FolderNode, IssueHit, Label, LibraryError,
-    LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore, MetadataDetail,
-    MetadataPatch, ReadingList, RenameRow, RenameStatus, ScanOptions, ScanSummary, SearchQuery,
-    SortDirection as CoreSortDirection, SortKey, ViewCounts, VolumeHit, WritebackMode,
-    rescan_comic, scan_library,
+    AssignNumberRow, AssignNumberStatus, AssignNumbersOptions, ComicVineClient, CoverExportFormat,
+    FolderNode, IssueHit, Label, LibraryError, LibraryFilter as CoreFilter, LibraryInfo,
+    LibraryRegistry, LibraryStore, MetadataDetail, MetadataPatch, ReadingList, RenameRow,
+    RenameStatus, ScanOptions, ScanSummary, SearchQuery, SortDirection as CoreSortDirection,
+    SortKey, ViewCounts, VolumeHit, WritebackMode, rescan_comic, scan_library,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager};
@@ -270,6 +277,10 @@ fn library_open(
     path: String,
 ) -> Result<LibraryInfoDto, IpcError> {
     let store = LibraryStore::open(&path).map_err(to_ipc)?;
+    // 每日首次打开自动备份（LIB-30；失败不影响打开）
+    if let Err(error) = store.maybe_auto_backup(SystemClock.now_unix()) {
+        tracing::warn!(error = %error, "自动备份失败（不影响打开库）");
+    }
     let info = store.info().map_err(to_ipc)?;
     state.touch_registry(&path, &info.name);
     tracing::info!(path = %path, comics = info.comic_count, "已打开库");
@@ -1097,7 +1108,7 @@ fn library_writeback_metadata(
     Ok(MetadataWritebackResultDto {
         target: outcome.target.map(|path| path.display().to_string()),
         hash_changed: outcome.hash_changed,
-        hash_conflict: outcome.hash_conflict,
+        merged_into: outcome.merged_into,
     })
 }
 
@@ -1243,6 +1254,374 @@ fn library_organize_undo(
         failed: summary.failed,
         failures: summary.failures,
     })
+}
+
+/// 按当前顺序分配期号预览（LIB-28）：只读计算新期号与同系列冲突项。
+#[tauri::command]
+fn library_assign_numbers_preview(
+    state: tauri::State<'_, LibraryState>,
+    request: AssignNumbersPreviewRequest,
+) -> Result<AssignNumbersPreviewDto, IpcError> {
+    let preview = state
+        .store()?
+        .assign_numbers_preview(&request.comic_ids, options_from_dto(request.options))
+        .map_err(to_ipc)?;
+    Ok(AssignNumbersPreviewDto {
+        rows: preview.rows.into_iter().map(assign_row_to_dto).collect(),
+        conflicts: preview
+            .conflicts
+            .into_iter()
+            .map(|conflict| AssignNumbersConflictDto {
+                comic_id: conflict.comic_id,
+                series: conflict.series,
+                number: conflict.number,
+                occupied_by: conflict.occupied_by,
+            })
+            .collect(),
+    })
+}
+
+/// 应用分配期号（LIB-28）：整批一个事务，写 `organize_journal` 旧值快照供撤销。
+#[tauri::command]
+fn library_assign_numbers_apply(
+    state: tauri::State<'_, LibraryState>,
+    request: AssignNumbersApplyRequest,
+) -> Result<AssignNumbersApplyResultDto, IpcError> {
+    let rows = request
+        .rows
+        .into_iter()
+        .map(assign_row_from_dto)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(to_ipc)?;
+    let summary = state
+        .store()?
+        .assign_numbers_apply(
+            &rows,
+            options_from_dto(request.options),
+            SystemClock.now_unix(),
+        )
+        .map_err(to_ipc)?;
+    Ok(AssignNumbersApplyResultDto {
+        run_id: summary.run_id,
+        assigned: summary.assigned,
+        skipped: summary.skipped,
+        failed: summary.failed,
+        failures: summary.failures,
+    })
+}
+
+/// 撤销一次分配期号（LIB-28：按批次快照恢复原值）。
+#[tauri::command]
+fn library_assign_numbers_undo(
+    state: tauri::State<'_, LibraryState>,
+    request: AssignNumbersUndoRequest,
+) -> Result<AssignNumbersUndoResultDto, IpcError> {
+    let summary = state
+        .store()?
+        .assign_numbers_undo(request.run_id, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(AssignNumbersUndoResultDto {
+        restored: summary.restored,
+        failed: summary.failed,
+        failures: summary.failures,
+    })
+}
+
+/// 最近一次可撤销的编号批次（「撤销上一次批量编号」）。
+#[tauri::command]
+fn library_assign_numbers_last(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<Option<AssignNumbersLastRunDto>, IpcError> {
+    let run = state.store()?.last_assign_numbers_run().map_err(to_ipc)?;
+    Ok(run.map(|run| AssignNumbersLastRunDto {
+        run_id: run.run_id,
+        assigned: run.assigned,
+        started_at: run.started_at,
+    }))
+}
+
+fn options_from_dto(dto: AssignNumbersOptionsDto) -> AssignNumbersOptions {
+    AssignNumbersOptions {
+        start: dto.start,
+        step: dto.step,
+        only_empty: dto.only_empty,
+    }
+}
+
+fn assign_row_to_dto(row: AssignNumberRow) -> AssignNumberRowDto {
+    AssignNumberRowDto {
+        comic_id: row.comic_id,
+        comic_info_id: row.comic_info_id,
+        file_name: row.file_name,
+        series: row.series,
+        old_number: row.old_number,
+        new_number: row.new_number,
+        status: row.status.key().to_string(),
+        detail: row.detail,
+    }
+}
+
+fn assign_row_from_dto(dto: AssignNumberRowDto) -> Result<AssignNumberRow, LibraryError> {
+    let status = AssignNumberStatus::from_key(&dto.status)
+        .ok_or_else(|| LibraryError::Invalid(format!("未知的编号状态: {}", dto.status)))?;
+    Ok(AssignNumberRow {
+        comic_id: dto.comic_id,
+        comic_info_id: dto.comic_info_id,
+        file_name: dto.file_name,
+        series: dto.series,
+        old_number: dto.old_number,
+        new_number: dto.new_number,
+        status,
+        detail: dto.detail,
+    })
+}
+
+/// 查找重复项（LIB-29）：按内容哈希分组，默认略过已忽略的组。
+#[tauri::command]
+fn library_duplicates(
+    state: tauri::State<'_, LibraryState>,
+    request: DuplicatesRequest,
+) -> Result<DuplicatesReportDto, IpcError> {
+    let report = state
+        .store()?
+        .duplicate_groups(request.min_copies, request.include_ignored)
+        .map_err(to_ipc)?;
+    Ok(DuplicatesReportDto {
+        groups: report
+            .groups
+            .into_iter()
+            .map(|group| DuplicateGroupDto {
+                hash: group.hash,
+                comic_info_id: group.comic_info_id,
+                title: group.title,
+                series: group.series,
+                number: group.number,
+                copies: group
+                    .copies
+                    .into_iter()
+                    .map(|copy| DuplicateCopyDto {
+                        comic_id: copy.comic_id,
+                        file_name: copy.file_name,
+                        path: copy.path,
+                        size_bytes: copy.size_bytes,
+                        num_pages: copy.num_pages,
+                        mtime: copy.mtime,
+                        read: copy.read,
+                        current_page: copy.current_page,
+                        last_time_opened: copy.last_time_opened,
+                        missing: copy.missing,
+                        suggested_keeper: copy.suggested_keeper,
+                    })
+                    .collect(),
+                wasted_bytes: group.wasted_bytes,
+                differences: group.differences,
+                ignored: group.ignored,
+            })
+            .collect(),
+        total_wasted_bytes: report.total_wasted_bytes,
+        ignored_group_count: report.ignored_group_count,
+    })
+}
+
+/// 忽略 / 取消忽略一组（写入 `library_settings.duplicateIgnores`）。
+#[tauri::command]
+fn library_duplicates_ignore(
+    state: tauri::State<'_, LibraryState>,
+    request: DuplicateIgnoreRequest,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .set_duplicate_ignored(&request.hash, request.ignored)
+        .map_err(to_ipc)
+}
+
+/// 删除一组里的其它副本（保留项必须在组内；后端兜底「至少保留一份」）。
+#[tauri::command]
+fn library_duplicates_delete(
+    state: tauri::State<'_, LibraryState>,
+    request: DuplicatesDeleteRequest,
+) -> Result<DuplicatesDeleteResultDto, IpcError> {
+    let summary = state
+        .store()?
+        .delete_duplicate_copies(request.keep_comic_id, &request.delete_comic_ids)
+        .map_err(to_ipc)?;
+    Ok(DuplicatesDeleteResultDto {
+        deleted: summary.deleted,
+        failures: summary.failures,
+    })
+}
+
+/// 导出重复项 CSV 报告到目录，返回写入路径。
+#[tauri::command]
+fn library_duplicates_export(
+    state: tauri::State<'_, LibraryState>,
+    request: DuplicatesExportRequest,
+) -> Result<String, IpcError> {
+    let path = state
+        .store()?
+        .export_duplicates_csv(std::path::Path::new(&request.dir), request.include_ignored)
+        .map_err(to_ipc)?;
+    Ok(path.display().to_string())
+}
+
+/// 立即备份（LIB-30）：kind = auto / manual / pre_migration。
+#[tauri::command]
+fn library_maintenance_backup(
+    state: tauri::State<'_, LibraryState>,
+    request: MaintenanceBackupRequest,
+) -> Result<BackupEntryDto, IpcError> {
+    let kind = comic_library_core::BackupKind::from_key(&request.kind).ok_or_else(|| {
+        comic_core::error::AppError::InvalidInput(format!("未知备份类型: {}", request.kind))
+    })?;
+    let entry = state
+        .store()?
+        .backup_now(kind, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(backup_entry_dto(entry))
+}
+
+/// 备份历史（含文件是否仍在磁盘）。
+#[tauri::command]
+fn library_maintenance_backups(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<Vec<BackupEntryDto>, IpcError> {
+    let entries = state.store()?.backups().map_err(to_ipc)?;
+    Ok(entries.into_iter().map(backup_entry_dto).collect())
+}
+
+/// 删除一份备份（文件 + 历史记录）。
+#[tauri::command]
+fn library_maintenance_delete_backup(
+    state: tauri::State<'_, LibraryState>,
+    backup_id: i64,
+) -> Result<(), IpcError> {
+    state.store()?.delete_backup(backup_id).map_err(to_ipc)
+}
+
+/// 从备份恢复（当前库先隔离到 recovery/）。
+#[tauri::command]
+fn library_maintenance_restore(
+    state: tauri::State<'_, LibraryState>,
+    request: MaintenanceRestoreRequest,
+) -> Result<RestoreOutcomeDto, IpcError> {
+    let outcome = state
+        .store()?
+        .restore_backup(request.backup_id, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(RestoreOutcomeDto {
+        source: outcome.source,
+        recovery_copy: outcome.recovery_copy,
+        version_before: outcome.version_before,
+        version_after: outcome.version_after,
+    })
+}
+
+/// 快速/深度检查 + 轻微修复。
+#[tauri::command]
+fn library_maintenance_repair(
+    state: tauri::State<'_, LibraryState>,
+    request: MaintenanceRepairRequest,
+) -> Result<RepairReportDto, IpcError> {
+    let report = state
+        .store()?
+        .repair(request.deep, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(repair_report_dto(report))
+}
+
+/// 重建索引（保留用户状态；重建前导出 rebuilt-state.json）。
+#[tauri::command]
+fn library_maintenance_rebuild(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<RebuildReportDto, IpcError> {
+    let report = state
+        .store()?
+        .rebuild_index(SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(RebuildReportDto {
+        exported_state: report.exported_state,
+        comics: report.comics,
+        labels_relinked: report.labels_relinked,
+        lists_relinked: report.lists_relinked,
+        favorites_relinked: report.favorites_relinked,
+    })
+}
+
+/// 体检一个库目录（「库受损」向导：store 打不开时也能用）。
+#[tauri::command]
+fn library_maintenance_diagnose(path: String) -> Result<LibraryDiagnosisDto, IpcError> {
+    let diagnosis = comic_library_core::maintenance::diagnose_library(std::path::Path::new(&path))
+        .map_err(to_ipc)?;
+    Ok(LibraryDiagnosisDto {
+        path,
+        db_exists: diagnosis.db_exists,
+        ok: diagnosis.ok,
+        quick_check: diagnosis.quick_check,
+        problems: diagnosis.problems,
+        version: diagnosis.version,
+        comics: diagnosis.comics,
+        backups: diagnosis
+            .backups
+            .into_iter()
+            .map(backup_entry_dto)
+            .collect(),
+    })
+}
+
+/// 对指定库目录做修复（不经过 LibraryState）。
+#[tauri::command]
+fn library_maintenance_repair_path(
+    path: String,
+    request: MaintenanceRepairRequest,
+) -> Result<RepairReportDto, IpcError> {
+    let report = comic_library_core::maintenance::repair_library(
+        std::path::Path::new(&path),
+        request.deep,
+        SystemClock.now_unix(),
+    )
+    .map_err(to_ipc)?;
+    Ok(repair_report_dto(report))
+}
+
+/// 从备份恢复指定库目录（用于损坏库启动向导）。
+#[tauri::command]
+fn library_maintenance_restore_path(
+    path: String,
+    request: MaintenanceRestoreRequest,
+) -> Result<RestoreOutcomeDto, IpcError> {
+    let outcome = comic_library_core::maintenance::restore_library(
+        std::path::Path::new(&path),
+        request.backup_id,
+        SystemClock.now_unix(),
+    )
+    .map_err(to_ipc)?;
+    Ok(RestoreOutcomeDto {
+        source: outcome.source,
+        recovery_copy: outcome.recovery_copy,
+        version_before: outcome.version_before,
+        version_after: outcome.version_after,
+    })
+}
+
+fn backup_entry_dto(entry: comic_library_core::BackupEntry) -> BackupEntryDto {
+    BackupEntryDto {
+        id: entry.id,
+        file_path: entry.file_path,
+        kind: entry.kind,
+        size_bytes: entry.size_bytes,
+        created_at: entry.created_at,
+        exists: entry.exists,
+    }
+}
+
+fn repair_report_dto(report: comic_library_core::RepairReport) -> RepairReportDto {
+    RepairReportDto {
+        ok: report.ok,
+        quick_check: report.quick_check,
+        integrity_check: report.integrity_check,
+        actions: report.actions,
+        problems: report.problems,
+    }
 }
 
 fn rename_row_to_dto(row: RenameRow) -> OrganizeRenameRowDto {
@@ -1806,6 +2185,23 @@ pub fn run() {
             library_organize_folder_preview,
             library_organize_folder_apply,
             library_organize_unfinished,
+            library_assign_numbers_preview,
+            library_assign_numbers_apply,
+            library_assign_numbers_undo,
+            library_assign_numbers_last,
+            library_duplicates,
+            library_duplicates_ignore,
+            library_duplicates_delete,
+            library_duplicates_export,
+            library_maintenance_backup,
+            library_maintenance_backups,
+            library_maintenance_delete_backup,
+            library_maintenance_restore,
+            library_maintenance_repair,
+            library_maintenance_rebuild,
+            library_maintenance_diagnose,
+            library_maintenance_repair_path,
+            library_maintenance_restore_path,
             library_set_progress,
             library_set_read,
             library_set_rating,

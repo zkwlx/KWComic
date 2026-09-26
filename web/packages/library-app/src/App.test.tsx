@@ -379,6 +379,27 @@ describe("App (library)", () => {
     });
   });
 
+  it("opens the assign-numbers dialog from the card context menu (LIB-28)", async () => {
+    const previews: number[][] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" }), row({ id: 2, fileName: "b.cbz" })];
+    const client = clientWithOverrides(rows, {
+      comicTaxonomy: async () => ({ labelIds: [], listIds: [], favorite: false }),
+      assignNumbersPreview: async (request) => {
+        previews.push(request.comicIds);
+        return { rows: [], conflicts: [] };
+      },
+    });
+    render(<App client={client} />);
+    const cards = await screen.findAllByTestId("comic-card");
+
+    fireEvent.contextMenu(cards[1] as HTMLElement);
+    const menu = await screen.findByTestId("comic-menu");
+    fireEvent.click(within(menu).getByText("按当前顺序分配期号…"));
+
+    expect(await screen.findByTestId("assign-numbers-dialog")).toBeInTheDocument();
+    await waitFor(() => expect(previews).toEqual([[2]]));
+  });
+
   it("assigns labels and forces a rescan from the card context menu", async () => {
     const labelCalls: Array<[number, number, boolean]> = [];
     const rescans: number[] = [];

@@ -17,7 +17,11 @@ import {
 } from "@comic-suite/ui";
 
 import { BatchBar } from "./BatchBar";
+import { AssignNumbersDialog } from "./AssignNumbersDialog";
 import { ComicHoverCard } from "./ComicHoverCard";
+import { DuplicatesDialog } from "./DuplicatesDialog";
+import { DamagedLibraryDialog } from "./DamagedLibraryDialog";
+import { MaintenanceDialog } from "./MaintenanceDialog";
 import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
 import { ContinueReadingBanner } from "./ContinueReadingBanner";
@@ -72,6 +76,10 @@ export function App({ client }: AppProps) {
   } | null>(null);
   /** 一次性提示（元数据保存等操作的反馈，LIB-20）。 */
   const [notice, setNotice] = useState<string | null>(null);
+  /** 重复项检测对话框（LIB-29）。 */
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
+  /** 库维护对话框（LIB-30）。 */
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
 
   // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
   useEffect(() => {
@@ -164,6 +172,18 @@ export function App({ client }: AppProps) {
               onClick={commands.syncReaderProgress}
             >
               同步进度
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={data.busy || !data.library}
+              onClick={() => setDuplicatesOpen(true)}
+            >
+              查找重复项
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={data.busy || !data.library}
+              onClick={() => setMaintenanceOpen(true)}
+            >
+              库维护
             </ToolbarButton>
           </ToolbarGroup>
           <SearchBar
@@ -341,6 +361,46 @@ export function App({ client }: AppProps) {
             onClose={commands.closeOrganize}
             onStatus={setNotice}
             onApplied={() => void data.loadComics(data.view)}
+          />
+        ) : null}
+        {commands.assignNumbersDialog ? (
+          <AssignNumbersDialog
+            ipc={ipc}
+            comics={commands.assignNumbersDialog.targets}
+            onClose={commands.closeAssignNumbers}
+            onStatus={setNotice}
+            onApplied={() => void data.loadComics(data.view)}
+          />
+        ) : null}
+        {duplicatesOpen ? (
+          <DuplicatesDialog
+            ipc={ipc}
+            onClose={() => setDuplicatesOpen(false)}
+            onStatus={setNotice}
+            onApplied={() => {
+              void data.loadComics(data.view);
+              void data.refreshLibraryInfo();
+            }}
+          />
+        ) : null}
+        {maintenanceOpen ? (
+          <MaintenanceDialog
+            ipc={ipc}
+            onClose={() => setMaintenanceOpen(false)}
+            onStatus={setNotice}
+            onApplied={() => {
+              void data.loadComics(data.view);
+              void data.refreshSidebar();
+              void data.refreshLibraryInfo();
+            }}
+          />
+        ) : null}
+        {data.damagedLibrary ? (
+          <DamagedLibraryDialog
+            ipc={ipc}
+            diagnosis={data.damagedLibrary.diagnosis}
+            onClose={data.closeDamagedLibrary}
+            onRetry={() => void data.retryDamagedLibrary()}
           />
         ) : null}
         <div className={styles.breadcrumb} data-testid="breadcrumb">
@@ -528,6 +588,11 @@ export function App({ client }: AppProps) {
               const comicId = data.menu?.comicId;
               commands.closeMenu();
               if (comicId !== undefined) commands.openOrganize(comicId, "folder");
+            }}
+            onAssignNumbers={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.openAssignNumbers(comicId);
             }}
             onRescan={() => {
               const comicId = data.menu?.comicId;

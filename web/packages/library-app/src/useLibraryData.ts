@@ -17,6 +17,7 @@ import {
   type FolderNodeDto,
   type IpcClient,
   type LabelDto,
+  type LibraryDiagnosisDto,
   type CoverCacheStatsDto,
   type ScanProgressDto,
   type LibraryEntryDto,
@@ -128,6 +129,11 @@ export interface LibraryData {
   toggleFolder: (folderId: number) => void;
   createLibrary: () => Promise<void>;
   openExistingLibrary: () => Promise<void>;
+  /** 「库受损」向导状态（打开的库无法使用时置位，null = 关闭）。 */
+  damagedLibrary: { path: string; diagnosis: LibraryDiagnosisDto } | null;
+  closeDamagedLibrary: () => void;
+  /** 修复/恢复后重试打开同一个库。 */
+  retryDamagedLibrary: () => Promise<void>;
   rescan: () => Promise<void>;
 }
 
@@ -157,6 +163,10 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
   /** Shift 多选的范围锚点（上一次单击的漫画）。 */
   const selectionAnchor = useRef<number | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [damagedLibrary, setDamagedLibrary] = useState<{
+    path: string;
+    diagnosis: LibraryDiagnosisDto;
+  } | null>(null);
   const [activeComicId, setActiveComicId] = useState<number | null>(null);
   /** 搜索框即时值（去抖 180ms 后提交为 `view.query`，见 LIB-10）。 */
   const [searchText, setSearchText] = useState("");
@@ -426,12 +436,47 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
 
   const openExistingLibrary = useCallback(async () => {
     setError(null);
+    let pickedPath: string | null = null;
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const picked = await open({ directory: true, multiple: false, title: "选择已有库目录" });
       if (typeof picked !== "string") return;
+      pickedPath = picked;
       setBusy(true);
       setLibrary(await ipc.libraryOpen(picked));
+      setView(DEFAULT_VIEW);
+      setActiveView("全部漫画");
+      await refreshSidebar();
+    } catch (cause) {
+      // 数据库打不开 → 进入「库受损」向导（LIB-30）
+      if (
+        cause instanceof BackendError &&
+        cause.code === "databaseCorrupt" &&
+        pickedPath !== null
+      ) {
+        try {
+          setDamagedLibrary({
+            path: pickedPath,
+            diagnosis: await ipc.maintenanceDiagnose(pickedPath),
+          });
+        } catch (diagnosisCause) {
+          setError(describeError(diagnosisCause));
+        }
+      } else {
+        setError(describeError(cause));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [ipc, refreshSidebar]);
+
+  /** 修复/恢复后重试打开同一个库；成功则关闭向导。 */
+  const retryDamagedLibrary = useCallback(async () => {
+    if (damagedLibrary === null) return;
+    setBusy(true);
+    try {
+      setLibrary(await ipc.libraryOpen(damagedLibrary.path));
+      setDamagedLibrary(null);
       setView(DEFAULT_VIEW);
       setActiveView("全部漫画");
       await refreshSidebar();
@@ -440,7 +485,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     } finally {
       setBusy(false);
     }
-  }, [ipc, refreshRegistry, refreshSidebar]);
+  }, [damagedLibrary, ipc, refreshSidebar]);
 
   const rescan = useCallback(async () => {
     setBusy(true);
@@ -524,6 +569,9 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     toggleFolder,
     createLibrary,
     openExistingLibrary,
+    damagedLibrary,
+    closeDamagedLibrary: () => setDamagedLibrary(null),
+    retryDamagedLibrary,
     rescan,
   };
 }

@@ -520,8 +520,10 @@ pub struct MetadataWritebackResultDto {
     pub target: Option<String>,
     /// 文件内容变化导致哈希更新（原地写回）。
     pub hash_changed: bool,
-    /// 新哈希与库里另一条记录冲突（去重见 M5-8，此时保留原哈希）。
-    pub hash_conflict: bool,
+    /// 新哈希与库里另一条记录相同 → 已合并到该记录（LIB-29）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub merged_into: Option<i64>,
 }
 
 /// 导出元数据到目录（LIB-21 的手动入口，不修改原文件）。
@@ -682,4 +684,306 @@ pub struct UnfinishedOrganizeDto {
     /// `rename` / `organize_folder`。
     pub kind: String,
     pub started_at: i64,
+}
+
+/// 分配期号参数（LIB-28 对话框：起始编号、步长、是否只处理未编号项）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersOptionsDto {
+    pub start: i64,
+    pub step: i64,
+    pub only_empty: bool,
+}
+
+/// 分配期号预览的一行。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumberRowDto {
+    pub comic_id: i64,
+    /// `comic_info.id`（同哈希副本共用；冲突判定与旧值快照按它比较）。
+    pub comic_info_id: i64,
+    pub file_name: String,
+    pub series: String,
+    pub old_number: String,
+    pub new_number: String,
+    /// `will_change` / `unchanged` / `skipped` / `conflict` / `missing`。
+    pub status: String,
+    pub detail: String,
+}
+
+/// 一个冲突项：新期号已被同系列、且不在本批内的漫画占用。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersConflictDto {
+    pub comic_id: i64,
+    pub series: String,
+    pub number: String,
+    pub occupied_by: Vec<String>,
+}
+
+/// 分配期号预览（行 + 冲突清单）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersPreviewDto {
+    pub rows: Vec<AssignNumberRowDto>,
+    pub conflicts: Vec<AssignNumbersConflictDto>,
+}
+
+/// 预览请求：当前视图顺序 + 参数（只读计算）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersPreviewRequest {
+    pub comic_ids: Vec<i64>,
+    pub options: AssignNumbersOptionsDto,
+}
+
+/// 应用请求：回传（可能被前端筛掉的）预览行与同一组参数。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersApplyRequest {
+    pub rows: Vec<AssignNumberRowDto>,
+    pub options: AssignNumbersOptionsDto,
+}
+
+/// 应用结果（N 已编号 / M 跳过 / K 失败 + 批次 id）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersApplyResultDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub run_id: Option<i64>,
+    pub assigned: u32,
+    pub skipped: u32,
+    pub failed: u32,
+    pub failures: Vec<String>,
+}
+
+/// 撤销请求（整批）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersUndoRequest {
+    pub run_id: i64,
+}
+
+/// 撤销结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersUndoResultDto {
+    pub restored: u32,
+    pub failed: u32,
+    pub failures: Vec<String>,
+}
+
+/// 最近一次可撤销的编号批次（「撤销上一次批量编号」入口）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssignNumbersLastRunDto {
+    pub run_id: i64,
+    pub assigned: u32,
+    pub started_at: i64,
+}
+
+/// 重复检测请求（LIB-29）：最少几份算一组 + 是否连同已忽略的组一起返回。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicatesRequest {
+    pub min_copies: u32,
+    pub include_ignored: bool,
+}
+
+/// 组内一份副本。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicateCopyDto {
+    pub comic_id: i64,
+    pub file_name: String,
+    /// 相对库根的路径。
+    pub path: String,
+    pub size_bytes: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub num_pages: Option<u32>,
+    pub mtime: i64,
+    pub read: bool,
+    pub current_page: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_time_opened: Option<i64>,
+    pub missing: bool,
+    /// 默认保留项（最近打开优先，其次路径最短）。
+    pub suggested_keeper: bool,
+}
+
+/// 一组重复副本。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicateGroupDto {
+    pub hash: String,
+    pub comic_info_id: i64,
+    pub title: String,
+    pub series: String,
+    pub number: String,
+    pub copies: Vec<DuplicateCopyDto>,
+    /// 除保留项外可释放的字节数。
+    pub wasted_bytes: i64,
+    /// 同组副本的差异摘要（页数 / 体积 / 修改时间）。
+    pub differences: Vec<String>,
+    pub ignored: bool,
+}
+
+/// 重复检测报告。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicatesReportDto {
+    pub groups: Vec<DuplicateGroupDto>,
+    pub total_wasted_bytes: i64,
+    /// 被忽略而未包含在 `groups` 里的分组数。
+    pub ignored_group_count: u32,
+}
+
+/// 忽略 / 取消忽略一组（按哈希）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicateIgnoreRequest {
+    pub hash: String,
+    pub ignored: bool,
+}
+
+/// 删除一组的其它副本（保留项必须与待删项同哈希）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicatesDeleteRequest {
+    pub keep_comic_id: i64,
+    pub delete_comic_ids: Vec<i64>,
+}
+
+/// 删除结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicatesDeleteResultDto {
+    pub deleted: u32,
+    pub failures: Vec<String>,
+}
+
+/// 导出 CSV 报告（目标目录由用户选择）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DuplicatesExportRequest {
+    pub dir: String,
+    pub include_ignored: bool,
+}
+
+/// 备份历史里的一条（LIB-30）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BackupEntryDto {
+    pub id: i64,
+    pub file_path: String,
+    /// `auto` / `manual` / `pre_migration`。
+    pub kind: String,
+    pub size_bytes: i64,
+    pub created_at: i64,
+    /// 文件是否仍在磁盘上。
+    pub exists: bool,
+}
+
+/// 新建备份（`kind` = `auto` / `manual` / `pre_migration`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MaintenanceBackupRequest {
+    pub kind: String,
+}
+
+/// 恢复结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MaintenanceRestoreRequest {
+    pub backup_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RestoreOutcomeDto {
+    pub source: String,
+    /// 恢复前把当前库另存的路径（不存在时为缺省）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recovery_copy: Option<String>,
+    pub version_before: i64,
+    pub version_after: i64,
+}
+
+/// 修复请求（`deep = true` 时额外跑 `integrity_check`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MaintenanceRepairRequest {
+    pub deep: bool,
+}
+
+/// 修复报告。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepairReportDto {
+    pub ok: bool,
+    pub quick_check: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub integrity_check: Option<String>,
+    pub actions: Vec<String>,
+    pub problems: Vec<String>,
+}
+
+/// 重建报告。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RebuildReportDto {
+    pub exported_state: String,
+    pub comics: u32,
+    pub labels_relinked: u32,
+    pub lists_relinked: u32,
+    pub favorites_relinked: u32,
+}
+
+/// 库体检结果（启动时的「库受损」向导与维护面板共用）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryDiagnosisDto {
+    pub path: String,
+    pub db_exists: bool,
+    pub ok: bool,
+    pub quick_check: String,
+    pub problems: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub comics: Option<u32>,
+    pub backups: Vec<BackupEntryDto>,
 }

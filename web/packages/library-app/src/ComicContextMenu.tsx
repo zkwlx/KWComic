@@ -34,6 +34,8 @@ export interface ComicContextMenuProps {
   onRenameFiles: () => void;
   /** 按元数据整理到文件夹（LIB-27）。 */
   onOrganizeFolder: () => void;
+  /** 按当前顺序分配期号（LIB-28）。 */
+  onAssignNumbers: () => void;
   onRescan: () => void;
   onRemove: (deleteFile: boolean) => void;
 }
@@ -66,6 +68,7 @@ export function ComicContextMenu({
   onComicVine,
   onRenameFiles,
   onOrganizeFolder,
+  onAssignNumbers,
   onRescan,
   onRemove,
 }: ComicContextMenuProps) {
@@ -126,6 +129,7 @@ export function ComicContextMenu({
       <MenuButton label="从 Comic Vine 获取…" onClick={onComicVine} />
       <MenuButton label="重命名文件…" onClick={onRenameFiles} />
       <MenuButton label="整理到文件夹…" onClick={onOrganizeFolder} />
+      <MenuButton label="按当前顺序分配期号…" onClick={onAssignNumbers} />
 
       <div className={styles.menuGroupTitle}>文件</div>
       <MenuButton label="移入废纸篓…" onClick={() => onRemove(true)} />

@@ -3,6 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type {
   AppInfo,
+  AssignNumbersApplyRequest,
+  AssignNumbersApplyResultDto,
+  AssignNumbersLastRunDto,
+  AssignNumbersPreviewDto,
+  AssignNumbersPreviewRequest,
+  AssignNumbersUndoResultDto,
+  BackupEntryDto,
   ComicRowDto,
   ComicVineApplyRequest,
   ComicVineIssueDto,
@@ -10,6 +17,11 @@ import type {
   CoverExportRequest,
   CoverExportSummaryDto,
   ComicMetadataDto,
+  DuplicatesDeleteRequest,
+  DuplicatesDeleteResultDto,
+  DuplicatesExportRequest,
+  DuplicatesReportDto,
+  DuplicatesRequest,
   ComicUpdateMetadataBatchRequest,
   ComicUpdateMetadataRequest,
   ComicTaxonomyDto,
@@ -19,6 +31,7 @@ import type {
   IpcError,
   LabelDto,
   LibraryCreateRequest,
+  LibraryDiagnosisDto,
   LibraryEntryDto,
   LibraryFilter,
   LibraryImportRequest,
@@ -33,6 +46,9 @@ import type {
   OrganizeRenameRowDto,
   OrganizeUndoResultDto,
   UnfinishedOrganizeDto,
+  RebuildReportDto,
+  RepairReportDto,
+  RestoreOutcomeDto,
   MetadataWritebackResultDto,
   OpenComicRequest,
   OpenComicResult,
@@ -229,6 +245,40 @@ export interface IpcClient {
   organizeFolderApply(request: OrganizeApplyRequest): Promise<OrganizeApplyResultDto>;
   /** 未完成的整理批次（崩溃后提示继续/撤销）。 */
   organizeUnfinished(): Promise<UnfinishedOrganizeDto[]>;
+  /** 按当前顺序分配期号预览（LIB-28）：只读计算新期号与同系列冲突项。 */
+  assignNumbersPreview(request: AssignNumbersPreviewRequest): Promise<AssignNumbersPreviewDto>;
+  /** 应用分配期号（整批一个事务，可撤销）。 */
+  assignNumbersApply(request: AssignNumbersApplyRequest): Promise<AssignNumbersApplyResultDto>;
+  /** 撤销一次编号批次（按旧值快照恢复）。 */
+  assignNumbersUndo(runId: number): Promise<AssignNumbersUndoResultDto>;
+  /** 最近一次可撤销的编号批次；没有则返回 null。 */
+  assignNumbersLast(): Promise<AssignNumbersLastRunDto | null>;
+  /** 查找重复项（LIB-29）：按内容哈希分组，可连同已忽略的组一起返回。 */
+  duplicates(request: DuplicatesRequest): Promise<DuplicatesReportDto>;
+  /** 忽略 / 取消忽略一组（按哈希）。 */
+  duplicatesIgnore(hash: string, ignored: boolean): Promise<void>;
+  /** 删除一组里的其它副本（保留项必须与待删项同哈希）。 */
+  duplicatesDelete(request: DuplicatesDeleteRequest): Promise<DuplicatesDeleteResultDto>;
+  /** 导出重复项 CSV 报告，返回写入路径。 */
+  duplicatesExport(request: DuplicatesExportRequest): Promise<string>;
+  /** 立即备份（LIB-30）：kind = auto / manual / pre_migration。 */
+  maintenanceBackup(kind: string): Promise<BackupEntryDto>;
+  /** 备份历史（含文件是否仍在磁盘）。 */
+  maintenanceBackups(): Promise<BackupEntryDto[]>;
+  /** 删除一份备份（文件 + 历史记录）。 */
+  maintenanceDeleteBackup(backupId: number): Promise<void>;
+  /** 从备份恢复（当前库先隔离到 recovery/）。 */
+  maintenanceRestore(backupId: number): Promise<RestoreOutcomeDto>;
+  /** 快速/深度检查 + 轻微修复。 */
+  maintenanceRepair(deep: boolean): Promise<RepairReportDto>;
+  /** 重建索引（保留用户状态；重建前导出 rebuilt-state.json）。 */
+  maintenanceRebuild(): Promise<RebuildReportDto>;
+  /** 体检一个库目录（损坏库启动向导：不依赖已打开的库）。 */
+  maintenanceDiagnose(path: string): Promise<LibraryDiagnosisDto>;
+  /** 对指定库目录做修复（向导用）。 */
+  maintenanceRepairPath(path: string, deep: boolean): Promise<RepairReportDto>;
+  /** 从备份恢复指定库目录（向导用）。 */
+  maintenanceRestorePath(path: string, backupId: number): Promise<RestoreOutcomeDto>;
   /** Comic Vine 搜卷（LIB-24）。 */
   comicVineSearchVolumes(query: string): Promise<ComicVineVolumeDto[]>;
   /** Comic Vine 列出某卷期号。 */
@@ -438,6 +488,42 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<OrganizeApplyResultDto>("library_organize_folder_apply", { request }),
     organizeUnfinished: () =>
       call<UnfinishedOrganizeDto[]>("library_organize_unfinished"),
+    assignNumbersPreview: (request) =>
+      call<AssignNumbersPreviewDto>("library_assign_numbers_preview", { request }),
+    assignNumbersApply: (request) =>
+      call<AssignNumbersApplyResultDto>("library_assign_numbers_apply", { request }),
+    assignNumbersUndo: (runId) =>
+      call<AssignNumbersUndoResultDto>("library_assign_numbers_undo", {
+        request: { runId },
+      }),
+    assignNumbersLast: () =>
+      call<AssignNumbersLastRunDto | null>("library_assign_numbers_last"),
+    duplicates: (request) => call<DuplicatesReportDto>("library_duplicates", { request }),
+    duplicatesIgnore: (hash, ignored) =>
+      call<void>("library_duplicates_ignore", { request: { hash, ignored } }),
+    duplicatesDelete: (request) =>
+      call<DuplicatesDeleteResultDto>("library_duplicates_delete", { request }),
+    duplicatesExport: (request) =>
+      call<string>("library_duplicates_export", { request }),
+    maintenanceBackup: (kind) =>
+      call<BackupEntryDto>("library_maintenance_backup", { request: { kind } }),
+    maintenanceBackups: () => call<BackupEntryDto[]>("library_maintenance_backups"),
+    maintenanceDeleteBackup: (backupId) =>
+      call<void>("library_maintenance_delete_backup", { backupId }),
+    maintenanceRestore: (backupId) =>
+      call<RestoreOutcomeDto>("library_maintenance_restore", { request: { backupId } }),
+    maintenanceRepair: (deep) =>
+      call<RepairReportDto>("library_maintenance_repair", { request: { deep } }),
+    maintenanceRebuild: () => call<RebuildReportDto>("library_maintenance_rebuild"),
+    maintenanceDiagnose: (path) =>
+      call<LibraryDiagnosisDto>("library_maintenance_diagnose", { path }),
+    maintenanceRepairPath: (path, deep) =>
+      call<RepairReportDto>("library_maintenance_repair_path", { path, request: { deep } }),
+    maintenanceRestorePath: (path, backupId) =>
+      call<RestoreOutcomeDto>("library_maintenance_restore_path", {
+        path,
+        request: { backupId },
+      }),
     comicVineSearchVolumes: (query) =>
       call<ComicVineVolumeDto[]>("library_comicvine_search_volumes", { query }),
     comicVineListIssues: (volumeId) =>

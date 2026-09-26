@@ -46,8 +46,8 @@ pub struct WritebackOutcome {
     pub target: Option<PathBuf>,
     /// 文件内容变化导致哈希更新。
     pub hash_changed: bool,
-    /// 新哈希与库里另一条记录冲突（去重见 M5-8，此时保留原哈希）。
-    pub hash_conflict: bool,
+    /// 新哈希与库里另一条记录相同 → 已合并到该记录（返回存活记录 id，见 LIB-29）。
+    pub merged_into: Option<i64>,
 }
 
 /// 需要的剩余空间系数（docs/03 第 4.3 节：≥ 文件大小 × 1.2）。
@@ -67,7 +67,7 @@ impl LibraryStore {
             return Ok(WritebackOutcome {
                 target: None,
                 hash_changed: false,
-                hash_conflict: false,
+                merged_into: None,
             });
         }
 
@@ -83,26 +83,13 @@ impl LibraryStore {
 
         // ZIP 原地写回改变了文件内容 → 重算哈希（保持 id 与用户状态，见 LIB-21）
         let mut hash_changed = false;
-        let mut hash_conflict = false;
+        let mut merged_into = None;
         if in_place {
             let new_hash = comic_archive::content_hash(&path)?;
             if new_hash != old_hash {
-                let taken: bool = self.connection()?.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM comic_info WHERE hash = ?1 AND id != ?2)",
-                    rusqlite::params![new_hash, comic_info_id],
-                    |row| row.get(0),
-                )?;
-                if taken {
-                    // 与另一条记录同内容：保留原哈希，交给去重流程处理（M5-8）
-                    hash_conflict = true;
-                    tracing::warn!(comic_id, "写回后的哈希已被占用，保留旧哈希");
-                } else {
-                    self.connection()?.execute(
-                        "UPDATE comic_info SET hash = ?1 WHERE id = ?2",
-                        rusqlite::params![new_hash, comic_info_id],
-                    )?;
-                    hash_changed = true;
-                }
+                // 哈希登记与同内容记录合并都在 duplicates 模块（LIB-29 收口 LIB-21）
+                merged_into = self.merge_comic_info_into_hash(comic_info_id, &new_hash, now)?;
+                hash_changed = true;
             }
             let (size, mtime) = file_stamp(&path);
             self.connection()?.execute(
@@ -121,7 +108,7 @@ impl LibraryStore {
         Ok(WritebackOutcome {
             target: Some(target),
             hash_changed,
-            hash_conflict,
+            merged_into,
         })
     }
 
@@ -570,7 +557,7 @@ mod tests {
             .writeback_metadata(cbz_id, WritebackMode::Sidecar, 1_700_000_100)
             .expect("写回");
         assert!(outcome.hash_changed, "原地写回应更新哈希");
-        assert!(!outcome.hash_conflict);
+        assert_eq!(outcome.merged_into, None, "没有同内容记录时不合并");
         assert!(outcome.target.is_some());
 
         // 用户状态保留

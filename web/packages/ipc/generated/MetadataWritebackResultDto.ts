@@ -13,6 +13,6 @@ target?: string,
  */
 hashChanged: boolean, 
 /**
- * 新哈希与库里另一条记录冲突（去重见 M5-8，此时保留原哈希）。
+ * 新哈希与库里另一条记录相同 → 已合并到该记录（LIB-29）。
  */
-hashConflict: boolean, };
+mergedInto?: number, };

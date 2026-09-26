@@ -117,7 +117,8 @@ impl MetadataPatch {
 }
 
 /// 编辑器的读取结果：全部可编辑字段 + 乐观锁时间戳。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MetadataDetail {
     pub title: String,
     pub series: String,

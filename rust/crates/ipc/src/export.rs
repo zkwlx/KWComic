@@ -63,6 +63,32 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::OrganizeUndoRequest::export_all(&cfg)?;
     crate::dto::OrganizeUndoResultDto::export_all(&cfg)?;
     crate::dto::UnfinishedOrganizeDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersOptionsDto::export_all(&cfg)?;
+    crate::dto::AssignNumberRowDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersConflictDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersPreviewDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersPreviewRequest::export_all(&cfg)?;
+    crate::dto::AssignNumbersApplyRequest::export_all(&cfg)?;
+    crate::dto::AssignNumbersApplyResultDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersUndoRequest::export_all(&cfg)?;
+    crate::dto::AssignNumbersUndoResultDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersLastRunDto::export_all(&cfg)?;
+    crate::dto::DuplicatesRequest::export_all(&cfg)?;
+    crate::dto::DuplicateCopyDto::export_all(&cfg)?;
+    crate::dto::DuplicateGroupDto::export_all(&cfg)?;
+    crate::dto::DuplicatesReportDto::export_all(&cfg)?;
+    crate::dto::DuplicateIgnoreRequest::export_all(&cfg)?;
+    crate::dto::DuplicatesDeleteRequest::export_all(&cfg)?;
+    crate::dto::DuplicatesDeleteResultDto::export_all(&cfg)?;
+    crate::dto::DuplicatesExportRequest::export_all(&cfg)?;
+    crate::dto::BackupEntryDto::export_all(&cfg)?;
+    crate::dto::MaintenanceBackupRequest::export_all(&cfg)?;
+    crate::dto::MaintenanceRestoreRequest::export_all(&cfg)?;
+    crate::dto::RestoreOutcomeDto::export_all(&cfg)?;
+    crate::dto::MaintenanceRepairRequest::export_all(&cfg)?;
+    crate::dto::RepairReportDto::export_all(&cfg)?;
+    crate::dto::RebuildReportDto::export_all(&cfg)?;
+    crate::dto::LibraryDiagnosisDto::export_all(&cfg)?;
     crate::dto::RecentComicDto::export_all(&cfg)?;
     crate::dto::SetLayoutRequest::export_all(&cfg)?;
     crate::dto::PageSize::export_all(&cfg)?;
@@ -110,7 +136,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 78] = [
+pub const EXPECTED_TYPES: [&str; 104] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -156,6 +182,32 @@ pub const EXPECTED_TYPES: [&str; 78] = [
     "OrganizeUndoRequest",
     "OrganizeUndoResultDto",
     "UnfinishedOrganizeDto",
+    "AssignNumbersOptionsDto",
+    "AssignNumberRowDto",
+    "AssignNumbersConflictDto",
+    "AssignNumbersPreviewDto",
+    "AssignNumbersPreviewRequest",
+    "AssignNumbersApplyRequest",
+    "AssignNumbersApplyResultDto",
+    "AssignNumbersUndoRequest",
+    "AssignNumbersUndoResultDto",
+    "AssignNumbersLastRunDto",
+    "DuplicatesRequest",
+    "DuplicateCopyDto",
+    "DuplicateGroupDto",
+    "DuplicatesReportDto",
+    "DuplicateIgnoreRequest",
+    "DuplicatesDeleteRequest",
+    "DuplicatesDeleteResultDto",
+    "DuplicatesExportRequest",
+    "BackupEntryDto",
+    "MaintenanceBackupRequest",
+    "MaintenanceRestoreRequest",
+    "RestoreOutcomeDto",
+    "MaintenanceRepairRequest",
+    "RepairReportDto",
+    "RebuildReportDto",
+    "LibraryDiagnosisDto",
     "RecentComicDto",
     "SetLayoutRequest",
     "PageSize",

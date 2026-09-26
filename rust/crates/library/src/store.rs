@@ -197,7 +197,7 @@ impl LibraryStore {
     ///
     /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
     fn migrate_versioned(&self) -> Result<(), LibraryError> {
-        const MIGRATIONS: [(i64, &str); 9] = [
+        const MIGRATIONS: [(i64, &str); 11] = [
             (2, include_str!("../migrations/0002_metadata_fields.sql")),
             (3, include_str!("../migrations/0003_cover_stamp.sql")),
             (4, include_str!("../migrations/0004_comic_type.sql")),
@@ -210,6 +210,8 @@ impl LibraryStore {
             (8, include_str!("../migrations/0008_organize_journal.sql")),
             (9, include_str!("../migrations/0009_cover_source.sql")),
             (10, include_str!("../migrations/0010_organize_run.sql")),
+            (11, include_str!("../migrations/0011_assign_numbers.sql")),
+            (12, include_str!("../migrations/0012_backup_history.sql")),
         ];
         let connection = self.connection()?;
         let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -222,6 +224,11 @@ impl LibraryStore {
             tracing::info!(version, "已应用库结构迁移");
         }
         Ok(())
+    }
+
+    /// 重新跑一遍迁移（从旧备份恢复后调用，把库结构补齐到当前版本）。
+    pub fn migrate_schema(&self) -> Result<(), LibraryError> {
+        self.migrate()
     }
 
     /// 更新封面页（1 起；越界会被钳制到有效范围）。
@@ -430,7 +437,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 10, "0002~0010 迁移应已应用");
+        assert_eq!(version, 12, "0002~0012 迁移应已应用");
 
         let columns: Vec<String> = {
             let connection = store.connection().expect("连接");
@@ -469,6 +476,32 @@ mod tests {
             )
             .expect("查询");
         assert_eq!(journal_tables, 1, "organize_journal 应存在");
+        // 0011：审计行与编号批次的显式关联列
+        let journal_columns: Vec<String> = {
+            let connection = store.connection().expect("连接");
+            let mut statement = connection
+                .prepare("PRAGMA table_info(organize_journal)")
+                .expect("表信息");
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(1))
+                .expect("列");
+            rows.filter_map(Result::ok).collect()
+        };
+        assert!(
+            journal_columns.iter().any(|name| name == "run_id"),
+            "organize_journal 应补上 run_id"
+        );
+        // 0012：备份历史表
+        let backup_tables: i64 = store
+            .connection()
+            .expect("连接")
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backup_history'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询");
+        assert_eq!(backup_tables, 1, "backup_history 应存在");
 
         // 重新打开不应重复应用（ALTER 会报重复列）
         let reopened = LibraryStore::open(dir.path()).expect("重开");
@@ -477,7 +510,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 10);
+        assert_eq!(version, 12);
     }
 
     #[test]

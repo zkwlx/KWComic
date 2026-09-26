@@ -28,6 +28,11 @@ impl LibraryStore {
         if affected == 0 {
             return Err(LibraryError::NotFound(format!("漫画 {comic_id}")));
         }
+        // 用户状态随 comic_info 保留；无人引用时清理，避免孤儿记录占着 hash 唯一索引
+        connection.execute(
+            "DELETE FROM comic_info WHERE id NOT IN (SELECT comic_info_id FROM comic)",
+            [],
+        )?;
         Ok(())
     }
 

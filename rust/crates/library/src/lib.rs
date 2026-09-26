@@ -5,16 +5,19 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod assign_numbers;
 pub mod comicvine;
 pub mod cover;
 pub mod cover_export;
 pub mod cover_ops;
+pub mod duplicates;
 pub mod error;
 pub mod favorites;
 pub mod folder;
 pub mod folder_ops;
 pub mod import;
 mod ingest;
+pub mod maintenance;
 pub mod metadata;
 pub mod metadata_edit;
 pub mod metadata_ops;
@@ -29,13 +32,24 @@ pub mod state;
 pub mod store;
 pub mod taxonomy;
 
+pub use assign_numbers::{
+    AssignNumberRow, AssignNumberStatus, AssignNumbersLastRun, AssignNumbersOptions,
+    AssignNumbersPreview, AssignNumbersSummary,
+};
 pub use comicvine::{ComicVineClient, ComicVinePolicy, IssueHit, VolumeHit};
 pub use cover::extract_cover;
 pub use cover_export::{CoverExportFormat, CoverExportSummary};
+pub use duplicates::{
+    DUPLICATE_IGNORES_KEY, DuplicateCopy, DuplicateDeleteSummary, DuplicateGroup, DuplicatesReport,
+};
 pub use error::LibraryError;
 pub use folder::{FolderNode, ViewCounts};
 pub use folder_ops::validate_folder_name;
 pub use import::{ImportResult, is_supported_file};
+pub use maintenance::{
+    BackupEntry, BackupKind, LibraryDiagnosis, MaintenanceLock, RebuildReport, RepairReport,
+    RestoreOutcome,
+};
 pub use metadata::{ComicMetadata, read_metadata};
 pub use metadata_edit::{MAX_COUNT, MAX_YEAR, MIN_YEAR, MetadataDetail, MetadataPatch};
 pub use metadata_writeback::{
