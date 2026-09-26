@@ -488,6 +488,11 @@ export function App({ client }: AppProps) {
               commands.closeMenu();
               if (comicId !== undefined) commands.exportMetadata(comicId);
             }}
+            onExportCovers={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.exportCovers(comicId);
+            }}
             onRescan={() => {
               const comicId = data.menu?.comicId;
               commands.closeMenu();

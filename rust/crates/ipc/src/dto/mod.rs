@@ -9,14 +9,15 @@ mod settings;
 pub use app::{AppInfo, PingResult, PlatformInfo};
 pub use library::{
     ComicMetadataDto, ComicMetadataPatchDto, ComicRowDto, ComicTaxonomyDto,
-    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, CoverCacheStatsDto, FolderNodeDto,
-    LabelDto, LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryImportRequest,
-    LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto, LibraryProgressRequest,
-    LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
-    LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey,
-    MetadataExportRequest, MetadataWritebackResultDto, NameCreateRequest, ReadingListDto,
-    ReadingListReorderRequest, RenameRequest, ScanProgressDto, ScanSummaryDto, SearchFieldDto,
-    TaxonomyAssignRequest, ViewCountsDto,
+    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, CoverCacheStatsDto,
+    CoverExportRequest, CoverExportSummaryDto, FolderNodeDto, LabelDto, LibraryCreateRequest,
+    LibraryEntryDto, LibraryFilter, LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto,
+    LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
+    LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
+    LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MetadataExportRequest,
+    MetadataWritebackResultDto, NameCreateRequest, ReadingListDto, ReadingListReorderRequest,
+    RenameRequest, ScanProgressDto, ScanSummaryDto, SearchFieldDto, TaxonomyAssignRequest,
+    ViewCountsDto,
 };
 pub use page::Page;
 pub use reader::{

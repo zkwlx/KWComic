@@ -532,3 +532,26 @@ pub struct MetadataExportRequest {
     pub comic_ids: Vec<i64>,
     pub dir: String,
 }
+
+/// 封面批量导出（LIB-23）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CoverExportRequest {
+    pub comic_ids: Vec<i64>,
+    pub dir: String,
+    /// `jpg`（默认 q92）/ `png` / `original`（原图或自定义封面缓存文件）。
+    pub format: String,
+    /// 最长边像素上限；0 = 不缩放（原图）。
+    pub max_size: u32,
+}
+
+/// 封面导出结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CoverExportSummaryDto {
+    pub written: u32,
+    pub skipped: u32,
+    pub dir: String,
+}

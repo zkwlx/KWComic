@@ -382,6 +382,11 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       hashConflict: false,
     }),
     exportMetadata: async (request) => request.comicIds.length,
+    exportCovers: async (request) => ({
+      written: request.comicIds.length,
+      skipped: 0,
+      dir: request.dir,
+    }),
     syncReaderState: async () => 0,
     labels: async () => [],
     createLabel: async (name) => ({ id: 1, name, color: "#2F6FEB", comicCount: 0 }),

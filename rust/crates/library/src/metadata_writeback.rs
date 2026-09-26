@@ -163,7 +163,10 @@ impl LibraryStore {
     }
 
     /// 漫画的文件路径 / 元数据 id / 当前哈希。
-    fn comic_location(&self, comic_id: i64) -> Result<(PathBuf, i64, String), LibraryError> {
+    pub(crate) fn comic_location(
+        &self,
+        comic_id: i64,
+    ) -> Result<(PathBuf, i64, String), LibraryError> {
         let connection = self.connection()?;
         let (relative, info_id, hash) = connection
             .query_row(

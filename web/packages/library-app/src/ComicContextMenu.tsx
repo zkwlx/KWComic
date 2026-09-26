@@ -26,6 +26,8 @@ export interface ComicContextMenuProps {
   onDeleteMetadata: () => void;
   /** 导出元数据到目录（LIB-21 手动入口，不改原文件）。 */
   onExportMetadata: () => void;
+  /** 保存封面为图片（LIB-23）。 */
+  onExportCovers: () => void;
   onRescan: () => void;
   onRemove: (deleteFile: boolean) => void;
 }
@@ -54,6 +56,7 @@ export function ComicContextMenu({
   onToggleFavorite,
   onDeleteMetadata,
   onExportMetadata,
+  onExportCovers,
   onRescan,
   onRemove,
 }: ComicContextMenuProps) {
@@ -110,6 +113,7 @@ export function ComicContextMenu({
       <MenuButton label="强制重扫（忽略时间戳）" onClick={onRescan} />
       <MenuButton label="删除漫画信息…" onClick={onDeleteMetadata} />
       <MenuButton label="导出元数据到文件…" onClick={onExportMetadata} />
+      <MenuButton label="保存封面为图片…" onClick={onExportCovers} />
 
       <div className={styles.menuGroupTitle}>文件</div>
       <MenuButton label="移入废纸篓…" onClick={() => onRemove(true)} />

@@ -34,6 +34,7 @@ impl LibraryStore {
             next_stamp,
             0,
         )?;
+        self.set_cover_custom(comic_id, false)?;
         Ok(())
     }
 
@@ -50,6 +51,7 @@ impl LibraryStore {
             next_stamp,
             0,
         )?;
+        self.set_cover_custom(comic_id, true)?;
         Ok(())
     }
 

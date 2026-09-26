@@ -51,6 +51,8 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::ComicUpdateMetadataBatchRequest::export_all(&cfg)?;
     crate::dto::MetadataWritebackResultDto::export_all(&cfg)?;
     crate::dto::MetadataExportRequest::export_all(&cfg)?;
+    crate::dto::CoverExportRequest::export_all(&cfg)?;
+    crate::dto::CoverExportSummaryDto::export_all(&cfg)?;
     crate::dto::RecentComicDto::export_all(&cfg)?;
     crate::dto::SetLayoutRequest::export_all(&cfg)?;
     crate::dto::PageSize::export_all(&cfg)?;
@@ -98,7 +100,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 66] = [
+pub const EXPECTED_TYPES: [&str; 68] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -132,6 +134,8 @@ pub const EXPECTED_TYPES: [&str; 66] = [
     "ComicUpdateMetadataBatchRequest",
     "MetadataWritebackResultDto",
     "MetadataExportRequest",
+    "CoverExportRequest",
+    "CoverExportSummaryDto",
     "RecentComicDto",
     "SetLayoutRequest",
     "PageSize",

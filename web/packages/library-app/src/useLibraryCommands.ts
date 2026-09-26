@@ -90,6 +90,8 @@ export interface LibraryCommands {
   closeMetadataEditor: () => void;
   /** 导出选中（或右键那一部）的元数据到目录（LIB-21）。 */
   exportMetadata: (comicId: number) => void;
+  /** 保存封面为图片（LIB-23）：目标目录由用户选择，重名追加序号。 */
+  exportCovers: (comicId: number) => void;
   /** 批量评分（0–5）。 */
   batchRate: (rating: number) => void;
   batchDelete: () => void;
@@ -428,6 +430,26 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
             : [comicId];
         const written = await ipc.exportMetadata({ comicIds: targets, dir });
         data.setActiveViewValue(`已导出 ${written} 份 ComicInfo.xml`);
+      });
+    },
+    exportCovers: (comicId) => {
+      run(async () => {
+        const { open } = await import("@tauri-apps/plugin-dialog");
+        const dir = await open({ directory: true, multiple: false });
+        if (typeof dir !== "string") return;
+        const targets =
+          data.selected.length > 1 && data.selected.includes(comicId)
+            ? data.selected
+            : [comicId];
+        const summary = await ipc.exportCovers({
+          comicIds: targets,
+          dir,
+          format: "jpg",
+          maxSize: 2000,
+        });
+        data.setActiveViewValue(
+          `已导出 ${summary.written} 张封面${summary.skipped > 0 ? `（跳过 ${summary.skipped}）` : ""} → ${summary.dir}`,
+        );
       });
     },
     applySearchPreset: (query) => data.setSearchText(query),

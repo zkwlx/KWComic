@@ -4,6 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfo,
   ComicRowDto,
+  CoverExportRequest,
+  CoverExportSummaryDto,
   ComicMetadataDto,
   ComicUpdateMetadataBatchRequest,
   ComicUpdateMetadataRequest,
@@ -204,6 +206,8 @@ export interface IpcClient {
   writebackMetadata(comicId: number): Promise<MetadataWritebackResultDto>;
   /** 导出元数据到目录（不改原文件），返回写出的文件数。 */
   exportMetadata(request: MetadataExportRequest): Promise<number>;
+  /** 批量导出封面（LIB-23：系列 期号.ext，重名追加序号）。 */
+  exportCovers(request: CoverExportRequest): Promise<CoverExportSummaryDto>;
   /** 把阅读器独立状态库的进度合并进当前库（返回更新条数）。 */
   syncReaderState(): Promise<number>;
   /** 仅按筛选列出（等价于空查询 + filter）。 */
@@ -393,6 +397,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     writebackMetadata: (comicId) =>
       call<MetadataWritebackResultDto>("library_writeback_metadata", { comicId }),
     exportMetadata: (request) => call<number>("library_export_metadata", { request }),
+    exportCovers: (request) =>
+      call<CoverExportSummaryDto>("library_export_covers", { request }),
     syncReaderState: () => call<number>("library_sync_reader_state"),
     labels: () => call<LabelDto[]>("library_labels"),
     createLabel: (name) => call<LabelDto>("library_create_label", { request: { name } }),

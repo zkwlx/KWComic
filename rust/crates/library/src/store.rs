@@ -197,7 +197,7 @@ impl LibraryStore {
     ///
     /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
     fn migrate_versioned(&self) -> Result<(), LibraryError> {
-        const MIGRATIONS: [(i64, &str); 7] = [
+        const MIGRATIONS: [(i64, &str); 8] = [
             (2, include_str!("../migrations/0002_metadata_fields.sql")),
             (3, include_str!("../migrations/0003_cover_stamp.sql")),
             (4, include_str!("../migrations/0004_comic_type.sql")),
@@ -208,6 +208,7 @@ impl LibraryStore {
             ),
             (7, include_str!("../migrations/0007_metadata_edit.sql")),
             (8, include_str!("../migrations/0008_organize_journal.sql")),
+            (9, include_str!("../migrations/0009_cover_source.sql")),
         ];
         let connection = self.connection()?;
         let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -260,6 +261,29 @@ impl LibraryStore {
             rusqlite::params![cover_file, cover_stamp, cover_attempts, comic_id],
         )?;
         Ok(())
+    }
+
+    /// 标记封面来源（LIB-23 导出用）：true = 自定义封面，false = 按 `cover_page` 生成。
+    pub fn set_cover_custom(&self, comic_id: i64, custom: bool) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE comic_info SET cover_is_custom = ?1
+             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+            rusqlite::params![i64::from(custom), comic_id],
+        )?;
+        Ok(())
+    }
+
+    /// 当前封面是否为自定义封面。
+    pub fn cover_is_custom(&self, comic_id: i64) -> Result<bool, LibraryError> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT ci.cover_is_custom FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                [comic_id],
+                |row| Ok(row.get::<_, i64>(0)? != 0),
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
     }
 
     /// 读取库级设置（不存在返回 `None`）。
@@ -405,7 +429,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 8, "0002~0008 迁移应已应用");
+        assert_eq!(version, 9, "0002~0009 迁移应已应用");
 
         let columns: Vec<String> = {
             let connection = store.connection().expect("连接");
@@ -428,6 +452,7 @@ mod tests {
             "type",
             "edited",
             "last_time_metadata_set",
+            "cover_is_custom",
         ] {
             assert!(columns.iter().any(|name| name == column), "缺少列 {column}");
         }
@@ -451,7 +476,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
     }
 
     #[test]

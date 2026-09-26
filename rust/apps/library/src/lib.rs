@@ -15,21 +15,21 @@ use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, ComicMetadataDto, ComicMetadataPatchDto, ComicRowDto, ComicTaxonomyDto,
-    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, CoverCacheStatsDto, FolderNodeDto,
-    LabelDto, LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryImportRequest,
-    LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto, LibraryProgressRequest,
-    LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
-    LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey,
-    MetadataExportRequest, MetadataWritebackResultDto, NameCreateRequest, PingResult,
-    ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanProgressDto, ScanSummaryDto,
-    SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest,
-    ViewCountsDto,
+    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, CoverCacheStatsDto,
+    CoverExportRequest, CoverExportSummaryDto, FolderNodeDto, LabelDto, LibraryCreateRequest,
+    LibraryEntryDto, LibraryFilter, LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto,
+    LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
+    LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
+    LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MetadataExportRequest,
+    MetadataWritebackResultDto, NameCreateRequest, PingResult, ReadingListDto,
+    ReadingListReorderRequest, RenameRequest, ScanProgressDto, ScanSummaryDto, SearchFieldDto,
+    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
-    FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
-    MetadataDetail, MetadataPatch, ReadingList, ScanOptions, ScanSummary, SearchQuery,
-    SortDirection as CoreSortDirection, SortKey, ViewCounts, WritebackMode, rescan_comic,
-    scan_library,
+    CoverExportFormat, FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo,
+    LibraryRegistry, LibraryStore, MetadataDetail, MetadataPatch, ReadingList, ScanOptions,
+    ScanSummary, SearchQuery, SortDirection as CoreSortDirection, SortKey, ViewCounts,
+    WritebackMode, rescan_comic, scan_library,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager};
@@ -1109,6 +1109,29 @@ fn library_export_metadata(
         .map_err(to_ipc)
 }
 
+/// 批量导出封面（LIB-23）：按「系列 期号.ext」命名，重名追加序号。
+#[tauri::command]
+fn library_export_covers(
+    state: tauri::State<'_, LibraryState>,
+    request: CoverExportRequest,
+) -> Result<CoverExportSummaryDto, IpcError> {
+    let format = CoverExportFormat::from_key(&request.format).map_err(to_ipc)?;
+    let summary = state
+        .store()?
+        .export_covers(
+            &request.comic_ids,
+            std::path::Path::new(&request.dir),
+            format,
+            Some(request.max_size),
+        )
+        .map_err(to_ipc)?;
+    Ok(CoverExportSummaryDto {
+        written: summary.written,
+        skipped: summary.skipped,
+        dir: summary.dir.display().to_string(),
+    })
+}
+
 /// DTO → 核心补丁（`None` 透传为「不改这一列」）。
 fn patch_from_dto(dto: ComicMetadataPatchDto) -> MetadataPatch {
     MetadataPatch {
@@ -1510,6 +1533,7 @@ pub fn run() {
             library_comic_update_metadata_batch,
             library_writeback_metadata,
             library_export_metadata,
+            library_export_covers,
             library_set_progress,
             library_set_read,
             library_set_rating,
