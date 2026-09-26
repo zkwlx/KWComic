@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import type { ComicRowDto } from "@comic-suite/ipc";
 
 import styles from "./library.module.css";
+import { useVirtualizer } from "@tanstack/react-virtual";
+
 import { COMIC_TYPES } from "./library-view";
-import { useVirtualRows } from "@comic-suite/ui";
 
 /** 卡片最小宽度（决定每行几列，见 docs/05 LIB-08：3–10 列自适应）。 */
 const GRID_CARD_MIN_WIDTH = 150;
@@ -110,12 +111,20 @@ export function ComicGrid({
 
   const columns = columnsForWidth(viewportWidth);
   const rowCount = Math.ceil(comics.length / columns);
-  const virtual = useVirtualRows(
-    scrollRef,
-    rowCount,
-    GRID_ROW_HEIGHT,
-    comics.length > VIRTUALIZE_THRESHOLD,
-  );
+  const virtualized = comics.length > VIRTUALIZE_THRESHOLD;
+  // 超过 200 项才虚拟化（docs/10 第 6 节）；未超阈值时全量渲染，便于测试与小库
+  const rowVirtualizer = useVirtualizer({
+    count: virtualized ? rowCount : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => GRID_ROW_HEIGHT,
+    overscan: 2,
+  });
+  const virtualRows = virtualized
+    ? rowVirtualizer.getVirtualItems().map((item) => ({ index: item.index, start: item.start }))
+    : Array.from({ length: rowCount }, (_value, index) => ({
+        index,
+        start: index * GRID_ROW_HEIGHT,
+      }));
 
   const handleDrop = (targetId: number) => {
     if (onReorder && draggedId !== null) {
@@ -125,32 +134,22 @@ export function ComicGrid({
     setDropTargetId(null);
   };
 
-  const visibleRows: number[] = [];
-  for (let index = virtual.startIndex; index < virtual.endIndex; index += 1) {
-    visibleRows.push(index);
-  }
-
   return (
-    <div
-      ref={scrollRef}
-      className={styles.gridScroll}
-      data-testid="comic-grid"
-      onScroll={virtual.onScroll}
-    >
+    <div ref={scrollRef} className={styles.gridScroll} data-testid="comic-grid">
       <div
-        className={virtual.virtualized ? undefined : styles.grid}
-        style={virtual.virtualized ? { height: virtual.totalHeight, position: "relative" } : undefined}
+        className={virtualized ? undefined : styles.grid}
+        style={virtualized ? { height: rowVirtualizer.getTotalSize(), position: "relative" } : undefined}
       >
-      {visibleRows.map((rowIndex) => (
+      {virtualRows.map(({ index: rowIndex, start }) => (
         <div
           key={rowIndex}
           className={styles.gridRow}
           data-testid="comic-row"
           style={
-            virtual.virtualized
+            virtualized
               ? {
                   position: "absolute",
-                  top: virtual.offsetFor(rowIndex),
+                  top: start,
                   left: 0,
                   right: 0,
                   height: GRID_ROW_HEIGHT,

@@ -1,9 +1,37 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMockClient, type IpcClient } from "@comic-suite/ipc";
 
 import { App } from "./App";
+
+// pdf.js 在 jsdom 里无法真正取字节：用假文档替换，验证 PDF 页数/翻页链路
+vi.mock("pdfjs-dist", () => {
+  const document = {
+    numPages: 3,
+    getPage: async () => ({
+      getViewport: ({ scale }: { scale: number }) => ({
+        width: 600 * scale,
+        height: 800 * scale,
+      }),
+      render: () => ({ promise: Promise.resolve(), cancel: () => undefined }),
+    }),
+    destroy: async () => undefined,
+  };
+  return {
+    GlobalWorkerOptions: { workerSrc: "" },
+    getDocument: () => ({ promise: Promise.resolve(document) }),
+  };
+});
+
+beforeEach(() => {
+  const context = {
+    setTransform: () => undefined,
+    clearRect: () => undefined,
+    drawImage: () => undefined,
+  } as unknown as CanvasRenderingContext2D;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+});
 
 async function openFixture(): Promise<void> {
   const input = screen.getByLabelText("漫画路径");
@@ -208,7 +236,7 @@ describe("Reader App", () => {
     });
   });
 
-  it("renders the native PDF viewer for raw-only sessions", async () => {
+  it("renders the PDF with pdf.js and turns pages with the keyboard", async () => {
     const base = createMockClient({ pageCount: 1 });
     const client: IpcClient = {
       ...base,
@@ -239,8 +267,16 @@ describe("Reader App", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /打开/ }));
 
-    const viewer = await screen.findByTestId("pdf-viewer");
-    expect(viewer).toHaveAttribute("src", "comic://raw/f%3Apdfhash%3A0");
-    expect(viewer).toHaveAttribute("type", "application/pdf");
+    // pdf.js 画布渲染 + 页数来自文档
+    await screen.findByTestId("pdf-canvas");
+    await waitFor(() => {
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("PDF 1/3");
+    });
+
+    // → 翻到第 2 页
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => {
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("PDF 2/3");
+    });
   });
 });

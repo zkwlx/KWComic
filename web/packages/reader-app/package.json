@@ -16,6 +16,7 @@
     "@comic-suite/ui": "workspace:*",
     "@tauri-apps/api": "2.11.1",
     "@tauri-apps/plugin-dialog": "^2.4.0",
+    "pdfjs-dist": "^5.7.284",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

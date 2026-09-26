@@ -295,3 +295,11 @@
 - **实测**：`comic-reader /tmp/m3-sample.pdf`（3 页 PDF）→ 日志仅出现 `comic://raw` 请求并交付 26,576 字节（第二次命中交付缓存），页面流错误消失。
 - **验证**：`cargo test -p comic-reader-core` 30 通过（新增 raw-only 会话与 `raw_bytes` 用例）；`pnpm --dir web/packages/reader-app test` 23 通过（新增原生育 PDF 查看器用例）；clippy/fmt/lint/typecheck 全绿。
 - **未完成（依赖受限）**：pdf.js 渲染（页数/页跳转/进度与选词层）待依赖可下载后接入，见 `docs/02` 选型表备注与 `docs/08` 的 M2 待办。
+
+## 2026-09-26 — 依赖受限项解封：pdf.js 渲染、HTTP Range 与 tanstack 虚拟化
+
+- **网络恢复（镜像源）**：本机 `registry.npmjs.org` 仍只有 ~25 KB/s，改用 `registry.npmmirror.com`（2.2 MB/0.3 s）安装依赖；lockfile 只记录 `integrity`，未写入镜像地址。
+- **M2-14 pdf.js 接入**：新增 `PdfView`——pdf.js 渲染当前页到 canvas（按容器 contain 适配、devicePixelRatio 缩放、翻页取消上一帧渲染），文档加载后回报总页数；`App` 为 raw-only 会话维护页码（←/→、空格、PageUp/Down、Home/End 与工具栏 ‹ ›），页码变化 800ms 防抖写回进度；pdf.js 不可用时自动回退 WebView 原生查看器。
+- **`comic://raw` 支持 HTTP Range**：单段 `bytes=start-end` / 开放段 / 后缀段返回 206 + `Content-Range`，越界 416，多段回退 200；pdf.js 的分段拉取不再整文件重复下载。
+- **`@tanstack/react-virtual` 接入**：书库网格与目录树 > 200 项时改用 `useVirtualizer`（固定行高估计 + overscan；目录树键盘导航用 `scrollToIndex` 把目标行滚入视口），删除自研 `use-virtual-rows.ts` 与 ui 包导出；`docs/02` 选型表恢复为“已接入”。
+- **验证**：`cargo test --workspace` 439 通过（新增 Range 解析 1 条）；`pnpm -r test` 88 通过（新增 PdfView 4 条 + 阅读器 PDF 翻页 1 条，虚拟化用例补 `offsetWidth/offsetHeight` 视口打桩）；实机 3 页 PDF：`comic://raw` 交付 26,576 字节，pdf.js 分段请求正常；clippy/fmt/lint/typecheck 全绿。

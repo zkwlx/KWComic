@@ -66,6 +66,49 @@ function clientWithOverrides(rows: ComicRowDto[], overrides: Partial<IpcClient>)
   };
 }
 
+/**
+ * jsdom 的容器尺寸恒为 0，虚拟化（@tanstack/react-virtual）因此不渲染任何行。
+ * 虚拟化相关的用例显式打桩视口尺寸，结束后恢复。
+ */
+const originalDescriptors = new Map<string, PropertyDescriptor | undefined>();
+
+function stubViewport(width = 800, height = 800): void {
+  const rect = {
+    width,
+    height,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: height,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect;
+  const overrides: Record<string, PropertyDescriptor> = {
+    clientWidth: { configurable: true, get: () => width },
+    clientHeight: { configurable: true, get: () => height },
+    getBoundingClientRect: { configurable: true, value: () => rect },
+    // @tanstack/virtual-core 用 offsetWidth/offsetHeight 量测滚动容器
+    offsetWidth: { configurable: true, get: () => width },
+    offsetHeight: { configurable: true, get: () => height },
+  };
+  for (const [property, descriptor] of Object.entries(overrides)) {
+    originalDescriptors.set(property, Object.getOwnPropertyDescriptor(HTMLElement.prototype, property));
+    Object.defineProperty(HTMLElement.prototype, property, descriptor);
+  }
+}
+
+function restoreViewport(): void {
+  for (const [property, descriptor] of originalDescriptors) {
+    if (descriptor) {
+      Object.defineProperty(HTMLElement.prototype, property, descriptor);
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, property);
+    }
+  }
+  originalDescriptors.clear();
+}
+
 function folder(
   id: number,
   parentId: number,
@@ -605,6 +648,7 @@ describe("App (library)", () => {
   });
 
   it("virtualizes very large grids instead of rendering every card", async () => {
+    stubViewport();
     const rows = Array.from({ length: 1_200 }, (_value, index) =>
       row({ id: index + 1, fileName: `c${index}.cbz` }),
     );
@@ -620,9 +664,11 @@ describe("App (library)", () => {
     // 内容容器有虚拟总高度（撑起滚动条）
     const inner = grid.firstElementChild as HTMLElement;
     expect(inner.style.height).not.toBe("");
+    restoreViewport();
   });
 
   it("virtualizes very large folder trees", async () => {
+    stubViewport();
     const folders: FolderNodeDto[] = Array.from({ length: 600 }, (_value, index) =>
       folder(index + 1, 0, `系列${index}`, `系列${index}`),
     );
@@ -636,6 +682,7 @@ describe("App (library)", () => {
     });
     expect(screen.getAllByTestId("folder-item").length).toBeLessThan(folders.length);
     expect((tree.firstElementChild as HTMLElement).style.height).not.toBe("");
+    restoreViewport();
   });
 
   it("switches libraries from the registry dropdown", async () => {

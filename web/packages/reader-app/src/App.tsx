@@ -20,6 +20,7 @@ import {
 } from "@comic-suite/ui";
 
 import { ContinuousView } from "./ContinuousView";
+import { PdfView } from "./PdfView";
 import styles from "./reader.module.css";
 import {
   applyZoomDelta,
@@ -64,6 +65,9 @@ export function App({ client }: AppProps) {
   const [pageInfo, setPageInfo] = useState<Record<number, { width: number; height: number }>>({});
   /** 内存快照（M2-15：占用接近预算时提示并暂停预取）。 */
   const [memory, setMemory] = useState<ReaderMemoryDto | null>(null);
+  /** PDF 页码与总页数（raw-only 会话由 pdf.js 提供，M2-14）。 */
+  const [pdfPage, setPdfPage] = useState(1);
+  const [pdfPageCount, setPdfPageCount] = useState(0);
   const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const spread = useMemo(
@@ -374,6 +378,23 @@ export function App({ client }: AppProps) {
     await switchMode(next);
   }, [session, switchMode]);
 
+  /** PDF 翻页（raw-only 会话）：改页码 + 800ms 防抖写回进度。 */
+  const goToPdfPage = useCallback(
+    (page: number) => {
+      if (!session || pdfPageCount <= 0) return;
+      const target = Math.min(Math.max(page, 1), pdfPageCount);
+      setPdfPage(target);
+      if (progressTimer.current) clearTimeout(progressTimer.current);
+      progressTimer.current = setTimeout(() => {
+        void ipc
+          .setProgress(session.sessionId, target, false)
+          .then(() => undefined)
+          .catch(() => undefined);
+      }, 800);
+    },
+    [ipc, pdfPageCount, session],
+  );
+
   const toggleBookmark = useCallback(
     async (slot: number) => {
       if (!session || !spread) return;
@@ -402,6 +423,32 @@ export function App({ client }: AppProps) {
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
       const forward = session.layout.direction === "leftToRight" ? 1 : -1;
+      if (session.rawOnly) {
+        switch (event.key) {
+          case "ArrowRight":
+            goToPdfPage(pdfPage + forward);
+            break;
+          case "ArrowLeft":
+            goToPdfPage(pdfPage - forward);
+            break;
+          case " ":
+          case "PageDown":
+            goToPdfPage(pdfPage + 1);
+            break;
+          case "PageUp":
+            goToPdfPage(pdfPage - 1);
+            break;
+          case "Home":
+            goToPdfPage(1);
+            break;
+          case "End":
+            goToPdfPage(pdfPageCount);
+            break;
+          default:
+            break;
+        }
+        return;
+      }
       switch (event.key) {
         case "ArrowRight":
           goToSpread(spreadIndex + forward);
@@ -466,7 +513,17 @@ export function App({ client }: AppProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [goToSpread, session, spreadIndex, toggleBookmark, toggleFullscreen, toggleMode]);
+  }, [
+    goToPdfPage,
+    goToSpread,
+    pdfPage,
+    pdfPageCount,
+    session,
+    spreadIndex,
+    toggleBookmark,
+    toggleFullscreen,
+    toggleMode,
+  ]);
 
   // 视口尺寸（用于请求"够用"的像素）
   useEffect(() => {
@@ -521,15 +578,33 @@ export function App({ client }: AppProps) {
             打开
           </ToolbarButton>
           <ToolbarGroup>
-            <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex - 1)}>
+            <ToolbarButton
+              disabled={!session}
+              onClick={() =>
+                session?.rawOnly ? goToPdfPage(pdfPage - 1) : goToSpread(spreadIndex - 1)
+              }
+            >
               ‹
             </ToolbarButton>
-            <ToolbarButton disabled={!session} onClick={() => goToSpread(spreadIndex + 1)}>
+            <ToolbarButton
+              disabled={!session}
+              onClick={() =>
+                session?.rawOnly ? goToPdfPage(pdfPage + 1) : goToSpread(spreadIndex + 1)
+              }
+            >
               ›
             </ToolbarButton>
           </ToolbarGroup>
           <ToolbarLabel>
-            <span data-testid="spread-label">{spread ? spread.label : "未打开漫画"}</span>
+            <span data-testid="spread-label">
+              {session?.rawOnly
+                ? pdfPageCount > 0
+                  ? `PDF ${pdfPage}/${pdfPageCount}`
+                  : "PDF 加载中…"
+                : spread
+                  ? spread.label
+                  : "未打开漫画"}
+            </span>
           </ToolbarLabel>
           <ToolbarGroup>
             <ToolbarButton disabled={!session} shortcut="D" onClick={() => void toggleMode()}>
@@ -629,12 +704,14 @@ export function App({ client }: AppProps) {
         ) : null}
 
         {session?.rawOnly ? (
-          <embed
-            data-testid="pdf-viewer"
-            className={styles.pdfViewer}
-            src={`comic://raw/${encodeURIComponent(session.key)}`}
-            type="application/pdf"
-            title={session.title}
+          <PdfView
+            rawUrl={`comic://raw/${encodeURIComponent(session.key)}`}
+            page={pdfPage}
+            onDocumentLoaded={(count) => {
+              setPdfPageCount(count);
+              setStatus(`已打开 PDF《${session.title}》 · ${count} 页`);
+            }}
+            onRendered={() => setLoading(false)}
           />
         ) : memory?.degraded ? (
           <div className={styles.memoryBanner} data-testid="memory-banner">

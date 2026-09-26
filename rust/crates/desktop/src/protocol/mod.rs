@@ -113,10 +113,24 @@ pub fn register_with_renderer<R: Runtime>(
             let raw = request.uri().to_string();
             tracing::debug!(url = %raw, "comic:// 请求");
             let started = std::time::Instant::now();
+            let range = request
+                .headers()
+                .get("range")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string);
             let (status, content_type, body) = respond(&raw, renderer.as_ref());
+            // PDF 等原始字节支持 Range：pdf.js 会按段拉取，避免整文件重复下载
+            let (status, body, content_range) =
+                if content_type == "application/pdf" || raw.contains("/raw/") {
+                    apply_range(status, body, range.as_deref())
+                } else {
+                    (status, body, None)
+                };
             let elapsed_ms = started.elapsed().as_millis();
             if status == StatusCode::OK {
                 tracing::debug!(url = %raw, bytes = body.len(), elapsed_ms, "comic:// 交付");
+            } else if status == StatusCode::PARTIAL_CONTENT {
+                tracing::debug!(url = %raw, bytes = body.len(), elapsed_ms, "comic:// 交付（分段）");
             } else {
                 tracing::warn!(url = %raw, status = status.as_u16(), elapsed_ms, "comic:// 失败");
             }
@@ -125,6 +139,13 @@ pub fn register_with_renderer<R: Runtime>(
             let mut builder = Response::builder()
                 .status(status)
                 .header("Content-Type", content_type);
+            if let Some(content_range) = content_range {
+                builder = builder
+                    .header("Content-Range", content_range)
+                    .header("Accept-Ranges", "bytes");
+            } else if raw.contains("/raw/") {
+                builder = builder.header("Accept-Ranges", "bytes");
+            }
             if is_image {
                 builder = builder.header("Cache-Control", "private, max-age=31536000, immutable");
             }
@@ -138,6 +159,68 @@ pub fn register_with_renderer<R: Runtime>(
             responder.respond(response);
             let _ = &request; // 请求体在 M0 未使用
         },
+    )
+}
+
+/// 解析单段 Range（`bytes=start-end`）并切片；不支持时原样返回 200。
+///
+/// 返回 `(状态, 字节, Content-Range)`：命中范围时状态为 206 并给出 `bytes start-end/total`。
+pub fn apply_range(
+    status: StatusCode,
+    body: Vec<u8>,
+    range: Option<&str>,
+) -> (StatusCode, Vec<u8>, Option<String>) {
+    if status != StatusCode::OK {
+        return (status, body, None);
+    }
+    let Some(range) = range else {
+        return (status, body, None);
+    };
+    let Some(spec) = range.strip_prefix("bytes=") else {
+        return (status, body, None);
+    };
+    // 只支持单段（多段 Range 由客户端自己处理，这里回退整段）
+    if spec.contains(',') {
+        return (status, body, None);
+    }
+    let total = body.len();
+    let (start_text, end_text) = match spec.split_once('-') {
+        Some(parts) => parts,
+        None => return (status, body, None),
+    };
+    let parse = |text: &str| text.trim().parse::<usize>().ok();
+    let (start, end) = if start_text.is_empty() {
+        // 后缀范围：bytes=-N（最后 N 字节）
+        let Some(suffix) = parse(end_text) else {
+            return (status, body, None);
+        };
+        (total.saturating_sub(suffix), total.saturating_sub(1))
+    } else {
+        let Some(start) = parse(start_text) else {
+            return (status, body, None);
+        };
+        let end = if end_text.is_empty() {
+            total.saturating_sub(1)
+        } else {
+            match parse(end_text) {
+                Some(value) => value.min(total.saturating_sub(1)),
+                None => return (status, body, None),
+            }
+        };
+        (start, end)
+    };
+    if start >= total || start > end {
+        return (
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            Vec::new(),
+            Some(format!("bytes */{total}")),
+        );
+    }
+    let slice = body[start..=end].to_vec();
+    (
+        StatusCode::PARTIAL_CONTENT,
+        slice,
+        Some(format!("bytes {start}-{end}/{total}")),
     )
 }
 

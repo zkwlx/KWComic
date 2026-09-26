@@ -5,9 +5,10 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import type { FolderNodeDto } from "@comic-suite/ipc";
 
+import { useVirtualizer } from "@tanstack/react-virtual";
+
 import { buildFolderRows, type FolderTreeRow } from "./folder-tree";
 import styles from "./library.module.css";
-import { useVirtualRows } from "@comic-suite/ui";
 
 /** 树行高（px），虚拟化按它计算偏移。 */
 export const TREE_ROW_HEIGHT = 24;
@@ -35,13 +36,16 @@ export function FolderTree({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
   const rows = buildFolderRows(folders, expandedIds);
-  const virtual = useVirtualRows(
-    scrollRef,
-    rows.length,
-    TREE_ROW_HEIGHT,
-    rows.length > VIRTUALIZE_THRESHOLD,
-    6,
-  );
+  const virtualized = rows.length > VIRTUALIZE_THRESHOLD;
+  const rowVirtualizer = useVirtualizer({
+    count: virtualized ? rows.length : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => TREE_ROW_HEIGHT,
+    overscan: 6,
+  });
+  const virtualRows = virtualized
+    ? rowVirtualizer.getVirtualItems().map((item) => ({ row: rows[item.index], index: item.index, start: item.start }))
+    : rows.map((row, index) => ({ row, index, start: index * TREE_ROW_HEIGHT }));
 
   const rowElement = (index: number) =>
     scrollRef.current?.querySelector<HTMLButtonElement>(`[data-folder-index="${index}"]`);
@@ -54,9 +58,7 @@ export function FolderTree({
       return;
     }
     // 目标行不在可视窗口内：先滚动到该行，渲染后再聚焦
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = clamped * TREE_ROW_HEIGHT;
-    }
+    if (virtualized) rowVirtualizer.scrollToIndex(clamped, { align: "auto" });
     setPendingFocusIndex(clamped);
   };
 
@@ -67,7 +69,8 @@ export function FolderTree({
       element.focus();
       setPendingFocusIndex(null);
     }
-  }, [pendingFocusIndex, virtual.startIndex, virtual.endIndex, rows.length]);
+    // 键盘把目标行滚入视口后，virtualRows 会变化并触发聚焦
+  }, [pendingFocusIndex, rows.length, virtualRows.length]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, row: FolderTreeRow, index: number) => {
     switch (event.key) {
@@ -104,9 +107,9 @@ export function FolderTree({
 
   if (rows.length === 0) return null;
 
-  const visibleRows = rows
-    .slice(virtual.startIndex, virtual.endIndex)
-    .map((row, offset) => ({ row, index: virtual.startIndex + offset }));
+  const visibleRows = virtualRows.flatMap((item) =>
+    item.row ? [{ row: item.row, index: item.index }] : [],
+  );
 
   return (
     <div
@@ -114,12 +117,10 @@ export function FolderTree({
       role="tree"
       aria-label="文件夹"
       data-testid="folder-tree"
-      className={virtual.virtualized ? styles.treeScroll : undefined}
+      className={virtualized ? styles.treeScroll : undefined}
     >
       <div
-        style={
-          virtual.virtualized ? { height: virtual.totalHeight, position: "relative" } : undefined
-        }
+        style={virtualized ? { height: rowVirtualizer.getTotalSize(), position: "relative" } : undefined}
       >
         {visibleRows.map(({ row, index }) => (
           <div
@@ -130,10 +131,10 @@ export function FolderTree({
             {...(row.hasChildren ? { "aria-expanded": row.expanded } : {})}
             className={styles.treeRow}
             style={
-              virtual.virtualized
+              virtualized
                 ? {
                     position: "absolute",
-                    top: virtual.offsetFor(index),
+                    top: virtualRows.find((item) => item.index === index)?.start ?? 0,
                     left: 0,
                     right: 0,
                     height: TREE_ROW_HEIGHT,

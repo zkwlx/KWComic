@@ -84,7 +84,7 @@
 | Radix UI primitives | 最新 | 无障碍基础组件（shadcn 风格） |
 | `zustand` | `5.0.15` | 应用状态 |
 | `pdfjs-dist` | `5.7.284` | PDF 渲染（M2-14）。**暂未引入**：包体 + 可选原生 canvas 共约 21 MB，本机 registry 实测 4–100 KB/s 无法完成安装；当前 PDF 走 WebView 原生查看器（raw-only 会话 + `comic://raw`），依赖可用后接入 pdf.js 以支持页数/页码跳转/选词层 |
-| `@tanstack/react-virtual` | `3.14.13` | 网格/长列表虚拟化。**暂未引入**：pnpm 12 的 supply-chain 校验在本机会阻塞安装；当前用 `web/packages/library-app/src/use-virtual-rows.ts` 的等价实现（固定行高 + overscan），依赖可用后替换该文件即可 |
+| `@tanstack/react-virtual` | `3.14.13` | 网格/长列表虚拟化（书库网格与目录树 > 200 项时启用；阅读器连续滚动用同库的可变高度虚拟化） |
 | `pdfjs-dist` | `6.3.289` | PDF 渲染 |
 | `i18next` + `react-i18next` | 最新 | 国际化 |
 | `vitest` + `@testing-library/react` | 最新 | 前端单元测试 |
