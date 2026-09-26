@@ -1,5 +1,7 @@
 //! 库查询：列表、搜索与排序（见 `docs/05` LIB-08/LIB-10/LIB-11）。
 
+use comic_core::clock::Clock;
+
 use crate::error::LibraryError;
 use crate::store::LibraryStore;
 
@@ -160,38 +162,48 @@ impl LibraryStore {
 
     /// 完整查询：关键词 + 排序 + 默认列表筛选 + 标签 / 阅读列表 / 目录范围。
     ///
+    /// 关键词走搜索语法引擎（`docs/05` LIB-10）：词法 → AST → 参数化 SQL；语法错误返回
+    /// `LibraryError::Search`（含出错位置），界面据此在搜索框下方提示并保留上次结果。
     /// 指定 `list_id` 时按 `comic_reading_list.ordering` 排列（拖拽排序的结果，见 LIB-16）。
     pub fn search(&self, params: &SearchQuery) -> Result<Vec<ComicRow>, LibraryError> {
         let connection = self.connection()?;
-        let pattern = format!("%{}%", params.keyword.trim());
+        // 时间只在 IO 边界读取一次（词典/日期字段语义需要）
+        let now = comic_core::clock::SystemClock.now_unix();
+        let compiled = crate::search::compile_query(&params.keyword, 1, now).map_err(|error| {
+            LibraryError::Search {
+                detail: error.detail(),
+            }
+        })?;
+        let label_index = compiled.params.len() + 1;
+        let list_index = label_index + 1;
+        let limit_index = list_index + 1;
+        let folder_index = limit_index + 1;
         let order_by = if params.list_id.is_some() {
-            "(SELECT cr.ordering FROM comic_reading_list cr
-               WHERE cr.comic_id = c.id AND cr.reading_list_id = ?3) ASC, c.id ASC"
+            format!(
+                "(SELECT cr.ordering FROM comic_reading_list cr
+                   WHERE cr.comic_id = c.id AND cr.reading_list_id = ?{list_index}) ASC, c.id ASC"
+            )
         } else {
-            params.sort.order_by()
+            params.sort.order_by().to_string()
         };
         let sql = format!(
             "SELECT {SELECT_COLUMNS}
              FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
              WHERE ({})
-               AND (?2 IS NULL OR EXISTS (SELECT 1 FROM comic_label cl WHERE cl.comic_id = c.id AND cl.label_id = ?2))
-               AND (?3 IS NULL OR EXISTS (SELECT 1 FROM comic_reading_list cr WHERE cr.comic_id = c.id AND cr.reading_list_id = ?3))
-               AND (?5 IS NULL OR c.parent_id IN (
+               AND (?{label_index} IS NULL OR EXISTS (SELECT 1 FROM comic_label cl WHERE cl.comic_id = c.id AND cl.label_id = ?{label_index}))
+               AND (?{list_index} IS NULL OR EXISTS (SELECT 1 FROM comic_reading_list cr WHERE cr.comic_id = c.id AND cr.reading_list_id = ?{list_index}))
+               AND (?{folder_index} IS NULL OR c.parent_id IN (
                     WITH RECURSIVE subtree(id) AS (
-                        SELECT ?5
+                        SELECT ?{folder_index}
                         UNION ALL
                         SELECT child.id FROM folder child JOIN subtree ON child.parent_id = subtree.id
                     )
                     SELECT id FROM subtree))
-               AND (?1 = '%%'
-                OR c.file_name LIKE ?1 COLLATE NOCASE
-                OR ci.title   LIKE ?1 COLLATE NOCASE
-                OR ci.series  LIKE ?1 COLLATE NOCASE
-                OR ci.writer  LIKE ?1 COLLATE NOCASE
-                OR ci.publisher LIKE ?1 COLLATE NOCASE)
+               AND ({})
              ORDER BY {}
-             LIMIT ?4",
+             LIMIT ?{limit_index}",
             params.filter.where_clause(),
+            compiled.where_sql,
             order_by
         );
         let mut statement = connection.prepare(&sql)?;
@@ -200,16 +212,21 @@ impl LibraryStore {
         } else {
             i64::from(params.limit)
         };
-        let rows = statement.query_map(
-            rusqlite::params![
-                pattern,
-                params.label_id,
-                params.list_id,
-                effective_limit,
-                params.folder_id
-            ],
-            row_from,
-        )?;
+        let mut bindings = compiled.params;
+        bindings.push(match params.label_id {
+            Some(label_id) => rusqlite::types::Value::Integer(label_id),
+            None => rusqlite::types::Value::Null,
+        });
+        bindings.push(match params.list_id {
+            Some(list_id) => rusqlite::types::Value::Integer(list_id),
+            None => rusqlite::types::Value::Null,
+        });
+        bindings.push(rusqlite::types::Value::Integer(effective_limit));
+        bindings.push(match params.folder_id {
+            Some(folder_id) => rusqlite::types::Value::Integer(folder_id),
+            None => rusqlite::types::Value::Null,
+        });
+        let rows = statement.query_map(rusqlite::params_from_iter(bindings), row_from)?;
         let mut comics = Vec::new();
         for row in rows {
             comics.push(row?);
@@ -448,5 +465,127 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn search_syntax_filters_by_field_and_state() {
+        let (_dir, store) = seeded_library();
+        let comics = store.list_comics(0).expect("列表");
+        store.set_rating(comics[0].id, 5.0).expect("评分");
+
+        let by_series = store
+            .search(&SearchQuery {
+                keyword: "series:星落".to_string(),
+                ..Default::default()
+            })
+            .expect("按系列");
+        assert_eq!(by_series.len(), 1);
+        assert_eq!(by_series[0].id, comics[0].id);
+
+        let by_rating = store
+            .search(&SearchQuery {
+                keyword: "rating>=4".to_string(),
+                ..Default::default()
+            })
+            .expect("按评分");
+        assert_eq!(by_rating.len(), 1);
+
+        let unread = store
+            .search(&SearchQuery {
+                keyword: "read:false hasBeenOpened:false".to_string(),
+                ..Default::default()
+            })
+            .expect("按阅读状态");
+        assert_eq!(unread.len(), 2);
+
+        let recent = store
+            .search(&SearchQuery {
+                keyword: "added<7".to_string(),
+                ..Default::default()
+            })
+            .expect("按添加时间");
+        assert_eq!(recent.len(), 2, "刚入库的两本都在最近 7 天内");
+
+        let older = store
+            .search(&SearchQuery {
+                keyword: "added>30".to_string(),
+                ..Default::default()
+            })
+            .expect("30 天前");
+        assert!(older.is_empty());
+    }
+
+    #[test]
+    fn search_syntax_matches_labels_and_lists_by_name() {
+        let (_dir, store) = seeded_library();
+        let comics = store.list_comics(0).expect("列表");
+        let label = store.create_label("待重读", None).expect("标签");
+        let list = store.create_reading_list("周末读").expect("列表");
+        store
+            .set_comic_label(comics[0].id, label.id, true)
+            .expect("打标签");
+        store
+            .set_comic_in_list(comics[1].id, list.id, true)
+            .expect("加入列表");
+
+        let by_label = store
+            .search(&SearchQuery {
+                keyword: "label:待重读".to_string(),
+                ..Default::default()
+            })
+            .expect("按标签名");
+        assert_eq!(by_label.len(), 1);
+        assert_eq!(by_label[0].id, comics[0].id);
+
+        let by_list = store
+            .search(&SearchQuery {
+                keyword: "list:\"周末读\"".to_string(),
+                ..Default::default()
+            })
+            .expect("按列表名");
+        assert_eq!(by_list.len(), 1);
+        assert_eq!(by_list[0].id, comics[1].id);
+    }
+
+    #[test]
+    fn search_syntax_reports_errors_without_touching_data() {
+        let (_dir, store) = seeded_library();
+        let error = store
+            .search(&SearchQuery {
+                keyword: "rating>=abc".to_string(),
+                ..Default::default()
+            })
+            .expect_err("应报语法错误");
+        match error {
+            LibraryError::Search { detail } => {
+                assert!(detail.contains("rating"), "{detail}");
+                assert!(detail.contains("第"), "{detail}");
+            }
+            other => panic!("应为 Search 错误：{other:?}"),
+        }
+        assert_eq!(
+            store.list_comics(0).expect("列表").len(),
+            2,
+            "数据不应受影响"
+        );
+    }
+
+    #[test]
+    fn search_syntax_escapes_like_wildcards() {
+        let (_dir, store) = seeded_library();
+        let wildcard = store
+            .search(&SearchQuery {
+                keyword: "filename:%".to_string(),
+                ..Default::default()
+            })
+            .expect("通配符应被转义");
+        assert!(wildcard.is_empty(), "% 不应匹配全部文件");
+        let underscore = store
+            .search(&SearchQuery {
+                keyword: "filename:_".to_string(),
+                ..Default::default()
+            })
+            .expect("下划线应被转义");
+        assert!(underscore.is_empty(), "_ 不应匹配任意单字符");
     }
 }

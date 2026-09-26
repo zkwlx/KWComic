@@ -11,7 +11,7 @@ pub use library::{
     ComicRowDto, ComicTaxonomyDto, FolderNodeDto, LabelDto, LibraryCreateRequest, LibraryFilter,
     LibraryInfoDto, LibraryProgressRequest, LibraryRatingRequest, LibrarySearchRequest,
     LibrarySortKey, NameCreateRequest, ReadingListDto, ReadingListReorderRequest, RenameRequest,
-    ScanSummaryDto, TaxonomyAssignRequest, ViewCountsDto,
+    ScanSummaryDto, SearchFieldDto, TaxonomyAssignRequest, ViewCountsDto,
 };
 pub use page::Page;
 pub use reader::{

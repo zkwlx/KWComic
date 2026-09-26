@@ -14,8 +14,8 @@ use comic_ipc::{
     AppInfo, ComicRowDto, ComicTaxonomyDto, FolderNodeDto, LabelDto, LibraryCreateRequest,
     LibraryFilter, LibraryInfoDto, LibraryProgressRequest, LibraryRatingRequest,
     LibrarySearchRequest, LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto,
-    ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SettingKey, SettingValue,
-    SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
+    ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SearchFieldDto, SettingKey,
+    SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryStore, ReadingList,
@@ -405,6 +405,7 @@ fn library_search(
     request: LibrarySearchRequest,
 ) -> Result<Vec<ComicRowDto>, IpcError> {
     let store = state.store()?;
+    let keyword = request.query.clone();
     let rows = store
         .search(&SearchQuery {
             keyword: request.query,
@@ -416,7 +417,28 @@ fn library_search(
             limit: request.limit,
         })
         .map_err(to_ipc)?;
+    tracing::debug!(
+        rows = rows.len(),
+        query = %keyword.chars().take(120).collect::<String>(),
+        "库搜索完成"
+    );
     Ok(rows_dto(rows))
+}
+
+/// 搜索语法帮助：字段白名单（含是否已接入），供搜索框的语法帮助对话框渲染。
+#[tauri::command]
+fn library_search_fields() -> Vec<SearchFieldDto> {
+    comic_library_core::SEARCH_FIELDS
+        .iter()
+        .map(|field| SearchFieldDto {
+            name: field.name.to_string(),
+            display: field.display.to_string(),
+            kind: field.kind.as_str().to_string(),
+            category: field.category.to_string(),
+            supported: field.supported,
+            example: field.example.to_string(),
+        })
+        .collect()
 }
 
 /// 目录树（扁平列表 + 每级计数；见 LIB-09）。
@@ -700,6 +722,7 @@ pub fn run() {
             library_scan,
             library_comics,
             library_search,
+            library_search_fields,
             library_folders,
             library_view_counts,
             library_comic_taxonomy,

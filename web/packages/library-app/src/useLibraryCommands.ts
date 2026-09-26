@@ -9,6 +9,7 @@ import {
   type FolderNodeDto,
   type LibrarySortKey,
   type ReadingListDto,
+  type SearchFieldDto,
 } from "@comic-suite/ipc";
 
 import { folderPath } from "./folder-tree";
@@ -23,6 +24,14 @@ export interface LibraryCommands {
   activeList: ReadingListDto | null;
   activeTaxonomy: ComicTaxonomyDto | null;
   breadcrumb: FolderNodeDto[];
+  /** 语法帮助对话框状态与字段表。 */
+  helpOpen: boolean;
+  searchFields: SearchFieldDto[];
+  openHelp: () => void;
+  closeHelp: () => void;
+  /** 应用搜索预设（写入搜索框，由数据层去抖后查询）。 */
+  applySearchPreset: (query: string) => void;
+  clearSearch: () => void;
   syncReaderProgress: () => void;
   setQuery: (query: string) => void;
   setSort: (sort: LibrarySortKey) => void;
@@ -59,6 +68,8 @@ export interface LibraryCommands {
 export function useLibraryCommands(data: LibraryData): LibraryCommands {
   const [menuTaxonomy, setMenuTaxonomy] = useState<ComicTaxonomyDto | null>(null);
   const [activeTaxonomy, setActiveTaxonomy] = useState<ComicTaxonomyDto | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [searchFields, setSearchFields] = useState<SearchFieldDto[]>([]);
   const { ipc, view } = data;
   const menuComicId = data.menuComicId;
 
@@ -103,6 +114,23 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     };
   }, [data.activeComicId, ipc]);
 
+  // 语法帮助打开时拉取字段白名单（后端是唯一来源，未接入字段也在表里）
+  useEffect(() => {
+    if (!helpOpen || searchFields.length > 0) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const fields = await ipc.searchFields();
+        if (!cancelled) setSearchFields(fields);
+      } catch (cause) {
+        if (!cancelled) data.setError(describeError(cause));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [data, helpOpen, ipc, searchFields.length]);
+
   const runBatch = async (action: (comicId: number) => Promise<unknown>) => {
     for (const comicId of data.selected) {
       await action(comicId);
@@ -127,6 +155,12 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
         : null,
     activeTaxonomy,
     breadcrumb: folderPath(data.folders, view.folderId),
+    helpOpen,
+    searchFields,
+    openHelp: () => setHelpOpen(true),
+    closeHelp: () => setHelpOpen(false),
+    applySearchPreset: (query) => data.setSearchText(query),
+    clearSearch: () => data.setSearchText(""),
 
     syncReaderProgress: () => {
       run(async () => {

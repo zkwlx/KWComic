@@ -11,7 +11,6 @@ import {
 import {
   AppShell,
   ToolbarButton,
-  ToolbarField,
   ToolbarGroup,
   ToolbarLabel,
 } from "@comic-suite/ui";
@@ -21,7 +20,10 @@ import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
 import { Inspector } from "./Inspector";
 import { ReadingListHeader } from "./ReadingListHeader";
+import { SearchBar } from "./SearchBar";
+import { SearchHelpDialog } from "./SearchHelpDialog";
 import { Sidebar } from "./Sidebar";
+import { distinctFolderCount } from "./library-view";
 import { useLibraryCommands } from "./useLibraryCommands";
 import { useLibraryData } from "./useLibraryData";
 import styles from "./library.module.css";
@@ -67,12 +69,12 @@ export function App({ client }: AppProps) {
               同步进度
             </ToolbarButton>
           </ToolbarGroup>
-          <ToolbarField
-            aria-label="搜索漫画"
-            placeholder="按文件名搜索"
-            value={data.view.query}
-            onChange={(event) => commands.setQuery(event.target.value)}
+          <SearchBar
+            value={data.searchText}
+            error={data.searchError}
             disabled={!data.library}
+            onChange={commands.setQuery}
+            onOpenHelp={commands.openHelp}
           />
           <ToolbarGroup>
             {(
@@ -153,7 +155,13 @@ export function App({ client }: AppProps) {
       }
       statusBar={
         <>
-          <span>{`${data.comics.length} 部漫画`}</span>
+          <span>
+            {data.view.query
+              ? `找到 ${data.comics.length} 部漫画 / ${distinctFolderCount(
+                  data.comics.map((comic) => comic.path),
+                )} 个目录`
+              : `${data.comics.length} 部漫画`}
+          </span>
           <span>
             {data.busy
               ? "正在扫描…"
@@ -165,6 +173,9 @@ export function App({ client }: AppProps) {
       }
     >
       <div className={styles.content} onClick={commands.closeMenu}>
+        {commands.helpOpen ? (
+          <SearchHelpDialog fields={commands.searchFields} onClose={commands.closeHelp} />
+        ) : null}
         <div className={styles.breadcrumb} data-testid="breadcrumb">
           <button
             type="button"

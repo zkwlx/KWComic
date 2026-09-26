@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  BackendError,
   createMockClient,
   type ComicRowDto,
   type FolderNodeDto,
@@ -376,6 +377,125 @@ describe("App (library)", () => {
 
     await waitFor(() => {
       expect(calls).toEqual([[4, 7, false]]);
+    });
+  });
+
+  it("runs a debounced syntax search and reports result counts", async () => {
+    const queries: string[] = [];
+    const rows = [
+      row({ id: 1, fileName: "a.cbz", path: "连载/a.cbz" }),
+      row({ id: 2, fileName: "b.cbz", path: "连载/b.cbz" }),
+      row({ id: 3, fileName: "c.cbz", path: "短篇/c.cbz" }),
+    ];
+    const client = clientWithOverrides(rows, {
+      librarySearch: async (request) => {
+        queries.push(request.query);
+        return rows;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.change(screen.getByLabelText("搜索漫画"), { target: { value: "rating>=4" } });
+
+    await waitFor(
+      () => {
+        expect(queries).toContain("rating>=4");
+      },
+      { timeout: 3000 },
+    );
+    expect(screen.getByText(/找到 3 部漫画 \/ 2 个目录/)).toBeInTheDocument();
+  });
+
+  it("shows search syntax errors under the box and keeps the previous grid", async () => {
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    let failNext = false;
+    const client = clientWithOverrides(rows, {
+      librarySearch: async () => {
+        if (failNext) {
+          throw new BackendError({
+            code: "invalidInput",
+            messageKey: "errors.common.invalid_input",
+            retryable: false,
+            detail: "第 8 个字符：rating 需要数字",
+          });
+        }
+        return rows;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    failNext = true;
+    fireEvent.change(screen.getByLabelText("搜索漫画"), { target: { value: "rating>=abc" } });
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("search-error")).toHaveTextContent("rating 需要数字");
+      },
+      { timeout: 3000 },
+    );
+    expect(screen.getAllByTestId("comic-card")).toHaveLength(1);
+  });
+
+  it("applies a search preset from the dropdown", async () => {
+    const queries: string[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      librarySearch: async (request) => {
+        queries.push(request.query);
+        return rows;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.change(screen.getByLabelText("搜索预设"), { target: { value: "rating>=4" } });
+
+    await waitFor(
+      () => {
+        expect(queries).toContain("rating>=4");
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it("renders the syntax help dialog from the backend field list", async () => {
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      searchFields: async () => [
+        {
+          name: "rating",
+          display: "rating",
+          kind: "number",
+          category: "常规",
+          supported: true,
+          example: "rating>=4",
+        },
+        {
+          name: "characters",
+          display: "characters",
+          kind: "text",
+          category: "剧情",
+          supported: false,
+          example: "characters:Solara",
+        },
+      ],
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByRole("button", { name: "语法帮助" }));
+
+    const dialog = await screen.findByTestId("search-help");
+    const fieldRows = within(dialog).getAllByTestId("search-field-row");
+    expect(fieldRows).toHaveLength(2);
+    expect(fieldRows[0]).toHaveTextContent("rating>=4");
+    expect(fieldRows[1]).toHaveTextContent("计划 M5");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("search-help")).not.toBeInTheDocument();
     });
   });
 });

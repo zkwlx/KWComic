@@ -61,6 +61,7 @@ describe("createIpcClient", () => {
     await client.reorderList(5, [2, 1]);
     await client.rescanComic(1);
     await client.removeComic(1, false);
+    await client.searchFields();
 
     expect(invoke).toHaveBeenNthCalledWith(1, "library_search", { request: search });
     expect(invoke).toHaveBeenNthCalledWith(2, "library_folders", undefined);
@@ -77,6 +78,7 @@ describe("createIpcClient", () => {
       comicId: 1,
       deleteFile: false,
     });
+    expect(invoke).toHaveBeenNthCalledWith(9, "library_search_fields", undefined);
   });
 
   it("wraps non-structured failures as internal errors", async () => {

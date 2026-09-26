@@ -21,6 +21,7 @@ import type {
   ReadingListDto,
   RecentComicDto,
   ScanSummaryDto,
+  SearchFieldDto,
   SetLayoutRequest,
   SettingKey,
   SettingValue,
@@ -106,6 +107,8 @@ export interface IpcClient {
   libraryComics(limit: number): Promise<ComicRowDto[]>;
   /** 搜索 + 排序（空 query 表示不过滤）。 */
   librarySearch(request: LibrarySearchRequest): Promise<ComicRowDto[]>;
+  /** 搜索语法帮助的字段白名单（含是否已接入）。 */
+  searchFields(): Promise<SearchFieldDto[]>;
   /** 目录树（扁平列表 + 每级计数）。 */
   folders(): Promise<FolderNodeDto[]>;
   /** 侧栏默认列表的计数。 */
@@ -202,6 +205,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     libraryScan: () => call<ScanSummaryDto>("library_scan"),
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
     librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),
+    searchFields: () => call<SearchFieldDto[]>("library_search_fields"),
     folders: () => call<FolderNodeDto[]>("library_folders"),
     viewCounts: () => call<ViewCountsDto>("library_view_counts"),
     comicTaxonomy: (comicId) => call<ComicTaxonomyDto>("library_comic_taxonomy", { comicId }),

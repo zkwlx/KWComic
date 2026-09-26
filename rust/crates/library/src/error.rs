@@ -6,6 +6,8 @@ pub enum LibraryError {
     NotFound(String),
     #[error("参数非法: {0}")]
     Invalid(String),
+    #[error("搜索语法错误: {detail}")]
+    Search { detail: String },
     #[error("归档错误: {0}")]
     Archive(#[from] comic_archive::ArchiveError),
     #[error("图像错误: {0}")]
@@ -28,6 +30,7 @@ impl From<LibraryError> for comic_core::error::AppError {
         match value {
             LibraryError::NotFound(path) => AppError::NotFound(path),
             LibraryError::Invalid(reason) => AppError::InvalidInput(reason),
+            LibraryError::Search { detail } => AppError::InvalidInput(detail),
             LibraryError::Archive(err) => err.into(),
             LibraryError::Imaging(err) => err.into(),
             LibraryError::Database(detail) => AppError::DatabaseCorrupt(detail),

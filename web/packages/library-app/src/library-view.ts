@@ -25,6 +25,25 @@ export const DEFAULT_VIEW: ViewState = {
   folderId: null,
 };
 
+/** 搜索框右侧的快捷预设（内置查询，见 `docs/05` LIB-10）。 */
+export const SEARCH_PRESETS: readonly { label: string; query: string }[] = [
+  { label: "未读", query: "hasBeenOpened:false" },
+  { label: "在读", query: "hasBeenOpened:true AND read:false" },
+  { label: "高评分", query: "rating>=4" },
+  { label: "最近添加", query: "added<7" },
+  { label: "已读完", query: "read:true" },
+];
+
+/** 搜索结果覆盖的目录数（按漫画相对路径的父目录去重；根目录记为空串）。 */
+export function distinctFolderCount(paths: readonly string[]): number {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    const separator = path.lastIndexOf("/");
+    folders.add(separator === -1 ? "" : path.slice(0, separator));
+  }
+  return folders.size;
+}
+
 /** 侧栏默认列表 → 后端筛选（见 docs/05 LIB-12/LIB-17）。 */
 export function filterForView(view: string): LibraryFilter {
   return view === "未读"

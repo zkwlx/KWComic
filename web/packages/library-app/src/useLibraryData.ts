@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 
 import {
+  BackendError,
   describeError,
   type AppInfo,
   type ComicRowDto,
@@ -68,11 +69,15 @@ export interface LibraryData {
   activeComicId: number | null;
   menu: MenuState | null;
   menuComicId: number | null;
+  /** 搜索框即时值（去抖后提交）。 */
+  searchText: string;
+  searchError: string | null;
   setError: (message: string | null) => void;
   setBusy: (busy: boolean) => void;
   setSelected: Dispatch<SetStateAction<number[]>>;
   setActiveComicId: (comicId: number | null) => void;
   setMenu: (menu: MenuState | null) => void;
+  setSearchText: (text: string) => void;
   setViewValue: Dispatch<SetStateAction<ViewState>>;
   setActiveViewValue: (view: string) => void;
   resetView: () => void;
@@ -111,6 +116,10 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
   const [selected, setSelected] = useState<number[]>([]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [activeComicId, setActiveComicId] = useState<number | null>(null);
+  /** 搜索框即时值（去抖 180ms 后提交为 `view.query`，见 LIB-10）。 */
+  const [searchText, setSearchText] = useState("");
+  /** 搜索语法错误（显示在搜索框下方；出错时保留上一次结果）。 */
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   const loadComics = useCallback(
     async (state: ViewState) => {
@@ -171,8 +180,27 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
 
   // 视图状态是网格数据的唯一来源：变化即重新查询
   useEffect(() => {
+    if (searchText === view.query) return;
+    const timer = setTimeout(() => {
+      setView((current) => ({ ...current, query: searchText }));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [searchText, view.query]);
+
+  useEffect(() => {
     if (!library) return;
-    void loadComics(view).catch((cause: unknown) => setError(describeError(cause)));
+    void loadComics(view).then(
+      () => setSearchError(null),
+      (cause: unknown) => {
+        const message = describeError(cause);
+        // 语法错误只提示搜索框，不清空网格（见 LIB-10 语义规则 8）
+        if (cause instanceof BackendError && cause.code === "invalidInput") {
+          setSearchError(message);
+        } else {
+          setError(message);
+        }
+      },
+    );
   }, [library, loadComics, view]);
 
   useEffect(() => {
@@ -332,11 +360,14 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     activeComicId,
     menu,
     menuComicId: menu === null ? null : menu.comicId,
+    searchText,
+    searchError,
     setError,
     setBusy,
     setSelected,
     setActiveComicId,
     setMenu,
+    setSearchText,
     setViewValue: setView,
     setActiveViewValue: setActiveView,
     resetView: () => setView(DEFAULT_VIEW),

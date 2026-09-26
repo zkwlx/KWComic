@@ -39,3 +39,4 @@ export type { TaxonomyAssignRequest } from "../generated/TaxonomyAssignRequest";
 export type { ComicTaxonomyDto } from "../generated/ComicTaxonomyDto";
 export type { RenameRequest } from "../generated/RenameRequest";
 export type { ReadingListReorderRequest } from "../generated/ReadingListReorderRequest";
+export type { SearchFieldDto } from "../generated/SearchFieldDto";

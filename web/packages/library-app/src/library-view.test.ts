@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_VIEW,
+  SEARCH_PRESETS,
+  distinctFolderCount,
   filterForView,
   searchRequestFor,
   withDefaultView,
@@ -54,5 +56,20 @@ describe("library-view", () => {
     const back = withDefaultView(inList, "未读");
     expect(back.filter).toBe("unread");
     expect(back.scope).toEqual({ kind: "all" });
+  });
+
+  it("ships the preset queries from the spec", () => {
+    const queries = SEARCH_PRESETS.map((preset) => preset.query);
+    expect(queries).toContain("hasBeenOpened:false");
+    expect(queries).toContain("hasBeenOpened:true AND read:false");
+    expect(queries).toContain("rating>=4");
+    expect(queries).toContain("added<7");
+    expect(queries).toContain("read:true");
+  });
+
+  it("counts distinct folders including the library root", () => {
+    expect(distinctFolderCount(["连载/a.cbz", "连载/第一卷/b.cbz", "短篇/c.cbz"])).toBe(3);
+    expect(distinctFolderCount(["a.cbz", "b.cbz"])).toBe(1);
+    expect(distinctFolderCount([])).toBe(0);
   });
 });

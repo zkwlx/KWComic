@@ -225,3 +225,21 @@ pub struct ReadingListReorderRequest {
     pub list_id: i64,
     pub comic_ids: Vec<i64>,
 }
+
+/// 搜索语法帮助对话框里的一个字段（见 `docs/05` LIB-10 的字段表）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SearchFieldDto {
+    /// 规范名（帮助文档与查询共用）。
+    pub name: String,
+    /// 展示名（保留 camelCase）。
+    pub display: String,
+    /// `text` / `number` / `bool` / `days` / `enum`。
+    pub kind: String,
+    /// 分组（常规 / 创作 / 剧情 / 出版 / 阅读与文件 / 目录 / 标签与列表）。
+    pub category: String,
+    /// 当前版本是否已接入；未接入的字段查询时会明确报错。
+    pub supported: bool,
+    pub example: String,
+}

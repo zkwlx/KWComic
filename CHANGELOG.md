@@ -143,3 +143,13 @@
 - **验证**：`cargo test --workspace` 310 通过（library 单元 48 + 新增集成测试 `tests/m3_library_flow.rs` 覆盖 建库→扫描→目录树→目录/标签/列表查询→拖拽顺序持久化→强制重扫→清理缺失）；`pnpm -r test` 54 通过（新增目录树/面包屑、列表详情与拖拽、右键分配标签与强制重扫、批量移出列表、`searchRequestFor` 范围互斥、IPC 命令映射用例）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 39 个类型（新增 `FolderNodeDto`/`ViewCountsDto`/`ComicTaxonomyDto`/`RenameRequest`/`ReadingListReorderRequest`）。
 - **实机（dev 窗口 + 临时库 4 本）**：日志 `已创建库` → `库扫描完成 added=4` → `返回目录树 folders=3` → 4 张封面 200；SQLite 中 `folder` 为 `连载 → 第一卷` 两层且 `comic.parent_id` 与路径一致。
 - **M3 剩余（供后续会话继续）**：搜索语法（词法/AST/SQL + 预设 + 帮助对话框）、网格与目录树虚拟化及 10,000/20,000 项性能基准、打开阅读器的 socket 通道、目录右键操作与“删除元数据”（均随 M5/M7 对应任务实现）。
+
+## 2026-09-26 — M3 第十一步：搜索语法（词法 / AST / 参数化 SQL + 预设与帮助）
+
+- **搜索引擎（新增 `search/`，纯逻辑、无时钟无 IO）**：`fields.rs` 字段白名单（`docs/05` LIB-10 的 49 个字段闭集 + `label` / `list` 特殊字段，未接入的字段标 `supported = false`）；`lexer.rs` 分词（运算符、引号转义、`AND`/`OR`/`NOT`/`-`、括号、1 起字符位置、1,000 字符上限）；`parser.rs` 递归下降（`or → and → not → primary`，空格等同 AND，错误带位置与期望值）；`sql.rs` 编译成参数化 SQL（`:` 子串 / `=` 相等 / 数值比较 / 布尔别名 / 日期“距今天数”语义 / `label:` `list:` 走 `EXISTS` 子查询），`LIKE` 的 `%` `_` `\` 由输入转义并显式 `ESCAPE '\'`。
+- **查询层接入**：`LibraryStore::search` 用 `compile_query` 生成 WHERE 片段，参数与标签/列表/目录/分页绑定统一编号（`params_from_iter`，无字符串拼接）；语法错误返回新的 `LibraryError::Search`，映射为 `invalidInput` + “第 N 个字符：…”的 detail；日期字段的“今天”由 IO 边界传入（`SystemClock`）。
+- **界面（LIB-10）**：搜索框去抖 180ms 提交、`⌘F` 聚焦、`Esc` 清空；语法错误显示在搜索框下方并**保留上一次结果**；右侧快捷预设（未读/在读/高评分/最近添加/已读完，直接写入等价查询串）；新增语法帮助对话框——字段表来自后端 `library_search_fields`（唯一来源，未接入字段标注“计划 M5”），示例与字段示例可点击复制；状态条显示“找到 N 部漫画 / M 个目录”。
+- **行为变化**：搜索框从“文件名/元数据的模糊匹配”升级为语法查询，裸文本仍覆盖文件名/标题/系列/作者/出版社/类型/摘要（含 CJK，统一走 `LIKE`；FTS 排序优化待性能项）。`docs/03` 第 2.5 节已标注当前未建 `comic_fts`。
+- **验证**：`cargo test --workspace` 375 通过，其中搜索语法 60 条（词法 15 / 解析 12 / SQL 编译 16 / 字段表 3 / 错误输入 14，含 `rating>=abc`、未闭合引号、悬空 `AND`、通配符转义、日期语义等）＋ 查询层 4 条端到端语法用例（字段/状态、`label:` `list:`、错误不破坏数据、通配符转义）；`pnpm -r test` 60 通过（新增去抖查询与结果计数、语法错误保留旧结果、预设、帮助对话框、IPC 命令映射）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 40 个类型（新增 `SearchFieldDto`）。
+- **实机（dev 窗口 + 4 本临时库）**：默认搜索串临时切到 `series:连载` 后日志出现 `库搜索完成 rows=2 query=series:连载`（命中 `连载` 系列 2 本），恢复空查询后 `rows=4`。
+- **M3 剩余（供后续会话继续）**：FTS 命中集与排序优化、`list:favorites`（需 `default_list`，随 M5）、网格与目录树虚拟化及 10,000/20,000 项性能基准（含 LIB-10 的查询耗时门槛）、打开阅读器的 socket 通道（随 M7）、目录右键操作与“删除元数据”（随 M5）。
