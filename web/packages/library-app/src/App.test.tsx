@@ -922,6 +922,7 @@ describe("App (library)", () => {
       labels: async () => [{ id: 4, name: "待重读", color: "#2F6FEB", comicCount: 0 }],
       renameLabel: async (labelId, name) => {
         renames.push([labelId, name]);
+        return { id: labelId, name, color: "#2F6FEB", comicCount: 0 };
       },
       setLabelColor: async (labelId, color) => {
         colors.push([labelId, color]);

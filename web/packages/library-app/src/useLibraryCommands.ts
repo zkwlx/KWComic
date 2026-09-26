@@ -167,6 +167,35 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     // 但 syncReaderState/refreshSidebar/loadComics 都只依赖 ipc 与传入的 view，行为等价）
   }, [ipc]);
 
+  // 文件系统监听触发的库变化：刷新网格与侧栏（M3-15；失败由轮询兜底）
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const stop = await subscribe<unknown>("library-changed", () => {
+          void (async () => {
+            try {
+              await data.refreshSidebar();
+              await data.loadComics(data.view);
+              await data.refreshLibraryInfo();
+            } catch (cause) {
+              data.setError(describeError(cause));
+            }
+          })();
+        });
+        if (cancelled) stop();
+        else unlisten = stop;
+      } catch {
+        // 浏览器模式 / 单测没有 Tauri 事件总线：忽略
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [ipc]);
+
   // 语法帮助打开时拉取字段白名单（后端是唯一来源，未接入字段也在表里）
   useEffect(() => {
     if (!helpOpen || searchFields.length > 0) return;

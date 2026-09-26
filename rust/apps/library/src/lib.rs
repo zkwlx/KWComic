@@ -5,6 +5,8 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod watch;
+
 use std::sync::{Arc, Mutex};
 
 use comic_core::clock::Clock;
@@ -45,6 +47,8 @@ pub struct LibraryState {
     pub registry: Mutex<LibraryRegistry>,
     /// 搜索结果计数缓存（5 秒）。
     pub search_count: SearchCountCache,
+    /// 库内容监听（LIB-03 的“自动检测”）；打开/新建库时替换。
+    pub watcher: Mutex<Option<watch::LibraryWatcher>>,
     /// 启动参数里的目录（拖放/命令行打开库或建库时由前端取走）。
     pub cli_path: Option<String>,
 }
@@ -85,7 +89,28 @@ impl LibraryState {
             current: Mutex::new(None),
             registry: Mutex::new(registry),
             search_count: SearchCountCache::default(),
+            watcher: Mutex::new(None),
             cli_path,
+        }
+    }
+
+    /// 为当前库启动（或替换）文件系统监听；失败不阻塞打开库。
+    fn restart_watcher(&self, app: &tauri::AppHandle) {
+        let Some(root) = self
+            .current
+            .lock()
+            .ok()
+            .and_then(|current| current.as_ref().map(|store| store.root().to_path_buf()))
+        else {
+            return;
+        };
+        match watch::start(app, root) {
+            Ok(watcher) => {
+                if let Ok(mut slot) = self.watcher.lock() {
+                    *slot = Some(watcher);
+                }
+            }
+            Err(err) => tracing::warn!(error = %err, "库内容监听启动失败，仍按定时扫描兜底"),
         }
     }
 
@@ -213,6 +238,7 @@ fn settings_set(
 /// 建库：在选定目录创建 `.comiclibrarian/` 并设为当前库。
 #[tauri::command]
 fn library_create(
+    app: tauri::AppHandle,
     state: tauri::State<'_, LibraryState>,
     request: LibraryCreateRequest,
 ) -> Result<LibraryInfoDto, IpcError> {
@@ -221,12 +247,14 @@ fn library_create(
     tracing::info!(path = %request.path, name = %request.name, "已创建库");
     let info = store.info().map_err(to_ipc)?;
     *state.current.lock().map_err(|_| internal("库状态锁失效"))? = Some(Arc::new(store));
+    state.restart_watcher(&app);
     Ok(info_dto(info))
 }
 
 /// 打开已有库。
 #[tauri::command]
 fn library_open(
+    app: tauri::AppHandle,
     state: tauri::State<'_, LibraryState>,
     path: String,
 ) -> Result<LibraryInfoDto, IpcError> {
@@ -235,6 +263,7 @@ fn library_open(
     state.touch_registry(&path, &info.name);
     tracing::info!(path = %path, comics = info.comic_count, "已打开库");
     *state.current.lock().map_err(|_| internal("库状态锁失效"))? = Some(Arc::new(store));
+    state.restart_watcher(&app);
     Ok(info_dto(info))
 }
 

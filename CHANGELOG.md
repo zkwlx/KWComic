@@ -242,3 +242,9 @@
 - **搜索计数（LIB-10）**：新增 `search_count`（与列表同一套 WHERE 的 `COUNT(*)`）与命令 `library_search_count`，应用侧带 **5 秒缓存**；状态条「找到 N 部」改用计数（虚拟滚动替代每页 200 条的分页，已在 docs/08 说明）。
 - **继续阅读（LIB-17）**：新增 `library_continue_reading`（在读 + 最近打开倒序）与顶部横幅（最近 3 部，点击直接续读，可收起），搜索时自动隐藏。
 - **验证**：`cargo test --workspace` 417 通过；`pnpm -r test` 77 通过（新增继续阅读横幅与目录右键 1 条、IPC 命令映射 3 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏⑦：文件系统监听（M3-15）
+
+- **监听（`apps/library/src/watch.rs`）**：用 `notify` 递归监听库根目录；忽略 `.comiclibrarian/` 内的事件（库自身的数据库/缓存会持续写），事件按 1.5 s 去抖后触发一次**增量扫描**（跳过未变化文件），完成后 emit `library-changed`，前端刷新网格、侧栏与库信息。监听在打开/新建库时启动并替换旧句柄；启动失败只记日志（10 分钟定时扫描仍然兜底）。
+- **实测**：库已打开时向子目录写入一本新 CBZ → 约 2.2 s 后日志 `检测到库内容变化，开始增量扫描` → `监听触发的扫描完成 added=1` → 前端列表由 `rows=4` 变为 `rows=5`。
+- **验证**：`cargo test --workspace` 419 通过（新增“忽略元数据目录事件”用例）；`pnpm -r test` 78 通过；clippy/fmt/lint/typecheck 全绿。
