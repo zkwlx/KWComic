@@ -351,3 +351,25 @@ pub struct ScanProgressDto {
     pub skipped: u32,
     pub failed: u32,
 }
+
+/// 拖入导入请求（LIB-08：拖入文件/文件夹到当前目录）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryImportRequest {
+    pub paths: Vec<String>,
+    /// null = 导入到库根。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folder_id: Option<i64>,
+}
+
+/// 导入结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryImportResultDto {
+    pub imported: u32,
+    pub skipped: Vec<String>,
+    pub summary: ScanSummaryDto,
+}

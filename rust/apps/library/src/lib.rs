@@ -15,12 +15,13 @@ use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, ComicRowDto, ComicTaxonomyDto, CoverCacheStatsDto, FolderNodeDto, LabelDto,
-    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryPreferenceDto,
-    LibraryProgressRequest, LibraryRatingRequest, LibraryRegistryRenameRequest,
-    LibraryRelocateRequest, LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection,
-    LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto, ReadingListReorderRequest,
-    RenameRequest, ScanProgressDto, ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue,
-    SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
+    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryImportRequest,
+    LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto, LibraryProgressRequest,
+    LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
+    LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey,
+    NameCreateRequest, PingResult, ReadingListDto, ReadingListReorderRequest, RenameRequest,
+    ScanProgressDto, ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
+    TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
@@ -282,6 +283,37 @@ fn library_info(state: tauri::State<'_, LibraryState>) -> Result<Option<LibraryI
         Some(store) => Ok(Some(info_dto(store.info().map_err(to_ipc)?))),
         None => Ok(None),
     }
+}
+
+/// 拖入导入：把外部文件/目录复制进当前库（或指定目录），随后增量扫描。
+#[tauri::command]
+fn library_import_paths(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryImportRequest,
+) -> Result<LibraryImportResultDto, IpcError> {
+    let store = state.store()?;
+    let result = store
+        .import_paths(&request.paths, request.folder_id)
+        .map_err(to_ipc)?;
+    let summary = scan_library(&store, ScanOptions::default()).map_err(to_ipc)?;
+    tracing::info!(
+        imported = result.imported,
+        skipped = result.skipped.len(),
+        added = summary.added,
+        "拖入导入并扫描完成"
+    );
+    Ok(LibraryImportResultDto {
+        imported: result.imported,
+        skipped: result.skipped,
+        summary: ScanSummaryDto {
+            added: summary.added,
+            updated: summary.updated,
+            skipped: summary.skipped,
+            failed: summary.failed,
+            missing: summary.missing,
+            cancelled: summary.cancelled,
+        },
+    })
 }
 
 /// 启动一次可取消的扫描（后台线程 + 进度事件；封面在首次扫描时生成）。
@@ -1284,6 +1316,7 @@ pub fn run() {
             library_registry_relocate,
             library_scan,
             library_scan_start,
+            library_import_paths,
             library_scan_cancel,
             library_comics,
             library_search,

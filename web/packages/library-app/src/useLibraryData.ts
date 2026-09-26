@@ -113,6 +113,8 @@ export interface LibraryData {
   applySortPreference: (sort: LibrarySortKey, direction: LibrarySortDirection) => void;
   setScanSummary: (summary: ScanSummaryDto) => void;
   setScanProgress: (progress: ScanProgressDto | null) => void;
+  /** 用本地图片路径设为某漫画封面（拖放出口，LIB-22）。 */
+  setCustomCoverPath: (comicId: number, imagePath: string) => void;
   setComics: Dispatch<SetStateAction<ComicRowDto[]>>;
   loadComics: (state: ViewState) => Promise<void>;
   refreshSidebar: () => Promise<void>;
@@ -499,6 +501,16 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     resetView: () => setView(DEFAULT_VIEW),
     setScanSummary,
     setScanProgress,
+    setCustomCoverPath: (comicId, imagePath) => {
+      void (async () => {
+        try {
+          await ipc.setCustomCover(comicId, imagePath);
+          await loadComics(view);
+        } catch (cause) {
+          setError(describeError(cause));
+        }
+      })();
+    },
     setComics,
     loadComics,
     refreshSidebar,

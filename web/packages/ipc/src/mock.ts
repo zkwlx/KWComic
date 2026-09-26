@@ -231,6 +231,11 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       missing: 0,
       cancelled: false,
     }),
+    importPaths: async (request) => ({
+      imported: request.paths.length,
+      skipped: [],
+      summary: { added: 0, updated: 0, skipped: 0, failed: 0, missing: 0, cancelled: false },
+    }),
     startScan: async () => true,
     cancelScan: async () => false,
     libraryComics: async (): Promise<ComicRowDto[]> => mockComics,

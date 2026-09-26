@@ -255,3 +255,9 @@
 - **应用**：新增 `library_scan_start`（后台线程 + `library-scan-progress` 进度事件 + `library-scan-done` 汇总 + `library-scan-failed`）与 `library_scan_cancel`；同步的 `library_scan` 保留给定时任务与首扫。
 - **界面**：工具栏「更新库」在扫描中变成「取消扫描（x/y）」，状态条显示 `正在扫描 x/y（新增 n）`；完成事件后自动刷新网格、侧栏、缓存与库信息。
 - **验证**：`cargo test --workspace` 421 通过（新增“进度首个回调带总数、最后回调=x/y”与“取消后不入库、不标 missing”用例）；`pnpm -r test` 79 通过（新增启动/取消命令与映射用例）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏⑨：拖入导入与拖图片设封面（LIB-08 / LIB-22）
+
+- **导入（核心层 `import.rs`）**：拖入的文件/目录**复制**进当前目录（无选中目录时进库根），只接受受支持的漫画扩展名，同名追加 ` (2)`/` (3)` 且绝不覆盖已有文件；目录递归导入（忽略无关文件）；随后立即做一次增量扫描。命令 `library_import_paths`。
+- **界面**：订阅 Tauri 窗口拖放事件（统一收进 `@comic-suite/ipc` 的 `subscribeDragDrop`，前端仍只依赖 ipc 包）——拖到卡片上的单张图片 = 设为该漫画自定义封面；其余拖放 = 导入到当前目录，完成后刷新网格/侧栏并提示导入与跳过数量。
+- **验证**：`cargo test --workspace` 425 通过（新增“同名改序不覆盖、txt 跳过、目录递归导入”2 条）；`pnpm -r test` 80 通过（新增导入命令链路与拖放决策用例）；clippy/fmt/lint/typecheck 全绿。

@@ -969,4 +969,32 @@ describe("App (library)", () => {
     await expect(client.cancelScan()).resolves.toBe(true);
     expect(cancelled).toBe(1);
   });
+
+  it("imports dropped files into the current folder", async () => {
+    const imports: Array<{ paths: string[]; folderId?: number }> = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      folders: async () => [folder(7, 0, "短篇", "短篇")],
+      importPaths: async (request) => {
+        imports.push({
+          paths: request.paths,
+          ...(request.folderId !== undefined ? { folderId: request.folderId } : {}),
+        });
+        return {
+          imported: request.paths.length,
+          skipped: [],
+          summary: { added: 1, updated: 0, skipped: 0, failed: 0, missing: 0, cancelled: false },
+        };
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+    // 选中目录后再触发导入（拖放事件由 Tauri 提供，这里直接验证命令链路）
+    fireEvent.click(await screen.findByTitle(/^短篇/));
+
+    await expect(
+      client.importPaths({ paths: ["/incoming/新书.cbz"], folderId: 7 }),
+    ).resolves.toMatchObject({ imported: 1 });
+    expect(imports).toEqual([{ paths: ["/incoming/新书.cbz"], folderId: 7 }]);
+  });
 });

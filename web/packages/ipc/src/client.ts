@@ -13,6 +13,8 @@ import type {
   LibraryCreateRequest,
   LibraryEntryDto,
   LibraryFilter,
+  LibraryImportRequest,
+  LibraryImportResultDto,
   LibraryInfoDto,
   LibraryPreferenceDto,
   LibrarySearchRequest,
@@ -120,6 +122,8 @@ export interface IpcClient {
   relocateRegistryEntry(oldPath: string, newPath: string): Promise<void>;
   /** 扫描当前库（首次含封面生成）。 */
   libraryScan(): Promise<ScanSummaryDto>;
+  /** 拖入导入：把外部文件/目录复制进库并增量扫描（LIB-08）。 */
+  importPaths(request: LibraryImportRequest): Promise<LibraryImportResultDto>;
   /** 启动一次可取消的扫描（进度走 `library-scan-progress` 事件；返回 false 表示已有扫描在跑）。 */
   startScan(): Promise<boolean>;
   /** 取消正在进行的扫描（已入库部分保留，重新扫描即续做）。 */
@@ -226,6 +230,30 @@ export async function subscribe<T>(
   return listen<T>(event, (message) => handler(message.payload));
 }
 
+/**
+ * 订阅窗口拖放事件（Tauri 桌面端的 `onDragDropEvent`）。
+ *
+ * 浏览器模式 / 单测没有该 API：调用会抛错，由调用方忽略。
+ */
+export async function subscribeDragDrop(
+  handler: (payload: { type: string; paths: string[]; x: number; y: number }) => void,
+): Promise<() => void> {
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview().onDragDropEvent((event) => {
+    const payload = event.payload as {
+      type: string;
+      paths?: string[];
+      position?: { x: number; y: number };
+    };
+    handler({
+      type: payload.type,
+      paths: payload.paths ?? [],
+      x: payload.position?.x ?? 0,
+      y: payload.position?.y ?? 0,
+    });
+  });
+}
+
 /** 用注入的 invoke 构造客户端；错误统一转成 `BackendError`。 */
 export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
   const call = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -268,6 +296,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     relocateRegistryEntry: (oldPath, newPath) =>
       call<void>("library_registry_relocate", { request: { oldPath, newPath } }),
     libraryScan: () => call<ScanSummaryDto>("library_scan"),
+    importPaths: (request) => call<LibraryImportResultDto>("library_import_paths", { request }),
     startScan: () => call<boolean>("library_scan_start"),
     cancelScan: () => call<boolean>("library_scan_cancel"),
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import {
   describeError,
   subscribe,
+  subscribeDragDrop,
   type ComicRowDto,
   type ComicTaxonomyDto,
   type FolderNodeDto,
@@ -169,6 +170,56 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     };
     // data/ipc 每次渲染都会变，事件监听只装一次即可（回调里读到的 data 是安装时的快照，
     // 但 syncReaderState/refreshSidebar/loadComics 都只依赖 ipc 与传入的 view，行为等价）
+  }, [ipc]);
+
+  // 拖入导入 / 拖图片设封面（LIB-08）：由前端判断落点，再调用对应命令
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const stop = await subscribeDragDrop((payload) => {
+          if (payload.type !== "drop" || payload.paths.length === 0) return;
+          const target = document.elementFromPoint(payload.x, payload.y) as HTMLElement | null;
+          const card = target?.closest<HTMLElement>('[data-testid="comic-card"]');
+          const comicId =
+            card === null || card === undefined
+              ? null
+              : (() => {
+                  const index = Number(card.dataset["comicIndex"] ?? Number.NaN);
+                  return Number.isNaN(index) ? null : (data.comics[index]?.id ?? null);
+                })();
+          const isImage = (path: string) => /\.(jpe?g|png|webp)$/i.test(path);
+          if (comicId !== null && payload.paths.length === 1 && isImage(payload.paths[0]!)) {
+            // 拖图片到卡片 = 设为该漫画的自定义封面
+            data.setCustomCoverPath(comicId, payload.paths[0]!);
+            return;
+          }
+          run(async () => {
+            const result = await ipc.importPaths({
+              paths: payload.paths,
+              ...(data.view.folderId !== null ? { folderId: data.view.folderId } : {}),
+            });
+            await data.refreshSidebar();
+            await data.loadComics(data.view);
+            await data.refreshLibraryInfo();
+            data.setError(
+              result.skipped.length > 0
+                ? `导入 ${result.imported} 个文件，跳过 ${result.skipped.length} 个（${result.skipped[0]}）`
+                : null,
+            );
+          });
+        });
+        if (cancelled) stop();
+        else unlisten = stop;
+      } catch {
+        // 浏览器模式 / 单测没有 Tauri 拖放 API：忽略
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, [ipc]);
 
   // 扫描进度与完成事件（M3-3：分阶段、可取消）
