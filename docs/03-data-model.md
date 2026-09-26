@@ -105,6 +105,8 @@ CREATE TABLE folder (
 CREATE UNIQUE INDEX folder_path_unique ON folder(path);
 CREATE INDEX folder_parent_idx ON folder(parent_id);
 
+> **M3 运行时子集（2026-09）**：`folder` 目前只落地 `id / parent_id / name / path` 四列，且**不建 `id = 1` 的根记录**——库根用 `parent_id = 0` 隐式表示（空库的目录计数因此为 0）。`finished` / `num_children` / `custom_image` 等列在 M5 引入目录操作与维护时一并补齐，届时再建立根记录。
+
 CREATE TABLE comic (
     id             INTEGER PRIMARY KEY,
     parent_id      INTEGER NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
@@ -357,9 +359,9 @@ CREATE TABLE backup_history (
 
 ## 3. 关键不变量
 
-1. `comic.path` 唯一；`comic.parent_id` 必须等于该路径父目录对应的 `folder.id`（扫描器保证）。
-2. `folder.path` 唯一；根目录 `path = ''`，根记录 `id = 1` 保留。
-3. 删除 `folder` 级联删除子目录与 `comic` 记录，但**不删除** `comic_info`（可能被其他副本共享）；孤立记录由维护操作清理。
+1. `comic.path` 唯一；`comic.parent_id` 必须等于该路径父目录对应的 `folder.id`，库根目录下的漫画为 `0`（扫描器保证）。
+2. `folder.path` 唯一且只存子目录（`parent_id = 0` 表示库根，见上方的 M3 运行时子集说明）。
+3. `folder` 行只在“目录已从磁盘消失、且不含任何漫画与子目录”时被清理（`folder::sync_folders`）；级联删除与目录操作在 M5（LIB-33）接入，但**不删除** `comic_info`（可能被其他副本共享），孤立记录由维护操作清理。
 4. 用户状态字段（`read`、`current_page`、`rating`、`bookmark1..3`、`image_filters`、`edited`、标签/列表关系、自定义封面）**永不被扫描覆盖**。
 5. `num_pages`、`cover_size_ratio`、`page_index` 属于可重建数据，允许被扫描刷新。
 6. 时间字段统一 UTC 秒；显示时按本地时区格式化。

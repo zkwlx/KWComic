@@ -8,6 +8,8 @@
 pub mod cover;
 pub mod cover_ops;
 pub mod error;
+pub mod folder;
+mod ingest;
 pub mod metadata;
 pub mod query;
 pub mod remove;
@@ -17,9 +19,10 @@ pub mod store;
 pub mod taxonomy;
 
 pub use error::LibraryError;
+pub use folder::{FolderNode, ViewCounts};
 pub use metadata::{ComicMetadata, read_metadata};
-pub use query::{ComicRow, LibraryCounts, LibraryFilter, SortKey};
-pub use scan::{ScanOptions, ScanSummary, scan_library};
+pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortKey};
+pub use scan::{ScanOptions, ScanSummary, rescan_comic, scan_library};
 pub use state::ReadingState;
 pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};
-pub use taxonomy::{LABEL_COLORS, Label, ReadingList};
+pub use taxonomy::{ComicTaxonomy, LABEL_COLORS, Label, ReadingList};

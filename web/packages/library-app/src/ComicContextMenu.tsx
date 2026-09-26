@@ -1,0 +1,106 @@
+// 卡片右键菜单（见 docs/05 LIB-15/LIB-16/LIB-17“添加到…”与 LIB-18 删除语义）。
+// 标签/阅读列表带勾选态；删除与移除分开，避免误删。
+import type { ComicRowDto, LabelDto, ReadingListDto } from "@comic-suite/ipc";
+
+import styles from "./library.module.css";
+
+export interface ContextMenuScopeRemove {
+  label: string;
+  onRemove: () => void;
+}
+
+export interface ComicContextMenuProps {
+  comic: ComicRowDto;
+  x: number;
+  y: number;
+  labels: readonly LabelDto[];
+  lists: readonly ReadingListDto[];
+  assignedLabelIds: readonly number[];
+  assignedListIds: readonly number[];
+  scopeRemove?: ContextMenuScopeRemove;
+  onToggleLabel: (labelId: number) => void;
+  onToggleList: (listId: number) => void;
+  onOpen: () => void;
+  onMarkRead: (read: boolean) => void;
+  onRescan: () => void;
+  onRemove: (deleteFile: boolean) => void;
+}
+
+function MenuButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className={styles.menuItem} onClick={onClick}>
+      {label}
+    </button>
+  );
+}
+
+export function ComicContextMenu({
+  comic,
+  x,
+  y,
+  labels,
+  lists,
+  assignedLabelIds,
+  assignedListIds,
+  scopeRemove,
+  onToggleLabel,
+  onToggleList,
+  onOpen,
+  onMarkRead,
+  onRescan,
+  onRemove,
+}: ComicContextMenuProps) {
+  return (
+    <div
+      data-testid="comic-menu"
+      className={styles.contextMenu}
+      style={{ top: y, left: x }}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div className={styles.menuGroupTitle}>{comic.fileName}</div>
+      <MenuButton label="用阅读器打开" onClick={onOpen} />
+      <MenuButton label="标记已读" onClick={() => onMarkRead(true)} />
+      <MenuButton label="标记未读" onClick={() => onMarkRead(false)} />
+
+      <div className={styles.menuGroupTitle}>添加到标签</div>
+      {labels.length === 0 ? (
+        <div className={styles.menuHint}>还没有标签</div>
+      ) : (
+        labels.map((label) => (
+          <MenuButton
+            key={label.id}
+            label={`${assignedLabelIds.includes(label.id) ? "☑" : "☐"} ${label.name}`}
+            onClick={() => onToggleLabel(label.id)}
+          />
+        ))
+      )}
+
+      <div className={styles.menuGroupTitle}>添加到阅读列表</div>
+      {lists.length === 0 ? (
+        <div className={styles.menuHint}>还没有列表</div>
+      ) : (
+        lists.map((list) => (
+          <MenuButton
+            key={list.id}
+            label={`${assignedListIds.includes(list.id) ? "☑" : "☐"} ${list.name}`}
+            onClick={() => onToggleList(list.id)}
+          />
+        ))
+      )}
+
+      {scopeRemove ? (
+        <>
+          <div className={styles.menuGroupTitle}>当前视图</div>
+          <MenuButton label={scopeRemove.label} onClick={scopeRemove.onRemove} />
+        </>
+      ) : null}
+
+      <div className={styles.menuGroupTitle}>维护</div>
+      <MenuButton label="强制重扫（忽略时间戳）" onClick={onRescan} />
+
+      <div className={styles.menuGroupTitle}>文件</div>
+      <MenuButton label="移入废纸篓…" onClick={() => onRemove(true)} />
+      <MenuButton label="从库中移除…" onClick={() => onRemove(false)} />
+    </div>
+  );
+}

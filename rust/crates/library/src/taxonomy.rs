@@ -27,6 +27,14 @@ pub struct ReadingList {
     pub comic_count: u32,
 }
 
+/// 某漫画的标签与阅读列表归属（右键“添加到…”菜单的勾选态）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComicTaxonomy {
+    pub label_ids: Vec<i64>,
+    pub list_ids: Vec<i64>,
+}
+
 /// 允许的标签颜色（避免用户在 UI 之外塞入任意值时样式被破坏）。
 pub const LABEL_COLORS: [&str; 8] = [
     "#E4572E", "#F3A712", "#A8C256", "#2E9E5B", "#2F6FEB", "#8E5BD9", "#D94F8A", "#6B6B70",
@@ -65,15 +73,7 @@ impl LibraryStore {
 
     /// 新建标签；重名报错（颜色从调色板轮换，调用方可指定）。
     pub fn create_label(&self, name: &str, color: Option<&str>) -> Result<Label, LibraryError> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(LibraryError::Invalid("标签名不能为空".to_string()));
-        }
-        if name.chars().count() > 64 {
-            return Err(LibraryError::Invalid(
-                "标签名不能超过 64 个字符".to_string(),
-            ));
-        }
+        let name = validate_name(name, "标签")?;
         let connection = self.connection()?;
         let next: i64 = connection.query_row("SELECT COUNT(*) FROM label", [], |row| row.get(0))?;
         let color = color.unwrap_or(LABEL_COLORS[next as usize % LABEL_COLORS.len()]);
@@ -87,7 +87,7 @@ impl LibraryStore {
         let id = connection.last_insert_rowid();
         Ok(Label {
             id,
-            name: name.to_string(),
+            name,
             color: color.to_string(),
             comic_count: 0,
         })
@@ -158,10 +158,7 @@ impl LibraryStore {
     }
 
     pub fn create_reading_list(&self, name: &str) -> Result<ReadingList, LibraryError> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(LibraryError::Invalid("列表名不能为空".to_string()));
-        }
+        let name = validate_name(name, "列表")?;
         let connection = self.connection()?;
         let next: i64 =
             connection.query_row("SELECT COUNT(*) FROM reading_list", [], |row| row.get(0))?;
@@ -171,8 +168,75 @@ impl LibraryStore {
         )?;
         Ok(ReadingList {
             id: connection.last_insert_rowid(),
-            name: name.to_string(),
+            name,
             comic_count: 0,
+        })
+    }
+
+    /// 重命名阅读列表（重名会被 `reading_list.name` 的唯一约束拒绝）。
+    pub fn rename_reading_list(
+        &self,
+        list_id: i64,
+        name: &str,
+    ) -> Result<ReadingList, LibraryError> {
+        let name = validate_name(name, "列表")?;
+        let connection = self.connection()?;
+        let affected = connection
+            .execute(
+                "UPDATE reading_list SET name = ?1 WHERE id = ?2",
+                rusqlite::params![name, list_id],
+            )
+            .map_err(|err| match err {
+                rusqlite::Error::SqliteFailure(_, Some(message)) if message.contains("UNIQUE") => {
+                    LibraryError::Invalid("已存在同名阅读列表".to_string())
+                }
+                other => LibraryError::Database(other.to_string()),
+            })?;
+        if affected == 0 {
+            return Err(LibraryError::NotFound(format!("阅读列表 {list_id}")));
+        }
+        let comic_count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM comic_reading_list WHERE reading_list_id = ?1",
+            [list_id],
+            |row| row.get(0),
+        )?;
+        Ok(ReadingList {
+            id: list_id,
+            name,
+            comic_count: comic_count as u32,
+        })
+    }
+
+    /// 重命名标签（重名会被 `label.name` 的唯一约束拒绝）。
+    pub fn rename_label(&self, label_id: i64, name: &str) -> Result<Label, LibraryError> {
+        let name = validate_name(name, "标签")?;
+        let connection = self.connection()?;
+        let affected = connection
+            .execute(
+                "UPDATE label SET name = ?1 WHERE id = ?2",
+                rusqlite::params![name, label_id],
+            )
+            .map_err(|err| match err {
+                rusqlite::Error::SqliteFailure(_, Some(message)) if message.contains("UNIQUE") => {
+                    LibraryError::Invalid("已存在同名标签".to_string())
+                }
+                other => LibraryError::Database(other.to_string()),
+            })?;
+        if affected == 0 {
+            return Err(LibraryError::NotFound(format!("标签 {label_id}")));
+        }
+        let (color, comic_count): (String, i64) = connection.query_row(
+            "SELECT l.color, COUNT(cl.comic_id) FROM label l
+             LEFT JOIN comic_label cl ON cl.label_id = l.id
+             WHERE l.id = ?1 GROUP BY l.id",
+            [label_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(Label {
+            id: label_id,
+            name,
+            color,
+            comic_count: comic_count as u32,
         })
     }
 
@@ -230,6 +294,82 @@ impl LibraryStore {
         }
         Ok(())
     }
+
+    /// 按传入顺序写入阅读列表的 `ordering`（拖拽排序的落库入口，见 LIB-16）。
+    ///
+    /// `comic_ids` 中不属于该列表的 id 会被忽略；整批在一个事务内完成，失败不留半成品。
+    pub fn reorder_reading_list(
+        &self,
+        list_id: i64,
+        comic_ids: &[i64],
+    ) -> Result<(), LibraryError> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        let exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM reading_list WHERE id = ?1)",
+            [list_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(LibraryError::NotFound(format!("阅读列表 {list_id}")));
+        }
+        for (index, comic_id) in comic_ids.iter().enumerate() {
+            transaction.execute(
+                "UPDATE comic_reading_list SET ordering = ?1
+                 WHERE reading_list_id = ?2 AND comic_id = ?3",
+                rusqlite::params![index as i64, list_id, comic_id],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// 某漫画所属的标签与阅读列表 id（右键菜单勾选态，一次取齐）。
+    pub fn taxonomy_of_comic(&self, comic_id: i64) -> Result<ComicTaxonomy, LibraryError> {
+        let connection = self.connection()?;
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM comic WHERE id = ?1)",
+            [comic_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(LibraryError::NotFound(format!("漫画 {comic_id}")));
+        }
+        let mut label_ids = Vec::new();
+        {
+            let mut statement =
+                connection.prepare("SELECT label_id FROM comic_label WHERE comic_id = ?1")?;
+            let rows = statement.query_map([comic_id], |row| row.get::<_, i64>(0))?;
+            for row in rows {
+                label_ids.push(row?);
+            }
+        }
+        let mut list_ids = Vec::new();
+        {
+            let mut statement = connection
+                .prepare("SELECT reading_list_id FROM comic_reading_list WHERE comic_id = ?1")?;
+            let rows = statement.query_map([comic_id], |row| row.get::<_, i64>(0))?;
+            for row in rows {
+                list_ids.push(row?);
+            }
+        }
+        Ok(ComicTaxonomy {
+            label_ids,
+            list_ids,
+        })
+    }
+}
+
+/// 校验标签/列表名：去首尾空白、非空、单行且不超过 64 个字符。
+fn validate_name(raw: &str, kind: &str) -> Result<String, LibraryError> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err(LibraryError::Invalid(format!("{kind}名不能为空")));
+    }
+    if name.chars().count() > 64 {
+        return Err(LibraryError::Invalid(format!("{kind}名不能超过 64 个字符")));
+    }
+    Ok(name.to_string())
 }
 
 #[cfg(test)]
@@ -332,5 +472,82 @@ mod tests {
         store.delete_label(label.id).expect("删标签");
         assert!(store.list_labels().expect("标签列表").is_empty());
         assert_eq!(store.counts().expect("计数").comics, 2, "漫画不应被删除");
+    }
+
+    #[test]
+    fn reorders_reading_list_and_ignores_foreign_comics() {
+        let (_dir, store) = seeded();
+        let comics = store.list_comics(0).expect("列表");
+        let list = store.create_reading_list("待读").expect("建列表");
+        for comic in &comics {
+            store
+                .set_comic_in_list(comic.id, list.id, true)
+                .expect("加入");
+        }
+        let reversed: Vec<i64> = comics.iter().rev().map(|comic| comic.id).collect();
+        let mut with_foreign = reversed.clone();
+        with_foreign.push(9999);
+
+        store
+            .reorder_reading_list(list.id, &with_foreign)
+            .expect("重排");
+
+        let ordered = store
+            .search(&crate::query::SearchQuery {
+                list_id: Some(list.id),
+                ..Default::default()
+            })
+            .expect("列表顺序");
+        let ids: Vec<i64> = ordered.into_iter().map(|comic| comic.id).collect();
+        assert_eq!(ids, reversed, "列表顺序应与拖拽结果一致");
+        assert!(
+            store.reorder_reading_list(999, &[]).is_err(),
+            "不存在的列表应报错"
+        );
+    }
+
+    #[test]
+    fn renames_lists_and_labels_with_validation() {
+        let (_dir, store) = seeded();
+        let list = store.create_reading_list("旧名").expect("建列表");
+        let other = store.create_reading_list("另一个").expect("建列表");
+        let renamed = store
+            .rename_reading_list(list.id, " 新名 ")
+            .expect("重命名");
+        assert_eq!(renamed.name, "新名");
+        assert!(
+            store.rename_reading_list(list.id, "   ").is_err(),
+            "空名应被拒绝"
+        );
+        assert!(
+            store.rename_reading_list(other.id, "新名").is_err(),
+            "重名应被拒绝"
+        );
+
+        let label = store.create_label("旧标签", None).expect("建标签");
+        store.rename_label(label.id, "新标签").expect("重命名标签");
+        assert_eq!(store.list_labels().expect("标签")[0].name, "新标签");
+        assert!(store.rename_label(label.id, &"x".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn reports_taxonomy_of_comic() {
+        let (_dir, store) = seeded();
+        let comics = store.list_comics(0).expect("列表");
+        let label = store.create_label("收藏级", None).expect("标签");
+        let list = store.create_reading_list("周末读").expect("列表");
+        store
+            .set_comic_label(comics[0].id, label.id, true)
+            .expect("打标签");
+        store
+            .set_comic_in_list(comics[1].id, list.id, true)
+            .expect("加入列表");
+
+        let first = store.taxonomy_of_comic(comics[0].id).expect("归属");
+        assert_eq!(first.label_ids, vec![label.id]);
+        assert!(first.list_ids.is_empty());
+        let second = store.taxonomy_of_comic(comics[1].id).expect("归属");
+        assert_eq!(second.list_ids, vec![list.id]);
+        assert!(store.taxonomy_of_comic(9999).is_err());
     }
 }

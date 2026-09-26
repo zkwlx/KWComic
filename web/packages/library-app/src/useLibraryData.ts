@@ -1,0 +1,357 @@
+// 书库数据层：库句柄、网格数据、侧栏数据的唯一加载与刷新入口。
+// 数据来源：IPC 客户端（Rust 侧 `comic-library-core`）；消费方：`useLibraryCommands` 与 `App`。
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+
+import {
+  describeError,
+  type AppInfo,
+  type ComicRowDto,
+  type FolderNodeDto,
+  type IpcClient,
+  type LabelDto,
+  type LibraryInfoDto,
+  type PingResult,
+  type ReadingListDto,
+  type ScanSummaryDto,
+  type ViewCountsDto,
+} from "@comic-suite/ipc";
+
+import { folderAncestors } from "./folder-tree";
+import {
+  DEFAULT_VIEW,
+  searchRequestFor,
+  withDefaultView,
+  withFolderView,
+  withLabelView,
+  withListView,
+  type ViewState,
+} from "./library-view";
+
+/** 卡片右键菜单的位置与目标。 */
+export interface MenuState {
+  comicId: number;
+  x: number;
+  y: number;
+}
+
+const EXPANDED_STORAGE_KEY = "library.folderExpanded";
+
+function loadExpandedFolders(): number[] {
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id): id is number => typeof id === "number") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 数据层对外暴露的状态与刷新入口（动作见 `useLibraryCommands`）。 */
+export interface LibraryData {
+  ipc: IpcClient;
+  info: AppInfo | null;
+  ping: PingResult | null;
+  library: LibraryInfoDto | null;
+  comics: ComicRowDto[];
+  scanSummary: ScanSummaryDto | null;
+  busy: boolean;
+  error: string | null;
+  labels: LabelDto[];
+  lists: ReadingListDto[];
+  folders: FolderNodeDto[];
+  viewCounts: ViewCountsDto | null;
+  expandedFolders: number[];
+  missingCount: number;
+  selected: number[];
+  view: ViewState;
+  activeView: string;
+  activeComicId: number | null;
+  menu: MenuState | null;
+  menuComicId: number | null;
+  setError: (message: string | null) => void;
+  setBusy: (busy: boolean) => void;
+  setSelected: Dispatch<SetStateAction<number[]>>;
+  setActiveComicId: (comicId: number | null) => void;
+  setMenu: (menu: MenuState | null) => void;
+  setViewValue: Dispatch<SetStateAction<ViewState>>;
+  setActiveViewValue: (view: string) => void;
+  resetView: () => void;
+  setScanSummary: (summary: ScanSummaryDto) => void;
+  setComics: Dispatch<SetStateAction<ComicRowDto[]>>;
+  loadComics: (state: ViewState) => Promise<void>;
+  refreshSidebar: () => Promise<void>;
+  refreshLibraryInfo: () => Promise<void>;
+  selectDefaultView: (item: string) => void;
+  selectLabel: (label: LabelDto) => void;
+  selectList: (list: ReadingListDto) => void;
+  selectFolder: (folderId: number) => void;
+  toggleFolder: (folderId: number) => void;
+  createLibrary: () => Promise<void>;
+  openExistingLibrary: () => Promise<void>;
+  rescan: () => Promise<void>;
+}
+
+/** 打开库时的初始化 + 视图驱动的网格刷新。 */
+export function useLibraryData(ipc: IpcClient): LibraryData {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [ping, setPing] = useState<PingResult | null>(null);
+  const [library, setLibrary] = useState<LibraryInfoDto | null>(null);
+  const [comics, setComics] = useState<ComicRowDto[]>([]);
+  const [scanSummary, setScanSummary] = useState<ScanSummaryDto | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<ViewState>(DEFAULT_VIEW);
+  const [activeView, setActiveView] = useState("全部漫画");
+  const [labels, setLabels] = useState<LabelDto[]>([]);
+  const [lists, setLists] = useState<ReadingListDto[]>([]);
+  const [folders, setFolders] = useState<FolderNodeDto[]>([]);
+  const [viewCounts, setViewCounts] = useState<ViewCountsDto | null>(null);
+  const [expandedFolders, setExpandedFolders] = useState<number[]>(loadExpandedFolders);
+  const [missingCount, setMissingCount] = useState(0);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [activeComicId, setActiveComicId] = useState<number | null>(null);
+
+  const loadComics = useCallback(
+    async (state: ViewState) => {
+      const rows = await ipc.librarySearch(searchRequestFor(state));
+      setComics(rows);
+    },
+    [ipc],
+  );
+
+  /** 侧栏数据：标签 / 阅读列表 / 目录树 / 计数（失败不阻塞网格）。 */
+  const refreshSidebar = useCallback(async () => {
+    try {
+      const [nextLabels, nextLists, nextFolders, nextCounts, nextMissing] = await Promise.all([
+        ipc.labels(),
+        ipc.readingLists(),
+        ipc.folders(),
+        ipc.viewCounts(),
+        ipc.missingCount(),
+      ]);
+      setLabels(nextLabels);
+      setLists(nextLists);
+      setFolders(nextFolders);
+      setViewCounts(nextCounts);
+      setMissingCount(nextMissing);
+    } catch (cause) {
+      // 侧栏数据加载失败不阻塞网格，但必须让用户与日志能看见（禁止静默失败）
+      setError(describeError(cause));
+    }
+  }, [ipc]);
+
+  const refreshLibraryInfo = useCallback(async () => {
+    const refreshed = await ipc.libraryInfo();
+    if (refreshed) setLibrary(refreshed);
+  }, [ipc]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [appInfo, pingResult, current] = await Promise.all([
+          ipc.appInfo(),
+          ipc.ping(),
+          ipc.libraryInfo(),
+        ]);
+        if (cancelled) return;
+        setInfo(appInfo);
+        setPing(pingResult);
+        setLibrary(current);
+        if (current) await refreshSidebar();
+      } catch (cause) {
+        if (!cancelled) setError(describeError(cause));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ipc, refreshSidebar]);
+
+  // 视图状态是网格数据的唯一来源：变化即重新查询
+  useEffect(() => {
+    if (!library) return;
+    void loadComics(view).catch((cause: unknown) => setError(describeError(cause)));
+  }, [library, loadComics, view]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(expandedFolders));
+    } catch {
+      // 隐私模式下 localStorage 不可写：展开状态仅在本次会话有效
+    }
+  }, [expandedFolders]);
+
+  // 定时更新（LIB-03 的“周期性更新”）：应用打开时每 10 分钟做一次增量扫描
+  useEffect(() => {
+    if (!library) return;
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          setScanSummary(await ipc.libraryScan());
+          await refreshSidebar();
+          await loadComics(view);
+        } catch {
+          // 定时扫描失败不打扰用户；手动点“更新库”可看具体错误
+        }
+      })();
+    }, 10 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [ipc, library, loadComics, refreshSidebar, view]);
+
+  // 命令行/拖放带目录启动时：直接建库并扫描（便于自动化验证与快速上手）
+  useEffect(() => {
+    void (async () => {
+      try {
+        const cliPath = await ipc.libraryCliPath();
+        if (!cliPath) return;
+        const existing = await ipc.libraryInfo();
+        if (existing) {
+          setLibrary(existing);
+          await refreshSidebar();
+          return;
+        }
+        const name = cliPath.split("/").filter(Boolean).pop() ?? "我的漫画";
+        setBusy(true);
+        setLibrary(await ipc.libraryCreate({ path: cliPath, name }));
+        setScanSummary(await ipc.libraryScan());
+        await refreshSidebar();
+        await refreshLibraryInfo();
+      } catch (cause) {
+        setError(describeError(cause));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }, [ipc, refreshLibraryInfo, refreshSidebar]);
+
+  const selectDefaultView = (item: string) => {
+    setActiveView(item);
+    setView((current) => withDefaultView(current, item));
+  };
+
+  const selectLabel = (label: LabelDto) => {
+    setActiveView(`标签：${label.name}`);
+    setView((current) => withLabelView(current, label.id));
+  };
+
+  const selectList = (list: ReadingListDto) => {
+    setActiveView(`列表：${list.name}`);
+    setView((current) => withListView(current, list.id));
+  };
+
+  const selectFolder = (folderId: number) => {
+    const folder = folders.find((node) => node.id === folderId);
+    setActiveView(folder ? `文件夹：${folder.name}` : "全部漫画");
+    setExpandedFolders((current) => [
+      ...new Set([...current, ...folderAncestors(folders, folderId)]),
+    ]);
+    setView((current) => withFolderView(current, folderId));
+  };
+
+  const toggleFolder = (folderId: number) =>
+    setExpandedFolders((current) =>
+      current.includes(folderId)
+        ? current.filter((id) => id !== folderId)
+        : [...current, folderId],
+    );
+
+  /** 建库：选目录 → 建库 → 首次扫描（含封面）→ 刷新。 */
+  const createLibrary = useCallback(async () => {
+    setError(null);
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({ directory: true, multiple: false, title: "选择漫画根目录" });
+      if (typeof picked !== "string") return;
+      const name = picked.split("/").filter(Boolean).pop() ?? "我的漫画";
+      setBusy(true);
+      setLibrary(await ipc.libraryCreate({ path: picked, name }));
+      setScanSummary(await ipc.libraryScan());
+      setView(DEFAULT_VIEW);
+      await refreshSidebar();
+      await refreshLibraryInfo();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [ipc, refreshLibraryInfo, refreshSidebar]);
+
+  const openExistingLibrary = useCallback(async () => {
+    setError(null);
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({ directory: true, multiple: false, title: "选择已有库目录" });
+      if (typeof picked !== "string") return;
+      setBusy(true);
+      setLibrary(await ipc.libraryOpen(picked));
+      setView(DEFAULT_VIEW);
+      setActiveView("全部漫画");
+      await refreshSidebar();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [ipc, refreshSidebar]);
+
+  const rescan = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setScanSummary(await ipc.libraryScan());
+      await refreshSidebar();
+      await loadComics(view);
+      await refreshLibraryInfo();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, [ipc, loadComics, refreshLibraryInfo, refreshSidebar, view]);
+
+  return {
+    ipc,
+    info,
+    ping,
+    library,
+    comics,
+    scanSummary,
+    busy,
+    error,
+    labels,
+    lists,
+    folders,
+    viewCounts,
+    expandedFolders,
+    missingCount,
+    selected,
+    view,
+    activeView,
+    activeComicId,
+    menu,
+    menuComicId: menu === null ? null : menu.comicId,
+    setError,
+    setBusy,
+    setSelected,
+    setActiveComicId,
+    setMenu,
+    setViewValue: setView,
+    setActiveViewValue: setActiveView,
+    resetView: () => setView(DEFAULT_VIEW),
+    setScanSummary,
+    setComics,
+    loadComics,
+    refreshSidebar,
+    refreshLibraryInfo,
+    selectDefaultView,
+    selectLabel,
+    selectList,
+    selectFolder,
+    toggleFolder,
+    createLibrary,
+    openExistingLibrary,
+    rescan,
+  };
+}

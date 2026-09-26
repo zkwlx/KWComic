@@ -28,9 +28,10 @@ pub struct ComicRow {
 }
 
 /// 侧栏默认列表（见 `docs/05` LIB-12/LIB-17）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LibraryFilter {
+    #[default]
     All,
     Unread,
     InProgress,
@@ -58,9 +59,10 @@ pub struct LibraryCounts {
 }
 
 /// 排序键（与 `docs/05` LIB-11 的默认集合对齐）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SortKey {
+    #[default]
     FileName,
     Series,
     Year,
@@ -79,6 +81,22 @@ impl SortKey {
             SortKey::Added => "c.added DESC",
         }
     }
+}
+
+/// 网格查询参数（命名对象；命中范围 = 关键词 + 排序 + 侧栏筛选 + 标签/列表/目录范围）。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SearchQuery {
+    pub keyword: String,
+    pub sort: SortKey,
+    pub filter: LibraryFilter,
+    /// 只看该标签（None = 不限）。
+    pub label_id: Option<i64>,
+    /// 只看该阅读列表（None = 不限）；选中列表时按列表顺序排列。
+    pub list_id: Option<i64>,
+    /// 只看该目录及其子目录（None = 整库）。
+    pub folder_id: Option<i64>,
+    /// 0 = 不限制。
+    pub limit: u32,
 }
 
 const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 0), ci.cover_file,
@@ -131,27 +149,40 @@ impl LibraryStore {
         filter: LibraryFilter,
         limit: u32,
     ) -> Result<Vec<ComicRow>, LibraryError> {
-        self.search_scoped(query, sort, filter, None, None, limit)
+        self.search(&SearchQuery {
+            keyword: query.to_string(),
+            sort,
+            filter,
+            limit,
+            ..Default::default()
+        })
     }
 
-    /// 完整查询：关键词 + 排序 + 默认列表筛选 + 标签 / 阅读列表范围。
-    pub fn search_scoped(
-        &self,
-        query: &str,
-        sort: SortKey,
-        filter: LibraryFilter,
-        label_id: Option<i64>,
-        list_id: Option<i64>,
-        limit: u32,
-    ) -> Result<Vec<ComicRow>, LibraryError> {
+    /// 完整查询：关键词 + 排序 + 默认列表筛选 + 标签 / 阅读列表 / 目录范围。
+    ///
+    /// 指定 `list_id` 时按 `comic_reading_list.ordering` 排列（拖拽排序的结果，见 LIB-16）。
+    pub fn search(&self, params: &SearchQuery) -> Result<Vec<ComicRow>, LibraryError> {
         let connection = self.connection()?;
-        let pattern = format!("%{}%", query.trim());
+        let pattern = format!("%{}%", params.keyword.trim());
+        let order_by = if params.list_id.is_some() {
+            "(SELECT cr.ordering FROM comic_reading_list cr
+               WHERE cr.comic_id = c.id AND cr.reading_list_id = ?3) ASC, c.id ASC"
+        } else {
+            params.sort.order_by()
+        };
         let sql = format!(
             "SELECT {SELECT_COLUMNS}
              FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
              WHERE ({})
                AND (?2 IS NULL OR EXISTS (SELECT 1 FROM comic_label cl WHERE cl.comic_id = c.id AND cl.label_id = ?2))
                AND (?3 IS NULL OR EXISTS (SELECT 1 FROM comic_reading_list cr WHERE cr.comic_id = c.id AND cr.reading_list_id = ?3))
+               AND (?5 IS NULL OR c.parent_id IN (
+                    WITH RECURSIVE subtree(id) AS (
+                        SELECT ?5
+                        UNION ALL
+                        SELECT child.id FROM folder child JOIN subtree ON child.parent_id = subtree.id
+                    )
+                    SELECT id FROM subtree))
                AND (?1 = '%%'
                 OR c.file_name LIKE ?1 COLLATE NOCASE
                 OR ci.title   LIKE ?1 COLLATE NOCASE
@@ -160,17 +191,23 @@ impl LibraryStore {
                 OR ci.publisher LIKE ?1 COLLATE NOCASE)
              ORDER BY {}
              LIMIT ?4",
-            filter.where_clause(),
-            sort.order_by()
+            params.filter.where_clause(),
+            order_by
         );
         let mut statement = connection.prepare(&sql)?;
-        let effective_limit = if limit == 0 {
+        let effective_limit = if params.limit == 0 {
             i64::MAX
         } else {
-            i64::from(limit)
+            i64::from(params.limit)
         };
         let rows = statement.query_map(
-            rusqlite::params![pattern, label_id, list_id, effective_limit],
+            rusqlite::params![
+                pattern,
+                params.label_id,
+                params.list_id,
+                effective_limit,
+                params.folder_id
+            ],
             row_from,
         )?;
         let mut comics = Vec::new();
@@ -317,41 +354,88 @@ mod tests {
             .expect("加入列表");
 
         let by_label = store
-            .search_scoped(
-                "",
-                SortKey::FileName,
-                LibraryFilter::All,
-                Some(label.id),
-                None,
-                0,
-            )
+            .search(&SearchQuery {
+                label_id: Some(label.id),
+                ..Default::default()
+            })
             .expect("按标签");
         assert_eq!(by_label.len(), 1);
         assert_eq!(by_label[0].id, comics[0].id);
 
         let by_list = store
-            .search_scoped(
-                "",
-                SortKey::FileName,
-                LibraryFilter::All,
-                None,
-                Some(list.id),
-                0,
-            )
+            .search(&SearchQuery {
+                list_id: Some(list.id),
+                ..Default::default()
+            })
             .expect("按列表");
         assert_eq!(by_list.len(), 1);
 
         let none = store
-            .search_scoped(
-                "",
-                SortKey::FileName,
-                LibraryFilter::All,
-                Some(999),
-                None,
-                0,
-            )
+            .search(&SearchQuery {
+                label_id: Some(999),
+                ..Default::default()
+            })
             .expect("不存在的标签");
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn folder_scope_includes_descendants() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        std::fs::create_dir_all(dir.path().join("连载/第一卷")).expect("建目录");
+        write_cbz(dir.path(), "根.cbz", "根", "0", "张三");
+        write_cbz(dir.path(), "连载/第一卷/01.cbz", "连载", "1", "张三");
+        write_cbz(dir.path(), "连载/第二卷.cbz", "连载", "2", "张三");
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+
+        let series = store
+            .list_folders()
+            .expect("目录树")
+            .into_iter()
+            .find(|node| node.path == "连载")
+            .expect("连载目录");
+        let scoped = store
+            .search(&SearchQuery {
+                folder_id: Some(series.id),
+                ..Default::default()
+            })
+            .expect("按目录");
+        let names: Vec<String> = scoped.into_iter().map(|comic| comic.file_name).collect();
+        assert_eq!(
+            names,
+            vec!["01.cbz", "第二卷.cbz"],
+            "应含子目录漫画，不含根目录漫画"
+        );
+    }
+
+    #[test]
+    fn list_scope_uses_manual_ordering() {
+        let (_dir, store) = seeded_library();
+        let comics = store.list_comics(0).expect("列表");
+        let list = store.create_reading_list("待读").expect("列表");
+        let second = comics.iter().find(|c| c.file_name == "b.cbz").expect("b");
+        let first = comics.iter().find(|c| c.file_name == "a.cbz").expect("a");
+        store
+            .set_comic_in_list(second.id, list.id, true)
+            .expect("加入");
+        store
+            .set_comic_in_list(first.id, list.id, true)
+            .expect("加入");
+
+        let ordered = store
+            .search(&SearchQuery {
+                list_id: Some(list.id),
+                sort: SortKey::FileName,
+                ..Default::default()
+            })
+            .expect("列表顺序");
+        let names: Vec<String> = ordered.into_iter().map(|comic| comic.file_name).collect();
+        assert_eq!(
+            names,
+            vec!["b.cbz", "a.cbz"],
+            "列表视图按手工顺序，不受排序键影响"
+        );
     }
 
     #[test]

@@ -42,6 +42,43 @@ describe("createIpcClient", () => {
     });
   });
 
+  it("maps the M3 library commands to Rust command names and args", async () => {
+    const invoke = vi.fn(async () => undefined) as unknown as InvokeFn;
+    const client = createIpcClient(invoke);
+    const search = {
+      query: "",
+      sort: "fileName",
+      filter: "all",
+      limit: 0,
+      folderId: 3,
+    } as const;
+
+    await client.librarySearch(search);
+    await client.folders();
+    await client.viewCounts();
+    await client.comicTaxonomy(7);
+    await client.renameList(5, "新名字");
+    await client.reorderList(5, [2, 1]);
+    await client.rescanComic(1);
+    await client.removeComic(1, false);
+
+    expect(invoke).toHaveBeenNthCalledWith(1, "library_search", { request: search });
+    expect(invoke).toHaveBeenNthCalledWith(2, "library_folders", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(3, "library_view_counts", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(4, "library_comic_taxonomy", { comicId: 7 });
+    expect(invoke).toHaveBeenNthCalledWith(5, "library_rename_list", {
+      request: { id: 5, name: "新名字" },
+    });
+    expect(invoke).toHaveBeenNthCalledWith(6, "library_reorder_list", {
+      request: { listId: 5, comicIds: [2, 1] },
+    });
+    expect(invoke).toHaveBeenNthCalledWith(7, "library_rescan_comic", { comicId: 1 });
+    expect(invoke).toHaveBeenNthCalledWith(8, "library_remove_comic", {
+      comicId: 1,
+      deleteFile: false,
+    });
+  });
+
   it("wraps non-structured failures as internal errors", async () => {
     const invoke: InvokeFn = async () => {
       throw "boom";

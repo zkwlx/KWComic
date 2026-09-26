@@ -15,6 +15,10 @@ labelId?: number,
  */
 listId?: number, 
 /**
+ * 只看该目录及其子目录（null = 整库）。
+ */
+folderId?: number, 
+/**
  * 0 = 不限制（分页在 M3 后续接入）。
  */
 limit: number, };

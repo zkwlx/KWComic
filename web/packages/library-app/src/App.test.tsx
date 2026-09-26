@@ -1,7 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { createMockClient, type ComicRowDto, type IpcClient } from "@comic-suite/ipc";
+import {
+  createMockClient,
+  type ComicRowDto,
+  type FolderNodeDto,
+  type IpcClient,
+  type LibrarySearchRequest,
+} from "@comic-suite/ipc";
 
 import { App } from "./App";
 
@@ -40,6 +46,34 @@ function clientWith(rows: ComicRowDto[], onOpen?: (path: string) => void): IpcCl
     openInReader: async (path) => {
       onOpen?.(path);
     },
+  };
+}
+
+/** 在 mock 客户端上覆盖指定方法（新功能测试用）。 */
+function clientWithOverrides(rows: ComicRowDto[], overrides: Partial<IpcClient>): IpcClient {
+  return {
+    ...clientWith(rows),
+    librarySearch: async () => rows,
+    ...overrides,
+  };
+}
+
+function folder(
+  id: number,
+  parentId: number,
+  name: string,
+  path: string,
+  overrides: Partial<FolderNodeDto> = {},
+): FolderNodeDto {
+  return {
+    id,
+    parentId,
+    name,
+    path,
+    comicCount: 0,
+    totalComicCount: 1,
+    folderCount: 0,
+    ...overrides,
   };
 }
 
@@ -229,6 +263,119 @@ describe("App (library)", () => {
 
     await waitFor(() => {
       expect(searched).toContain("|series");
+    });
+  });
+
+  it("navigates folders from the tree and scopes the backend query", async () => {
+    const requests: LibrarySearchRequest[] = [];
+    const folders = [
+      folder(1, 0, "连载", "连载", { totalComicCount: 2, folderCount: 1 }),
+      folder(2, 1, "第一卷", "连载/第一卷", { comicCount: 2 }),
+    ];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      folders: async () => folders,
+      librarySearch: async (request) => {
+        requests.push(request);
+        return rows;
+      },
+    });
+    render(<App client={client} />);
+
+    const folderItems = await screen.findAllByTestId("folder-item");
+    // 未展开时只显示第一层目录
+    expect(folderItems).toHaveLength(1);
+
+    // 展开“连载”后能看到子目录，点击子目录把 folderId 传给后端
+    fireEvent.click(screen.getByTestId("folder-toggle-1"));
+    const child = await screen.findByTitle(/^连载\/第一卷/);
+    fireEvent.click(child);
+
+    await waitFor(() => {
+      expect(requests.some((request) => request.folderId === 2)).toBe(true);
+    });
+    expect(screen.getByTestId("breadcrumb")).toHaveTextContent("连载");
+    expect(screen.getByTestId("breadcrumb")).toHaveTextContent("第一卷");
+    expect(screen.getByTestId("active-folder")).toHaveTextContent("连载/第一卷");
+  });
+
+  it("shows list details and persists drag reordering", async () => {
+    const reorders: Array<[number, number[]]> = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" }), row({ id: 2, fileName: "b.cbz" })];
+    const client = clientWithOverrides(rows, {
+      readingLists: async () => [{ id: 5, name: "2026 待读", comicCount: 2 }],
+      reorderList: async (listId, comicIds) => {
+        reorders.push([listId, comicIds]);
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByTestId("list-item"));
+
+    expect(await screen.findByTestId("list-header-name")).toHaveTextContent("2026 待读");
+    const cards = screen.getAllByTestId("comic-card");
+    expect(cards[0]).toHaveTextContent("#1");
+    expect(cards[1]).toHaveTextContent("#2");
+
+    fireEvent.dragStart(cards[1] as HTMLElement);
+    fireEvent.dragOver(cards[0] as HTMLElement);
+    fireEvent.drop(cards[0] as HTMLElement);
+
+    await waitFor(() => {
+      expect(reorders).toEqual([[5, [2, 1]]]);
+    });
+  });
+
+  it("assigns labels and forces a rescan from the card context menu", async () => {
+    const labelCalls: Array<[number, number, boolean]> = [];
+    const rescans: number[] = [];
+    const rows = [row({ id: 3, fileName: "menu.cbz" })];
+    const client = clientWithOverrides(rows, {
+      labels: async () => [{ id: 9, name: "待重读", color: "#2F6FEB", comicCount: 0 }],
+      comicTaxonomy: async () => ({ labelIds: [], listIds: [] }),
+      setLabel: async (comicId, labelId, assigned) => {
+        labelCalls.push([comicId, labelId, assigned]);
+      },
+      rescanComic: async (comicId) => {
+        rescans.push(comicId);
+      },
+    });
+    render(<App client={client} />);
+    const card = await screen.findByTestId("comic-card");
+
+    fireEvent.contextMenu(card);
+    const menu = await screen.findByTestId("comic-menu");
+    fireEvent.click(await within(menu).findByRole("button", { name: "☐ 待重读" }));
+    await waitFor(() => {
+      expect(labelCalls).toEqual([[3, 9, true]]);
+    });
+
+    fireEvent.click(within(menu).getByRole("button", { name: "强制重扫（忽略时间戳）" }));
+    await waitFor(() => {
+      expect(rescans).toEqual([3]);
+    });
+  });
+
+  it("removes selected comics from the reading list scope", async () => {
+    const calls: Array<[number, number, boolean]> = [];
+    const rows = [row({ id: 4, fileName: "listed.cbz" })];
+    const client = clientWithOverrides(rows, {
+      readingLists: async () => [{ id: 7, name: "周末读", comicCount: 1 }],
+      setList: async (comicId, listId, assigned) => {
+        calls.push([comicId, listId, assigned]);
+      },
+    });
+    render(<App client={client} />);
+    await screen.findByTestId("comic-card");
+    fireEvent.click(screen.getByTestId("list-item"));
+    await screen.findByTestId("list-header");
+
+    fireEvent.click(screen.getByLabelText("选择 listed.cbz"));
+    fireEvent.click(screen.getByRole("button", { name: "从列表移除" }));
+
+    await waitFor(() => {
+      expect(calls).toEqual([[4, 7, false]]);
     });
   });
 });

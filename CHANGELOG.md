@@ -130,3 +130,16 @@
 - **界面**：批量条新增「移入废纸篓…」（确认框写明数量与可恢复）；信息面板在存在缺失记录时显示数量与「清理缺失记录」入口。
 - **验证**：核心层新增"批量移除保留文件 → 重扫 → 删文件标记缺失 → 清理缺失"的完整用例；前端新增批量删除用例（确认后调用 `deleteMany([11,12], true)`）；Rust 294 测试、前端 43 测试、clippy/typecheck/lint 全绿。
 - **M3 剩余（供后续会话继续）**：文件夹树与分类计数（`folder` 表已建但扫描未填充目录层级）、拖拽排序（`ordering` 字段已就绪）、标签/列表的右键分配入口、阅读列表详情视图、`mtime` 相同但内容不同的强制重扫入口。
+
+## 2026-09-26 — M3 第十步：文件夹树、列表拖拽排序与强制重扫
+
+- **文件夹层级（新增 `folder.rs`，唯一写入方）**：扫描时按 `comic.path` 的父目录链 `ensure_folder` 写入 `folder`（`parent_id` 逐级串联）并设置 `comic.parent_id`；`list_folders()` 返回扁平节点 + 直属/含子目录漫画数与子目录数；磁盘上消失且不含漫画与子目录的空目录行会被清理（空目录仍在磁盘时保留）。
+- **分类计数**：新增 `view_counts()`（全部/未读/在读/高评分/最近添加/缺失），侧栏默认列表不再是占位 0。
+- **目录导航**：查询层新增 `folder_id` 范围（递归 CTE，含全部子目录）；界面侧栏新增文件夹树（展开/折叠持久化到 `localStorage`、↑↓←→ 键盘导航），顶部面包屑可点击跳转并显示当前目录的漫画数与子目录数。
+- **阅读列表**：`reorder_reading_list(list_id, comic_ids)` 在事务内写入 `ordering`，列表视图按 `ordering` 排序（不受排序键影响）；界面支持拖拽重排（乐观更新 + 落库）并显示序号；新增列表详情头（名称/数量/重命名/删除）与“从该列表移除”。
+- **“添加到…”右键菜单**：`taxonomy_of_comic(comic_id)` 提供勾选态，菜单按“标签 / 阅读列表 / 当前视图 / 维护 / 文件”分组，勾选即加入/移出（LIB-15/LIB-16/LIB-17）。
+- **强制重扫**：`rescan_comic(comic_id)` 忽略 `size`/`mtime` 直接按磁盘现状刷新；文件已消失时标记 `missing` 并报 `NotFound`。刷新内容时同步更新 `comic_info.hash`（阅读器进度按哈希回写；同哈希被多本共享时保持不动，内容级去重留 M5）。
+- **结构整理（仓库规约）**：`scan.rs` 拆出 `ingest.rs`（单本入库/刷新），`apps/library/src/lib.rs` 与前端 `App.tsx`（原 854 行，超 800 冻结线）拆为 `useLibraryData`（状态与加载）/`useLibraryCommands`（动作）/`App`（渲染）+ `Sidebar`/`FolderTree`/`ComicGrid`/`ComicContextMenu`/`Inspector`/`BatchBar`/`ReadingListHeader`，并把卡片由嵌套 `<button>` 改为 `role="button"` 容器（修复浏览器报 `<button> cannot contain a nested <button>`）。
+- **验证**：`cargo test --workspace` 310 通过（library 单元 48 + 新增集成测试 `tests/m3_library_flow.rs` 覆盖 建库→扫描→目录树→目录/标签/列表查询→拖拽顺序持久化→强制重扫→清理缺失）；`pnpm -r test` 54 通过（新增目录树/面包屑、列表详情与拖拽、右键分配标签与强制重扫、批量移出列表、`searchRequestFor` 范围互斥、IPC 命令映射用例）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 39 个类型（新增 `FolderNodeDto`/`ViewCountsDto`/`ComicTaxonomyDto`/`RenameRequest`/`ReadingListReorderRequest`）。
+- **实机（dev 窗口 + 临时库 4 本）**：日志 `已创建库` → `库扫描完成 added=4` → `返回目录树 folders=3` → 4 张封面 200；SQLite 中 `folder` 为 `连载 → 第一卷` 两层且 `comic.parent_id` 与路径一致。
+- **M3 剩余（供后续会话继续）**：搜索语法（词法/AST/SQL + 预设 + 帮助对话框）、网格与目录树虚拟化及 10,000/20,000 项性能基准、打开阅读器的 socket 通道、目录右键操作与“删除元数据”（均随 M5/M7 对应任务实现）。

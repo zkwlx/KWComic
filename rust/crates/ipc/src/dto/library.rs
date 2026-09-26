@@ -120,8 +120,44 @@ pub struct LibrarySearchRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub list_id: Option<i64>,
+    /// 只看该目录及其子目录（null = 整库）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folder_id: Option<i64>,
     /// 0 = 不限制（分页在 M3 后续接入）。
     pub limit: u32,
+}
+
+/// 文件夹树节点（扁平返回，前端按 parentId 组树）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderNodeDto {
+    pub id: i64,
+    /// 0 = 库根下的第一层目录。
+    pub parent_id: i64,
+    pub name: String,
+    /// 相对库根的路径。
+    pub path: String,
+    /// 直属该目录的漫画数。
+    pub comic_count: u32,
+    /// 含所有子目录的漫画数。
+    pub total_comic_count: u32,
+    /// 直属子目录数。
+    pub folder_count: u32,
+}
+
+/// 侧栏默认列表的计数。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ViewCountsDto {
+    pub all: u32,
+    pub unread: u32,
+    pub in_progress: u32,
+    pub highly_rated: u32,
+    pub recent: u32,
+    pub missing: u32,
 }
 
 /// 标签（带颜色与漫画计数）。
@@ -161,4 +197,31 @@ pub struct TaxonomyAssignRequest {
     pub comic_id: i64,
     pub target_id: i64,
     pub assigned: bool,
+}
+
+/// 某漫画的标签与阅读列表归属（右键“添加到…”菜单的勾选态）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicTaxonomyDto {
+    pub label_ids: Vec<i64>,
+    pub list_ids: Vec<i64>,
+}
+
+/// 重命名标签 / 阅读列表。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RenameRequest {
+    pub id: i64,
+    pub name: String,
+}
+
+/// 阅读列表拖拽排序：按 `comic_ids` 的顺序写 `comic_reading_list.ordering`。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReadingListReorderRequest {
+    pub list_id: i64,
+    pub comic_ids: Vec<i64>,
 }

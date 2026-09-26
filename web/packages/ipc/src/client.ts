@@ -4,7 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfo,
   ComicRowDto,
+  ComicTaxonomyDto,
   ErrorCode,
+  FolderNodeDto,
   IpcError,
   LabelDto,
   LibraryCreateRequest,
@@ -22,6 +24,7 @@ import type {
   SetLayoutRequest,
   SettingKey,
   SettingValue,
+  ViewCountsDto,
 } from "./types";
 
 /** Tauri 的 invoke 函数签名（可注入，便于测试）。 */
@@ -103,6 +106,12 @@ export interface IpcClient {
   libraryComics(limit: number): Promise<ComicRowDto[]>;
   /** 搜索 + 排序（空 query 表示不过滤）。 */
   librarySearch(request: LibrarySearchRequest): Promise<ComicRowDto[]>;
+  /** 目录树（扁平列表 + 每级计数）。 */
+  folders(): Promise<FolderNodeDto[]>;
+  /** 侧栏默认列表的计数。 */
+  viewCounts(): Promise<ViewCountsDto>;
+  /** 某漫画的标签与阅读列表归属。 */
+  comicTaxonomy(comicId: number): Promise<ComicTaxonomyDto>;
   /** 记录阅读进度（页面钳制在有效范围，读完自动标记已读）。 */
   setProgressForComic(comicId: number, page: number, read: boolean): Promise<void>;
   /** 标记已读 / 未读（标记未读不清空进度）。 */
@@ -125,6 +134,12 @@ export interface IpcClient {
   readingLists(): Promise<ReadingListDto[]>;
   /** 新建阅读列表。 */
   createList(name: string): Promise<ReadingListDto>;
+  /** 重命名标签。 */
+  renameLabel(labelId: number, name: string): Promise<LabelDto>;
+  /** 重命名阅读列表。 */
+  renameList(listId: number, name: string): Promise<ReadingListDto>;
+  /** 阅读列表拖拽排序（按给定顺序写 ordering）。 */
+  reorderList(listId: number, comicIds: number[]): Promise<void>;
   /** 删除阅读列表。 */
   deleteList(listId: number): Promise<void>;
   /** 加入 / 移出阅读列表。 */
@@ -143,6 +158,8 @@ export interface IpcClient {
   missingCount(): Promise<number>;
   /** 删除漫画：deleteFile=true 移入废纸篓，false 仅从库移除。 */
   removeComic(comicId: number, deleteFile: boolean): Promise<void>;
+  /** 强制重扫单本漫画（忽略文件时间戳）。 */
+  rescanComic(comicId: number): Promise<void>;
   /** 用阅读器打开指定漫画（相对库根的路径）。 */
   openInReader(comicPath: string): Promise<void>;
   /** 启动参数里的目录（命令行/拖放打开库）。 */
@@ -185,6 +202,9 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     libraryScan: () => call<ScanSummaryDto>("library_scan"),
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
     librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),
+    folders: () => call<FolderNodeDto[]>("library_folders"),
+    viewCounts: () => call<ViewCountsDto>("library_view_counts"),
+    comicTaxonomy: (comicId) => call<ComicTaxonomyDto>("library_comic_taxonomy", { comicId }),
     setProgressForComic: (comicId, page, read) =>
       call<void>("library_set_progress", { request: { comicId, page, read } }),
     setRead: (comicId, read) => call<void>("library_set_read", { comicId, read }),
@@ -198,6 +218,12 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<void>("library_set_label", { request: { comicId, targetId, assigned } }),
     readingLists: () => call<ReadingListDto[]>("library_reading_lists"),
     createList: (name) => call<ReadingListDto>("library_create_list", { request: { name } }),
+    renameLabel: (labelId, name) =>
+      call<LabelDto>("library_rename_label", { request: { id: labelId, name } }),
+    renameList: (listId, name) =>
+      call<ReadingListDto>("library_rename_list", { request: { id: listId, name } }),
+    reorderList: (listId, comicIds) =>
+      call<void>("library_reorder_list", { request: { listId, comicIds } }),
     deleteList: (listId) => call<void>("library_delete_list", { listId }),
     setList: (comicId, targetId, assigned) =>
       call<void>("library_set_list", { request: { comicId, targetId, assigned } }),
@@ -215,6 +241,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     missingCount: () => call<number>("library_missing_count"),
     removeComic: (comicId, deleteFile) =>
       call<void>("library_remove_comic", { comicId, deleteFile }),
+    rescanComic: (comicId) => call<void>("library_rescan_comic", { comicId }),
     openInReader: (comicPath) => call<void>("library_open_in_reader", { comicPath }),
     libraryCliPath: () => call<string | null>("library_cli_path"),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),

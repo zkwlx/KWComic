@@ -11,14 +11,15 @@ use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, ComicRowDto, LabelDto, LibraryCreateRequest, LibraryFilter, LibraryInfoDto,
-    LibraryProgressRequest, LibraryRatingRequest, LibrarySearchRequest, LibrarySortKey,
-    NameCreateRequest, PingResult, ReadingListDto, ScanSummaryDto, SettingKey, SettingValue,
-    SettingsSetRequest, TaxonomyAssignRequest,
+    AppInfo, ComicRowDto, ComicTaxonomyDto, FolderNodeDto, LabelDto, LibraryCreateRequest,
+    LibraryFilter, LibraryInfoDto, LibraryProgressRequest, LibraryRatingRequest,
+    LibrarySearchRequest, LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto,
+    ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SettingKey, SettingValue,
+    SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
-    Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryStore, ReadingList, ScanOptions,
-    ScanSummary, SortKey, scan_library,
+    FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryStore, ReadingList,
+    ScanOptions, ScanSummary, SearchQuery, SortKey, ViewCounts, rescan_comic, scan_library,
 };
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
@@ -112,6 +113,29 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             missing: row.missing,
         })
         .collect()
+}
+
+fn folder_dto(node: FolderNode) -> FolderNodeDto {
+    FolderNodeDto {
+        id: node.id,
+        parent_id: node.parent_id,
+        name: node.name,
+        path: node.path,
+        comic_count: node.comic_count,
+        total_comic_count: node.total_comic_count,
+        folder_count: node.folder_count,
+    }
+}
+
+fn view_counts_dto(counts: ViewCounts) -> ViewCountsDto {
+    ViewCountsDto {
+        all: counts.all,
+        unread: counts.unread,
+        in_progress: counts.in_progress,
+        highly_rated: counts.highly_rated,
+        recent: counts.recent,
+        missing: counts.missing,
+    }
 }
 
 #[tauri::command]
@@ -382,16 +406,96 @@ fn library_search(
 ) -> Result<Vec<ComicRowDto>, IpcError> {
     let store = state.store()?;
     let rows = store
-        .search_scoped(
-            &request.query,
-            sort_key_from_dto(request.sort),
-            filter_from_dto(request.filter),
-            request.label_id,
-            request.list_id,
-            request.limit,
-        )
+        .search(&SearchQuery {
+            keyword: request.query,
+            sort: sort_key_from_dto(request.sort),
+            filter: filter_from_dto(request.filter),
+            label_id: request.label_id,
+            list_id: request.list_id,
+            folder_id: request.folder_id,
+            limit: request.limit,
+        })
         .map_err(to_ipc)?;
     Ok(rows_dto(rows))
+}
+
+/// 目录树（扁平列表 + 每级计数；见 LIB-09）。
+#[tauri::command]
+fn library_folders(state: tauri::State<'_, LibraryState>) -> Result<Vec<FolderNodeDto>, IpcError> {
+    let folders = state.store()?.list_folders().map_err(to_ipc)?;
+    tracing::debug!(folders = folders.len(), "返回目录树");
+    Ok(folders.into_iter().map(folder_dto).collect())
+}
+
+/// 侧栏默认列表的计数。
+#[tauri::command]
+fn library_view_counts(state: tauri::State<'_, LibraryState>) -> Result<ViewCountsDto, IpcError> {
+    state
+        .store()?
+        .view_counts()
+        .map(view_counts_dto)
+        .map_err(to_ipc)
+}
+
+/// 某漫画的标签与阅读列表归属（右键菜单勾选态）。
+#[tauri::command]
+fn library_comic_taxonomy(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+) -> Result<ComicTaxonomyDto, IpcError> {
+    let taxonomy = state.store()?.taxonomy_of_comic(comic_id).map_err(to_ipc)?;
+    Ok(ComicTaxonomyDto {
+        label_ids: taxonomy.label_ids,
+        list_ids: taxonomy.list_ids,
+    })
+}
+
+/// 重命名标签。
+#[tauri::command]
+fn library_rename_label(
+    state: tauri::State<'_, LibraryState>,
+    request: RenameRequest,
+) -> Result<LabelDto, IpcError> {
+    state
+        .store()?
+        .rename_label(request.id, &request.name)
+        .map(label_dto)
+        .map_err(to_ipc)
+}
+
+/// 重命名阅读列表。
+#[tauri::command]
+fn library_rename_list(
+    state: tauri::State<'_, LibraryState>,
+    request: RenameRequest,
+) -> Result<ReadingListDto, IpcError> {
+    state
+        .store()?
+        .rename_reading_list(request.id, &request.name)
+        .map(list_dto)
+        .map_err(to_ipc)
+}
+
+/// 阅读列表拖拽排序（写 `comic_reading_list.ordering`）。
+#[tauri::command]
+fn library_reorder_list(
+    state: tauri::State<'_, LibraryState>,
+    request: ReadingListReorderRequest,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .reorder_reading_list(request.list_id, &request.comic_ids)
+        .map_err(to_ipc)
+}
+
+/// 强制重扫单本漫画（忽略文件时间戳，适用于“内容被替换但 mtime 未变”）。
+#[tauri::command]
+fn library_rescan_comic(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+) -> Result<(), IpcError> {
+    let store = state.store()?;
+    rescan_comic(&store, comic_id).map_err(to_ipc)
 }
 
 /// 把第 `page` 页设为封面（重新生成缩略图）。
@@ -596,6 +700,13 @@ pub fn run() {
             library_scan,
             library_comics,
             library_search,
+            library_folders,
+            library_view_counts,
+            library_comic_taxonomy,
+            library_rename_label,
+            library_rename_list,
+            library_reorder_list,
+            library_rescan_comic,
             library_set_progress,
             library_set_read,
             library_set_rating,

@@ -1,0 +1,353 @@
+// 书库动作层：右键菜单、标签/列表分配、批量操作、删除、封面与强制重扫。
+// 数据来源：`useLibraryData` 的状态；消费方：`App` 的事件处理。
+import { useEffect, useState } from "react";
+
+import {
+  describeError,
+  type ComicRowDto,
+  type ComicTaxonomyDto,
+  type FolderNodeDto,
+  type LibrarySortKey,
+  type ReadingListDto,
+} from "@comic-suite/ipc";
+
+import { folderPath } from "./folder-tree";
+import type { LibraryData } from "./useLibraryData";
+
+/** 动作层对外暴露的操作与派生数据。 */
+export interface LibraryCommands {
+  menuComic: ComicRowDto | null;
+  menuTaxonomy: ComicTaxonomyDto | null;
+  activeComic: ComicRowDto | null;
+  activeFolder: FolderNodeDto | null;
+  activeList: ReadingListDto | null;
+  activeTaxonomy: ComicTaxonomyDto | null;
+  breadcrumb: FolderNodeDto[];
+  syncReaderProgress: () => void;
+  setQuery: (query: string) => void;
+  setSort: (sort: LibrarySortKey) => void;
+  createLabel: () => void;
+  createList: () => void;
+  renameActiveList: () => void;
+  deleteActiveList: () => void;
+  openInReader: (comicPath: string) => void;
+  openMenu: (comicId: number, x: number, y: number) => void;
+  closeMenu: () => void;
+  selectComic: (comicId: number) => void;
+  toggleMenuLabel: (labelId: number) => void;
+  toggleMenuList: (listId: number) => void;
+  removeFromCurrentScope: (comicId: number) => void;
+  rescanComic: (comicId: number) => void;
+  removeComic: (comicId: number, deleteFile: boolean) => void;
+  markRead: (comicId: number, read: boolean) => void;
+  rateComic: (comicId: number, rating: number) => void;
+  toggleSelected: (comicId: number) => void;
+  clearSelection: () => void;
+  batchMarkRead: (read: boolean) => void;
+  batchAssignLabel: (labelId: number) => void;
+  batchAssignList: (listId: number) => void;
+  batchDelete: () => void;
+  removeSelectedFromScope: () => void;
+  reorderList: (orderedIds: number[]) => void;
+  setCoverPage: (comicId: number, page: number) => void;
+  setCustomCover: (comicId: number) => void;
+  resetCover: (comicId: number) => void;
+  purgeMissing: () => void;
+}
+
+/** 把数据层状态包装成可直接绑定到界面的事件处理。 */
+export function useLibraryCommands(data: LibraryData): LibraryCommands {
+  const [menuTaxonomy, setMenuTaxonomy] = useState<ComicTaxonomyDto | null>(null);
+  const [activeTaxonomy, setActiveTaxonomy] = useState<ComicTaxonomyDto | null>(null);
+  const { ipc, view } = data;
+  const menuComicId = data.menuComicId;
+
+  // 右键菜单打开时读取该漫画的标签/列表归属（勾选态）
+  useEffect(() => {
+    if (menuComicId === null) {
+      setMenuTaxonomy(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const taxonomy = await ipc.comicTaxonomy(menuComicId);
+        if (!cancelled) setMenuTaxonomy(taxonomy);
+      } catch {
+        if (!cancelled) setMenuTaxonomy({ labelIds: [], listIds: [] });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ipc, menuComicId]);
+
+  // 信息面板的归属显示（选中变化时刷新）
+  useEffect(() => {
+    const comicId = data.activeComicId;
+    if (comicId === null) {
+      setActiveTaxonomy(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const taxonomy = await ipc.comicTaxonomy(comicId);
+        if (!cancelled) setActiveTaxonomy(taxonomy);
+      } catch {
+        if (!cancelled) setActiveTaxonomy(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [data.activeComicId, ipc]);
+
+  const runBatch = async (action: (comicId: number) => Promise<unknown>) => {
+    for (const comicId of data.selected) {
+      await action(comicId);
+    }
+    await data.refreshSidebar();
+    await data.loadComics(data.view);
+  };
+
+  /** 统一执行异步动作：失败一律变成可见错误（禁止静默失败，见 docs/10 第 8 节）。 */
+  const run = (action: () => Promise<unknown>) => {
+    void action().catch((cause: unknown) => data.setError(describeError(cause)));
+  };
+
+  return {
+    menuComic: data.comics.find((comic) => comic.id === data.menuComicId) ?? null,
+    menuTaxonomy,
+    activeComic: data.comics.find((comic) => comic.id === data.activeComicId) ?? null,
+    activeFolder: data.folders.find((folder) => folder.id === view.folderId) ?? null,
+    activeList:
+      view.scope.kind === "list"
+        ? (data.lists.find((list) => list.id === view.scope.id) ?? null)
+        : null,
+    activeTaxonomy,
+    breadcrumb: folderPath(data.folders, view.folderId),
+
+    syncReaderProgress: () => {
+      run(async () => {
+        const updated = await ipc.syncReaderState();
+        await data.loadComics(data.view);
+        data.setError(updated > 0 ? null : "阅读器暂无新进度");
+      });
+    },
+    setQuery: (query) => data.setViewValue((current) => ({ ...current, query })),
+    setSort: (sort) => data.setViewValue((current) => ({ ...current, sort })),
+
+    createLabel: () => {
+      const name = window.prompt("新标签名称");
+      if (!name) return;
+      run(async () => {
+        await ipc.createLabel(name);
+        await data.refreshSidebar();
+      });
+    },
+    createList: () => {
+      const name = window.prompt("新阅读列表名称");
+      if (!name) return;
+      run(async () => {
+        await ipc.createList(name);
+        await data.refreshSidebar();
+      });
+    },
+    renameActiveList: () => {
+      const activeList =
+        view.scope.kind === "list"
+          ? (data.lists.find((list) => list.id === view.scope.id) ?? null)
+          : null;
+      if (!activeList) return;
+      const name = window.prompt("重命名阅读列表", activeList.name);
+      if (!name || name === activeList.name) return;
+      run(async () => {
+        await ipc.renameList(activeList.id, name);
+        data.setActiveViewValue(`列表：${name}`);
+        await data.refreshSidebar();
+      });
+    },
+    deleteActiveList: () => {
+      const activeList =
+        view.scope.kind === "list"
+          ? (data.lists.find((list) => list.id === view.scope.id) ?? null)
+          : null;
+      if (!activeList) return;
+      if (!window.confirm(`删除阅读列表《${activeList.name}》？漫画与磁盘文件都会保留。`)) return;
+      run(async () => {
+        await ipc.deleteList(activeList.id);
+        data.setActiveViewValue("全部漫画");
+        data.resetView();
+        await data.refreshSidebar();
+      });
+    },
+
+    openInReader: (comicPath) => {
+      run(() => ipc.openInReader(comicPath));
+    },
+    openMenu: (comicId, x, y) => data.setMenu({ comicId, x, y }),
+    closeMenu: () => data.setMenu(null),
+    selectComic: (comicId) => data.setActiveComicId(comicId),
+
+    toggleMenuLabel: (labelId) => {
+      const comicId = data.menuComicId;
+      if (comicId === null || !menuTaxonomy) return;
+      const assigned = menuTaxonomy.labelIds.includes(labelId);
+      run(async () => {
+        await ipc.setLabel(comicId, labelId, !assigned);
+        setMenuTaxonomy(await ipc.comicTaxonomy(comicId));
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+      });
+    },
+    toggleMenuList: (listId) => {
+      const comicId = data.menuComicId;
+      if (comicId === null || !menuTaxonomy) return;
+      const assigned = menuTaxonomy.listIds.includes(listId);
+      run(async () => {
+        await ipc.setList(comicId, listId, !assigned);
+        setMenuTaxonomy(await ipc.comicTaxonomy(comicId));
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+      });
+    },
+
+    removeFromCurrentScope: (comicId) => {
+      const { scope } = view;
+      if (scope.kind === "list" && scope.id !== undefined) {
+        const listId = scope.id;
+        run(async () => {
+          await ipc.setList(comicId, listId, false);
+          await data.refreshSidebar();
+          await data.loadComics(data.view);
+        });
+      } else if (scope.kind === "label" && scope.id !== undefined) {
+        const labelId = scope.id;
+        run(async () => {
+          await ipc.setLabel(comicId, labelId, false);
+          await data.refreshSidebar();
+          await data.loadComics(data.view);
+        });
+      }
+    },
+
+    rescanComic: (comicId) => {
+      data.setBusy(true);
+      run(async () => {
+        try {
+          await ipc.rescanComic(comicId);
+          await data.loadComics(data.view);
+        } finally {
+          data.setBusy(false);
+        }
+      });
+    },
+
+    removeComic: (comicId, deleteFile) => {
+      const fileName = data.comics.find((comic) => comic.id === comicId)?.fileName ?? `#${comicId}`;
+      const message = deleteFile
+        ? `将把《${fileName}》移入废纸篓（可恢复），并从库中移除。继续？`
+        : `只会把《${fileName}》从库中移除，磁盘文件保留。继续？`;
+      if (!window.confirm(message)) return;
+      run(async () => {
+        await ipc.removeComic(comicId, deleteFile);
+        data.setSelected((current) => current.filter((id) => id !== comicId));
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+        await data.refreshLibraryInfo();
+      });
+    },
+
+    markRead: (comicId, read) => {
+      run(async () => {
+        await ipc.setRead(comicId, read);
+        await data.loadComics(data.view);
+      });
+    },
+    rateComic: (comicId, rating) => {
+      run(async () => {
+        await ipc.setRating(comicId, rating);
+        await data.loadComics(data.view);
+      });
+    },
+    toggleSelected: (comicId) =>
+      data.setSelected((current) =>
+        current.includes(comicId) ? current.filter((id) => id !== comicId) : [...current, comicId],
+      ),
+    clearSelection: () => data.setSelected([]),
+    batchMarkRead: (read) => run(() => runBatch((id) => ipc.setRead(id, read))),
+    batchAssignLabel: (labelId) => run(() => runBatch((id) => ipc.setLabel(id, labelId, true))),
+    batchAssignList: (listId) => run(() => runBatch((id) => ipc.setList(id, listId, true))),
+    batchDelete: () => {
+      if (!window.confirm(`将把 ${data.selected.length} 部漫画移入废纸篓（可恢复）。继续？`)) return;
+      run(async () => {
+        await ipc.deleteMany(data.selected, true);
+        data.setSelected([]);
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+        await data.refreshLibraryInfo();
+      });
+    },
+    removeSelectedFromScope: () => {
+      const scope = view.scope;
+      if (scope.kind === "list" && scope.id !== undefined) {
+        const listId = scope.id;
+        run(() => runBatch((comicId) => ipc.setList(comicId, listId, false)));
+      } else if (scope.kind === "label" && scope.id !== undefined) {
+        const labelId = scope.id;
+        run(() => runBatch((comicId) => ipc.setLabel(comicId, labelId, false)));
+      }
+    },
+
+    reorderList: (orderedIds) => {
+      const listId = view.scope.kind === "list" ? view.scope.id : undefined;
+      if (listId === undefined) return;
+      data.setComics((current) =>
+        [...current].sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id)),
+      );
+      run(async () => {
+        try {
+          await ipc.reorderList(listId, orderedIds);
+        } finally {
+          await data.loadComics(data.view);
+        }
+      });
+    },
+
+    setCoverPage: (comicId, page) => {
+      run(async () => {
+        await ipc.setCoverPage(comicId, page);
+        await data.loadComics(data.view);
+      });
+    },
+    setCustomCover: (comicId) => {
+      run(async () => {
+        const { open } = await import("@tauri-apps/plugin-dialog");
+        const picked = await open({
+          multiple: false,
+          filters: [{ name: "图片", extensions: ["jpg", "jpeg", "png", "webp"] }],
+        });
+        if (typeof picked !== "string") return;
+        await ipc.setCustomCover(comicId, picked);
+        await data.loadComics(data.view);
+      });
+    },
+    resetCover: (comicId) => {
+      run(async () => {
+        await ipc.resetCover(comicId);
+        await data.loadComics(data.view);
+      });
+    },
+    purgeMissing: () => {
+      if (!window.confirm(`将清理 ${data.missingCount} 条缺失记录（磁盘上已无文件）。继续？`)) return;
+      run(async () => {
+        const purged = await ipc.purgeMissing();
+        await data.refreshSidebar();
+        await data.loadComics(data.view);
+        await data.refreshLibraryInfo();
+        data.setError(purged > 0 ? null : "没有可清理的缺失记录");
+      });
+    },
+  };
+}

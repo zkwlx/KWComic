@@ -48,12 +48,17 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::LibrarySortKey::export_all(&cfg)?;
     crate::dto::LibrarySearchRequest::export_all(&cfg)?;
     crate::dto::LibraryFilter::export_all(&cfg)?;
+    crate::dto::FolderNodeDto::export_all(&cfg)?;
+    crate::dto::ViewCountsDto::export_all(&cfg)?;
     crate::dto::LibraryProgressRequest::export_all(&cfg)?;
     crate::dto::LibraryRatingRequest::export_all(&cfg)?;
     crate::dto::LabelDto::export_all(&cfg)?;
     crate::dto::ReadingListDto::export_all(&cfg)?;
     crate::dto::NameCreateRequest::export_all(&cfg)?;
     crate::dto::TaxonomyAssignRequest::export_all(&cfg)?;
+    crate::dto::ComicTaxonomyDto::export_all(&cfg)?;
+    crate::dto::RenameRequest::export_all(&cfg)?;
+    crate::dto::ReadingListReorderRequest::export_all(&cfg)?;
     crate::dto::SettingKey::export_all(&cfg)?;
     crate::dto::SettingValue::export_all(&cfg)?;
     crate::dto::SettingsSetRequest::export_all(&cfg)?;
@@ -68,7 +73,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 34] = [
+pub const EXPECTED_TYPES: [&str; 39] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -97,12 +102,17 @@ pub const EXPECTED_TYPES: [&str; 34] = [
     "LibrarySortKey",
     "LibrarySearchRequest",
     "LibraryFilter",
+    "FolderNodeDto",
+    "ViewCountsDto",
     "LibraryProgressRequest",
     "LibraryRatingRequest",
     "LabelDto",
     "ReadingListDto",
     "NameCreateRequest",
     "TaxonomyAssignRequest",
+    "ComicTaxonomyDto",
+    "RenameRequest",
+    "ReadingListReorderRequest",
 ];
 
 /// 构造导出配置（大整数 → number）。
