@@ -195,6 +195,13 @@
 5. 批量编辑：只写用户实际修改过的字段（未触碰的字段保持各部漫画原值）。
 
 **数据与接口**：`comic_update_metadata`、`comic_update_batch`；`edited`、`last_time_metadata_set`。
+**已实现（2026-09-26）**：迁移 0007 新增 `edited` / `last_time_metadata_set`；
+`library_comic_metadata`（读取全部字段）、`library_comic_update_metadata`（单条 + 乐观锁）、
+`library_comic_update_metadata_batch`（批量，只写触碰过的字段；数字字段 `null` = 清空）；
+编辑器（⌘E）按 常规 / 创作 / 出版 / 剧情 分组，脏字段高亮；`edited = 1` 后扫描/强制重扫不再覆盖元数据。
+**仍待补**：Age Rating / Language / Imprint / Format / Color / Month / Day / Story Arc / Characters / Teams /
+Locations / Main Character / Review / Tags / Series Group 等字段尚未入库（`docs/03` 第 4 节的全量 schema），
+写回 ComicInfo.xml 属 LIB-21（M5-2）。
 
 **边界与错误**
 

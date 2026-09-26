@@ -8,8 +8,9 @@ mod settings;
 
 pub use app::{AppInfo, PingResult, PlatformInfo};
 pub use library::{
-    ComicRowDto, ComicTaxonomyDto, CoverCacheStatsDto, FolderNodeDto, LabelDto,
-    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryImportRequest,
+    ComicMetadataDto, ComicMetadataPatchDto, ComicRowDto, ComicTaxonomyDto,
+    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, CoverCacheStatsDto, FolderNodeDto,
+    LabelDto, LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryImportRequest,
     LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto, LibraryProgressRequest,
     LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
     LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey,

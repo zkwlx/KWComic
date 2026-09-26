@@ -2,6 +2,17 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-26 — 元数据编辑器（M5-1 / LIB-20，部分）
+
+- **实现**：
+  - 迁移 0007：`comic_info.edited`（用户是否手工改过）与 `last_time_metadata_set`（乐观锁时间戳）。
+  - 书库核心新增 `metadata_edit`：`MetadataPatch` 只写用户触碰过的字段（`None` = 不动；数字字段 `Some(None)` = 清空），校验 Year 1800–2100 / 册数 0–100000 / 类型 0–4；单条带乐观锁（时间戳不一致报「已被其他窗口修改」）、批量不做锁但要求非空。
+  - 扫描保护：`edited = 1` 的记录在重扫时只刷新页数与封面，不再用文件内 ComicInfo 覆盖用户编辑。
+  - IPC：`library_comic_metadata` / `library_comic_update_metadata` / `library_comic_update_metadata_batch`（4 个新 ts-rs 类型）。
+  - 前端：⌘E 或信息面板「编辑信息…」打开编辑器，按 常规 / 创作 / 出版 / 剧情 分组；脏字段高亮、保存按钮显示改动字段数、后端校验失败时保留对话框并提示；多选时进入批量模式（只提交触碰字段）。
+- **验证**：`cargo test -p comic-library-core metadata_edit` 5 条（只写触碰字段并标记 edited、乐观锁拒绝过期写入、批量更新、范围校验与清空、重扫保留用户编辑）；`cargo test -p comic-library-core store::tests::versioned_migrations_are_applied_once` 覆盖新列；前端 4 条（单条只提交脏字段并带时间戳、批量 null 清空、错误不关闭、App ⌘E 端到端）。
+- **仍待补**：`docs/03` 第 4 节的全量字段（Age Rating / Language / Imprint / Format / Color / Month / Day / Story Arc / Characters / Teams / Locations / Review / Tags / Series Group）与写回 ComicInfo.xml（M5-2）。
+
 ## 2026-09-26 — 低性能模式与设置面板分组（M4-12）
 
 - **实现**：

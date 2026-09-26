@@ -330,6 +330,35 @@ fn refresh_comic(
             tracing::warn!(comic_id, "新哈希已被其它记录占用，保留旧哈希");
         }
     }
+    // 用户手工编辑过的记录：扫描只刷新页数与封面，不再用文件内元数据覆盖（LIB-20）
+    let edited: i64 = connection
+        .query_row(
+            "SELECT edited FROM comic_info WHERE id = ?1",
+            [comic_info_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if edited != 0 {
+        connection.execute(
+            "UPDATE comic_info SET
+                 num_pages = ?1, cover_file = COALESCE(?2, cover_file),
+                 cover_stamp = CASE WHEN ?2 IS NULL THEN cover_stamp ELSE ?3 END,
+                 cover_attempts = CASE WHEN ?2 IS NULL THEN cover_attempts + 1 ELSE 0 END
+             WHERE id = ?4",
+            rusqlite::params![
+                i64::from(page_count),
+                cover_file,
+                cover_stamp + 1,
+                comic_info_id
+            ],
+        )?;
+        tracing::debug!(comic_id, "元数据已被手工编辑，扫描跳过覆盖");
+        connection.execute(
+            "UPDATE comic SET size_bytes = ?1, mtime = ?2, missing = 0 WHERE id = ?3",
+            rusqlite::params![size_bytes, mtime, comic_id],
+        )?;
+        return Ok(());
+    }
     connection.execute(
         "UPDATE comic_info SET
              num_pages = ?1, title = ?2, series = ?3, number = ?4, volume = ?5,

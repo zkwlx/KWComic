@@ -1098,4 +1098,49 @@ describe("App (library)", () => {
     ).resolves.toMatchObject({ imported: 1 });
     expect(imports).toEqual([{ paths: ["/incoming/新书.cbz"], folderId: 7 }]);
   });
+
+  it("opens the metadata editor with ⌘E and saves touched fields (LIB-20)", async () => {
+    const updates: Array<Record<string, unknown>> = [];
+    const rows = [row({ id: 1, fileName: "a.cbz", series: "星落" })];
+    const client = clientWithOverrides(rows, {
+      comicMetadata: async () => ({
+        title: "",
+        series: "星落",
+        number: "7",
+        volume: "",
+        alternateSeries: "",
+        alternateNumber: "",
+        writer: "",
+        penciller: "",
+        inker: "",
+        colorist: "",
+        letterer: "",
+        coverArtist: "",
+        editor: "",
+        publisher: "",
+        genre: "",
+        notes: "",
+        summary: "",
+        typeId: 0,
+        edited: false,
+      }),
+      updateMetadata: async (request) => {
+        updates.push(request as unknown as Record<string, unknown>);
+      },
+    });
+    render(<App client={client} />);
+    const card = await screen.findByTestId("comic-card");
+    fireEvent.click(card);
+
+    fireEvent.keyDown(window, { key: "e", metaKey: true });
+    expect(await screen.findByTestId("metadata-editor")).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("metadata-field-series"), {
+      target: { value: "星落 第二部" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存（1 个字段）" }));
+
+    await waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]?.["comicId"]).toBe(1);
+    expect(updates[0]?.["patch"]).toEqual({ series: "星落 第二部" });
+  });
 });

@@ -1,6 +1,8 @@
 // 浏览器开发模式（VITE_IPC_MOCK=1）与前端单测使用的内存实现。
 import type { IpcClient } from "./client";
 import type {
+  ComicMetadataDto,
+  ComicMetadataPatchDto,
   ComicRowDto,
   FolderNodeDto,
   AppInfo,
@@ -124,6 +126,17 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     const name = path.split("/").pop() ?? path;
     const dot = name.lastIndexOf(".");
     return dot > 0 ? name.slice(0, dot) : name;
+  };
+
+  /** 应用元数据补丁（只写给定字段；`null` = 清空数字字段）。 */
+  const applyMetadataPatch = (row: ComicRowDto, patch: ComicMetadataPatchDto) => {
+    if (patch.title !== undefined) row.title = patch.title;
+    if (patch.series !== undefined) row.series = patch.series;
+    if (patch.number !== undefined) row.number = patch.number;
+    if (patch.writer !== undefined) row.writer = patch.writer;
+    if (patch.publisher !== undefined) row.publisher = patch.publisher;
+    if (patch.year !== undefined) row.year = patch.year ?? null;
+    if (patch.typeId !== undefined) row.typeId = patch.typeId;
   };
 
   const client: IpcClient = {
@@ -326,6 +339,43 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     setRead: async () => undefined,
     setRating: async () => undefined,
     setType: async () => undefined,
+    comicMetadata: async (comicId): Promise<ComicMetadataDto> => {
+      const row = mockComics.find((comic) => comic.id === comicId);
+      return {
+        title: row?.title ?? "",
+        series: row?.series ?? "",
+        number: row?.number ?? "",
+        volume: "",
+        alternateSeries: "",
+        alternateNumber: "",
+        writer: row?.writer ?? "",
+        penciller: "",
+        inker: "",
+        colorist: "",
+        letterer: "",
+        coverArtist: "",
+        editor: "",
+        publisher: row?.publisher ?? "",
+        genre: "",
+        notes: "",
+        summary: "",
+        typeId: row?.typeId ?? 0,
+        edited: false,
+        ...(row?.year === null || row?.year === undefined ? {} : { year: row.year }),
+      };
+    },
+    updateMetadata: async (request) => {
+      const row = mockComics.find((comic) => comic.id === request.comicId);
+      if (!row) throw new Error(`漫画不存在: ${request.comicId}`);
+      applyMetadataPatch(row, request.patch);
+    },
+    updateMetadataBatch: async (request) => {
+      for (const comicId of request.comicIds) {
+        const row = mockComics.find((comic) => comic.id === comicId);
+        if (row) applyMetadataPatch(row, request.patch);
+      }
+      return request.comicIds.length;
+    },
     syncReaderState: async () => 0,
     labels: async () => [],
     createLabel: async (name) => ({ id: 1, name, color: "#2F6FEB", comicCount: 0 }),

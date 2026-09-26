@@ -4,6 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfo,
   ComicRowDto,
+  ComicMetadataDto,
+  ComicUpdateMetadataBatchRequest,
+  ComicUpdateMetadataRequest,
   ComicTaxonomyDto,
   CoverCacheStatsDto,
   ErrorCode,
@@ -189,6 +192,12 @@ export interface IpcClient {
   setRating(comicId: number, rating: number): Promise<void>;
   /** 设置漫画类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。 */
   setType(comicId: number, typeId: number): Promise<void>;
+  /** 编辑用的完整元数据（LIB-20 / M5-1）。 */
+  comicMetadata(comicId: number): Promise<ComicMetadataDto>;
+  /** 单条元数据编辑（只提交改动过的字段；带乐观锁时间戳）。 */
+  updateMetadata(request: ComicUpdateMetadataRequest): Promise<void>;
+  /** 批量元数据编辑（同一份 patch 应用到多部）。 */
+  updateMetadataBatch(request: ComicUpdateMetadataBatchRequest): Promise<number>;
   /** 把阅读器独立状态库的进度合并进当前库（返回更新条数）。 */
   syncReaderState(): Promise<number>;
   /** 仅按筛选列出（等价于空查询 + filter）。 */
@@ -371,6 +380,10 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<void>("library_set_rating", { request: { comicId, rating } }),
     setType: (comicId, typeId) =>
       call<void>("library_set_type", { request: { comicId, typeId } }),
+    comicMetadata: (comicId) => call<ComicMetadataDto>("library_comic_metadata", { comicId }),
+    updateMetadata: (request) => call<void>("library_comic_update_metadata", { request }),
+    updateMetadataBatch: (request) =>
+      call<number>("library_comic_update_metadata_batch", { request }),
     syncReaderState: () => call<number>("library_sync_reader_state"),
     labels: () => call<LabelDto[]>("library_labels"),
     createLabel: (name) => call<LabelDto>("library_create_label", { request: { name } }),

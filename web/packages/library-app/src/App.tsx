@@ -25,6 +25,7 @@ import { Inspector } from "./Inspector";
 import { ReadingListHeader } from "./ReadingListHeader";
 import { SearchBar } from "./SearchBar";
 import { SearchHelpDialog } from "./SearchHelpDialog";
+import { MetadataEditor } from "./MetadataEditor";
 import { Sidebar } from "./Sidebar";
 import { startPerfProbe } from "./perf-probe";
 import { distinctFolderCount } from "./library-view";
@@ -67,6 +68,8 @@ export function App({ client }: AppProps) {
     x: number;
     y: number;
   } | null>(null);
+  /** 一次性提示（元数据保存等操作的反馈，LIB-20）。 */
+  const [notice, setNotice] = useState<string | null>(null);
 
   // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
   useEffect(() => {
@@ -80,6 +83,11 @@ export function App({ client }: AppProps) {
         event.preventDefault();
         data.selectAll();
       }
+      // ⌘E：编辑信息（单条或批量，LIB-20 / M5-1）
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e" && !typing) {
+        event.preventDefault();
+        commands.openMetadataEditor();
+      }
       if (event.key === "Escape" && !typing) {
         data.setSelected([]);
         setHover(null);
@@ -87,7 +95,7 @@ export function App({ client }: AppProps) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [data]);
+  }, [commands, data]);
 
   // 开发期性能探针（VITE_PERF_PROBE=1 才生效，见 docs/08 的 M3 性能门槛）
   useEffect(() => {
@@ -264,12 +272,15 @@ export function App({ client }: AppProps) {
           onClearCache={commands.clearCoverCache}
           selectedComics={data.comics.filter((comic) => data.selected.includes(comic.id))}
           onRevealInFinder={commands.revealInFinder}
+          onEditMetadata={commands.openMetadataEditor}
         />
       }
       statusBar={
         <>
           <span>
-            {data.view.query
+            {notice
+              ? notice
+              : data.view.query
               ? `找到 ${data.resultCount ?? data.comics.length} 部漫画 / ${distinctFolderCount(
                   data.comics.map((comic) => comic.path),
                 )} 个目录`
@@ -296,6 +307,20 @@ export function App({ client }: AppProps) {
       >
         {commands.helpOpen ? (
           <SearchHelpDialog fields={commands.searchFields} onClose={commands.closeHelp} />
+        ) : null}
+        {commands.metadataEditor ? (
+          <MetadataEditor
+            ipc={ipc}
+            comicId={commands.metadataEditor.comicId}
+            batchIds={commands.metadataEditor.batchIds}
+            fileName={commands.metadataEditor.fileName}
+            onClose={commands.closeMetadataEditor}
+            onSaved={(message) => {
+              // 保存后重新查询当前视图，网格与信息面板立即反映新值
+              setNotice(message);
+              void data.loadComics(data.view);
+            }}
+          />
         ) : null}
         <div className={styles.breadcrumb} data-testid="breadcrumb">
           <button

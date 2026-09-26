@@ -34,6 +34,8 @@ export interface InspectorProps {
   /** 多选时的批量统计（LIB-14）。 */
   selectedComics: readonly ComicRowDto[];
   onRevealInFinder: (comicId: number) => void;
+  /** 编辑信息（LIB-20 / M5-1：⌘E 的入口）。 */
+  onEditMetadata: () => void;
 }
 
 export function Inspector({
@@ -54,6 +56,7 @@ export function Inspector({
   onClearCache,
   selectedComics,
   onRevealInFinder,
+  onEditMetadata,
 }: InspectorProps) {
   const labelNames = labels
     .filter((label) => activeTaxonomy?.labelIds.includes(label.id))
@@ -190,6 +193,14 @@ export function Inspector({
               onClick={() => onRevealInFinder(activeComic.id)}
             >
               在该目录中显示
+            </button>
+            <button
+              type="button"
+              className={styles.sidebarItem}
+              data-testid="edit-metadata"
+              onClick={onEditMetadata}
+            >
+              编辑信息…（⌘E）
             </button>
           </div>
           <div className={styles.inspectorBlock}>

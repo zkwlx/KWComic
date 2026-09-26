@@ -9,13 +9,14 @@ pub mod watch;
 
 use std::sync::{Arc, Mutex};
 
-use comic_core::clock::Clock;
+use comic_core::clock::{Clock, SystemClock};
 use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, ComicRowDto, ComicTaxonomyDto, CoverCacheStatsDto, FolderNodeDto, LabelDto,
-    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryImportRequest,
+    AppInfo, ComicMetadataDto, ComicMetadataPatchDto, ComicRowDto, ComicTaxonomyDto,
+    ComicUpdateMetadataBatchRequest, ComicUpdateMetadataRequest, CoverCacheStatsDto, FolderNodeDto,
+    LabelDto, LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryImportRequest,
     LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto, LibraryProgressRequest,
     LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
     LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey,
@@ -25,8 +26,8 @@ use comic_ipc::{
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
-    ReadingList, ScanOptions, ScanSummary, SearchQuery, SortDirection as CoreSortDirection,
-    SortKey, ViewCounts, rescan_comic, scan_library,
+    MetadataDetail, MetadataPatch, ReadingList, ScanOptions, ScanSummary, SearchQuery,
+    SortDirection as CoreSortDirection, SortKey, ViewCounts, rescan_comic, scan_library,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager};
@@ -1030,6 +1031,103 @@ fn library_delete_metadata(
     state.store()?.delete_metadata(comic_id).map_err(to_ipc)
 }
 
+/// 读取编辑所需的全部元数据字段（LIB-20 / M5-1）。
+#[tauri::command]
+fn library_comic_metadata(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+) -> Result<ComicMetadataDto, IpcError> {
+    let detail = state.store()?.metadata_detail(comic_id).map_err(to_ipc)?;
+    Ok(metadata_to_dto(detail))
+}
+
+/// 单条元数据编辑（LIB-20）：`patch` 里缺省的字段保持原值，带乐观锁时间戳。
+#[tauri::command]
+fn library_comic_update_metadata(
+    state: tauri::State<'_, LibraryState>,
+    request: ComicUpdateMetadataRequest,
+) -> Result<(), IpcError> {
+    let patch = patch_from_dto(request.patch);
+    state
+        .store()?
+        .update_metadata(
+            request.comic_id,
+            &patch,
+            request.expected_edited_at,
+            SystemClock.now_unix(),
+        )
+        .map_err(to_ipc)
+}
+
+/// 批量元数据编辑（LIB-20）：同一份 patch 应用到多部漫画，只写触碰过的字段。
+#[tauri::command]
+fn library_comic_update_metadata_batch(
+    state: tauri::State<'_, LibraryState>,
+    request: ComicUpdateMetadataBatchRequest,
+) -> Result<u32, IpcError> {
+    let patch = patch_from_dto(request.patch);
+    state
+        .store()?
+        .update_metadata_batch(&request.comic_ids, &patch, SystemClock.now_unix())
+        .map_err(to_ipc)
+}
+
+/// DTO → 核心补丁（`None` 透传为「不改这一列」）。
+fn patch_from_dto(dto: ComicMetadataPatchDto) -> MetadataPatch {
+    MetadataPatch {
+        title: dto.title,
+        series: dto.series,
+        number: dto.number,
+        count: dto.count,
+        volume: dto.volume,
+        alternate_series: dto.alternate_series,
+        alternate_number: dto.alternate_number,
+        alternate_count: dto.alternate_count,
+        writer: dto.writer,
+        penciller: dto.penciller,
+        inker: dto.inker,
+        colorist: dto.colorist,
+        letterer: dto.letterer,
+        cover_artist: dto.cover_artist,
+        editor: dto.editor,
+        publisher: dto.publisher,
+        year: dto.year,
+        genre: dto.genre,
+        notes: dto.notes,
+        summary: dto.summary,
+        type_id: dto.type_id,
+    }
+}
+
+/// 核心读取结果 → DTO。
+fn metadata_to_dto(detail: MetadataDetail) -> ComicMetadataDto {
+    ComicMetadataDto {
+        title: detail.title,
+        series: detail.series,
+        number: detail.number,
+        count: detail.count,
+        volume: detail.volume,
+        alternate_series: detail.alternate_series,
+        alternate_number: detail.alternate_number,
+        alternate_count: detail.alternate_count,
+        writer: detail.writer,
+        penciller: detail.penciller,
+        inker: detail.inker,
+        colorist: detail.colorist,
+        letterer: detail.letterer,
+        cover_artist: detail.cover_artist,
+        editor: detail.editor,
+        publisher: detail.publisher,
+        year: detail.year,
+        genre: detail.genre,
+        notes: detail.notes,
+        summary: detail.summary,
+        type_id: detail.type_id,
+        edited: detail.edited,
+        last_time_metadata_set: detail.last_time_metadata_set,
+    }
+}
+
 /// 强制重扫单本漫画（忽略文件时间戳，适用于“内容被替换但 mtime 未变”）。
 #[tauri::command]
 fn library_rescan_comic(
@@ -1370,6 +1468,9 @@ pub fn run() {
             library_set_favorite,
             library_delete_metadata,
             library_set_type,
+            library_comic_metadata,
+            library_comic_update_metadata,
+            library_comic_update_metadata_batch,
             library_set_progress,
             library_set_read,
             library_set_rating,

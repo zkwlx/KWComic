@@ -373,3 +373,138 @@ pub struct LibraryImportResultDto {
     pub skipped: Vec<String>,
     pub summary: ScanSummaryDto,
 }
+
+/// 元数据补丁（LIB-20 / M5-1）：缺省字段 = 不修改（批量编辑只写触碰过的字段）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicMetadataPatchDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub series: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub number: Option<String>,
+    /// `null` = 清空该字段；缺省 = 不修改。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub count: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub volume: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub alternate_series: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub alternate_number: Option<String>,
+    /// `null` = 清空该字段；缺省 = 不修改。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub alternate_count: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub writer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub penciller: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub inker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub colorist: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub letterer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cover_artist: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub editor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub publisher: Option<String>,
+    /// `null` = 清空该字段；缺省 = 不修改。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub year: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub genre: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub type_id: Option<i64>,
+}
+
+/// 编辑器读取结果（LIB-20）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicMetadataDto {
+    pub title: String,
+    pub series: String,
+    pub number: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub count: Option<i64>,
+    pub volume: String,
+    pub alternate_series: String,
+    pub alternate_number: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub alternate_count: Option<i64>,
+    pub writer: String,
+    pub penciller: String,
+    pub inker: String,
+    pub colorist: String,
+    pub letterer: String,
+    pub cover_artist: String,
+    pub editor: String,
+    pub publisher: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub year: Option<i64>,
+    pub genre: String,
+    pub notes: String,
+    pub summary: String,
+    pub type_id: i64,
+    /// 是否被用户手工编辑过（扫描不再覆盖）。
+    pub edited: bool,
+    /// 乐观锁时间戳（UTC 秒；从未编辑过为缺省）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_time_metadata_set: Option<i64>,
+}
+
+/// 单条元数据编辑（LIB-20）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicUpdateMetadataRequest {
+    pub comic_id: i64,
+    pub patch: ComicMetadataPatchDto,
+    /// 乐观锁：编辑器打开时看到的 `lastTimeMetadataSet`（缺省 = 不做冲突检查）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expected_edited_at: Option<i64>,
+}
+
+/// 批量元数据编辑（LIB-20：只写触碰过的字段）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ComicUpdateMetadataBatchRequest {
+    pub comic_ids: Vec<i64>,
+    pub patch: ComicMetadataPatchDto,
+}

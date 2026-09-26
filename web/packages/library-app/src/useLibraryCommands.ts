@@ -84,6 +84,10 @@ export interface LibraryCommands {
   setType: (comicId: number, typeId: number) => void;
   /** 批量设置类型。 */
   batchAssignType: (typeId: number) => void;
+  /** 元数据编辑器（LIB-20 / M5-1）：单条或批量的目标。 */
+  metadataEditor: { comicId: number | null; batchIds: number[]; fileName: string } | null;
+  openMetadataEditor: () => void;
+  closeMetadataEditor: () => void;
   /** 批量评分（0–5）。 */
   batchRate: (rating: number) => void;
   batchDelete: () => void;
@@ -100,6 +104,11 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
   const [menuTaxonomy, setMenuTaxonomy] = useState<ComicTaxonomyDto | null>(null);
   const [activeTaxonomy, setActiveTaxonomy] = useState<ComicTaxonomyDto | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [metadataEditor, setMetadataEditor] = useState<{
+    comicId: number | null;
+    batchIds: number[];
+    fileName: string;
+  } | null>(null);
   const [searchFields, setSearchFields] = useState<SearchFieldDto[]>([]);
   const { ipc, view } = data;
   const menuComicId = data.menuComicId;
@@ -393,6 +402,19 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     searchFields,
     openHelp: () => setHelpOpen(true),
     closeHelp: () => setHelpOpen(false),
+    metadataEditor,
+    // ⌘E / 信息面板：选中多部时进批量模式（只提交触碰过的字段）
+    openMetadataEditor: () => {
+      const selected = data.selected;
+      if (selected.length > 1) {
+        setMetadataEditor({ comicId: null, batchIds: selected, fileName: "" });
+        return;
+      }
+      const target = data.comics.find((comic) => comic.id === data.activeComicId);
+      if (!target) return;
+      setMetadataEditor({ comicId: target.id, batchIds: [], fileName: target.fileName });
+    },
+    closeMetadataEditor: () => setMetadataEditor(null),
     applySearchPreset: (query) => data.setSearchText(query),
     clearSearch: () => data.setSearchText(""),
 

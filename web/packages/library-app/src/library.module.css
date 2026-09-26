@@ -650,3 +650,44 @@
   color: var(--cs-text-2);
   font-size: 11px;
 }
+
+/* 元数据编辑器（LIB-20 / M5-1） */
+.metadataGroup {
+  margin-bottom: 10px;
+}
+
+.dialogSectionTitle {
+  margin-bottom: 4px;
+  color: var(--cs-text-2);
+  font-size: 11px;
+}
+
+.metadataRow {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+  font-size: 12px;
+}
+
+.metadataRow input,
+.metadataRow select {
+  padding: 3px 6px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 12px;
+}
+
+.metadataDirty {
+  border-color: var(--cs-accent) !important;
+}
+
+.secondaryActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
