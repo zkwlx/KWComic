@@ -100,10 +100,17 @@ pub struct LibraryRatingRequest {
 #[ts(export)]
 pub enum LibrarySortKey {
     FileName,
+    Title,
     Series,
+    Number,
+    Volume,
+    Publisher,
     Year,
+    Rating,
     PageCount,
+    Size,
     Added,
+    LastOpened,
 }
 
 /// 搜索请求：空 `query` 表示不过滤。

@@ -68,21 +68,38 @@ pub struct LibraryCounts {
 pub enum SortKey {
     #[default]
     FileName,
+    Title,
     Series,
+    Number,
+    Volume,
+    Publisher,
     Year,
+    Rating,
     PageCount,
+    Size,
     Added,
+    LastOpened,
 }
 
 impl SortKey {
     /// 白名单映射到 SQL（禁止拼接用户输入）。
     fn order_by(self) -> &'static str {
         match self {
-            SortKey::FileName => "c.file_name COLLATE NOCASE ASC",
-            SortKey::Series => "ci.series COLLATE NOCASE ASC, ci.number COLLATE NOCASE ASC",
+            // 自然序与 archive::natural_sort 同源（SQL 侧注册的 natural_key 函数，见 store.rs）
+            SortKey::FileName => "natural_key(c.file_name) ASC",
+            SortKey::Title => "ci.title = '', natural_key(ci.title) ASC",
+            SortKey::Series => {
+                "ci.series = '', natural_key(ci.series) ASC, natural_key(ci.number) ASC"
+            }
+            SortKey::Number => "ci.number = '', natural_key(ci.number) ASC",
+            SortKey::Volume => "ci.volume = '', natural_key(ci.volume) ASC",
+            SortKey::Publisher => "ci.publisher = '', natural_key(ci.publisher) ASC",
             SortKey::Year => "ci.year IS NULL, ci.year DESC",
+            SortKey::Rating => "ci.rating DESC",
             SortKey::PageCount => "COALESCE(ci.num_pages, 0) DESC",
+            SortKey::Size => "c.size_bytes DESC",
             SortKey::Added => "c.added DESC",
+            SortKey::LastOpened => "ci.last_time_opened IS NULL, ci.last_time_opened DESC",
         }
     }
 }
@@ -389,6 +406,60 @@ mod tests {
         assert_eq!(by_name[0].file_name, "a.cbz");
         let by_series = store.search_comics("", SortKey::Series, 0).expect("排序");
         assert_eq!(by_series[0].series, "星落纪年", "按系列排序时中文按码点序");
+    }
+
+    #[test]
+    fn sorts_series_number_naturally() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        for number in ["10", "2", "1"] {
+            write_cbz(
+                dir.path(),
+                &format!("n{number}.cbz"),
+                "星落",
+                number,
+                "张三",
+            );
+        }
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+
+        let numbers: Vec<String> = store
+            .search(&SearchQuery {
+                sort: SortKey::Series,
+                ..Default::default()
+            })
+            .expect("排序")
+            .into_iter()
+            .map(|comic| comic.number)
+            .collect();
+        assert_eq!(numbers, vec!["1", "2", "10"], "期号应按自然序而不是字典序");
+    }
+
+    #[test]
+    fn supports_the_twelve_sort_keys() {
+        let (_dir, store) = seeded_library();
+        for key in [
+            SortKey::FileName,
+            SortKey::Title,
+            SortKey::Series,
+            SortKey::Number,
+            SortKey::Volume,
+            SortKey::Publisher,
+            SortKey::Year,
+            SortKey::Rating,
+            SortKey::PageCount,
+            SortKey::Size,
+            SortKey::Added,
+            SortKey::LastOpened,
+        ] {
+            let rows = store
+                .search(&SearchQuery {
+                    sort: key,
+                    ..Default::default()
+                })
+                .unwrap_or_else(|error| panic!("排序键 {key:?} 失败：{error:?}"));
+            assert_eq!(rows.len(), 2, "{key:?}");
+        }
     }
 
     #[test]

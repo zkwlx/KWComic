@@ -21,6 +21,7 @@ pub mod state;
 pub mod store;
 pub mod taxonomy;
 
+pub use cover::extract_cover;
 pub use error::LibraryError;
 pub use folder::{FolderNode, ViewCounts};
 pub use metadata::{ComicMetadata, read_metadata};

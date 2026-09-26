@@ -393,6 +393,17 @@
   cursor: pointer;
 }
 
+/* 排序下拉（LIB-11 的 12 个排序键）*/
+.sortSelect {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 12px;
+}
+
 /* 搜索框（LIB-10）*/
 .searchBar {
   display: flex;

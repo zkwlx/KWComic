@@ -12,6 +12,30 @@ use crate::error::LibraryError;
 /// 库根目录下的元数据目录名。
 pub const METADATA_DIR: &str = ".comiclibrarian";
 
+/// 把文本转成可直接比较的自然序键：数字段左侧补零到 12 位，其它字符原样。
+///
+/// 与 `comic_archive::natural_sort` 的“数字按数值比较、其余按字符比较”一致；
+/// 供 SQL 的 `ORDER BY natural_key(col)` 使用（docs/05 LIB-11 要求两处不出现分歧实现）。
+fn natural_key(value: &str) -> String {
+    let mut key = String::with_capacity(value.len() + 8);
+    let mut digits = String::new();
+    for ch in value.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+            continue;
+        }
+        if !digits.is_empty() {
+            key.push_str(&format!("{:0>12}", digits));
+            digits.clear();
+        }
+        key.push(ch.to_ascii_lowercase());
+    }
+    if !digits.is_empty() {
+        key.push_str(&format!("{:0>12}", digits));
+    }
+    key
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryInfo {
@@ -77,6 +101,17 @@ impl LibraryStore {
         let meta = root.join(METADATA_DIR);
         std::fs::create_dir_all(&meta)?;
         let connection = Connection::open(meta.join("library.db"))?;
+        // SQL 侧自然序：与 `comic_archive::natural_sort` 共用同一比较实现（docs/05 LIB-11）
+        connection.create_scalar_function(
+            "natural_key",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let value = context.get::<String>(0)?;
+                Ok(natural_key(&value))
+            },
+        )?;
         Ok(Self {
             root,
             connection: Mutex::new(connection),

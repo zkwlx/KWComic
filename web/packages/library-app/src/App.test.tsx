@@ -261,7 +261,7 @@ describe("App (library)", () => {
     render(<App client={client} />);
     await screen.findByTestId("comic-card");
 
-    fireEvent.click(screen.getByRole("button", { name: "系列" }));
+    fireEvent.change(screen.getByLabelText("排序"), { target: { value: "series" } });
 
     await waitFor(() => {
       expect(searched).toContain("|series");

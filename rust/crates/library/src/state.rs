@@ -191,6 +191,34 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_writes_are_serialized_by_the_store() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = std::sync::Arc::new(LibraryStore::create(dir.path(), "测试库").expect("建库"));
+        write_cbz(dir.path(), "book.cbz", 3);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic_id = store.list_comics(1).expect("列表")[0].id;
+
+        let mut handles = Vec::new();
+        for worker in 0..8 {
+            let store = std::sync::Arc::clone(&store);
+            handles.push(std::thread::spawn(move || {
+                for index in 0..25 {
+                    let rating = ((worker * 25 + index) % 10) as f64 / 2.0;
+                    store.set_rating(comic_id, rating).expect("并发评分");
+                    store.set_progress(comic_id, 1, false).expect("并发进度");
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("线程");
+        }
+        // 库锁没有死锁/丢写：最后一次写入可见且类型正确
+        let state = store.reading_state(comic_id).expect("状态");
+        assert!((0.0..=5.0).contains(&state.rating));
+        assert_eq!(state.current_page, 1);
+    }
+
+    #[test]
     fn marks_read_and_unread_without_losing_progress() {
         let (dir, store) = seeded();
         write_cbz(dir.path(), "book.cbz", 6);

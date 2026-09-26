@@ -337,10 +337,17 @@ fn library_set_list(
 fn sort_key_from_dto(key: LibrarySortKey) -> SortKey {
     match key {
         LibrarySortKey::FileName => SortKey::FileName,
+        LibrarySortKey::Title => SortKey::Title,
         LibrarySortKey::Series => SortKey::Series,
+        LibrarySortKey::Number => SortKey::Number,
+        LibrarySortKey::Volume => SortKey::Volume,
+        LibrarySortKey::Publisher => SortKey::Publisher,
         LibrarySortKey::Year => SortKey::Year,
+        LibrarySortKey::Rating => SortKey::Rating,
         LibrarySortKey::PageCount => SortKey::PageCount,
+        LibrarySortKey::Size => SortKey::Size,
         LibrarySortKey::Added => SortKey::Added,
+        LibrarySortKey::LastOpened => SortKey::LastOpened,
     }
 }
 

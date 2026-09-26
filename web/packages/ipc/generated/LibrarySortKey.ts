@@ -3,4 +3,4 @@
 /**
  * 排序键（与核心层 `SortKey` 一一对应）。
  */
-export type LibrarySortKey = "fileName" | "series" | "year" | "pageCount" | "added";
+export type LibrarySortKey = "fileName" | "title" | "series" | "number" | "volume" | "publisher" | "year" | "rating" | "pageCount" | "size" | "added" | "lastOpened";

@@ -8,6 +8,7 @@ import {
   shouldUseMock,
   type IpcClient,
 } from "@comic-suite/ipc";
+import type { LibrarySortKey } from "@comic-suite/ipc";
 import {
   AppShell,
   ToolbarButton,
@@ -91,23 +92,34 @@ export function App({ client }: AppProps) {
             onOpenHelp={commands.openHelp}
           />
           <ToolbarGroup>
-            {(
-              [
-                ["fileName", "文件名"],
-                ["series", "系列"],
-                ["year", "年份"],
-                ["pageCount", "页数"],
-                ["added", "新增"],
-              ] as const
-            ).map(([key, label]) => (
-              <ToolbarButton
-                key={key}
-                disabled={!data.library}
-                onClick={() => commands.setSort(key)}
-              >
-                {data.view.sort === key ? `▾ ${label}` : label}
-              </ToolbarButton>
-            ))}
+            <select
+              aria-label="排序"
+              className={styles.sortSelect}
+              value={data.view.sort}
+              disabled={!data.library}
+              onChange={(event) => commands.setSort(event.target.value as LibrarySortKey)}
+            >
+              {(
+                [
+                  ["fileName", "文件名"],
+                  ["title", "标题"],
+                  ["series", "系列 + 期号"],
+                  ["number", "期号"],
+                  ["volume", "卷"],
+                  ["publisher", "出版社"],
+                  ["year", "年份"],
+                  ["rating", "评分"],
+                  ["pageCount", "页数"],
+                  ["size", "体积"],
+                  ["added", "添加时间"],
+                  ["lastOpened", "最近打开"],
+                ] as const
+              ).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </ToolbarGroup>
           <ToolbarLabel>
             <span data-testid="backend-status">
