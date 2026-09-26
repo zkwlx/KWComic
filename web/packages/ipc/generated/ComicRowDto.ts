@@ -7,4 +7,8 @@ export type ComicRowDto = { id: number, fileName: string, path: string, pageCoun
 /**
  * 是否有封面缩略图（决定网格显示封面还是占位）。
  */
-hasCover: boolean, title: string, series: string, number: string, writer: string, publisher: string, year: number | null, read: boolean, currentPage: number, rating: number, };
+hasCover: boolean, title: string, series: string, number: string, writer: string, publisher: string, year: number | null, read: boolean, currentPage: number, rating: number, 
+/**
+ * 当前封面页（1 起）。
+ */
+coverPage: number, };

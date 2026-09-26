@@ -6,6 +6,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod cover;
+pub mod cover_ops;
 pub mod error;
 pub mod metadata;
 pub mod query;

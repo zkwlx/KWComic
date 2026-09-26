@@ -51,6 +51,8 @@ pub struct ComicRowDto {
     pub read: bool,
     pub current_page: u32,
     pub rating: f64,
+    /// 当前封面页（1 起）。
+    pub cover_page: u32,
 }
 
 /// 侧栏默认列表筛选。

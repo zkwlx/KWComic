@@ -153,6 +153,59 @@ impl LibraryStore {
         Ok(())
     }
 
+    /// 更新封面页（1 起；越界会被钳制到有效范围）。
+    pub fn set_cover_page_record(
+        &self,
+        comic_id: i64,
+        cover_page: u32,
+    ) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        let page_count: i64 = connection
+            .query_row(
+                "SELECT COALESCE(ci.num_pages, 0) FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                [comic_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))?;
+        let clamped = cover_page.max(1).min(page_count.max(1) as u32) as i64;
+        connection.execute(
+            "UPDATE comic_info SET cover_page = ?1
+             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+            rusqlite::params![clamped, comic_id],
+        )?;
+        Ok(())
+    }
+
+    /// 记录封面文件是否可用（自定义封面/重置封面后调用）。
+    pub fn set_cover_file(
+        &self,
+        comic_id: i64,
+        cover_file: Option<&str>,
+    ) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE comic_info SET cover_file = ?1
+             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+            rusqlite::params![cover_file, comic_id],
+        )?;
+        Ok(())
+    }
+
+    /// 取漫画文件相对路径与内容哈希（封面相关操作用）。
+    pub fn comic_file_and_hash(
+        &self,
+        comic_id: i64,
+    ) -> Result<(String, String, u32), LibraryError> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT c.path, ci.hash, ci.cover_page FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                [comic_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? as u32)),
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
+    }
+
     /// 库信息与计数。
     pub fn info(&self) -> Result<LibraryInfo, LibraryError> {
         let connection = self.connection()?;

@@ -14,17 +14,19 @@ pub const COVER_WIDTH: u32 = 320;
 pub const COVER_HEIGHT: u32 = 480;
 const COVER_QUALITY: u8 = 82;
 
-/// 从漫画文件提取封面并写入 `dest_dir`；返回封面文件路径。
-pub fn extract_cover(
+/// 从漫画文件提取封面并写入 `dest_dir`；`cover_page` 为 1 起的页码。
+pub fn extract_cover_at(
     comic_path: &Path,
     dest_dir: &Path,
     hash: &str,
+    cover_page: u32,
 ) -> Result<PathBuf, LibraryError> {
     let source = comic_archive::open_path(comic_path)?;
     if source.page_count() == 0 {
         return Err(LibraryError::Invalid("漫画没有可读页面".to_string()));
     }
-    let bytes = source.read_page(0)?;
+    let index = cover_page.max(1).min(source.page_count() as u32) as usize - 1;
+    let bytes = source.read_page(index)?;
     let mut image = decode(&bytes)?.image;
 
     let target = fit_size(
@@ -42,6 +44,43 @@ pub fn extract_cover(
     // 哈希中的冒号不能出现在文件名里
     let safe_hash = hash.replace(':', "-");
     let dest = dest_dir.join(format!("{safe_hash}.jpg"));
+    std::fs::write(&dest, encoded)?;
+    Ok(dest)
+}
+
+/// 兼容旧调用：默认取第 1 页。
+pub fn extract_cover(
+    comic_path: &Path,
+    dest_dir: &Path,
+    hash: &str,
+) -> Result<PathBuf, LibraryError> {
+    extract_cover_at(comic_path, dest_dir, hash, 1)
+}
+
+/// 封面文件路径（与内容哈希一一对应）。
+pub fn cover_path(dest_dir: &Path, hash: &str) -> PathBuf {
+    dest_dir.join(format!("{}.jpg", hash.replace(':', "-")))
+}
+
+/// 用任意图片字节写入封面（自定义封面，见 docs/05 LIB-22）。
+pub fn write_custom_cover(
+    dest_dir: &Path,
+    hash: &str,
+    image_bytes: &[u8],
+) -> Result<PathBuf, LibraryError> {
+    let mut image = decode(image_bytes)?.image;
+    let target = fit_size(
+        (image.width(), image.height()),
+        (COVER_WIDTH, COVER_HEIGHT),
+        FitMode::Contain,
+        false,
+    );
+    if (image.width(), image.height()) != target {
+        image = resize_to(&image, target, ResizeAlgorithm::Lanczos3)?;
+    }
+    let encoded = encode_image(&image, OutputFormat::Jpeg, COVER_QUALITY)?;
+    std::fs::create_dir_all(dest_dir)?;
+    let dest = cover_path(dest_dir, hash);
     std::fs::write(&dest, encoded)?;
     Ok(dest)
 }

@@ -108,6 +108,7 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             read: row.read,
             current_page: row.current_page,
             rating: row.rating,
+            cover_page: row.cover_page,
         })
         .collect()
 }
@@ -388,6 +389,43 @@ fn library_search(
     Ok(rows_dto(rows))
 }
 
+/// 把第 `page` 页设为封面（重新生成缩略图）。
+#[tauri::command]
+fn library_set_cover_page(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+    page: u32,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .set_cover_page(comic_id, page)
+        .map_err(to_ipc)
+}
+
+/// 用本地图片文件作为自定义封面。
+#[tauri::command]
+fn library_set_custom_cover(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+    image_path: String,
+) -> Result<(), IpcError> {
+    let bytes =
+        std::fs::read(&image_path).map_err(|err| internal(&format!("读取封面图片失败: {err}")))?;
+    state
+        .store()?
+        .set_custom_cover(comic_id, &bytes)
+        .map_err(to_ipc)
+}
+
+/// 重置为按 `cover_page` 生成的默认封面。
+#[tauri::command]
+fn library_reset_cover(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+) -> Result<(), IpcError> {
+    state.store()?.reset_cover(comic_id).map_err(to_ipc)
+}
+
 /// 删除漫画：`deleteFile = true` 移入废纸篓，`false` 仅从库移除。
 #[tauri::command]
 fn library_remove_comic(
@@ -541,6 +579,9 @@ pub fn run() {
             library_delete_list,
             library_set_list,
             library_remove_comic,
+            library_set_cover_page,
+            library_set_custom_cover,
+            library_reset_cover,
             library_open_in_reader,
             library_cli_path
         ])

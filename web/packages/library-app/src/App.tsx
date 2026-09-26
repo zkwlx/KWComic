@@ -58,6 +58,9 @@ export function App({ client }: AppProps) {
   const [selected, setSelected] = useState<number[]>([]);
   /** 卡片右键菜单（相对窗口坐标）。 */
   const [menu, setMenu] = useState<{ comicId: number; x: number; y: number } | null>(null);
+  /** 信息面板当前展示的漫画（单击卡片设置）。 */
+  const [activeComicId, setActiveComicId] = useState<number | null>(null);
+  const activeComic = comics.find((comic) => comic.id === activeComicId) ?? null;
 
   /** 唯一写入方：搜索/排序/筛选/扫描后的网格数据都走这里。 */
   const refreshComics = useCallback(
@@ -459,6 +462,93 @@ export function App({ client }: AppProps) {
                 : "—"}
             </div>
           </div>
+          {activeComic ? (
+            <>
+              <div className={styles.inspectorBlock}>
+                <div className={styles.inspectorLabel}>选中漫画</div>
+                <div className={styles.inspectorValue} data-testid="active-comic">
+                  {activeComic.series
+                    ? `${activeComic.series}${activeComic.number ? ` #${activeComic.number}` : ""}`
+                    : activeComic.fileName}
+                </div>
+              </div>
+              {(
+                [
+                  ["标题", activeComic.title],
+                  ["文件名", activeComic.fileName],
+                  ["作者", activeComic.writer],
+                  ["出版社", activeComic.publisher],
+                  ["年份", activeComic.year ? String(activeComic.year) : ""],
+                  ["页数", `${activeComic.pageCount}`],
+                  ["封面页", `第 ${activeComic.coverPage} 页`],
+                  [
+                    "阅读状态",
+                    activeComic.read
+                      ? "已读"
+                      : activeComic.currentPage > 1
+                        ? `读到第 ${activeComic.currentPage} 页`
+                        : "未读",
+                  ],
+                  ["评分", activeComic.rating > 0 ? `${activeComic.rating} 星` : "未评分"],
+                ] as const
+              ).map(([label, value]) =>
+                value ? (
+                  <div key={label} className={styles.inspectorBlock}>
+                    <div className={styles.inspectorLabel}>{label}</div>
+                    <div className={styles.inspectorValue}>{value}</div>
+                  </div>
+                ) : null,
+              )}
+              <div className={styles.inspectorBlock}>
+                <div className={styles.inspectorLabel}>封面</div>
+                <button
+                  type="button"
+                  className={styles.sidebarItem}
+                  onClick={() => {
+                    const input = window.prompt("设为第几页？", String(activeComic.coverPage));
+                    const page = Number(input);
+                    if (!page || page < 1) return;
+                    void (async () => {
+                      await ipc.setCoverPage(activeComic.id, page);
+                      await refreshComics(search, sort, filterForView(activeView), scope);
+                    })();
+                  }}
+                >
+                 设为封面页…
+                </button>
+                <button
+                  type="button"
+                  className={styles.sidebarItem}
+                  onClick={() => {
+                    void (async () => {
+                      const { open } = await import("@tauri-apps/plugin-dialog");
+                      const picked = await open({
+                        multiple: false,
+                        filters: [{ name: "图片", extensions: ["jpg", "jpeg", "png", "webp"] }],
+                      });
+                      if (typeof picked !== "string") return;
+                      await ipc.setCustomCover(activeComic.id, picked);
+                      await refreshComics(search, sort, filterForView(activeView), scope);
+                    })();
+                  }}
+                >
+                  自定义封面…
+                </button>
+                <button
+                  type="button"
+                  className={styles.sidebarItem}
+                  onClick={() => {
+                    void (async () => {
+                      await ipc.resetCover(activeComic.id);
+                      await refreshComics(search, sort, filterForView(activeView), scope);
+                    })();
+                  }}
+                >
+                  重置封面
+                </button>
+              </div>
+            </>
+          ) : null}
           <div className={styles.inspectorBlock}>
             <div className={styles.inspectorLabel}>应用</div>
             <div className={styles.inspectorValue} data-testid="app-name">
@@ -617,6 +707,7 @@ export function App({ client }: AppProps) {
                   type="button"
                   className={styles.comicCard}
                   data-testid="comic-card"
+                  onClick={() => setActiveComicId(comic.id)}
                   onDoubleClick={() => void openInReader(comic.path)}
                   onContextMenu={(event) => {
                     event.preventDefault();
