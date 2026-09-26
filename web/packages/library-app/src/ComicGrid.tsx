@@ -17,6 +17,7 @@ export interface ComicGridProps {
   onOpen: (comic: ComicRowDto) => void;
   onContextMenu: (comicId: number, x: number, y: number) => void;
   onRate: (comicId: number, rating: number) => void;
+  onToggleFavorite: (comicId: number, favorite: boolean) => void;
 }
 
 /** 把被拖动项移动到目标位置，返回新顺序的 id 列表。 */
@@ -42,6 +43,7 @@ export function ComicGrid({
   onOpen,
   onContextMenu,
   onRate,
+  onToggleFavorite,
 }: ComicGridProps) {
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTargetId, setDropTargetId] = useState<number | null>(null);
@@ -141,6 +143,16 @@ export function ComicGrid({
             onClick={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
           >
+            <button
+              type="button"
+              aria-label={`${comic.favorite ? "取消收藏" : "收藏"} ${comic.fileName}`}
+              data-testid="favorite-toggle"
+              className={styles.favoriteToggle}
+              style={{ color: comic.favorite ? "var(--cs-danger)" : "var(--cs-border)" }}
+              onClick={() => onToggleFavorite(comic.id, !comic.favorite)}
+            >
+              {comic.favorite ? "♥" : "♡"}
+            </button>
             {[1, 2, 3, 4, 5].map((star) => (
               <button
                 key={star}

@@ -359,6 +359,14 @@
   outline-offset: 2px;
 }
 
+.favoriteToggle {
+  border: none;
+  background: transparent;
+  padding: 0 4px 0 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .ratingStar {
   border: none;
   background: transparent;

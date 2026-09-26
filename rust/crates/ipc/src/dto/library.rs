@@ -59,6 +59,8 @@ pub struct ComicRowDto {
     pub cover_page: u32,
     /// 文件是否已在磁盘上消失。
     pub missing: bool,
+    /// 是否收藏（系统默认列表 favorites，见 LIB-17）。
+    pub favorite: bool,
 }
 
 /// 侧栏默认列表筛选。
@@ -124,6 +126,10 @@ pub struct LibrarySearchRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub folder_id: Option<i64>,
+    /// 只看收藏（null / false = 不限）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub favorites_only: Option<bool>,
     /// 0 = 不限制（分页在 M3 后续接入）。
     pub limit: u32,
 }
@@ -158,6 +164,8 @@ pub struct ViewCountsDto {
     pub highly_rated: u32,
     pub recent: u32,
     pub missing: u32,
+    /// 收藏数（LIB-17）。
+    pub favorites: u32,
 }
 
 /// 标签（带颜色与漫画计数）。
@@ -206,6 +214,8 @@ pub struct TaxonomyAssignRequest {
 pub struct ComicTaxonomyDto {
     pub label_ids: Vec<i64>,
     pub list_ids: Vec<i64>,
+    /// 是否收藏（系统默认列表，见 LIB-17）。
+    pub favorite: bool,
 }
 
 /// 重命名标签 / 阅读列表。

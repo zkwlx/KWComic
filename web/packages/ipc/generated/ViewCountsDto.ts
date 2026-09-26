@@ -3,4 +3,8 @@
 /**
  * 侧栏默认列表的计数。
  */
-export type ViewCountsDto = { all: number, unread: number, inProgress: number, highlyRated: number, recent: number, missing: number, };
+export type ViewCountsDto = { all: number, unread: number, inProgress: number, highlyRated: number, recent: number, missing: number, 
+/**
+ * 收藏数（LIB-17）。
+ */
+favorites: number, };

@@ -114,6 +114,7 @@ export function App({ client }: AppProps) {
               label: "全部漫画",
               count: data.viewCounts?.all ?? data.comics.length,
             },
+            { key: "收藏", label: "收藏", count: data.viewCounts?.favorites ?? 0 },
             { key: "未读", label: "未读", count: data.viewCounts?.unread ?? 0 },
             { key: "在读", label: "在读", count: data.viewCounts?.inProgress ?? 0 },
             { key: "高评分", label: "高评分", count: data.viewCounts?.highlyRated ?? 0 },
@@ -241,6 +242,16 @@ export function App({ client }: AppProps) {
               commands.closeMenu();
               if (comicId !== undefined) commands.markRead(comicId, read);
             }}
+            onToggleFavorite={(favorite) => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.setFavorite(comicId, favorite);
+            }}
+            onDeleteMetadata={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.deleteMetadata(comicId);
+            }}
             onRescan={() => {
               const comicId = data.menu?.comicId;
               commands.closeMenu();
@@ -338,6 +349,7 @@ export function App({ client }: AppProps) {
               onOpen={(comic) => commands.openInReader(comic.path)}
               onContextMenu={commands.openMenu}
               onRate={commands.rateComic}
+              onToggleFavorite={commands.setFavorite}
             />
           )}
         </div>

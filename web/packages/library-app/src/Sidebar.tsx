@@ -57,6 +57,7 @@ export function Sidebar({
           <button
             key={view.key}
             type="button"
+            data-testid="view-item"
             onClick={() => onSelectView(view.key)}
             className={`${styles.sidebarItem} ${
               activeView === view.key ? styles.sidebarItemActive : ""

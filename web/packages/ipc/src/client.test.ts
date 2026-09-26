@@ -62,6 +62,8 @@ describe("createIpcClient", () => {
     await client.rescanComic(1);
     await client.removeComic(1, false);
     await client.searchFields();
+    await client.setFavorite(3, true);
+    await client.deleteMetadata(3);
 
     expect(invoke).toHaveBeenNthCalledWith(1, "library_search", { request: search });
     expect(invoke).toHaveBeenNthCalledWith(2, "library_folders", undefined);
@@ -79,6 +81,11 @@ describe("createIpcClient", () => {
       deleteFile: false,
     });
     expect(invoke).toHaveBeenNthCalledWith(9, "library_search_fields", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(10, "library_set_favorite", {
+      comicId: 3,
+      favorite: true,
+    });
+    expect(invoke).toHaveBeenNthCalledWith(11, "library_delete_metadata", { comicId: 3 });
   });
 
   it("wraps non-structured failures as internal errors", async () => {

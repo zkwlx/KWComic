@@ -7,6 +7,7 @@ import {
   filterForView,
   searchRequestFor,
   withDefaultView,
+  withFavoritesView,
   withFolderView,
   withLabelView,
   withListView,
@@ -65,6 +66,17 @@ describe("library-view", () => {
     expect(queries).toContain("rating>=4");
     expect(queries).toContain("added<7");
     expect(queries).toContain("read:true");
+  });
+
+  it("marks the favorites view and keeps it exclusive", () => {
+    const favorites = withFavoritesView(DEFAULT_VIEW);
+    expect(favorites.favoritesOnly).toBe(true);
+    expect(favorites.scope).toEqual({ kind: "all" });
+    expect(searchRequestFor(favorites).favoritesOnly).toBe(true);
+
+    expect(withDefaultView(favorites, "全部漫画").favoritesOnly).toBe(false);
+    expect(withLabelView(favorites, 3).favoritesOnly).toBe(false);
+    expect(withFolderView(favorites, 9).favoritesOnly).toBe(false);
   });
 
   it("counts distinct folders including the library root", () => {

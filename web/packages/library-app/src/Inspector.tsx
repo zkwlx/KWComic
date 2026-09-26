@@ -120,6 +120,7 @@ export function Inspector({
                     : "未读",
               ],
               ["评分", activeComic.rating > 0 ? `${activeComic.rating} 星` : "未评分"],
+              ["收藏", activeTaxonomy?.favorite ? "已收藏" : ""],
               ["标签", labelNames.join("、")],
               ["阅读列表", listNames.join("、")],
             ] as const

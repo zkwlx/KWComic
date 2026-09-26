@@ -19,6 +19,10 @@ listId?: number,
  */
 folderId?: number, 
 /**
+ * 只看收藏（null / false = 不限）。
+ */
+favoritesOnly?: boolean, 
+/**
  * 0 = 不限制（分页在 M3 后续接入）。
  */
 limit: number, };

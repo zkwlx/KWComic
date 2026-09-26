@@ -33,6 +33,8 @@ pub struct ReadingList {
 pub struct ComicTaxonomy {
     pub label_ids: Vec<i64>,
     pub list_ids: Vec<i64>,
+    /// 是否收藏（系统默认列表，见 LIB-17）。
+    pub favorite: bool,
 }
 
 /// 允许的标签颜色（避免用户在 UI 之外塞入任意值时样式被破坏）。
@@ -353,9 +355,16 @@ impl LibraryStore {
                 list_ids.push(row?);
             }
         }
+        // 复用同一把库锁（再调 `is_favorite` 会二次加锁 → 死锁）
+        let favorite: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM comic_default_list WHERE comic_id = ?1 AND default_list_id = ?2)",
+            rusqlite::params![comic_id, crate::favorites::FAVORITES_LIST_ID],
+            |row| row.get(0),
+        )?;
         Ok(ComicTaxonomy {
             label_ids,
             list_ids,
+            favorite,
         })
     }
 }

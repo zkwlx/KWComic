@@ -113,8 +113,10 @@ export interface IpcClient {
   folders(): Promise<FolderNodeDto[]>;
   /** 侧栏默认列表的计数。 */
   viewCounts(): Promise<ViewCountsDto>;
-  /** 某漫画的标签与阅读列表归属。 */
+  /** 某漫画的标签、阅读列表与收藏归属。 */
   comicTaxonomy(comicId: number): Promise<ComicTaxonomyDto>;
+  /** 收藏 / 取消收藏（系统默认列表 favorites）。 */
+  setFavorite(comicId: number, favorite: boolean): Promise<void>;
   /** 记录阅读进度（页面钳制在有效范围，读完自动标记已读）。 */
   setProgressForComic(comicId: number, page: number, read: boolean): Promise<void>;
   /** 标记已读 / 未读（标记未读不清空进度）。 */
@@ -163,6 +165,8 @@ export interface IpcClient {
   removeComic(comicId: number, deleteFile: boolean): Promise<void>;
   /** 强制重扫单本漫画（忽略文件时间戳）。 */
   rescanComic(comicId: number): Promise<void>;
+  /** 删除漫画元数据（保留进度、评分、标签与封面）。 */
+  deleteMetadata(comicId: number): Promise<void>;
   /** 用阅读器打开指定漫画（相对库根的路径）。 */
   openInReader(comicPath: string): Promise<void>;
   /** 启动参数里的目录（命令行/拖放打开库）。 */
@@ -209,6 +213,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     folders: () => call<FolderNodeDto[]>("library_folders"),
     viewCounts: () => call<ViewCountsDto>("library_view_counts"),
     comicTaxonomy: (comicId) => call<ComicTaxonomyDto>("library_comic_taxonomy", { comicId }),
+    setFavorite: (comicId, favorite) =>
+      call<void>("library_set_favorite", { comicId, favorite }),
     setProgressForComic: (comicId, page, read) =>
       call<void>("library_set_progress", { request: { comicId, page, read } }),
     setRead: (comicId, read) => call<void>("library_set_read", { comicId, read }),
@@ -246,6 +252,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     removeComic: (comicId, deleteFile) =>
       call<void>("library_remove_comic", { comicId, deleteFile }),
     rescanComic: (comicId) => call<void>("library_rescan_comic", { comicId }),
+    deleteMetadata: (comicId) => call<void>("library_delete_metadata", { comicId }),
     openInReader: (comicPath) => call<void>("library_open_in_reader", { comicPath }),
     libraryCliPath: () => call<string | null>("library_cli_path"),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),

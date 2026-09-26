@@ -3,4 +3,8 @@
 /**
  * 某漫画的标签与阅读列表归属（右键“添加到…”菜单的勾选态）。
  */
-export type ComicTaxonomyDto = { labelIds: Array<number>, listIds: Array<number>, };
+export type ComicTaxonomyDto = { labelIds: Array<number>, listIds: Array<number>, 
+/**
+ * 是否收藏（系统默认列表，见 LIB-17）。
+ */
+favorite: boolean, };

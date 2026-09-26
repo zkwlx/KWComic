@@ -22,6 +22,8 @@ export interface ComicContextMenuProps {
   onToggleList: (listId: number) => void;
   onOpen: () => void;
   onMarkRead: (read: boolean) => void;
+  onToggleFavorite: (favorite: boolean) => void;
+  onDeleteMetadata: () => void;
   onRescan: () => void;
   onRemove: (deleteFile: boolean) => void;
 }
@@ -47,6 +49,8 @@ export function ComicContextMenu({
   onToggleList,
   onOpen,
   onMarkRead,
+  onToggleFavorite,
+  onDeleteMetadata,
   onRescan,
   onRemove,
 }: ComicContextMenuProps) {
@@ -61,6 +65,10 @@ export function ComicContextMenu({
       <MenuButton label="用阅读器打开" onClick={onOpen} />
       <MenuButton label="标记已读" onClick={() => onMarkRead(true)} />
       <MenuButton label="标记未读" onClick={() => onMarkRead(false)} />
+      <MenuButton
+        label={comic.favorite ? "取消收藏" : "收藏"}
+        onClick={() => onToggleFavorite(!comic.favorite)}
+      />
 
       <div className={styles.menuGroupTitle}>添加到标签</div>
       {labels.length === 0 ? (
@@ -97,6 +105,7 @@ export function ComicContextMenu({
 
       <div className={styles.menuGroupTitle}>维护</div>
       <MenuButton label="强制重扫（忽略时间戳）" onClick={onRescan} />
+      <MenuButton label="删除漫画信息…" onClick={onDeleteMetadata} />
 
       <div className={styles.menuGroupTitle}>文件</div>
       <MenuButton label="移入废纸篓…" onClick={() => onRemove(true)} />

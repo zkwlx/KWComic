@@ -111,6 +111,7 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             rating: row.rating,
             cover_page: row.cover_page,
             missing: row.missing,
+            favorite: row.favorite,
         })
         .collect()
 }
@@ -135,6 +136,7 @@ fn view_counts_dto(counts: ViewCounts) -> ViewCountsDto {
         highly_rated: counts.highly_rated,
         recent: counts.recent,
         missing: counts.missing,
+        favorites: counts.favorites,
     }
 }
 
@@ -414,6 +416,7 @@ fn library_search(
             label_id: request.label_id,
             list_id: request.list_id,
             folder_id: request.folder_id,
+            favorites_only: request.favorites_only.unwrap_or(false),
             limit: request.limit,
         })
         .map_err(to_ipc)?;
@@ -469,6 +472,7 @@ fn library_comic_taxonomy(
     Ok(ComicTaxonomyDto {
         label_ids: taxonomy.label_ids,
         list_ids: taxonomy.list_ids,
+        favorite: taxonomy.favorite,
     })
 }
 
@@ -508,6 +512,28 @@ fn library_reorder_list(
         .store()?
         .reorder_reading_list(request.list_id, &request.comic_ids)
         .map_err(to_ipc)
+}
+
+/// 收藏 / 取消收藏（系统默认列表，见 LIB-17）。
+#[tauri::command]
+fn library_set_favorite(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+    favorite: bool,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .set_comic_favorite(comic_id, favorite)
+        .map_err(to_ipc)
+}
+
+/// 删除漫画元数据（清空标题/系列/作者等，保留进度、评分、标签与封面）。
+#[tauri::command]
+fn library_delete_metadata(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+) -> Result<(), IpcError> {
+    state.store()?.delete_metadata(comic_id).map_err(to_ipc)
 }
 
 /// 强制重扫单本漫画（忽略文件时间戳，适用于“内容被替换但 mtime 未变”）。
@@ -730,6 +756,8 @@ pub fn run() {
             library_rename_list,
             library_reorder_list,
             library_rescan_comic,
+            library_set_favorite,
+            library_delete_metadata,
             library_set_progress,
             library_set_read,
             library_set_rating,

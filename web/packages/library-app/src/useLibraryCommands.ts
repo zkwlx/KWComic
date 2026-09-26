@@ -46,6 +46,8 @@ export interface LibraryCommands {
   toggleMenuLabel: (labelId: number) => void;
   toggleMenuList: (listId: number) => void;
   removeFromCurrentScope: (comicId: number) => void;
+  setFavorite: (comicId: number, favorite: boolean) => void;
+  deleteMetadata: (comicId: number) => void;
   rescanComic: (comicId: number) => void;
   removeComic: (comicId: number, deleteFile: boolean) => void;
   markRead: (comicId: number, read: boolean) => void;
@@ -85,7 +87,7 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
         const taxonomy = await ipc.comicTaxonomy(menuComicId);
         if (!cancelled) setMenuTaxonomy(taxonomy);
       } catch {
-        if (!cancelled) setMenuTaxonomy({ labelIds: [], listIds: [] });
+        if (!cancelled) setMenuTaxonomy({ labelIds: [], listIds: [], favorite: false });
       }
     })();
     return () => {
@@ -140,6 +142,32 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
   };
 
   /** 统一执行异步动作：失败一律变成可见错误（禁止静默失败，见 docs/10 第 8 节）。 */
+  const setFavorite = async (comicId: number, favorite: boolean) => {
+    await ipc.setFavorite(comicId, favorite);
+    await data.refreshSidebar();
+    await data.loadComics(data.view);
+  };
+
+  /** ⌘D：收藏/取消收藏当前选中项（无选中时作用于信息面板里的漫画）。 */
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "d") return;
+      const targetIds = data.selected.length > 0 ? data.selected : data.activeComicId !== null ? [data.activeComicId] : [];
+      if (targetIds.length === 0) return;
+      event.preventDefault();
+      const allFavorite = targetIds.every(
+        (comicId) => data.comics.find((comic) => comic.id === comicId)?.favorite ?? false,
+      );
+      run(async () => {
+        for (const comicId of targetIds) {
+          await setFavorite(comicId, !allFavorite);
+        }
+      });
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
   const run = (action: () => Promise<unknown>) => {
     void action().catch((cause: unknown) => data.setError(describeError(cause)));
   };
@@ -243,6 +271,21 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
         await ipc.setList(comicId, listId, !assigned);
         setMenuTaxonomy(await ipc.comicTaxonomy(comicId));
         await data.refreshSidebar();
+        await data.loadComics(data.view);
+      });
+    },
+
+    setFavorite: (comicId, favorite) => run(async () => setFavorite(comicId, favorite)),
+    deleteMetadata: (comicId) => {
+      if (
+        !window.confirm(
+          "只清空元数据（标题/系列/作者等），保留阅读进度、评分、标签与封面。继续？",
+        )
+      ) {
+        return;
+      }
+      run(async () => {
+        await ipc.deleteMetadata(comicId);
         await data.loadComics(data.view);
       });
     },

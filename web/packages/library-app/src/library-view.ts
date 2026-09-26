@@ -15,6 +15,8 @@ export interface ViewState {
   filter: LibraryFilter;
   scope: ViewScope;
   folderId: number | null;
+  /** 只看收藏（系统默认列表，见 LIB-17）。 */
+  favoritesOnly: boolean;
 }
 
 export const DEFAULT_VIEW: ViewState = {
@@ -23,6 +25,7 @@ export const DEFAULT_VIEW: ViewState = {
   filter: "all",
   scope: { kind: "all" },
   folderId: null,
+  favoritesOnly: false,
 };
 
 /** 搜索框右侧的快捷预设（内置查询，见 `docs/05` LIB-10）。 */
@@ -32,6 +35,7 @@ export const SEARCH_PRESETS: readonly { label: string; query: string }[] = [
   { label: "高评分", query: "rating>=4" },
   { label: "最近添加", query: "added<7" },
   { label: "已读完", query: "read:true" },
+  { label: "已收藏", query: "list:favorites" },
 ];
 
 /** 搜索结果覆盖的目录数（按漫画相对路径的父目录去重；根目录记为空串）。 */
@@ -71,23 +75,59 @@ export function searchRequestFor(state: ViewState): LibrarySearchRequest {
       ? { listId: state.scope.id }
       : {}),
     ...(state.folderId !== null ? { folderId: state.folderId } : {}),
+    ...(state.favoritesOnly ? { favoritesOnly: true } : {}),
   };
 }
 
 /** 默认列表视图：清掉标签/列表/目录范围，保留关键词与排序。 */
 export function withDefaultView(current: ViewState, item: string): ViewState {
-  return { ...current, filter: filterForView(item), scope: { kind: "all" }, folderId: null };
+  return {
+    ...current,
+    filter: filterForView(item),
+    scope: { kind: "all" },
+    folderId: null,
+    favoritesOnly: false,
+  };
+}
+
+/** 收藏视图（LIB-17）：只保留收藏范围。 */
+export function withFavoritesView(current: ViewState): ViewState {
+  return {
+    ...current,
+    filter: "all",
+    scope: { kind: "all" },
+    folderId: null,
+    favoritesOnly: true,
+  };
 }
 
 export function withLabelView(current: ViewState, labelId: number): ViewState {
-  return { ...current, filter: "all", scope: { kind: "label", id: labelId }, folderId: null };
+  return {
+    ...current,
+    filter: "all",
+    scope: { kind: "label", id: labelId },
+    folderId: null,
+    favoritesOnly: false,
+  };
 }
 
 export function withListView(current: ViewState, listId: number): ViewState {
-  return { ...current, filter: "all", scope: { kind: "list", id: listId }, folderId: null };
+  return {
+    ...current,
+    filter: "all",
+    scope: { kind: "list", id: listId },
+    folderId: null,
+    favoritesOnly: false,
+  };
 }
 
 /** 目录视图：目录只与默认筛选组合，避免“标签 + 目录”语义含混。 */
 export function withFolderView(current: ViewState, folderId: number): ViewState {
-  return { ...current, filter: "all", scope: { kind: "all" }, folderId };
+  return {
+    ...current,
+    filter: "all",
+    scope: { kind: "all" },
+    folderId,
+    favoritesOnly: false,
+  };
 }

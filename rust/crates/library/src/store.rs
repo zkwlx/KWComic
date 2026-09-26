@@ -152,6 +152,7 @@ impl LibraryStore {
         )?;
         drop(connection);
         self.migrate_taxonomy()?;
+        self.migrate_favorites()?;
         Ok(())
     }
 

@@ -27,6 +27,8 @@ pub struct ComicRow {
     pub cover_page: u32,
     /// 文件是否已在磁盘上消失（扫描时标记）。
     pub missing: bool,
+    /// 是否收藏（系统默认列表 favorites）。
+    pub favorite: bool,
 }
 
 /// 侧栏默认列表（见 `docs/05` LIB-12/LIB-17）。
@@ -97,6 +99,8 @@ pub struct SearchQuery {
     pub list_id: Option<i64>,
     /// 只看该目录及其子目录（None = 整库）。
     pub folder_id: Option<i64>,
+    /// 只看收藏（LIB-17）。
+    pub favorites_only: bool,
     /// 0 = 不限制。
     pub limit: u32,
 }
@@ -104,7 +108,8 @@ pub struct SearchQuery {
 const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 0), ci.cover_file,
      COALESCE(ci.title, ''), COALESCE(ci.series, ''), COALESCE(ci.number, ''),
      COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year,
-     ci.read, ci.current_page, ci.rating, ci.cover_page, c.missing";
+     ci.read, ci.current_page, ci.rating, ci.cover_page, c.missing,
+     fav.comic_id IS NOT NULL";
 
 fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
     Ok(ComicRow {
@@ -124,6 +129,7 @@ fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
         rating: row.get(13)?,
         cover_page: row.get::<_, i64>(14)? as u32,
         missing: row.get::<_, i64>(15)? != 0,
+        favorite: row.get::<_, i64>(16)? != 0,
     })
 }
 
@@ -174,10 +180,12 @@ impl LibraryStore {
                 detail: error.detail(),
             }
         })?;
+        let favorites_list_id = crate::favorites::FAVORITES_LIST_ID;
         let label_index = compiled.params.len() + 1;
         let list_index = label_index + 1;
         let limit_index = list_index + 1;
         let folder_index = limit_index + 1;
+        let favorites_index = folder_index + 1;
         let order_by = if params.list_id.is_some() {
             format!(
                 "(SELECT cr.ordering FROM comic_reading_list cr
@@ -189,6 +197,8 @@ impl LibraryStore {
         let sql = format!(
             "SELECT {SELECT_COLUMNS}
              FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
+             LEFT JOIN comic_default_list fav
+                    ON fav.comic_id = c.id AND fav.default_list_id = {favorites_list_id}
              WHERE ({})
                AND (?{label_index} IS NULL OR EXISTS (SELECT 1 FROM comic_label cl WHERE cl.comic_id = c.id AND cl.label_id = ?{label_index}))
                AND (?{list_index} IS NULL OR EXISTS (SELECT 1 FROM comic_reading_list cr WHERE cr.comic_id = c.id AND cr.reading_list_id = ?{list_index}))
@@ -199,6 +209,7 @@ impl LibraryStore {
                         SELECT child.id FROM folder child JOIN subtree ON child.parent_id = subtree.id
                     )
                     SELECT id FROM subtree))
+               AND (?{favorites_index} = 0 OR fav.comic_id IS NOT NULL)
                AND ({})
              ORDER BY {}
              LIMIT ?{limit_index}",
@@ -226,6 +237,9 @@ impl LibraryStore {
             Some(folder_id) => rusqlite::types::Value::Integer(folder_id),
             None => rusqlite::types::Value::Null,
         });
+        bindings.push(rusqlite::types::Value::Integer(i64::from(
+            params.favorites_only,
+        )));
         let rows = statement.query_map(rusqlite::params_from_iter(bindings), row_from)?;
         let mut comics = Vec::new();
         for row in rows {

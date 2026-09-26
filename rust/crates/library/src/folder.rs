@@ -37,6 +37,8 @@ pub struct ViewCounts {
     pub recent: u32,
     /// 磁盘上已消失的记录数（与 `count_missing` 同源，便于一次取齐）。
     pub missing: u32,
+    /// 收藏数（系统默认列表 favorites，见 LIB-17）。
+    pub favorites: u32,
 }
 
 /// 目录相对路径的父路径（`a/b` → `a`，`a` → `""`）。
@@ -184,6 +186,7 @@ impl LibraryStore {
 
     /// 侧栏默认列表的计数（一次取齐，避免每个按钮一次 IPC）。
     pub fn view_counts(&self) -> Result<ViewCounts, LibraryError> {
+        // 注意：整段只取一次库锁（`self.favorites_count()` 会再次加锁 → 死锁）
         let connection = self.connection()?;
         let count = |where_clause: &str| -> Result<u32, LibraryError> {
             let sql = format!(
@@ -192,6 +195,11 @@ impl LibraryStore {
             let value: i64 = connection.query_row(&sql, [], |row| row.get(0))?;
             Ok(value as u32)
         };
+        let favorites: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM comic_default_list WHERE default_list_id = ?1",
+            [crate::favorites::FAVORITES_LIST_ID],
+            |row| row.get(0),
+        )?;
         Ok(ViewCounts {
             all: count("1 = 1")?,
             unread: count("ci.has_been_opened = 0")?,
@@ -199,6 +207,7 @@ impl LibraryStore {
             highly_rated: count("ci.rating >= 4")?,
             recent: count("c.added >= strftime('%s','now') - 7*86400")?,
             missing: count("c.missing = 1")?,
+            favorites: favorites as u32,
         })
     }
 }

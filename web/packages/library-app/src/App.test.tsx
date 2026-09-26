@@ -28,6 +28,7 @@ function row(overrides: Partial<ComicRowDto> & { id: number; fileName: string })
     rating: 0,
     coverPage: 1,
     missing: false,
+    favorite: false,
     ...overrides,
   };
 }
@@ -334,7 +335,7 @@ describe("App (library)", () => {
     const rows = [row({ id: 3, fileName: "menu.cbz" })];
     const client = clientWithOverrides(rows, {
       labels: async () => [{ id: 9, name: "待重读", color: "#2F6FEB", comicCount: 0 }],
-      comicTaxonomy: async () => ({ labelIds: [], listIds: [] }),
+      comicTaxonomy: async () => ({ labelIds: [], listIds: [], favorite: false }),
       setLabel: async (comicId, labelId, assigned) => {
         labelCalls.push([comicId, labelId, assigned]);
       },
@@ -496,6 +497,103 @@ describe("App (library)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
     await waitFor(() => {
       expect(screen.queryByTestId("search-help")).not.toBeInTheDocument();
+    });
+  });
+
+  it("scopes the grid to favorites from the sidebar", async () => {
+    const requests: LibrarySearchRequest[] = [];
+    const rows = [row({ id: 1, fileName: "fav.cbz", favorite: true })];
+    const client = clientWithOverrides(rows, {
+      librarySearch: async (request) => {
+        requests.push(request);
+        return rows;
+      },
+      viewCounts: async () => ({
+        all: 1,
+        unread: 0,
+        inProgress: 0,
+        highlyRated: 0,
+        recent: 1,
+        missing: 0,
+        favorites: 1,
+      }),
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    const favoritesEntry = screen
+      .getAllByTestId("view-item")
+      .find((entry) => entry.textContent?.startsWith("收藏"));
+    expect(favoritesEntry).toBeDefined();
+    fireEvent.click(favoritesEntry as HTMLElement);
+
+    await waitFor(() => {
+      expect(requests.some((request) => request.favoritesOnly === true)).toBe(true);
+    });
+  });
+
+  it("toggles a favorite from the card and from the context menu", async () => {
+    const calls: Array<[number, boolean]> = [];
+    const rows = [row({ id: 5, fileName: "fav.cbz" })];
+    const client = clientWithOverrides(rows, {
+      setFavorite: async (comicId, favorite) => {
+        calls.push([comicId, favorite]);
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByLabelText("收藏 fav.cbz"));
+    await waitFor(() => {
+      expect(calls).toEqual([[5, true]]);
+    });
+
+    fireEvent.contextMenu(screen.getByTestId("comic-card"));
+    const menu = await screen.findByTestId("comic-menu");
+    fireEvent.click(within(menu).getByRole("button", { name: "收藏" }));
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+  });
+
+  it("deletes comic metadata from the context menu after confirmation", async () => {
+    const calls: number[] = [];
+    const rows = [row({ id: 6, fileName: "meta.cbz", series: "Starfall" })];
+    const client = clientWithOverrides(rows, {
+      deleteMetadata: async (comicId) => {
+        calls.push(comicId);
+      },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.contextMenu(screen.getByTestId("comic-card"));
+    const menu = await screen.findByTestId("comic-menu");
+    fireEvent.click(within(menu).getByRole("button", { name: "删除漫画信息…" }));
+
+    await waitFor(() => {
+      expect(calls).toEqual([6]);
+    });
+    confirmSpy.mockRestore();
+  });
+
+  it("toggles favorites with the keyboard shortcut", async () => {
+    const calls: Array<[number, boolean]> = [];
+    const rows = [row({ id: 8, fileName: "kbd.cbz" })];
+    const client = clientWithOverrides(rows, {
+      setFavorite: async (comicId, favorite) => {
+        calls.push([comicId, favorite]);
+      },
+    });
+    render(<App client={client} />);
+    const card = await screen.findByTestId("comic-card");
+    fireEvent.click(card, { clientX: 5, clientY: 5 });
+
+    fireEvent.keyDown(window, { key: "d", metaKey: true });
+
+    await waitFor(() => {
+      expect(calls).toEqual([[8, true]]);
     });
   });
 });

@@ -90,6 +90,14 @@ impl Compiler {
         value: &str,
         position: usize,
     ) -> Result<String, SearchSyntaxError> {
+        // `list:favorites` 指向系统默认列表（LIB-17），不走用户阅读列表的名字匹配；
+        // 必须在绑定参数之前返回，否则占位符编号会错位
+        if field.name == "list" && value.eq_ignore_ascii_case("favorites") {
+            return Ok("EXISTS (SELECT 1 FROM comic_default_list cdl
+                               WHERE cdl.comic_id = c.id
+                                 AND cdl.default_list_id = 1)"
+                .to_string());
+        }
         let pattern = if op == CompareOp::Equal {
             self.bind(Value::Text(value.to_string()))
         } else {

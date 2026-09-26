@@ -15,4 +15,8 @@ coverPage: number,
 /**
  * 文件是否已在磁盘上消失。
  */
-missing: boolean, };
+missing: boolean, 
+/**
+ * 是否收藏（系统默认列表 favorites，见 LIB-17）。
+ */
+favorite: boolean, };

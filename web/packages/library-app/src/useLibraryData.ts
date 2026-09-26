@@ -22,6 +22,7 @@ import {
   DEFAULT_VIEW,
   searchRequestFor,
   withDefaultView,
+  withFavoritesView,
   withFolderView,
   withLabelView,
   withListView,
@@ -256,7 +257,9 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
 
   const selectDefaultView = (item: string) => {
     setActiveView(item);
-    setView((current) => withDefaultView(current, item));
+    setView((current) =>
+      item === "收藏" ? withFavoritesView(current) : withDefaultView(current, item),
+    );
   };
 
   const selectLabel = (label: LabelDto) => {

@@ -160,3 +160,11 @@
 - **基准（新增 `rust/crates/library/benches/query.rs`）**：直接写 SQLite 造 10,000 部漫画 / 1,000 目录的库，覆盖全量列举、裸文本（CJK）、复合语法、目录范围、目录树、默认列表计数、“打开库 + 首次列举”以及 10,000 目录的树场景；结果记入 `bench-results/library-query.json`。
 - **实测（release，Apple Silicon）**：10,000 部库——全量列举 **9.2 ms**、裸文本 `星落` **7.8 ms**（LIB-10 门槛 ≤150 ms）、复合 `rating>=4 星落 added<30` **1.0 ms**（≤250 ms）、目录范围 **0.4 ms**、打开并首次列举 **7.7 ms**（M3 门槛 ≤2 s 的存储侧）；10,000 目录——目录树 **8.8 ms**、叶子目录查询 **2.2 ms**。
 - **仍未做**：网格与目录树尚未虚拟化，`20,000 项滚动 60 fps` 与“含 WebView/IPC 的启动 ≤2 s”需要在接入 `@tanstack/react-virtual` 后用真实窗口采样（已登记在 `docs/08` 的 M3 剩余项）。
+
+## 2026-09-26 — M3 第十三步：收藏（LIB-17）与“删除元数据”（LIB-18）
+
+- **收藏（系统默认列表）**：新增 `favorites.rs`（唯一写入方）落地 `default_list` / `comic_default_list`（键沿用现有的 `comic.id`，`docs/03` 的 `comic_info_id` 在 M5 收敛），建库时种下 `kind = 'favorites'`；`set_comic_favorite` / `is_favorite` / `favorites_count`。
+- **查询与语法**：`ComicRow` 增加 `favorite`（SELECT 用 `LEFT JOIN comic_default_list`，不做逐行子查询）；`SearchQuery.favorites_only` 与侧栏计数（`ViewCounts.favorites`）；搜索语法 `list:favorites` 直接落到系统列表（绑定前返回，避免占位符错位）。
+- **界面**：侧栏「图书馆」新增 **收藏** 入口与计数；卡片新增心形收藏按钮；右键菜单新增「收藏/取消收藏」与「删除漫画信息…」；`⌘D` 收藏/取消收藏当前选中项（无选中时作用于信息面板里的漫画）；信息面板显示收藏状态；搜索预设新增「已收藏」(`list:favorites`)。
+- **删除元数据（LIB-18）**：新增 `metadata_ops.rs`，`delete_metadata` 清空标题/系列/期号/卷/作者/出版社/年份/类型/摘要，**保留**阅读进度、评分、阅读状态、标签/列表与封面；命令 `library_delete_metadata` + 客户端 `deleteMetadata`。边界：尚无 `edited` 标记（随 M5），清空后再次“更新库”会从文件内 ComicInfo.xml 重新读入，已在代码与确认文案中说明。
+- **验证**：`cargo test --workspace` 382 通过（新增收藏 3 条：幂等切换/未知漫画与范围查询/语法 `list:favorites`；删除元数据 3 条：字段清空且用户状态保留/未知漫画/扫描重新读入）；`pnpm -r test` 65 通过（新增收藏侧栏范围、卡片与右键收藏、⌘D、删除元数据确认、视图互斥与 IPC 命令映射）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 40 个类型（`ComicRowDto.favorite`、`LibrarySearchRequest.favoritesOnly`、`ViewCountsDto.favorites`、`ComicTaxonomyDto.favorite`）。

@@ -8,9 +8,11 @@
 pub mod cover;
 pub mod cover_ops;
 pub mod error;
+pub mod favorites;
 pub mod folder;
 mod ingest;
 pub mod metadata;
+pub mod metadata_ops;
 pub mod query;
 pub mod remove;
 pub mod scan;

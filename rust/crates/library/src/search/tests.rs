@@ -420,9 +420,17 @@ fn compiles_label_and_list_exist_subqueries() {
     assert!(sql.contains("l.name LIKE"), "{sql}");
     assert_eq!(params, vec![Value::Text("%待重读%".into())]);
 
-    let (sql, _) = compiled("list=favorites");
+    let (sql, _) = compiled("list=\"周末读\"");
     assert!(sql.contains("FROM comic_reading_list"), "{sql}");
     assert!(sql.contains("r.name ="), "{sql}");
+}
+
+#[test]
+fn compiles_list_favorites_to_the_system_default_list() {
+    let (sql, params) = compiled("list:favorites");
+    assert!(sql.contains("FROM comic_default_list"), "{sql}");
+    assert!(sql.contains("cdl.default_list_id = 1"), "{sql}");
+    assert!(params.is_empty(), "系统列表不需要绑定参数");
 }
 
 #[test]
