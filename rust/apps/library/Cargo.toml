@@ -8,7 +8,9 @@ description = "Comic Suite 书库管理"
 
 [lib]
 name = "comic_library_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# 只保留 rlib：staticlib/cdylib 只有 iOS/Android 需要，留着的代价是 rustc 会把整个依赖图
+# 每个 CGU 的 .o 都留在 target/debug/deps（实测 30 GB+）。要做移动端时再加回来。
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build.workspace = true

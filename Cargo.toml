@@ -63,9 +63,12 @@ strip = true
 
 # 开发构建默认不优化，导致图像管线（image / fast_image_resize）比 release 慢一个数量级：
 # 实测同一张跨页 compose+resize 在 debug 下 1689ms、release 下约 100ms 量级。
-# 这里只给依赖开 opt-level=2，本项目自身代码仍保留完整调试信息与断点能力。
+# 这里给依赖开 opt-level=2 并关掉调试信息：优化后的依赖 + 全量 DWARF 会让每个
+# 对象文件膨胀到几十 MB（实测依赖调试信息占了构建目录很大一块），而依赖内部基本不需要断点；
+# 本项目自身代码不受 package."*" 覆盖影响，仍保留完整调试信息与断点能力。
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 # 图像/读取这两个 crate 在开发构建里也要优化：它们是逐像素热路径，
 # 未优化时同一张跨页的 compose+resize 实测 1256ms（优化后为百毫秒量级）。
