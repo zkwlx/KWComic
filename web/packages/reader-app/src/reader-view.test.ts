@@ -19,6 +19,7 @@ import {
 
 function state(overrides: Partial<ReaderStateDto> = {}): ReaderStateDto {
   return {
+    rawOnly: false,
     sessionId: "sess-1",
     key: "f:abc123:4096",
     title: "book.cbz",

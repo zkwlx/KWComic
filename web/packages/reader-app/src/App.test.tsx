@@ -207,4 +207,40 @@ describe("Reader App", () => {
       expect(cleared).toBe(1);
     });
   });
+
+  it("renders the native PDF viewer for raw-only sessions", async () => {
+    const base = createMockClient({ pageCount: 1 });
+    const client: IpcClient = {
+      ...base,
+      openComic: async () => ({
+        sessionId: "sess-pdf",
+        title: "sample.pdf",
+        pageCount: 0,
+        currentPage: 1,
+        rawOnly: true,
+      }),
+      readerState: async (sessionId) => ({
+        rawOnly: true,
+        sessionId,
+        key: "f:pdfhash:0",
+        title: "sample.pdf",
+        pageCount: 0,
+        currentPage: 1,
+        read: false,
+        bookmarks: [-1, -1, -1],
+        layout: { mode: "single", direction: "leftToRight", coverSingle: true, offset: 0 },
+        spreads: [],
+      }),
+      pageInfo: async () => ({ pageCount: 0, sizes: [] }),
+    };
+    render(<App client={client} />);
+    fireEvent.change(screen.getByLabelText("漫画路径"), {
+      target: { value: "/comics/sample.pdf" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /打开/ }));
+
+    const viewer = await screen.findByTestId("pdf-viewer");
+    expect(viewer).toHaveAttribute("src", "comic://raw/f%3Apdfhash%3A0");
+    expect(viewer).toHaveAttribute("type", "application/pdf");
+  });
 });

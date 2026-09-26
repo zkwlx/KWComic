@@ -29,6 +29,11 @@ pub trait PageSource: Send + Sync + std::fmt::Debug {
     /// 来源格式。
     fn format(&self) -> ArchiveFormat;
 
+    /// 是否为“只提供原始字节”的会话（PDF 等交给前端自渲染的格式）。
+    fn is_raw_only(&self) -> bool {
+        false
+    }
+
     /// 全部页名（便利方法，默认实现）。
     fn page_names(&self) -> Vec<String> {
         (0..self.page_count())

@@ -41,6 +41,8 @@ pub struct OpenComicRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct OpenComicResult {
+    /// 纯原始字节会话（PDF：由 WebView 原生查看器渲染，页数未知）。
+    pub raw_only: bool,
     pub session_id: String,
     pub title: String,
     pub page_count: u32,
@@ -72,6 +74,8 @@ pub struct LayoutDto {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ReaderStateDto {
+    /// 纯原始字节会话（PDF：由 WebView 原生查看器渲染，页数未知）。
+    pub raw_only: bool,
     pub session_id: String,
     /// `comic://` 使用的会话键（独立文件为 `f:<hash>`）。
     pub key: String,

@@ -287,3 +287,11 @@
 - **默认列表（LIB-17）**：`default_list` 种下全部 5 个 kind（favorites / continue_reading / recent / unread / in_progress）；搜索语法支持计算型系统列表——`list:unread`、`list:in_progress`、`list:continue_reading`（=在读）、`list:recent`（最近 7 天），`list:favorites` 仍走收藏表。
 - **FTS 扩列（LIB-10）**：迁移 0006 重建 `comic_fts`（含触发器与 rebuild），索引从 6 列扩到 15 列（新增期号/画师/墨线/上色/字效/封面绘/编辑/备注/副系列），裸文本的相关度排序随之覆盖这些字段。
 - **验证**：`cargo test --workspace` 435 通过（新增系统默认列表 5 个 kind 的种子、4 个 `list:` 查询、FTS 画师列命中 3 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M2 补漏②：PDF 打开与基本翻页（M2-14，原生查看器过渡方案）
+
+- **背景**：`pdfjs-dist` 及其可选的 `@napi-rs/canvas` 原生包共约 21 MB，本机 registry 实测 4–100 KB/s，多次尝试（含 `--no-optional`）都无法在合理时间内完成安装；先把 PDF 打开与基本翻页落地。
+- **实现**：`PageSource` 增加 `is_raw_only()`（默认 false）；PDF 走新增的 `RawOnlySource`（页数 0、页面流不可用），`OpenedComic` / `OpenComicResult` / `ReaderStateDto` 增加 `rawOnly`；前端遇到 rawOnly 会话时用 `<embed type="application/pdf" src="comic://raw/<key>">` 交给 WebView 原生 PDF 查看器（自带翻页与文本选择），并跳过页面流渲染与预取。
+- **实测**：`comic-reader /tmp/m3-sample.pdf`（3 页 PDF）→ 日志仅出现 `comic://raw` 请求并交付 26,576 字节（第二次命中交付缓存），页面流错误消失。
+- **验证**：`cargo test -p comic-reader-core` 30 通过（新增 raw-only 会话与 `raw_bytes` 用例）；`pnpm --dir web/packages/reader-app test` 23 通过（新增原生育 PDF 查看器用例）；clippy/fmt/lint/typecheck 全绿。
+- **未完成（依赖受限）**：pdf.js 渲染（页数/页跳转/进度与选词层）待依赖可下载后接入，见 `docs/02` 选型表备注与 `docs/08` 的 M2 待办。

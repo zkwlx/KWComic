@@ -137,6 +137,7 @@ fn open_comic(
         })?;
     tracing::info!(path = %request.path, pages = opened.page_count, "已打开漫画");
     Ok(OpenComicResult {
+        raw_only: opened.raw_only,
         session_id: opened.session_id,
         title: opened.title,
         page_count: opened.page_count,
@@ -353,8 +354,10 @@ fn reader_page_info(
 fn state_dto(manager: &SessionManager, session_id: &str) -> Result<ReaderStateDto, IpcError> {
     let summary = manager.summary(session_id).map_err(to_ipc)?;
     let spreads = manager.spreads(session_id).map_err(to_ipc)?;
+    let raw_only = manager.is_raw_only(&summary.key).unwrap_or(false);
     Ok(ReaderStateDto {
         session_id: summary.session_id,
+        raw_only,
         key: summary.key,
         title: summary.title,
         page_count: summary.page_count,

@@ -129,6 +129,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       const pageCount = options.pageCount ?? 10;
       const title = request.path.split("/").pop() ?? request.path;
       const state: ReaderStateDto = {
+        rawOnly: false,
         sessionId,
         key: `f:mock-hash-${sessionId}:${pageCount}`,
         title,
@@ -158,6 +159,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
         title,
         pageCount,
         currentPage: state.currentPage,
+        rawOnly: false,
       };
     },
     readerState: async (sessionId) => requireSession(sessionId),

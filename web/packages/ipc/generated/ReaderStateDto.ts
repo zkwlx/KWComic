@@ -4,7 +4,11 @@ import type { LayoutDto } from "./LayoutDto";
 /**
  * 阅读器当前状态（打开后与每次变更后返回）。
  */
-export type ReaderStateDto = { sessionId: string, 
+export type ReaderStateDto = { 
+/**
+ * 纯原始字节会话（PDF：由 WebView 原生查看器渲染，页数未知）。
+ */
+rawOnly: boolean, sessionId: string, 
 /**
  * `comic://` 使用的会话键（独立文件为 `f:<hash>`）。
  */

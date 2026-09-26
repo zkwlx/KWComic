@@ -91,7 +91,8 @@ export function App({ client }: AppProps) {
   const targetWidth = target.width;
   const targetHeight = target.height;
   useEffect(() => {
-    if (!session || !spread || zoom > TILE_ZOOM_THRESHOLD || typeof Image === "undefined") return;
+    if (!session || session.rawOnly || !spread || zoom > TILE_ZOOM_THRESHOLD || typeof Image === "undefined")
+      return;
     // 内存降级：暂停预取，避免把预算顶满（M2-15）
     if (memory?.degraded) return;
     const nextIndex = Math.min(spreadIndex + 1, session.spreads.length - 1);
@@ -627,7 +628,15 @@ export function App({ client }: AppProps) {
           </div>
         ) : null}
 
-        {memory?.degraded ? (
+        {session?.rawOnly ? (
+          <embed
+            data-testid="pdf-viewer"
+            className={styles.pdfViewer}
+            src={`comic://raw/${encodeURIComponent(session.key)}`}
+            type="application/pdf"
+            title={session.title}
+          />
+        ) : memory?.degraded ? (
           <div className={styles.memoryBanner} data-testid="memory-banner">
             {`内存接近上限：交付缓存 ${(memory.cacheBytes / 1024 / 1024).toFixed(0)} / ${(
               memory.capacityBytes /
@@ -669,7 +678,7 @@ export function App({ client }: AppProps) {
               }, 800);
             }}
           />
-        ) : imageUrl ? (
+        ) : session && !session.rawOnly && imageUrl ? (
           <img
             data-testid="page-image"
             src={imageUrl}
