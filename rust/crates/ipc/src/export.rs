@@ -63,6 +63,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::LibraryEntryDto::export_all(&cfg)?;
     crate::dto::LibraryRegistryRenameRequest::export_all(&cfg)?;
     crate::dto::LibraryRelocateRequest::export_all(&cfg)?;
+    crate::dto::CoverCacheStatsDto::export_all(&cfg)?;
     crate::dto::SettingKey::export_all(&cfg)?;
     crate::dto::SettingValue::export_all(&cfg)?;
     crate::dto::SettingsSetRequest::export_all(&cfg)?;
@@ -77,7 +78,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 43] = [
+pub const EXPECTED_TYPES: [&str; 44] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -121,6 +122,7 @@ pub const EXPECTED_TYPES: [&str; 43] = [
     "LibraryEntryDto",
     "LibraryRegistryRenameRequest",
     "LibraryRelocateRequest",
+    "CoverCacheStatsDto",
 ];
 
 /// 构造导出配置（大整数 → number）。

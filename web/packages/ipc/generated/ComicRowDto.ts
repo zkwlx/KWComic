@@ -13,6 +13,10 @@ hasCover: boolean, title: string, series: string, number: string, writer: string
  */
 coverPage: number, 
 /**
+ * 封面版本号：界面用 `cover://thumb/<id>?v=<coverStamp>` 触发缓存失效。
+ */
+coverStamp: number, 
+/**
  * 文件是否已在磁盘上消失。
  */
 missing: boolean, 

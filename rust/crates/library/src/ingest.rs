@@ -9,7 +9,7 @@ use std::path::Path;
 use comic_archive::{content_hash, open_path};
 use comic_core::clock::Clock;
 
-use crate::cover::{extract_cover, extract_cover_at};
+use crate::cover::{cover_relative_path, extract_cover_at};
 use crate::error::LibraryError;
 use crate::metadata::read_metadata;
 use crate::store::LibraryStore;
@@ -62,6 +62,8 @@ pub(crate) fn ingest_comic(
     if let Some((comic_id, stored_size, stored_mtime, comic_info_id)) = existing {
         // 大小与修改时间都没变 → 内容视为未变（见 docs/05 LIB-03）
         if stored_size == size_bytes && stored_mtime == mtime {
+            // 封面缺失且未达失败上限时补生成（LIB-07 的重试规则）
+            retry_missing_cover(store, path, comic_info_id, extract_covers)?;
             return Ok(Upsert::Unchanged);
         }
         refresh_comic(
@@ -82,14 +84,14 @@ pub(crate) fn ingest_comic(
         source.page_count() as u32
     };
 
+    // 首次入库：第 0 版封面；失败时记录 attempts（≥3 后由扫描跳过，见 LIB-07）
+    let mut cover_attempts = 0_i64;
     let cover_file = if extract_covers {
-        match extract_cover(path, &store.cover_dir(), &hash) {
-            Ok(cover) => cover
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(str::to_string),
+        match extract_cover_at(path, &store.cover_dir(), &hash, 1, 0) {
+            Ok(_) => Some(cover_relative_path(&hash, 0)),
             Err(err) => {
                 tracing::warn!(path = %path.display(), error = %err, "封面提取失败");
+                cover_attempts = 1;
                 None
             }
         }
@@ -120,9 +122,9 @@ pub(crate) fn ingest_comic(
              (hash, num_pages, cover_page, cover_file, title, series, number, volume,
               writer, publisher, year, genre, summary, count, alternate_series,
               alternate_number, alternate_count, notes, penciller, inker, colorist,
-              letterer, cover_artist, editor, added)
+              letterer, cover_artist, editor, cover_attempts, added)
          VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                 ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+                 ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
          ON CONFLICT(hash) DO UPDATE SET
              num_pages = excluded.num_pages,
              title = excluded.title,
@@ -169,6 +171,7 @@ pub(crate) fn ingest_comic(
             metadata.letterer,
             metadata.cover_artist,
             metadata.editor,
+            cover_attempts,
             now
         ],
     )?;
@@ -183,6 +186,63 @@ pub(crate) fn ingest_comic(
         rusqlite::params![folder_id, comic_info_id, file_name, relative, size_bytes, mtime, now],
     )?;
     Ok(Upsert::Added)
+}
+
+/// 文件未变化但封面缺失时的补生成（含失败重试上限 3 次）。
+fn retry_missing_cover(
+    store: &LibraryStore,
+    path: &Path,
+    comic_info_id: i64,
+    extract_covers: bool,
+) -> Result<(), LibraryError> {
+    if !extract_covers {
+        return Ok(());
+    }
+    let (cover_file, cover_stamp, cover_attempts): (Option<String>, i64, i64) = {
+        let connection = store.connection()?;
+        connection.query_row(
+            "SELECT cover_file, cover_stamp, cover_attempts FROM comic_info WHERE id = ?1",
+            [comic_info_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?
+    };
+    if cover_file.is_some() || cover_attempts >= 3 {
+        return Ok(());
+    }
+    let hash = content_hash(path)?;
+    let cover_page: u32 = {
+        let connection = store.connection()?;
+        connection.query_row(
+            "SELECT cover_page FROM comic_info WHERE id = ?1",
+            [comic_info_id],
+            |row| row.get::<_, i64>(0),
+        )? as u32
+    };
+    let next_stamp = cover_stamp + 1;
+    match extract_cover_at(
+        path,
+        &store.cover_dir(),
+        &hash,
+        cover_page.max(1),
+        next_stamp,
+    ) {
+        Ok(_) => {
+            let connection = store.connection()?;
+            connection.execute(
+                "UPDATE comic_info SET cover_file = ?1, cover_stamp = ?2, cover_attempts = 0 WHERE id = ?3",
+                rusqlite::params![cover_relative_path(&hash, next_stamp), next_stamp, comic_info_id],
+            )?;
+        }
+        Err(err) => {
+            tracing::warn!(path = %path.display(), error = %err, "封面补生成失败");
+            let connection = store.connection()?;
+            connection.execute(
+                "UPDATE comic_info SET cover_attempts = cover_attempts + 1 WHERE id = ?1",
+                [comic_info_id],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// 按磁盘现状刷新单本漫画（供“强制重扫”入口使用，忽略 size/mtime 是否变化）。
@@ -221,21 +281,20 @@ fn refresh_comic(
     };
     let metadata = read_metadata(path).unwrap_or_default();
 
-    let cover_page: u32 = {
+    let (cover_page, cover_stamp, cover_attempts): (u32, i64, i64) = {
         let connection = store.connection()?;
         connection.query_row(
-            "SELECT cover_page FROM comic_info WHERE id = ?1",
+            "SELECT cover_page, cover_stamp, cover_attempts FROM comic_info WHERE id = ?1",
             [comic_info_id],
-            |row| row.get::<_, i64>(0),
-        )? as u32
+            |row| Ok((row.get::<_, i64>(0)? as u32, row.get(1)?, row.get(2)?)),
+        )?
     };
-    let cover_file = if extract_covers {
+    // 失败重试上限 3 次（LIB-07）；手动“重新生成封面”会通过 set_cover_page 清零
+    let cover_file = if extract_covers && cover_attempts < 3 {
         let page = cover_page.max(1).min(page_count.max(1));
-        match extract_cover_at(path, &store.cover_dir(), &hash, page) {
-            Ok(cover) => cover
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(str::to_string),
+        let next_stamp = cover_stamp + 1;
+        match extract_cover_at(path, &store.cover_dir(), &hash, page, next_stamp) {
+            Ok(_) => Some(cover_relative_path(&hash, next_stamp)),
             Err(err) => {
                 tracing::warn!(path = %path.display(), error = %err, "刷新封面失败");
                 None
@@ -275,7 +334,9 @@ fn refresh_comic(
              count = ?10, alternate_series = ?11, alternate_number = ?12,
              alternate_count = ?13, notes = ?14, penciller = ?15, inker = ?16,
              colorist = ?17, letterer = ?18, cover_artist = ?19, editor = ?20,
-             summary = ?21, cover_file = COALESCE(?22, cover_file)
+             summary = ?21, cover_file = COALESCE(?22, cover_file),
+             cover_stamp = CASE WHEN ?22 IS NULL THEN cover_stamp ELSE ?24 END,
+             cover_attempts = CASE WHEN ?22 IS NULL THEN cover_attempts + 1 ELSE 0 END
          WHERE id = ?23",
         rusqlite::params![
             i64::from(page_count),
@@ -300,7 +361,8 @@ fn refresh_comic(
             metadata.editor,
             metadata.summary,
             cover_file,
-            comic_info_id
+            comic_info_id,
+            cover_stamp + 1
         ],
     )?;
     connection.execute(

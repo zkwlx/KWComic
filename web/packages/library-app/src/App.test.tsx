@@ -27,6 +27,7 @@ function row(overrides: Partial<ComicRowDto> & { id: number; fileName: string })
     currentPage: 1,
     rating: 0,
     coverPage: 1,
+    coverStamp: 0,
     missing: false,
     favorite: false,
     ...overrides,
@@ -110,7 +111,8 @@ describe("App (library)", () => {
     const card = await screen.findByTestId("comic-card");
     expect(card).toHaveTextContent("星落纪年 #7");
     expect(card).toHaveTextContent("张三");
-    expect(screen.getByAltText("第一本.cbz")).toHaveAttribute("src", "cover://thumb/7");
+    // 封面 URL 必须带 v=<coverStamp>，换封面后才能失效
+    expect(screen.getByAltText("第一本.cbz")).toHaveAttribute("src", "cover://thumb/7?v=0");
   });
 
   it("falls back to file name when metadata is missing", async () => {
@@ -672,6 +674,31 @@ describe("App (library)", () => {
 
     await waitFor(() => {
       expect(removed).toEqual(["/comics"]);
+    });
+    confirmSpy.mockRestore();
+  });
+
+  it("shows cover cache usage and clears it after confirmation", async () => {
+    let cleared = 0;
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      cacheStats: async () => ({ files: 12, bytes: 2 * 1024 * 1024 }),
+      clearCache: async () => {
+        cleared += 1;
+        return 12;
+      },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cache-stats")).toHaveTextContent("12 个文件 · 2.0 MB");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "清理封面缓存" }));
+
+    await waitFor(() => {
+      expect(cleared).toBe(1);
     });
     confirmSpy.mockRestore();
   });

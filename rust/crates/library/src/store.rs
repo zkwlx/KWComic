@@ -197,8 +197,10 @@ impl LibraryStore {
     ///
     /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
     fn migrate_versioned(&self) -> Result<(), LibraryError> {
-        const MIGRATIONS: [(i64, &str); 1] =
-            [(2, include_str!("../migrations/0002_metadata_fields.sql"))];
+        const MIGRATIONS: [(i64, &str); 2] = [
+            (2, include_str!("../migrations/0002_metadata_fields.sql")),
+            (3, include_str!("../migrations/0003_cover_stamp.sql")),
+        ];
         let connection = self.connection()?;
         let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         for (version, sql) in MIGRATIONS {
@@ -235,19 +237,50 @@ impl LibraryStore {
         Ok(())
     }
 
-    /// 记录封面文件是否可用（自定义封面/重置封面后调用）。
-    pub fn set_cover_file(
+    /// 写入封面状态（文件相对路径 / 版本号 / 失败次数）。
+    pub fn set_cover_state(
         &self,
         comic_id: i64,
         cover_file: Option<&str>,
+        cover_stamp: i64,
+        cover_attempts: i64,
     ) -> Result<(), LibraryError> {
         let connection = self.connection()?;
         connection.execute(
-            "UPDATE comic_info SET cover_file = ?1
-             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
-            rusqlite::params![cover_file, comic_id],
+            "UPDATE comic_info SET cover_file = ?1, cover_stamp = ?2, cover_attempts = ?3
+             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?4)",
+            rusqlite::params![cover_file, cover_stamp, cover_attempts, comic_id],
         )?;
         Ok(())
+    }
+
+    /// 封面状态：文件相对路径 / 版本号 / 失败次数。
+    pub fn cover_state(&self, comic_id: i64) -> Result<(Option<String>, i64, i64), LibraryError> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT ci.cover_file, ci.cover_stamp, ci.cover_attempts
+                 FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                [comic_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
+    }
+
+    /// 记录一次封面生成失败（供扫描的失败重试上限使用）。
+    pub fn bump_cover_attempts(&self, comic_id: i64) -> Result<i64, LibraryError> {
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE comic_info SET cover_attempts = cover_attempts + 1
+             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?1)",
+            [comic_id],
+        )?;
+        let attempts: i64 = connection.query_row(
+            "SELECT ci.cover_attempts FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+            [comic_id],
+            |row| row.get(0),
+        )?;
+        Ok(attempts)
     }
 
     /// 取漫画文件相对路径与内容哈希（封面相关操作用）。
@@ -255,12 +288,29 @@ impl LibraryStore {
         &self,
         comic_id: i64,
     ) -> Result<(String, String, u32), LibraryError> {
+        let (relative, hash, cover_page, _stamp) = self.comic_cover_state(comic_id)?;
+        Ok((relative, hash, cover_page))
+    }
+
+    /// 取封面相关状态：相对路径 / 哈希 / 封面页 / 版本号。
+    pub fn comic_cover_state(
+        &self,
+        comic_id: i64,
+    ) -> Result<(String, String, u32, i64), LibraryError> {
         let connection = self.connection()?;
         connection
             .query_row(
-                "SELECT c.path, ci.hash, ci.cover_page FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                "SELECT c.path, ci.hash, ci.cover_page, ci.cover_stamp
+                 FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
                 [comic_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? as u32)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get::<_, i64>(2)? as u32,
+                        row.get(3)?,
+                    ))
+                },
             )
             .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
     }
@@ -323,7 +373,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 2, "0002 迁移应已应用");
+        assert_eq!(version, 3, "0002/0003 迁移应已应用");
 
         let columns: Vec<String> = {
             let connection = store.connection().expect("连接");
@@ -335,7 +385,15 @@ mod tests {
                 .expect("列");
             rows.filter_map(Result::ok).collect()
         };
-        for column in ["count", "penciller", "cover_artist", "editor", "notes"] {
+        for column in [
+            "count",
+            "penciller",
+            "cover_artist",
+            "editor",
+            "notes",
+            "cover_stamp",
+            "cover_attempts",
+        ] {
             assert!(columns.iter().any(|name| name == column), "缺少列 {column}");
         }
 
@@ -346,7 +404,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
     }
 
     #[test]

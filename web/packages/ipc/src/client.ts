@@ -5,6 +5,7 @@ import type {
   AppInfo,
   ComicRowDto,
   ComicTaxonomyDto,
+  CoverCacheStatsDto,
   ErrorCode,
   FolderNodeDto,
   IpcError,
@@ -166,6 +167,10 @@ export interface IpcClient {
   setCustomCover(comicId: number, imagePath: string): Promise<void>;
   /** 重置为默认封面。 */
   resetCover(comicId: number): Promise<void>;
+  /** 封面缓存统计（文件数 / 字节数）。 */
+  cacheStats(): Promise<CoverCacheStatsDto>;
+  /** 清理封面缓存（返回删除的文件数）。 */
+  clearCache(): Promise<number>;
   /** 批量删除（返回成功条数）。 */
   deleteMany(comicIds: number[], deleteFile: boolean): Promise<number>;
   /** 清理缺失记录（返回清理条数）。 */
@@ -277,6 +282,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     setCustomCover: (comicId, imagePath) =>
       call<void>("library_set_custom_cover", { comicId, imagePath }),
     resetCover: (comicId) => call<void>("library_reset_cover", { comicId }),
+    cacheStats: () => call<CoverCacheStatsDto>("library_cache_stats"),
+    clearCache: () => call<number>("library_clear_cache"),
     deleteMany: (comicIds, deleteFile) =>
       call<number>("library_delete_many", { comicIds, deleteFile }),
     purgeMissing: () => call<number>("library_purge_missing"),

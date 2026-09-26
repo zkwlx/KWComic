@@ -56,6 +56,7 @@ export interface LibraryCommands {
   deleteMetadata: (comicId: number) => void;
   rescanComic: (comicId: number) => void;
   removeComic: (comicId: number, deleteFile: boolean) => void;
+  clearCoverCache: () => void;
   markRead: (comicId: number, read: boolean) => void;
   rateComic: (comicId: number, rating: number) => void;
   toggleSelected: (comicId: number) => void;
@@ -399,6 +400,17 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
         } finally {
           data.setBusy(false);
         }
+      });
+    },
+
+    clearCoverCache: () => {
+      const stats = data.cacheStats;
+      const size = stats ? `${(stats.bytes / 1024 / 1024).toFixed(1)} MB` : "";
+      if (!window.confirm(`清理封面缓存（${size}）？下次扫描会重新生成。`)) return;
+      run(async () => {
+        await ipc.clearCache();
+        await data.refreshCacheStats();
+        await data.loadComics(data.view);
       });
     },
 

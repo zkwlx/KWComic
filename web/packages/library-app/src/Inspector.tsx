@@ -27,6 +27,8 @@ export interface InspectorProps {
   onSetCustomCover: (comicId: number) => void;
   onResetCover: (comicId: number) => void;
   onPurgeMissing: () => void;
+  cacheStats: { files: number; bytes: number } | null;
+  onClearCache: () => void;
 }
 
 export function Inspector({
@@ -43,6 +45,8 @@ export function Inspector({
   onSetCustomCover,
   onResetCover,
   onPurgeMissing,
+  cacheStats,
+  onClearCache,
 }: InspectorProps) {
   const labelNames = labels
     .filter((label) => activeTaxonomy?.labelIds.includes(label.id))
@@ -174,6 +178,17 @@ export function Inspector({
         </div>
       ) : null}
 
+      <div className={styles.inspectorBlock}>
+        <div className={styles.inspectorLabel}>封面缓存</div>
+        <div className={styles.inspectorValue} data-testid="cache-stats">
+          {cacheStats
+            ? `${cacheStats.files} 个文件 · ${(cacheStats.bytes / 1024 / 1024).toFixed(1)} MB`
+            : "—"}
+        </div>
+        <button type="button" className={styles.sidebarItem} onClick={onClearCache}>
+          清理封面缓存
+        </button>
+      </div>
       <div className={styles.inspectorBlock}>
         <div className={styles.inspectorLabel}>应用</div>
         <div className={styles.inspectorValue} data-testid="app-name">

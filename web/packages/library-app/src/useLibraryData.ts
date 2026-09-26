@@ -10,6 +10,7 @@ import {
   type FolderNodeDto,
   type IpcClient,
   type LabelDto,
+  type CoverCacheStatsDto,
   type LibraryEntryDto,
   type LibraryInfoDto,
   type PingResult,
@@ -57,6 +58,8 @@ export interface LibraryData {
   library: LibraryInfoDto | null;
   /** 多库注册表（libraries.json）。 */
   registry: LibraryEntryDto[];
+  /** 封面缓存占用（LIB-07）。 */
+  cacheStats: CoverCacheStatsDto | null;
   comics: ComicRowDto[];
   scanSummary: ScanSummaryDto | null;
   busy: boolean;
@@ -92,6 +95,7 @@ export interface LibraryData {
   refreshSidebar: () => Promise<void>;
   refreshLibraryInfo: () => Promise<void>;
   refreshRegistry: () => Promise<void>;
+  refreshCacheStats: () => Promise<void>;
   selectDefaultView: (item: string) => void;
   selectLabel: (label: LabelDto) => void;
   selectList: (list: ReadingListDto) => void;
@@ -108,6 +112,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
   const [ping, setPing] = useState<PingResult | null>(null);
   const [library, setLibrary] = useState<LibraryInfoDto | null>(null);
   const [registry, setRegistry] = useState<LibraryEntryDto[]>([]);
+  const [cacheStats, setCacheStats] = useState<CoverCacheStatsDto | null>(null);
   const [comics, setComics] = useState<ComicRowDto[]>([]);
   const [scanSummary, setScanSummary] = useState<ScanSummaryDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -157,6 +162,15 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     }
   }, [ipc]);
 
+  /** 封面缓存占用（失败时保留上一次结果）。 */
+  const refreshCacheStats = useCallback(async () => {
+    try {
+      setCacheStats(await ipc.cacheStats());
+    } catch {
+      // 没有库时保持空值
+    }
+  }, [ipc]);
+
   /** 多库注册表（失败时保留上一次结果）。 */
   const refreshRegistry = useCallback(async () => {
     try {
@@ -185,7 +199,10 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
         setPing(pingResult);
         setLibrary(current);
         await refreshRegistry();
-        if (current) await refreshSidebar();
+        if (current) {
+          await refreshSidebar();
+          await refreshCacheStats();
+        }
       } catch (cause) {
         if (!cancelled) setError(describeError(cause));
       }
@@ -364,6 +381,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     ping,
     library,
     registry,
+    cacheStats,
     comics,
     scanSummary,
     busy,
@@ -398,6 +416,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     refreshSidebar,
     refreshLibraryInfo,
     refreshRegistry,
+    refreshCacheStats,
     selectDefaultView,
     selectLabel,
     selectList,

@@ -12,12 +12,12 @@ use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, ComicRowDto, ComicTaxonomyDto, FolderNodeDto, LabelDto, LibraryCreateRequest,
-    LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryProgressRequest, LibraryRatingRequest,
-    LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest, LibrarySortKey,
-    NameCreateRequest, PingResult, ReadingListDto, ReadingListReorderRequest, RenameRequest,
-    ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
-    TaxonomyAssignRequest, ViewCountsDto,
+    AppInfo, ComicRowDto, ComicTaxonomyDto, CoverCacheStatsDto, FolderNodeDto, LabelDto,
+    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryProgressRequest,
+    LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
+    LibrarySearchRequest, LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto,
+    ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SearchFieldDto, SettingKey,
+    SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
@@ -139,6 +139,7 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             current_page: row.current_page,
             rating: row.rating,
             cover_page: row.cover_page,
+            cover_stamp: row.cover_stamp,
             missing: row.missing,
             favorite: row.favorite,
         })
@@ -674,6 +675,24 @@ fn library_set_custom_cover(
         .map_err(to_ipc)
 }
 
+/// 封面缓存统计（信息面板展示占用）。
+#[tauri::command]
+fn library_cache_stats(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<CoverCacheStatsDto, IpcError> {
+    let stats = state.store()?.cover_cache_stats().map_err(to_ipc)?;
+    Ok(CoverCacheStatsDto {
+        files: stats.files,
+        bytes: stats.bytes,
+    })
+}
+
+/// 清理封面缓存（下次扫描重建），返回删除的文件数。
+#[tauri::command]
+fn library_clear_cache(state: tauri::State<'_, LibraryState>) -> Result<u32, IpcError> {
+    state.store()?.clear_cover_cache().map_err(to_ipc)
+}
+
 /// 重置为按 `cover_page` 生成的默认封面。
 #[tauri::command]
 fn library_reset_cover(
@@ -931,6 +950,8 @@ pub fn run() {
             library_set_cover_page,
             library_set_custom_cover,
             library_reset_cover,
+            library_cache_stats,
+            library_clear_cache,
             library_open_in_reader,
             library_cli_path,
             frontend_log

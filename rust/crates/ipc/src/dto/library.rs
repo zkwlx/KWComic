@@ -57,6 +57,8 @@ pub struct ComicRowDto {
     pub rating: f64,
     /// 当前封面页（1 起）。
     pub cover_page: u32,
+    /// 封面版本号：界面用 `cover://thumb/<id>?v=<coverStamp>` 触发缓存失效。
+    pub cover_stamp: i64,
     /// 文件是否已在磁盘上消失。
     pub missing: bool,
     /// 是否收藏（系统默认列表 favorites，见 LIB-17）。
@@ -287,4 +289,13 @@ pub struct LibraryRegistryRenameRequest {
 pub struct LibraryRelocateRequest {
     pub old_path: String,
     pub new_path: String,
+}
+
+/// 封面缓存统计（LIB-07：信息面板显示占用，可一键清理）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CoverCacheStatsDto {
+    pub files: u32,
+    pub bytes: u64,
 }

@@ -213,3 +213,11 @@
 
 - `docs/08` 的 M3 状态改为 ✅ 已完成（2026-09-26）：M3-1~M3-16 全部交付，10,000 项启动、20,000 项滚动 60 fps、进度同步 ≤300 ms 三项门槛均有实测证据。
 - 两条尾项单独登记（不阻塞完成）：`@tanstack/react-virtual` 依赖替换（本机 pnpm 供应链校验阻塞安装，已用等价实现并在 `docs/02` 备注）；WKWebView 前台可测时补一次原生帧率采样。
+
+## 2026-09-26 — M3 补漏①：封面缓存布局、`v=coverStamp` 失效、缓存管理与重试上限（LIB-07）
+
+- **缓存布局**：缩略图改为 `cache/thumbs/<hash 前 2 位>/<hash>-<coverStamp>.jpg`（规格要求 WebP，`comic-imaging` 暂只支持 JPEG/PNG 输出，格式差异登记在 `docs/04`/`docs/08`）；`comic_info` 新增 `cover_stamp` / `cover_attempts`（迁移 0003）。
+- **缓存失效**：换封面页 / 自定义封面 / 重置封面都会递增 `cover_stamp`、写新文件并删除同哈希的旧版本；`ComicRowDto` 增加 `coverStamp`，网格封面 URL 改为 `cover://thumb/<id>?v=<coverStamp>`——修掉“换封面后因 `Cache-Control: immutable` 仍显示旧图”的真实问题。
+- **缓存管理**：新增 `cover_cache_stats()`（文件数 + 字节数）与 `clear_cover_cache()`（删缓存并把 `cover_file` 置空、`cover_attempts` 归零，下次扫描重建），命令 `library_cache_stats` / `library_clear_cache`，信息面板显示占用并可一键清理（带体积确认）。
+- **重试上限**：封面生成失败计 1 次；扫描对“未变化但缺封面”的漫画会补生成，累计失败 3 次后不再自动重试（手动“设为封面页”会重置计数）。
+- **验证**：`cargo test --workspace` 408 通过（新增分桶+版本号命名、换页递增并清理旧文件、自定义/重置各自递增、缓存统计与清理、补生成与三次上限等 5 条）；`pnpm -r test` 70 通过（封面 URL 带 `v=0`、缓存占用显示与清理确认）；clippy/fmt/lint/typecheck 全绿。

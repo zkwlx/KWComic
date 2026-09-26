@@ -196,7 +196,7 @@ export function ComicGrid({
           {comic.hasCover ? (
             <img
               className={styles.comicCover}
-              src={`cover://thumb/${comic.id}`}
+              src={`cover://thumb/${comic.id}?v=${comic.coverStamp}`}
               alt={comic.fileName}
               loading="lazy"
             />

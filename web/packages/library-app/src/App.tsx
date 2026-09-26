@@ -207,6 +207,8 @@ export function App({ client }: AppProps) {
           onSetCustomCover={commands.setCustomCover}
           onResetCover={commands.resetCover}
           onPurgeMissing={commands.purgeMissing}
+          cacheStats={data.cacheStats}
+          onClearCache={commands.clearCoverCache}
         />
       }
       statusBar={
