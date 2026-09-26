@@ -6,7 +6,7 @@ pub mod renderer;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use comic_core::error::IpcError;
 use comic_core::paths;
@@ -22,6 +22,8 @@ use comic_reader_core::{
     ViewMode as CoreViewMode,
 };
 
+use tauri::{Emitter, Manager};
+
 use crate::renderer::ReaderRenderer;
 
 /// 应用版本（与 tauri.conf.json / Cargo.toml 保持一致）。
@@ -33,6 +35,8 @@ pub struct ReaderState {
     pub manager: Arc<SessionManager>,
     /// 启动参数里的漫画路径（双击文件 / 命令行打开时由前端取走一次）。
     pub cli_path: Option<String>,
+    /// socket 收到、尚未被前端取走的打开请求（避免前端还没挂载时丢事件）。
+    pub pending_open: Mutex<Option<String>>,
 }
 
 impl ReaderState {
@@ -70,6 +74,7 @@ impl ReaderState {
             app,
             manager: Arc::new(SessionManager::new(store)),
             cli_path,
+            pending_open: Mutex::new(None),
         }
     }
 }
@@ -210,6 +215,52 @@ fn reader_cli_path(state: tauri::State<'_, ReaderState>) -> Option<String> {
     state.cli_path.clone()
 }
 
+/// 取走 socket 打开通道收到的待打开路径（前端挂载后调用一次）。
+#[tauri::command]
+fn reader_take_pending_path(state: tauri::State<'_, ReaderState>) -> Option<String> {
+    state
+        .pending_open
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.take())
+}
+
+/// 启动本机打开通道：书库应用优先通过它把路径交给**已运行**的阅读器（见 M3-14）。
+/// 已有实例在监听（正常情况：本应用就是那个实例）或平台不支持时只记日志。
+fn start_open_listener(handle: tauri::AppHandle) {
+    let data_root = handle.state::<ReaderState>().app.data_root.clone();
+    let socket_path = comic_core::open_channel::reader_open_socket_path(&data_root);
+    let listener = match comic_core::open_channel::bind_open_listener(&socket_path) {
+        Ok(listener) => listener,
+        Err(err) => {
+            tracing::warn!(path = %socket_path.display(), error = %err, "打开通道未启动");
+            return;
+        }
+    };
+    tracing::info!(path = %socket_path.display(), "打开通道已监听（socket 优先）");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { break };
+            match comic_core::open_channel::read_open_request(stream) {
+                Ok(path) => {
+                    let path = path.to_string_lossy().to_string();
+                    tracing::info!(path = %path, "收到 socket 打开请求");
+                    {
+                        let state = handle.state::<ReaderState>();
+                        if let Ok(mut pending) = state.pending_open.lock() {
+                            *pending = Some(path.clone());
+                        }
+                    }
+                    if let Err(err) = handle.emit("reader-open-request", path) {
+                        tracing::warn!(error = %err, "打开请求事件发送失败（前端可用取待打开路径兜底）");
+                    }
+                }
+                Err(err) => tracing::warn!(error = %err, "打开请求无效"),
+            }
+        }
+    });
+}
+
 /// 前端日志（排查 WebView 侧问题：图片是否真的加载成功）。
 #[tauri::command]
 fn frontend_log(level: String, message: String) {
@@ -331,6 +382,10 @@ pub fn run() {
     let renderer = Arc::new(ReaderRenderer::new(state.manager.clone()));
 
     let builder = tauri::Builder::default()
+        .setup(|app| {
+            start_open_listener(app.handle().clone());
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
@@ -347,6 +402,7 @@ pub fn run() {
             reader_close,
             reader_page_info,
             reader_cli_path,
+            reader_take_pending_path,
             frontend_log
         ]);
 

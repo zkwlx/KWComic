@@ -149,6 +149,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       };
     },
     cliPath: async () => null,
+    takePendingPath: async () => null,
     log: async () => undefined,
     libraryCreate: async (request): Promise<LibraryInfoDto> => ({
       name: request.name,

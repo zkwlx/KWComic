@@ -168,3 +168,10 @@
 - **界面**：侧栏「图书馆」新增 **收藏** 入口与计数；卡片新增心形收藏按钮；右键菜单新增「收藏/取消收藏」与「删除漫画信息…」；`⌘D` 收藏/取消收藏当前选中项（无选中时作用于信息面板里的漫画）；信息面板显示收藏状态；搜索预设新增「已收藏」(`list:favorites`)。
 - **删除元数据（LIB-18）**：新增 `metadata_ops.rs`，`delete_metadata` 清空标题/系列/期号/卷/作者/出版社/年份/类型/摘要，**保留**阅读进度、评分、阅读状态、标签/列表与封面；命令 `library_delete_metadata` + 客户端 `deleteMetadata`。边界：尚无 `edited` 标记（随 M5），清空后再次“更新库”会从文件内 ComicInfo.xml 重新读入，已在代码与确认文案中说明。
 - **验证**：`cargo test --workspace` 382 通过（新增收藏 3 条：幂等切换/未知漫画与范围查询/语法 `list:favorites`；删除元数据 3 条：字段清空且用户状态保留/未知漫画/扫描重新读入）；`pnpm -r test` 65 通过（新增收藏侧栏范围、卡片与右键收藏、⌘D、删除元数据确认、视图互斥与 IPC 命令映射）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 40 个类型（`ComicRowDto.favorite`、`LibrarySearchRequest.favoritesOnly`、`ViewCountsDto.favorites`、`ComicTaxonomyDto.favorite`）。
+
+## 2026-09-26 — M3 第十四步：阅读器本机打开通道（socket 优先）
+
+- **共享协议（`comic_core::open_channel`）**：`reader/open.sock`（应用数据目录内）走 Unix domain socket；客户端写一行 UTF-8 绝对路径；服务端 `bind_open_listener` 会清理上次崩溃留下的陈旧 socket（先探测，连不上才删），已有监听者时报 `AddrInUse`；非 Unix 平台返回 `Unsupported` 让调用方走参数兜底。
+- **阅读器**：启动时（`setup`）监听打开通道，收到请求后写入 `pending_open` 并发 `reader-open-request` 事件；新增命令 `reader_take_pending_path`——前端挂载比事件晚时仍能取到请求。前端新增事件监听 + 挂载后取待打开路径兜底（浏览器/单测环境静默跳过）。
+- **书库**：`library_open_in_reader` 改为 **socket 优先**（成功即复用已运行窗口），失败才回退到同目录 `comic-reader` 参数拉起 / `open -a`，日志区分两条路径。
+- **验证**：`cargo test -p comic-core open_channel` 4 条（发送/接收、无监听者返回错误便于回退、陈旧 socket 回收、重复监听拒绝）；实机同时启动阅读器与 Vite，`AF_UNIX` 发送真实 CBZ 路径后日志依次为 `打开通道已监听` → `收到 socket 打开请求` → `已打开漫画 pages=3` → `页面已渲染 … 可见=true`；`pnpm -r test` 65 通过（含 `reader_take_pending_path` 命令映射）。

@@ -265,6 +265,44 @@ export function App({ client }: AppProps) {
     })();
   }, [ipc, openPath]);
 
+  /**
+   * 书库通过本机打开通道（socket）发来的打开请求，见 docs/08 M3-14。
+   * 事件可能比前端挂载更早到达，因此挂载后先取一次待打开路径兜底。
+   */
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const stop = await listen<string>("reader-open-request", (event) => {
+          setPathInput(event.payload);
+          void openPath(event.payload);
+        });
+        if (cancelled) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      } catch {
+        // 浏览器模式 / 单测没有 Tauri 事件总线：忽略
+      }
+      try {
+        const pending = await ipc.takePendingPath();
+        if (pending && !cancelled) {
+          setPathInput(pending);
+          await openPath(pending);
+        }
+      } catch {
+        // 取待打开路径失败（例如浏览器模式）：忽略
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [ipc, openPath]);
+
   /** 翻屏；防抖 800ms 后写回进度。 */
   const goToSpread = useCallback(
     (index: number) => {

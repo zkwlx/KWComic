@@ -634,6 +634,14 @@ fn library_open_in_reader(
     if !absolute.exists() {
         return Err(not_found(&format!("找不到漫画: {}", absolute.display())));
     }
+    // socket 优先：交给正在运行的阅读器实例（避免多开窗口，见 M3-14）
+    let socket_path = comic_core::open_channel::reader_open_socket_path(&state.app.data_root);
+    if comic_core::open_channel::send_open_request(&socket_path, &absolute).is_ok() {
+        tracing::info!(path = %absolute.display(), "已通过 socket 交给运行中的阅读器");
+        return Ok(());
+    }
+    tracing::debug!(path = %socket_path.display(), "打开通道不可用，回退到参数拉起");
+
     let reader = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("comic-reader")))

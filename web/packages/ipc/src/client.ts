@@ -93,6 +93,8 @@ export interface IpcClient {
   pageInfo(sessionId: string): Promise<PageInfoDto>;
   /** 启动参数里的漫画路径（双击文件 / 命令行打开；无则 null）。 */
   cliPath(): Promise<string | null>;
+  /** 取走本机打开通道（socket）收到的待打开路径；无则 null。 */
+  takePendingPath(): Promise<string | null>;
   /** 把前端日志写进同一份日志文件（排查 WebView 侧问题用）。 */
   log(level: "info" | "warn" | "error", message: string): Promise<void>;
   /** 建库（在选定目录创建 .comiclibrarian/ 并设为当前库）。 */
@@ -202,6 +204,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     recent: (limit) => call<RecentComicDto[]>("reader_recent", { limit }),
     pageInfo: (sessionId) => call<PageInfoDto>("reader_page_info", { sessionId }),
     cliPath: () => call<string | null>("reader_cli_path"),
+    takePendingPath: () => call<string | null>("reader_take_pending_path"),
     log: (level, message) => call<void>("frontend_log", { level, message }),
     libraryCreate: (request) => call<LibraryInfoDto>("library_create", { request }),
     libraryOpen: (path) => call<LibraryInfoDto>("library_open", { path }),
