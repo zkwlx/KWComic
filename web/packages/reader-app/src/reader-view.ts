@@ -73,6 +73,21 @@ export function nextFit(fit: FitMode): FitMode {
   return order[(order.indexOf(fit) + 1) % order.length] ?? "contain";
 }
 
+/** 旋转参数（READ-10）：0 不附加，其余追加 `&r=`。 */
+export function rotationParam(degrees: number | undefined): string {
+  return degrees && degrees % 360 !== 0 ? `&r=${degrees % 360}` : "";
+}
+
+/** 当前页生效的旋转角度：逐页覆盖优先（READ-10）。 */
+export function rotationForPage(
+  state: ReaderStateDto,
+  page: number,
+): number {
+  const override = state.pageRotations?.[page];
+  if (typeof override === "number") return override;
+  return state.rotation ?? 0;
+}
+
 /** 图像调整参数（READ-19）：空串表示不附加 `g=`。 */
 export function filtersParam(filters: string | undefined): string {
   return filters && filters.length > 0 ? `&g=${filters}` : "";
@@ -94,6 +109,7 @@ export function tileUrlForPage(
   pageSize: TargetSize | null,
   zoom: number,
   filters = "",
+  rotation = 0,
 ): string {
   const key = encodeURIComponent(state.key);
   const scale = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
@@ -105,7 +121,7 @@ export function tileUrlForPage(
     MAX_TARGET_PIXELS,
     Math.round((pageSize?.height ?? 2400) * scale),
   );
-  return `comic://tile/${key}/${page}?x=0&y=0&w=${width}&h=${height}&scale=${scale}${filtersParam(filters)}`;
+  return `comic://tile/${key}/${page}?x=0&y=0&w=${width}&h=${height}&scale=${scale}${filtersParam(filters)}${rotationParam(rotation)}`;
 }
 
 /** 连续滚动模式的页 URL（按宽度适配）。 */
@@ -114,9 +130,10 @@ export function continuousPageUrl(
   page: number,
   width: number,
   filters = "",
+  rotation = 0,
 ): string {
   const key = encodeURIComponent(state.key);
-  return `comic://page/${key}/${page}?w=${Math.max(1, Math.round(width))}&h=1&fit=width${filtersParam(filters)}`;
+  return `comic://page/${key}/${page}?w=${Math.max(1, Math.round(width))}&h=1&fit=width${filtersParam(filters)}${rotationParam(rotation)}`;
 }
 
 /** 页码（1 起）所在的屏索引；越界时回退到 0。 */
@@ -152,14 +169,15 @@ export function spreadUrl(
   target: TargetSize,
   quality = 88,
   filters = "",
+  rotation = 0,
 ): string {
   const key = encodeURIComponent(state.key);
   const width = Math.max(1, Math.round(target.width));
   const height = Math.max(1, Math.round(target.height));
   if (pages.length >= 2) {
-    return `comic://spread/${key}/${pages[0]}/${pages[1]}?w=${width}&h=${height}&fit=contain&q=${quality}${filtersParam(filters)}`;
+    return `comic://spread/${key}/${pages[0]}/${pages[1]}?w=${width}&h=${height}&fit=contain&q=${quality}${filtersParam(filters)}${rotationParam(rotation)}`;
   }
-  return `comic://page/${key}/${pages[0] ?? 1}?w=${width}&h=${height}&fit=contain&q=${quality}${filtersParam(filters)}`;
+  return `comic://page/${key}/${pages[0] ?? 1}?w=${width}&h=${height}&fit=contain&q=${quality}${filtersParam(filters)}${rotationParam(rotation)}`;
 }
 
 /** 是否已是最后一屏。 */
@@ -225,11 +243,12 @@ export function magnifierTileUrl(
   sourcePoint: { x: number; y: number },
   spec: MagnifierSpec,
   filters = "",
+  rotation = 0,
 ): string {
   const key = encodeURIComponent(state.key);
   const x = Math.max(0, Math.round(sourcePoint.x * spec.factor - spec.width / 2));
   const y = Math.max(0, Math.round(sourcePoint.y * spec.factor - spec.height / 2));
-  return `comic://tile/${key}/${page}?x=${x}&y=${y}&w=${spec.width}&h=${spec.height}&scale=${spec.factor}&q=92${filtersParam(filters)}`;
+  return `comic://tile/${key}/${page}?x=${x}&y=${y}&w=${spec.width}&h=${spec.height}&scale=${spec.factor}&q=92${filtersParam(filters)}${rotationParam(rotation)}`;
 }
 
 /** 放大镜左上角位置：跟随光标，越界时向另一侧翻转（READ-20）。 */

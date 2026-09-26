@@ -24,6 +24,8 @@ pub struct SessionState {
     pub layout: LayoutOptions,
     /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
     pub image_filters: String,
+    /// 逐页旋转覆盖（页 → 角度；未命中时用 `rotation`，见 READ-10）。
+    pub page_rotation: std::collections::HashMap<u32, u16>,
 }
 
 impl Default for SessionState {
@@ -33,6 +35,7 @@ impl Default for SessionState {
             read: false,
             bookmarks: [-1, -1, -1],
             image_filters: String::new(),
+            page_rotation: std::collections::HashMap::new(),
             filters: Filters::NONE,
             rotation: Rotation::None,
             layout: LayoutOptions::default(),
@@ -68,6 +71,8 @@ impl std::fmt::Debug for ReaderSession {
 #[serde(rename_all = "camelCase")]
 pub struct OpenedComic {
     pub session_id: String,
+    /// 全部页旋转角度（0/90/180/270）。
+    pub rotation: u16,
     /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
     pub image_filters: String,
     /// 纯原始字节会话（PDF 等交给前端自渲染的格式）：不提供页面流与缩略图。
@@ -88,6 +93,10 @@ pub struct OpenedComic {
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
     pub session_id: String,
+    /// 全部页旋转角度（0/90/180/270）。
+    pub rotation: u16,
+    /// 逐页旋转覆盖（页 → 角度）。
+    pub page_rotation: std::collections::HashMap<u32, u16>,
     pub key: String,
     pub title: String,
     pub page_count: u32,
@@ -167,6 +176,7 @@ impl SessionManager {
         };
 
         let opened = OpenedComic {
+            rotation: rotation_degrees(session.state.rotation),
             image_filters: session.state.image_filters.clone(),
             session_id: id.clone(),
             raw_only,
@@ -187,6 +197,9 @@ impl SessionManager {
             session.page_count,
             &PersistedState {
                 image_filters: session.state.image_filters.clone(),
+                rotation: rotation_degrees(session.state.rotation),
+                page_rotation: serde_json::to_string(&session.state.page_rotation)
+                    .unwrap_or_else(|_| "{}".to_string()),
                 current_page: session.state.current_page,
                 read: session.state.read,
                 bookmark1: session.state.bookmarks[0],
@@ -235,6 +248,49 @@ impl SessionManager {
             .lock()
             .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
         Ok(state_to_summary(&guard))
+    }
+
+    /// 设置旋转：`page = None` 应用到全部页，`Some(page)` 只覆盖该页（READ-10）。
+    pub fn set_rotation(
+        &self,
+        id: &str,
+        page: Option<u32>,
+        degrees: u16,
+    ) -> Result<SessionSummary, ReaderError> {
+        let session = self.session(id)?;
+        let (summary, target, state) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            let normalized = degrees % 360;
+            match page {
+                None => {
+                    guard.state.rotation = rotation_from_degrees(normalized);
+                    guard.state.page_rotation.clear();
+                }
+                Some(page) => {
+                    if normalized == rotation_degrees(guard.state.rotation) {
+                        guard.state.page_rotation.remove(&page);
+                    } else {
+                        guard.state.page_rotation.insert(page, normalized);
+                    }
+                }
+            }
+            (
+                state_to_summary(&guard),
+                PersistTarget::of(&guard),
+                persisted_from(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &state,
+            SystemClock.now_unix(),
+        )?;
+        Ok(summary)
     }
 
     /// 设置图像调整并持久化（READ-19）；返回最新会话摘要。
@@ -488,6 +544,9 @@ impl PersistTarget {
 pub(crate) fn persisted_from(session: &ReaderSession) -> PersistedState {
     PersistedState {
         image_filters: session.state.image_filters.clone(),
+        rotation: rotation_degrees(session.state.rotation),
+        page_rotation: serde_json::to_string(&session.state.page_rotation)
+            .unwrap_or_else(|_| "{}".to_string()),
         current_page: session.state.current_page,
         read: session.state.read,
         bookmark1: session.state.bookmarks[0],
@@ -497,6 +556,26 @@ pub(crate) fn persisted_from(session: &ReaderSession) -> PersistedState {
         reading_direction: direction_key(session.state.layout.direction).to_string(),
         cover_single: session.state.layout.cover_single,
         offset: session.state.layout.offset,
+    }
+}
+
+/// `Rotation` → 角度。
+pub(crate) fn rotation_degrees(rotation: Rotation) -> u16 {
+    match rotation {
+        Rotation::None => 0,
+        Rotation::Cw90 => 90,
+        Rotation::Cw180 => 180,
+        Rotation::Cw270 => 270,
+    }
+}
+
+/// 角度 → `Rotation`。
+pub(crate) fn rotation_from_degrees(degrees: u16) -> Rotation {
+    match degrees % 360 {
+        90 => Rotation::Cw90,
+        180 => Rotation::Cw180,
+        270 => Rotation::Cw270,
+        _ => Rotation::None,
     }
 }
 
@@ -537,8 +616,9 @@ pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionSta
         read: state.read,
         bookmarks: [state.bookmark1, state.bookmark2, state.bookmark3],
         image_filters: state.image_filters.clone(),
+        page_rotation: serde_json::from_str(&state.page_rotation).unwrap_or_default(),
         filters: Filters::NONE,
-        rotation: Rotation::None,
+        rotation: rotation_from_degrees(state.rotation),
         layout: LayoutOptions {
             mode: view_mode_from_key(&state.view_mode),
             direction: direction_from_key(&state.reading_direction),
@@ -550,6 +630,8 @@ pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionSta
 
 pub(crate) fn state_to_summary(session: &ReaderSession) -> SessionSummary {
     SessionSummary {
+        rotation: rotation_degrees(session.state.rotation),
+        page_rotation: session.state.page_rotation.clone(),
         image_filters: session.state.image_filters.clone(),
         session_id: session.id.clone(),
         key: session_key(&session.hash),
@@ -806,6 +888,30 @@ mod tests {
             .open_at(&fixture.path, None, 1_700_000_500)
             .expect("重开");
         assert_eq!(reopened.image_filters, "b10c-5g20");
+    }
+
+    #[test]
+    fn persists_per_page_and_all_page_rotation() {
+        let fixture = fixture(4);
+        let updated = fixture
+            .manager
+            .set_rotation(&fixture.opened.session_id, Some(3), 90)
+            .expect("逐页旋转");
+        assert_eq!(updated.page_rotation.get(&3), Some(&90));
+        assert_eq!(updated.rotation, 0, "逐页旋转不影响全局");
+
+        let all = fixture
+            .manager
+            .set_rotation(&fixture.opened.session_id, None, 270)
+            .expect("全部页旋转");
+        assert_eq!(all.rotation, 270);
+        assert!(all.page_rotation.is_empty(), "应用全部页后清空逐页覆盖");
+
+        let reopened = fixture
+            .manager
+            .open_at(&fixture.path, None, 1_700_000_600)
+            .expect("重开");
+        assert_eq!(reopened.rotation, 270, "旋转应持久化");
     }
 
     #[test]

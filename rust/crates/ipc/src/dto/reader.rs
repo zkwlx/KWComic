@@ -89,6 +89,10 @@ pub struct ReaderStateDto {
     pub spreads: Vec<Vec<u32>>,
     /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
     pub image_filters: String,
+    /// 全部页旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
+    /// 逐页旋转覆盖（页 → 角度）。
+    pub page_rotations: std::collections::HashMap<u32, u16>,
 }
 
 /// 设置图像调整（READ-19）。
@@ -153,4 +157,17 @@ pub struct ReaderMemoryDto {
     pub entries: u32,
     /// 占用 ≥ 80% 预算：界面提示并暂停预取。
     pub degraded: bool,
+}
+
+/// 设置旋转（READ-10）：`page = null` 应用到全部页，否则只覆盖该页。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderRotationRequest {
+    pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page: Option<u32>,
+    /// 0 / 90 / 180 / 270。
+    pub degrees: u16,
 }

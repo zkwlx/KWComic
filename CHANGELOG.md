@@ -335,3 +335,9 @@
 - **交互**：`⇧⌘↓` 启停（再次触发暂停/继续），工具栏按钮显示当前方向与倍率；滚轮立即暂停并提示（再按 `⇧⌘↓` 继续）；到底且无可换轴时自动停止并提示「已到末尾」。
 - **驱动**：`requestAnimationFrame` 循环滚动连续滚动容器（单页放大模式同样作用于视口），自动滚动中翻页由容器重新定位后继续。
 - **验证**：`pnpm -r test` 102 通过（新增自动滚动方向/速度/轴序/末尾/低性能 4 条）；`cargo test --workspace` 439 通过；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M4 第五步：旋转（READ-10）
+
+- **后端**：`comic://` 新增 `r=` 参数（0/90/180/270，非法值报错），Page/Spread/Tile 三类请求都带上旋转并交给成像层（`Rotation`）；阅读器状态库新增 `rotation`（全部页）与 `page_rotation`（逐页覆盖 JSON，旧库自动补列），新增命令 `reader_set_rotation`（`page=null` 应用到全部页并清空逐页覆盖，否则只覆盖该页）。
+- **前端**：`rotationForPage`（逐页优先，其次全局）与 `rotationParam`；工具栏「↺ 旋转 / ↻ / 应用到全部页」；旋转进入渲染 URL，**放大镜与缩略图同步**；重启后保持。
+- **验证**：`cargo test --workspace` 441 通过（新增旋转持久化与逐页/全部页语义用例）；`pnpm -r test` 105 通过（新增 `r=` 参数与逐页解析、URL 带旋转 2 条）；clippy/fmt/lint/typecheck 全绿。

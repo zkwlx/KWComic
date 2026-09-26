@@ -8,6 +8,8 @@ import {
   decodeFilters,
   encodeFilters,
   previewTarget,
+  rotationForPage,
+  rotationParam,
   DEFAULT_MAGNIFIER,
   magnifierPlacement,
   magnifierTileUrl,
@@ -30,6 +32,8 @@ function state(overrides: Partial<ReaderStateDto> = {}): ReaderStateDto {
   return {
     rawOnly: false,
     imageFilters: "",
+    rotation: 0,
+    pageRotations: {},
     sessionId: "sess-1",
     key: "f:abc123:4096",
     title: "book.cbz",
@@ -205,5 +209,28 @@ describe("image filters (READ-19)", () => {
     expect(plain).not.toContain("&g=");
     const adjusted = spreadUrl(state, [1], { width: 800, height: 1200 }, 88, "b10");
     expect(adjusted).toContain("&g=b10");
+  });
+});
+
+describe("rotation (READ-10)", () => {
+  it("builds the r= parameter and resolves per-page overrides", () => {
+    expect(rotationParam(0)).toBe("");
+    expect(rotationParam(90)).toBe("&r=90");
+    expect(rotationParam(450)).toBe("&r=90");
+
+    const state = {
+      key: "f:abc:100",
+      pageCount: 5,
+      rotation: 90,
+      pageRotations: { 3: 180 },
+    } as unknown as ReaderStateDto;
+    expect(rotationForPage(state, 1)).toBe(90);
+    expect(rotationForPage(state, 3)).toBe(180);
+  });
+
+  it("adds the rotation to render urls", () => {
+    const state = { key: "f:abc:100", pageCount: 5 } as ReaderStateDto;
+    expect(spreadUrl(state, [1], { width: 800, height: 1200 }, 88, "", 90)).toContain("&r=90");
+    expect(tileUrlForPage(state, 2, { width: 1000, height: 1500 }, 2, "", 180)).toContain("&r=180");
   });
 });

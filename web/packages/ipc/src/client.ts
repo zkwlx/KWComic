@@ -103,6 +103,8 @@ export interface IpcClient {
   takePendingPath(): Promise<string | null>;
   /** 设置图像调整（READ-19：`b{..}c{..}g{..}`，空串重置）。 */
   setFilters(sessionId: string, filters: string): Promise<ReaderStateDto>;
+  /** 设置旋转（READ-10：page=null 应用到全部页，否则只覆盖该页）。 */
+  setRotation(sessionId: string, page: number | null, degrees: number): Promise<ReaderStateDto>;
   /** 阅读器内存快照（M2-15）。 */
   memoryInfo(): Promise<ReaderMemoryDto>;
   /** 释放交付缓存（内存压力降级），返回释放条目数。 */
@@ -297,6 +299,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     takePendingPath: () => call<string | null>("reader_take_pending_path"),
     setFilters: (sessionId, filters) =>
       call<ReaderStateDto>("reader_set_filters", { request: { sessionId, filters } }),
+    setRotation: (sessionId, page, degrees) =>
+      call<ReaderStateDto>("reader_set_rotation", { request: { sessionId, page, degrees } }),
     memoryInfo: () => call<ReaderMemoryDto>("reader_memory_info"),
     clearReaderCache: () => call<number>("reader_clear_cache"),
     log: (level, message) => call<void>("frontend_log", { level, message }),

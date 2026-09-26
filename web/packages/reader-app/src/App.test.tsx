@@ -250,6 +250,8 @@ describe("Reader App", () => {
       readerState: async (sessionId) => ({
         rawOnly: true,
         imageFilters: "",
+        rotation: 0,
+        pageRotations: {},
         sessionId,
         key: "f:pdfhash:0",
         title: "sample.pdf",

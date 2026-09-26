@@ -14,6 +14,10 @@ use crate::error::ReaderError;
 pub struct PersistedState {
     /// 图像调整（`b-10c0g20` 形式；空串 = 不调整，见 READ-19）。
     pub image_filters: String,
+    /// 全部页旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
+    /// 逐页旋转覆盖：JSON `{"3":90}`。
+    pub page_rotation: String,
     pub current_page: u32,
     pub read: bool,
     pub bookmark1: i32,
@@ -29,6 +33,8 @@ impl Default for PersistedState {
     fn default() -> Self {
         Self {
             image_filters: String::new(),
+            rotation: 0,
+            page_rotation: "{}".to_string(),
             current_page: 1,
             read: false,
             bookmark1: -1,
@@ -143,6 +149,8 @@ impl ReaderStateStore {
                  cover_single      INTEGER NOT NULL DEFAULT 1,
                  offset            INTEGER NOT NULL DEFAULT 0,
                  image_filters     TEXT NOT NULL DEFAULT '',
+                 rotation          INTEGER NOT NULL DEFAULT 0,
+                 page_rotation     TEXT NOT NULL DEFAULT '{}',
                  last_time_opened  INTEGER
              );
              CREATE TABLE IF NOT EXISTS recent_file (
@@ -159,6 +167,14 @@ impl ReaderStateStore {
             "ALTER TABLE reader_state ADD COLUMN image_filters TEXT NOT NULL DEFAULT ''",
             [],
         );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN rotation INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN page_rotation TEXT NOT NULL DEFAULT '{}'",
+            [],
+        );
         Ok(())
     }
 
@@ -166,8 +182,8 @@ impl ReaderStateStore {
     pub fn load(&self, hash: &str) -> Result<Option<PersistedState>, ReaderError> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT image_filters, current_page, read, bookmark1, bookmark2, bookmark3,
-                    view_mode, reading_direction, cover_single, offset
+            "SELECT image_filters, rotation, page_rotation, current_page, read, bookmark1,
+                    bookmark2, bookmark3, view_mode, reading_direction, cover_single, offset
              FROM reader_state WHERE hash = ?1",
         )?;
         let mut rows = statement.query([hash])?;
@@ -176,15 +192,17 @@ impl ReaderStateStore {
         };
         Ok(Some(PersistedState {
             image_filters: row.get(0)?,
-            current_page: row.get::<_, i64>(1)? as u32,
-            read: row.get::<_, i64>(2)? != 0,
-            bookmark1: row.get(3)?,
-            bookmark2: row.get(4)?,
-            bookmark3: row.get(5)?,
-            view_mode: row.get(6)?,
-            reading_direction: row.get(7)?,
-            cover_single: row.get::<_, i64>(8)? != 0,
-            offset: row.get::<_, i64>(9)? as u8,
+            rotation: row.get::<_, i64>(1)? as u16,
+            page_rotation: row.get(2)?,
+            current_page: row.get::<_, i64>(3)? as u32,
+            read: row.get::<_, i64>(4)? != 0,
+            bookmark1: row.get(5)?,
+            bookmark2: row.get(6)?,
+            bookmark3: row.get(7)?,
+            view_mode: row.get(8)?,
+            reading_direction: row.get(9)?,
+            cover_single: row.get::<_, i64>(10)? != 0,
+            offset: row.get::<_, i64>(11)? as u8,
         }))
     }
 
@@ -201,15 +219,17 @@ impl ReaderStateStore {
         let connection = self.connection()?;
         connection.execute(
             "INSERT INTO reader_state
-                (hash, path, title, page_count, image_filters, current_page, read,
-                 bookmark1, bookmark2, bookmark3, view_mode, reading_direction,
-                 cover_single, offset, last_time_opened)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                (hash, path, title, page_count, image_filters, rotation, page_rotation,
+                 current_page, read, bookmark1, bookmark2, bookmark3, view_mode,
+                 reading_direction, cover_single, offset, last_time_opened)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(hash) DO UPDATE SET
                  path = excluded.path,
                  title = excluded.title,
                  page_count = excluded.page_count,
                  image_filters = excluded.image_filters,
+                 rotation = excluded.rotation,
+                 page_rotation = excluded.page_rotation,
                  current_page = excluded.current_page,
                  read = excluded.read,
                  bookmark1 = excluded.bookmark1,
@@ -226,6 +246,8 @@ impl ReaderStateStore {
                 title,
                 page_count as i64,
                 state.image_filters,
+                state.rotation as i64,
+                state.page_rotation,
                 state.current_page as i64,
                 i64::from(state.read),
                 state.bookmark1,

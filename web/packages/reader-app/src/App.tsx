@@ -47,6 +47,7 @@ import {
   magnifierPlacement,
   moveSpread,
   previewTarget,
+  rotationForPage,
   nextFit,
   resizeMagnifier,
   spreadIndexOfPage,
@@ -199,11 +200,26 @@ export function App({ client }: AppProps) {
   // 拖动滑杆时用 ≤1200px 的低分辨率预览（READ-19）；松手后回到正常尺寸/质量
   const effectiveTarget = filtersDragging ? previewTarget(target) : target;
   const effectiveQuality = filtersDragging ? 60 : 88;
+  const pageRotation = session ? rotationForPage(session, currentPage) : 0;
   const imageUrl =
     session && spread
       ? zoom > TILE_ZOOM_THRESHOLD
-        ? tileUrlForPage(session, currentPage, currentPageSize, zoom, filtersSignature)
-        : spreadUrl(session, spread.pages, effectiveTarget, effectiveQuality, filtersSignature)
+        ? tileUrlForPage(
+            session,
+            currentPage,
+            currentPageSize,
+            zoom,
+            filtersSignature,
+            pageRotation,
+          )
+        : spreadUrl(
+            session,
+            spread.pages,
+            effectiveTarget,
+            effectiveQuality,
+            filtersSignature,
+            pageRotation,
+          )
       : null;
 
   // 预取下一屏（见 docs/06 M2-8）
@@ -809,6 +825,56 @@ export function App({ client }: AppProps) {
             </ToolbarButton>
             <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
               {fit}
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
+              title="逆时针旋转 90°（当前页）"
+              onClick={() => {
+                if (!session) return;
+                const next = (pageRotation + 270) % 360;
+                void ipc
+                  .setRotation(session.sessionId, currentPage, next)
+                  .then((updated) => {
+                    setSession(updated);
+                    setStatus(`第 ${currentPage} 页旋转 ${next}°`);
+                  })
+                  .catch((cause) => setError(describeError(cause)));
+              }}
+            >
+              ↺ 旋转
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
+              title="顺时针旋转 90°（当前页）"
+              onClick={() => {
+                if (!session) return;
+                const next = (pageRotation + 90) % 360;
+                void ipc
+                  .setRotation(session.sessionId, currentPage, next)
+                  .then((updated) => {
+                    setSession(updated);
+                    setStatus(`第 ${currentPage} 页旋转 ${next}°`);
+                  })
+                  .catch((cause) => setError(describeError(cause)));
+              }}
+            >
+              ↻
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly || pageRotation === 0}
+              title="把当前页的旋转应用到全部页"
+              onClick={() => {
+                if (!session) return;
+                void ipc
+                  .setRotation(session.sessionId, null, pageRotation)
+                  .then((updated) => {
+                    setSession(updated);
+                    setStatus(`全部页旋转 ${pageRotation}°`);
+                  })
+                  .catch((cause) => setError(describeError(cause)));
+              }}
+            >
+              应用到全部页
             </ToolbarButton>
             <ToolbarButton
               disabled={!session}

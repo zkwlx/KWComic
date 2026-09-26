@@ -134,6 +134,8 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       const state: ReaderStateDto = {
         rawOnly: false,
         imageFilters: "",
+        rotation: 0,
+        pageRotations: {},
         sessionId,
         key: `f:mock-hash-${sessionId}:${pageCount}`,
         title,
@@ -202,6 +204,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     cliPath: async () => null,
     takePendingPath: async () => null,
     setFilters: async (sessionId) => requireSession(sessionId),
+    setRotation: async (sessionId) => requireSession(sessionId),
     memoryInfo: async () => ({
       cacheBytes: 0,
       capacityBytes: 192 * 1024 * 1024,

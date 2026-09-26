@@ -71,6 +71,8 @@ pub struct PageRequest {
     pub format: OutputFormat,
     pub filters: Filters,
     pub version: u64,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +84,8 @@ pub struct TileRequest {
     pub size: TargetSize,
     pub scale: f32,
     pub filters: Filters,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +96,8 @@ pub struct SpreadRequest {
     pub size: TargetSize,
     pub quality: u8,
     pub filters: Filters,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +105,8 @@ pub struct ThumbRequest {
     pub key: ComicKey,
     pub size: TargetSize,
     pub version: u64,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -201,6 +209,7 @@ impl ComicUrl {
                     quality: parse_quality(&params)?,
                     format: parse_format(&params)?,
                     filters: parse_filters(&params)?,
+                    rotation: parse_rotation(&params)?,
                     version: parse_version(&params)?,
                 }))
             }
@@ -215,6 +224,7 @@ impl ComicUrl {
                     size: parse_size(&params)?,
                     scale: parse_scale(&params)?,
                     filters: parse_filters(&params)?,
+                    rotation: parse_rotation(&params)?,
                 }))
             }
             "spread" => {
@@ -228,6 +238,7 @@ impl ComicUrl {
                     size: parse_size(&params)?,
                     quality: parse_quality(&params)?,
                     filters: parse_filters(&params)?,
+                    rotation: parse_rotation(&params)?,
                 }))
             }
             "thumb" => {
@@ -235,6 +246,7 @@ impl ComicUrl {
                 Ok(ComicUrl::Thumb(ThumbRequest {
                     key,
                     size: parse_size(&params)?,
+                    rotation: parse_rotation(&params)?,
                     version: parse_version(&params)?,
                 }))
             }
@@ -312,6 +324,22 @@ pub fn parse_quality(params: &Params) -> Result<u8, ComicUrlError> {
 }
 
 /// 解析滤镜参数 `g`（默认全 0）。
+/// 解析旋转角度（默认 0；只接受 0/90/180/270）。
+pub fn parse_rotation(params: &Params) -> Result<u16, ComicUrlError> {
+    match params.get("r") {
+        None => Ok(0),
+        Some("0") => Ok(0),
+        Some("90") => Ok(90),
+        Some("180") => Ok(180),
+        Some("270") => Ok(270),
+        Some(other) => Err(ComicUrlError::InvalidParam {
+            name: "r",
+            value: other.to_string(),
+            expected: "0 | 90 | 180 | 270",
+        }),
+    }
+}
+
 pub fn parse_filters(params: &Params) -> Result<Filters, ComicUrlError> {
     let Some(raw) = params.get("g") else {
         return Ok(Filters::NONE);

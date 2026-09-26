@@ -14,8 +14,8 @@ use comic_desktop::protocol::register_with_renderer;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, PingResult,
-    ReaderFiltersRequest, ReaderMemoryDto, ReaderStateDto, ReadingDirection, RecentComicDto,
-    SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
+    ReaderFiltersRequest, ReaderMemoryDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection,
+    RecentComicDto, SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
     LayoutOptions, ReaderStateStore, ReadingDirection as CoreDirection, SessionManager,
@@ -283,6 +283,24 @@ fn reader_set_filters(
     state_dto(&state.manager, &request.session_id)
 }
 
+/// 设置旋转（READ-10：逐页 / 应用全部页）。
+#[tauri::command]
+fn reader_set_rotation(
+    state: tauri::State<'_, ReaderState>,
+    request: ReaderRotationRequest,
+) -> Result<ReaderStateDto, IpcError> {
+    if !matches!(request.degrees % 360, 0 | 90 | 180 | 270) {
+        return Err(IpcError::from(comic_core::error::AppError::InvalidInput(
+            "旋转角度必须是 0/90/180/270".to_string(),
+        )));
+    }
+    state
+        .manager
+        .set_rotation(&request.session_id, request.page, request.degrees)
+        .map_err(to_ipc)?;
+    state_dto(&state.manager, &request.session_id)
+}
+
 /// 内存快照（M2-15）：交付缓存占用、预算与是否进入降级。
 #[tauri::command]
 fn reader_memory_info(state: tauri::State<'_, ReaderState>) -> ReaderMemoryDto {
@@ -390,6 +408,8 @@ fn state_dto(manager: &SessionManager, session_id: &str) -> Result<ReaderStateDt
         session_id: summary.session_id,
         raw_only,
         image_filters: summary.image_filters,
+        rotation: summary.rotation,
+        page_rotations: summary.page_rotation,
         key: summary.key,
         title: summary.title,
         page_count: summary.page_count,
@@ -501,6 +521,7 @@ pub fn run() {
             reader_cli_path,
             reader_memory_info,
             reader_set_filters,
+            reader_set_rotation,
             reader_clear_cache,
             reader_take_pending_path,
             frontend_log

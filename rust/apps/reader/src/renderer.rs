@@ -197,7 +197,7 @@ impl ReaderRenderer {
                     fit: convert_fit(page.fit),
                     zoom: 1.0,
                     filters: convert_filters(page.filters),
-                    rotation: Rotation::None,
+                    rotation: convert_rotation(page.rotation),
                     quality: page.quality,
                     format: convert_format(page.format),
                     gap: 8,
@@ -222,7 +222,7 @@ impl ReaderRenderer {
                     fit: FitMode::Contain,
                     zoom: 1.0,
                     filters: convert_filters(spread.filters),
-                    rotation: Rotation::None,
+                    rotation: convert_rotation(spread.rotation),
                     quality: spread.quality,
                     format: OutputFormat::Auto,
                     gap: 8,
@@ -250,7 +250,7 @@ impl ReaderRenderer {
                     fit: FitMode::Contain,
                     zoom: tile.scale,
                     filters: convert_filters(tile.filters),
-                    rotation: Rotation::None,
+                    rotation: convert_rotation(tile.rotation),
                     quality: 92,
                     format: OutputFormat::Auto,
                     gap: 8,
@@ -298,6 +298,16 @@ fn convert_format(format: UrlFormat) -> OutputFormat {
         UrlFormat::Jpeg => OutputFormat::Jpeg,
         UrlFormat::Png => OutputFormat::Png,
         UrlFormat::Webp => OutputFormat::Webp,
+    }
+}
+
+/// 角度 → 图像旋转枚举（见 READ-10）。
+fn convert_rotation(degrees: u16) -> Rotation {
+    match degrees {
+        90 => Rotation::Cw90,
+        180 => Rotation::Cw180,
+        270 => Rotation::Cw270,
+        _ => Rotation::None,
     }
 }
 

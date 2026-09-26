@@ -20,4 +20,12 @@ spreads: Array<Array<number>>,
 /**
  * 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
  */
-imageFilters: string, };
+imageFilters: string, 
+/**
+ * 全部页旋转角度（0/90/180/270，见 READ-10）。
+ */
+rotation: number, 
+/**
+ * 逐页旋转覆盖（页 → 角度）。
+ */
+pageRotations: { [key in number]: number }, };
