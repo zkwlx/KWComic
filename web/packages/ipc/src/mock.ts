@@ -163,7 +163,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       folderCount: 0,
     }),
     libraryInfo: async () => null,
-    libraryScan: async () => ({ added: 0, skipped: 0, failed: 0 }),
+    libraryScan: async () => ({ added: 0, skipped: 0, failed: 0, missing: 0 }),
     libraryComics: async (): Promise<ComicRowDto[]> => [],
     librarySearch: async (): Promise<ComicRowDto[]> => [],
     setProgressForComic: async () => undefined,

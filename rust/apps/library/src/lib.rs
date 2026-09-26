@@ -109,6 +109,7 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             current_page: row.current_page,
             rating: row.rating,
             cover_page: row.cover_page,
+            missing: row.missing,
         })
         .collect()
 }
@@ -189,12 +190,14 @@ fn library_scan(state: tauri::State<'_, LibraryState>) -> Result<ScanSummaryDto,
         added = summary.added,
         skipped = summary.skipped,
         failed = summary.failed,
+        missing = summary.missing,
         "库扫描完成"
     );
     Ok(ScanSummaryDto {
         added: summary.added,
         skipped: summary.skipped,
         failed: summary.failed,
+        missing: summary.missing,
     })
 }
 

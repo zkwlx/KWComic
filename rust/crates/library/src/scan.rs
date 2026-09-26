@@ -38,6 +38,8 @@ pub struct ScanSummary {
     pub added: u32,
     pub skipped: u32,
     pub failed: u32,
+    /// 本次扫描中发现磁盘上已不存在的漫画数量（标记 missing）。
+    pub missing: u32,
 }
 
 /// 递归扫描库根目录并入库（已存在的路径跳过，不修改用户文件）。
@@ -48,6 +50,7 @@ pub fn scan_library(
     let root = store.root().to_path_buf();
     let mut summary = ScanSummary::default();
 
+    let mut seen_paths: Vec<String> = Vec::new();
     let walker = walkdir::WalkDir::new(&root)
         .follow_links(false)
         .into_iter()
@@ -69,6 +72,9 @@ pub fn scan_library(
             continue;
         }
 
+        if let Ok(relative) = path.strip_prefix(&root) {
+            seen_paths.push(relative.to_string_lossy().to_string());
+        }
         match insert_comic(store, &root, path, options.extract_covers) {
             Ok(true) => summary.added += 1,
             Ok(false) => summary.skipped += 1,
@@ -78,7 +84,23 @@ pub fn scan_library(
             }
         }
     }
+    summary.missing = mark_missing(store, &seen_paths)?;
     Ok(summary)
+}
+
+/// 把磁盘上已不存在的漫画标记为 missing（不删除记录，见 docs/05 LIB-03）。
+fn mark_missing(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, LibraryError> {
+    let connection = store.connection()?;
+    connection.execute("UPDATE comic SET missing = 1", [])?;
+    let mut statement = connection.prepare("UPDATE comic SET missing = 0 WHERE path = ?1")?;
+    for path in seen_paths {
+        statement.execute([path])?;
+    }
+    let count: i64 =
+        connection.query_row("SELECT COUNT(*) FROM comic WHERE missing = 1", [], |row| {
+            row.get(0)
+        })?;
+    Ok(count as u32)
 }
 
 /// 返回 `true` 表示新增，`false` 表示已存在（跳过）。
@@ -134,7 +156,14 @@ fn insert_comic(
         .and_then(|name| name.to_str())
         .unwrap_or("未命名")
         .to_string();
-    let size_bytes = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0) as i64;
+    let file_metadata = std::fs::metadata(path).ok();
+    let size_bytes = file_metadata.as_ref().map(|meta| meta.len()).unwrap_or(0) as i64;
+    let mtime = file_metadata
+        .as_ref()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
     let now = comic_core::clock::SystemClock.now_unix();
 
     let connection = store.connection()?;
@@ -176,9 +205,9 @@ fn insert_comic(
         |row| row.get(0),
     )?;
     connection.execute(
-        "INSERT INTO comic (parent_id, comic_info_id, file_name, path, size_bytes, added)
-         VALUES (0, ?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![comic_info_id, file_name, relative, size_bytes, now],
+        "INSERT INTO comic (parent_id, comic_info_id, file_name, path, size_bytes, mtime, missing, added)
+         VALUES (0, ?1, ?2, ?3, ?4, ?5, 0, ?6)",
+        rusqlite::params![comic_info_id, file_name, relative, size_bytes, mtime, now],
     )?;
     Ok(true)
 }
@@ -256,6 +285,28 @@ mod tests {
         assert_eq!(comics[0].file_name, "book.cbz");
         let cover = comics[0].cover_file.clone().expect("应有封面");
         assert!(store.cover_dir().join(cover).exists(), "封面文件应落盘");
+    }
+
+    #[test]
+    fn rescan_marks_deleted_files_as_missing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let path = write_cbz(dir.path(), "gone.cbz", 2);
+        write_cbz(dir.path(), "kept.cbz", 2);
+        scan_library(&store, ScanOptions::default()).expect("首扫");
+        assert_eq!(store.counts().expect("计数").comics, 2);
+
+        std::fs::remove_file(&path).expect("删除文件");
+        let summary = scan_library(&store, ScanOptions::default()).expect("重扫");
+
+        assert_eq!(summary.missing, 1, "应识别 1 个缺失文件");
+        let comics = store.list_comics(0).expect("列表");
+        assert_eq!(
+            comics.iter().filter(|comic| comic.missing).count(),
+            1,
+            "缺失应标记在记录上"
+        );
+        assert_eq!(store.counts().expect("计数").comics, 2, "记录保留以便恢复");
     }
 
     #[test]

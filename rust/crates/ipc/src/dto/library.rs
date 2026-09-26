@@ -29,6 +29,8 @@ pub struct ScanSummaryDto {
     pub added: u32,
     pub skipped: u32,
     pub failed: u32,
+    /// 磁盘上已不存在的漫画数量（已标记 missing，记录保留）。
+    pub missing: u32,
 }
 
 /// 网格里的一部漫画。
@@ -53,6 +55,8 @@ pub struct ComicRowDto {
     pub rating: f64,
     /// 当前封面页（1 起）。
     pub cover_page: u32,
+    /// 文件是否已在磁盘上消失。
+    pub missing: bool,
 }
 
 /// 侧栏默认列表筛选。

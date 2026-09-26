@@ -11,4 +11,8 @@ hasCover: boolean, title: string, series: string, number: string, writer: string
 /**
  * 当前封面页（1 起）。
  */
-coverPage: number, };
+coverPage: number, 
+/**
+ * 文件是否已在磁盘上消失。
+ */
+missing: boolean, };

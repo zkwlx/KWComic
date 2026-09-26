@@ -23,6 +23,8 @@ pub struct ComicRow {
     pub rating: f64,
     /// 当前封面页（1 起）。
     pub cover_page: u32,
+    /// 文件是否已在磁盘上消失（扫描时标记）。
+    pub missing: bool,
 }
 
 /// 侧栏默认列表（见 `docs/05` LIB-12/LIB-17）。
@@ -82,7 +84,7 @@ impl SortKey {
 const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 0), ci.cover_file,
      COALESCE(ci.title, ''), COALESCE(ci.series, ''), COALESCE(ci.number, ''),
      COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year,
-     ci.read, ci.current_page, ci.rating, ci.cover_page";
+     ci.read, ci.current_page, ci.rating, ci.cover_page, c.missing";
 
 fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
     Ok(ComicRow {
@@ -101,6 +103,7 @@ fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
         current_page: row.get::<_, i64>(12)? as u32,
         rating: row.get(13)?,
         cover_page: row.get::<_, i64>(14)? as u32,
+        missing: row.get::<_, i64>(15)? != 0,
     })
 }
 

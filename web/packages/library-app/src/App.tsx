@@ -200,6 +200,23 @@ export function App({ client }: AppProps) {
     [ipc],
   );
 
+  // 定时更新（LIB-03 的"周期性更新"）：应用打开时每 10 分钟做一次增量扫描
+  useEffect(() => {
+    if (!library) return;
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const summary = await ipc.libraryScan();
+          setScanSummary(summary);
+          await refreshComics(search, sort, filterForView(activeView), scope);
+        } catch {
+          // 定时扫描失败不打扰用户；手动点"更新库"可看具体错误
+        }
+      })();
+    }, 10 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [activeView, ipc, library, refreshComics, scope, search, sort]);
+
   /** 命令行/拖放带目录启动时：直接建库并扫描（便于自动化验证与快速上手）。 */
   useEffect(() => {
     void (async () => {
@@ -458,7 +475,9 @@ export function App({ client }: AppProps) {
             <div className={styles.inspectorLabel}>最近一次扫描</div>
             <div className={styles.inspectorValue}>
               {scanSummary
-                ? `新增 ${scanSummary.added} · 跳过 ${scanSummary.skipped} · 失败 ${scanSummary.failed}`
+                ? `新增 ${scanSummary.added} · 跳过 ${scanSummary.skipped} · 失败 ${scanSummary.failed}${
+                    scanSummary.missing > 0 ? ` · 缺失 ${scanSummary.missing}` : ""
+                  }`
                 : "—"}
             </div>
           </div>
@@ -774,6 +793,11 @@ export function App({ client }: AppProps) {
                       </button>
                     ))}
                   </span>
+                  {comic.missing ? (
+                    <span className={styles.comicMeta} style={{ color: "var(--cs-danger)" }}>
+                      ⚠ 文件缺失
+                    </span>
+                  ) : null}
                   <span className={styles.comicMeta}>
                     {comic.read
                       ? "☑ 已读"

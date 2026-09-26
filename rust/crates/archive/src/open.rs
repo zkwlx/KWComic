@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::path::Path;
 
+use crate::epub::EpubPageSource;
 use crate::error::ArchiveError;
 use crate::filter::{ArchiveFormat, format_from_path, sniff_format};
 use crate::folder::FolderPageSource;
@@ -28,6 +29,7 @@ pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveE
         Some(ArchiveFormat::Zip) => Ok(Box::new(ZipPageSource::open(path)?)),
         Some(ArchiveFormat::SevenZip) => Ok(Box::new(SevenZipPageSource::open(path)?)),
         Some(ArchiveFormat::Rar) => Ok(Box::new(RarPageSource::open(path)?)),
+        Some(ArchiveFormat::Epub) => Ok(Box::new(EpubPageSource::open(path)?)),
         Some(other) => Err(ArchiveError::Unsupported(format!(
             "{} 暂不支持（M1 范围：zip/rar/7z/目录）",
             format_name(other)

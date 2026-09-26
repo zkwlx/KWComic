@@ -7,6 +7,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod epub;
 pub mod error;
 pub mod filter;
 pub mod folder;
@@ -18,6 +19,7 @@ pub mod sevenz;
 pub mod source;
 pub mod zip;
 
+pub use epub::EpubPageSource;
 pub use error::ArchiveError;
 pub use filter::{ArchiveFormat, decode_entry_name, sniff_format, supported_file_extensions};
 pub use folder::FolderPageSource;

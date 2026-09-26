@@ -20,6 +20,7 @@ function row(overrides: Partial<ComicRowDto> & { id: number; fileName: string })
     currentPage: 1,
     rating: 0,
     coverPage: 1,
+    missing: false,
     ...overrides,
   };
 }
