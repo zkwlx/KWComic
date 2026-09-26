@@ -17,6 +17,10 @@ pub struct AppSettings {
     pub memory_budget_mb: u32,
     /// 新漫画默认图像调整值（`b-10c0g20` 形式；空串 = 不调整，见 READ-19）。
     pub image_filters_default: String,
+    /// 缩略图流使用软件渲染（READ-13 的降级开关，重启后保持）。
+    pub thumbnail_flow_software: bool,
+    /// 缩略图流预设：`stripe`（默认）或 `overlapped`。
+    pub thumbnail_flow_preset: String,
 }
 
 impl Default for AppSettings {
@@ -28,6 +32,8 @@ impl Default for AppSettings {
             prefetch_pages: 2,
             memory_budget_mb: 768,
             image_filters_default: String::new(),
+            thumbnail_flow_software: false,
+            thumbnail_flow_preset: "stripe".to_string(),
         }
     }
 }
@@ -47,6 +53,9 @@ impl SettingsSpec for AppSettings {
             return Err(format!("未知主题模式: {}", self.theme_mode));
         }
         crate::state::validate_filters_default(&self.image_filters_default)?;
+        if !matches!(self.thumbnail_flow_preset.as_str(), "stripe" | "overlapped") {
+            return Err(format!("未知缩略图流预设: {}", self.thumbnail_flow_preset));
+        }
         Ok(())
     }
 }

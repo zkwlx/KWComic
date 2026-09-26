@@ -55,6 +55,12 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::ImageFiltersDefault => {
             SettingValue::Text(settings.image_filters_default.clone())
         }
+        SettingKey::ThumbnailFlowSoftware => {
+            SettingValue::Boolean(settings.thumbnail_flow_software)
+        }
+        SettingKey::ThumbnailFlowPreset => {
+            SettingValue::Text(settings.thumbnail_flow_preset.clone())
+        }
     }
 }
 
@@ -62,6 +68,15 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
     match (request.key, request.value) {
         (SettingKey::Language, SettingValue::Text(value)) => settings.language = value,
         (SettingKey::ThemeMode, SettingValue::Text(value)) => settings.theme_mode = value,
+        (SettingKey::ThumbnailFlowSoftware, SettingValue::Boolean(value)) => {
+            settings.thumbnail_flow_software = value;
+        }
+        (SettingKey::ThumbnailFlowPreset, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "stripe" | "overlapped") {
+                return Err(AppError::InvalidInput(format!("未知缩略图流预设: {value}")));
+            }
+            settings.thumbnail_flow_preset = value;
+        }
         (SettingKey::ImageFiltersDefault, SettingValue::Text(value)) => {
             crate::state::validate_filters_default(&value).map_err(AppError::InvalidInput)?;
             settings.image_filters_default = value;

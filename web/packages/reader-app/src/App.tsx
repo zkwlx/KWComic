@@ -21,6 +21,7 @@ import {
 
 import { ContinuousView } from "./ContinuousView";
 import { FiltersPanel } from "./FiltersPanel";
+import { ThumbnailStrip, type ThumbnailPreset } from "./ThumbnailStrip";
 import { Magnifier } from "./Magnifier";
 import { PdfView } from "./PdfView";
 import styles from "./reader.module.css";
@@ -88,6 +89,10 @@ export function App({ client }: AppProps) {
   const [filtersDragging, setFiltersDragging] = useState(false);
   const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
   const filtersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 缩略图流（READ-13）：开关、渲染方式与预设（后两者持久化到设置）。 */
+  const [thumbnailOpen, setThumbnailOpen] = useState(false);
+  const [thumbnailSoftware, setThumbnailSoftware] = useState(false);
+  const [thumbnailPreset, setThumbnailPreset] = useState<ThumbnailPreset>("stripe");
   /** 放大镜（READ-20）：null = 关闭。 */
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
   /** 光标位置：client 坐标用于摆放，source 坐标（原始像素）用于取图。 */
@@ -216,6 +221,20 @@ export function App({ client }: AppProps) {
   useEffect(() => {
     void refreshRecent();
   }, [refreshRecent]);
+
+  // 缩略图流偏好（READ-13：降级开关与预设重启后保持）
+  useEffect(() => {
+    void (async () => {
+      try {
+        const software = await ipc.settingsGet("thumbnailFlowSoftware");
+        if (typeof software === "boolean") setThumbnailSoftware(software);
+        const preset = await ipc.settingsGet("thumbnailFlowPreset");
+        if (preset === "stripe" || preset === "overlapped") setThumbnailPreset(preset);
+      } catch {
+        // 设置读取失败时用默认值
+      }
+    })();
+  }, [ipc]);
 
   // 启动探测：既是健康检查，也让日志留下“前端已连接”的证据（见 docs/dev-setup.md）
   useEffect(() => {
@@ -472,6 +491,12 @@ export function App({ client }: AppProps) {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
+      // 缩略图流（READ-13）：⌘F 开关
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && !session.rawOnly) {
+        event.preventDefault();
+        setThumbnailOpen((open) => !open);
+        return;
+      }
       // 放大镜（READ-20）：⌘Y 开关、[ ] 尺寸、⌥[ ] 倍数、⌘0 重置
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y" && !session.rawOnly) {
         event.preventDefault();
@@ -601,6 +626,7 @@ export function App({ client }: AppProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     goToPdfPage,
+    session?.rawOnly,
     magnifier,
     memory?.degraded,
     goToSpread,
@@ -707,6 +733,23 @@ export function App({ client }: AppProps) {
             </ToolbarButton>
             <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
               {fit}
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
+              shortcut="⌘F"
+              onClick={() => setThumbnailOpen((open) => !open)}
+            >
+              {thumbnailOpen ? "缩略图流关" : "缩略图流"}
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || session.rawOnly}
+              onClick={() => {
+                const next: ThumbnailPreset = thumbnailPreset === "stripe" ? "overlapped" : "stripe";
+                setThumbnailPreset(next);
+                void ipc.settingsSet("thumbnailFlowPreset", next).catch(() => undefined);
+              }}
+            >
+              {`预设：${thumbnailPreset === "stripe" ? "条纹" : "叠层"}`}
             </ToolbarButton>
             <ToolbarButton
               disabled={!session || session.rawOnly}
@@ -923,6 +966,22 @@ export function App({ client }: AppProps) {
             </p>
           </div>
         )}
+        {thumbnailOpen && session && !session.rawOnly ? (
+          <ThumbnailStrip
+            state={session}
+            currentPage={currentPage}
+            preset={thumbnailPreset}
+            software={thumbnailSoftware}
+            filters={filtersSignature}
+            onJump={(page) => goToSpread(spreadIndexOfPage(page, session.spreads))}
+            onClose={() => setThumbnailOpen(false)}
+            onToggleSoftware={() => {
+              const next = !thumbnailSoftware;
+              setThumbnailSoftware(next);
+              void ipc.settingsSet("thumbnailFlowSoftware", next).catch(() => undefined);
+            }}
+          />
+        ) : null}
         {filtersPanelOpen && session && !session.rawOnly ? (
           <FiltersPanel
             filters={filters}

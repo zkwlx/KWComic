@@ -31,6 +31,8 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   prefetchPages: 2,
   memoryBudgetMb: 768,
   imageFiltersDefault: "",
+  thumbnailFlowSoftware: false,
+  thumbnailFlowPreset: "stripe",
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {

@@ -321,3 +321,10 @@
 - **后端**：`Filters` 解析抽出 `parse_filters_str`（`comic://` 的 `g=` 与设置校验共用）；阅读器状态库新增 `image_filters`（旧库自动补列），会话状态与 `ReaderStateDto` 带上 `imageFilters`；新增命令 `reader_set_filters`（校验 `b{..}c{..}g{..}`，逐条记忆并按内容哈希持久化）；设置新增 `imageFiltersDefault`（新漫画首次打开套用默认值，非法值在设置层拒绝）。
 - **前端**：新增 `FiltersPanel`（亮度/对比度/伽马 -100..100、重置、设为默认）；拖动时用 ≤1200px 低分辨率预览 + q=60，松手回到正常尺寸/质量；URL 构造（`spreadUrl`/`tileUrlForPage`/`continuousPageUrl`/`magnifierTileUrl`）统一支持 `g=`，**放大镜与主视图共用同一套调整**；改动 400ms 防抖写回，重启后保持。
 - **验证**：`cargo test --workspace` 439 通过（新增 filters 字符串解析 1 条、逐条记忆持久化 1 条、设置校验 1 条）；`pnpm -r test` 97 通过（新增编码/解码/预览尺寸/URL 带参 3 条 + App 级「拖动 → URL 带 g= → 防抖落库 → 重置」1 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M4 第三步：缩略图流（READ-13）
+
+- **交互**：`⌘F` / 工具栏打开底部横向缩略图流，当前页高亮并自动居中，点击缩略图跳转（双页模式下跳到该页所在屏），`Esc` 关闭；点击不冒泡到「左右半屏翻页」。
+- **两套预设 + 软件渲染降级**：`stripe`（默认平铺）与 `overlapped`（叠层倾斜、悬停展开）；「软件渲染」开关改为只显示页码占位（低性能设备不请求图片），两项偏好写入设置（`thumbnailFlowSoftware` / `thumbnailFlowPreset`，重启后保持）。
+- **懒加载**：只渲染当前页 ±20 张，缩略图走 `comic://thumb/<key>/<page>?w=160&h=240`（复用缩略图管线），并与主视图共用同一套图像调整 `g=`。
+- **验证**：`pnpm --dir web/packages/reader-app test` 37 通过（新增 `⌘F` 打开、点击跳页、切软件渲染、`Esc` 关闭 1 条）；`cargo test --workspace` 439 通过（设置新增两项并在 desktop 层校验预设取值）；clippy/fmt/lint/typecheck 全绿。

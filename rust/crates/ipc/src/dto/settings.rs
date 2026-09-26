@@ -12,6 +12,8 @@ pub enum SettingKey {
     PrefetchPages,
     MemoryBudgetMb,
     ImageFiltersDefault,
+    ThumbnailFlowSoftware,
+    ThumbnailFlowPreset,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

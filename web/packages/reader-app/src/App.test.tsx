@@ -359,4 +359,44 @@ describe("Reader App", () => {
       expect(screen.getByTestId("page-image").getAttribute("src")).not.toContain("&g=");
     });
   });
+
+  it("opens the thumbnail flow with cmd-F and jumps to a page", async () => {
+    const base = createMockClient({ pageCount: 12 });
+    const client: IpcClient = {
+      ...base,
+      settingsSet: async () => undefined,
+    };
+    render(<App client={client} />);
+    fireEvent.change(screen.getByLabelText("漫画路径"), {
+      target: { value: "/comics/a.cbz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /打开/ }));
+    await screen.findByTestId("page-image");
+
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    const strip = await screen.findByTestId("thumbnail-strip");
+    expect(strip).toHaveAttribute("data-preset", "stripe");
+    expect(strip).toHaveAttribute("data-renderer", "gpu");
+    const thumbnails = screen.getAllByTestId("thumbnail-item");
+    expect(thumbnails.length).toBeGreaterThan(0);
+    expect(thumbnails[0]?.querySelector("img")?.getAttribute("src")).toContain("comic://thumb/");
+
+    // 点击第 5 页跳转（双页模式下第 5 页属于「第 4–5 页」这一屏）
+    fireEvent.click(screen.getByRole("button", { name: "第 5 页" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 4–5 页");
+    });
+
+    // 切到软件渲染（低性能降级）
+    fireEvent.click(screen.getByRole("button", { name: "软件渲染" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("thumbnail-strip")).toHaveAttribute("data-renderer", "software");
+    });
+
+    // Esc 关闭
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByTestId("thumbnail-strip")).not.toBeInTheDocument();
+    });
+  });
 });
