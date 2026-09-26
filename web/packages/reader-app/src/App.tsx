@@ -19,6 +19,15 @@ import {
   ToolbarLabel,
 } from "@comic-suite/ui";
 
+import {
+  adjustSpeed,
+  applyScrollStep,
+  DEFAULT_AUTO_SCROLL,
+  isAutoScrollAllowed,
+  nextDirection,
+  secondaryDirection,
+  type AutoScrollOptions,
+} from "./auto-scroll";
 import { ContinuousView } from "./ContinuousView";
 import { FiltersPanel } from "./FiltersPanel";
 import { ThumbnailStrip, type ThumbnailPreset } from "./ThumbnailStrip";
@@ -89,6 +98,11 @@ export function App({ client }: AppProps) {
   const [filtersDragging, setFiltersDragging] = useState(false);
   const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
   const filtersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 自动滚动（READ-21）：null = 暂停/未启动。 */
+  const [autoScroll, setAutoScroll] = useState<AutoScrollOptions>(DEFAULT_AUTO_SCROLL);
+  const [autoScrollRunning, setAutoScrollRunning] = useState(false);
+  const autoScrollFrame = useRef<number | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   /** 缩略图流（READ-13）：开关、渲染方式与预设（后两者持久化到设置）。 */
   const [thumbnailOpen, setThumbnailOpen] = useState(false);
   const [thumbnailSoftware, setThumbnailSoftware] = useState(false);
@@ -102,6 +116,54 @@ export function App({ client }: AppProps) {
     source: { x: number; y: number };
   } | null>(null);
   const progressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 自动滚动（READ-21）：rAF 驱动，滚轮/按键暂停，到末尾自动停止
+  useEffect(() => {
+    if (!autoScrollRunning) return;
+    const lowPerformance = memory?.degraded ?? false;
+    if (!isAutoScrollAllowed(autoScroll, lowPerformance)) {
+      setAutoScrollRunning(false);
+      setStatus("自动滚动在低性能模式下被禁用（可在设置里强制开启）");
+      return;
+    }
+    const step = (): void => {
+      const container =
+        viewportRef.current?.querySelector<HTMLElement>("[data-testid='continuous-view']") ??
+        viewportRef.current;
+      if (container) {
+        const result = applyScrollStep(
+          {
+            scrollLeft: container.scrollLeft,
+            scrollTop: container.scrollTop,
+            scrollWidth: container.scrollWidth,
+            scrollHeight: container.scrollHeight,
+            clientWidth: container.clientWidth,
+            clientHeight: container.clientHeight,
+          },
+          autoScroll,
+        );
+        if (result.atEnd) {
+          const next = secondaryDirection(autoScroll.direction, autoScroll.axisOrder);
+          if (next) {
+            setAutoScroll((current) => ({ ...current, direction: next }));
+          } else {
+            setAutoScrollRunning(false);
+            setStatus("已到末尾，自动滚动停止");
+            return;
+          }
+        } else {
+          container.scrollLeft = result.nextLeft;
+          container.scrollTop = result.nextTop;
+        }
+      }
+      autoScrollFrame.current = requestAnimationFrame(step);
+    };
+    autoScrollFrame.current = requestAnimationFrame(step);
+    return () => {
+      if (autoScrollFrame.current !== null) cancelAnimationFrame(autoScrollFrame.current);
+      autoScrollFrame.current = null;
+    };
+  }, [autoScroll, autoScrollRunning, memory?.degraded]);
 
   /** 图像调整落库（400ms 防抖；读取时忽略失败，避免打断阅读）。 */
   useEffect(() => {
@@ -491,6 +553,20 @@ export function App({ client }: AppProps) {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
+      // 自动滚动（READ-21）：⇧⌘↓ 启停、⌥↑/⌥↓ 调速
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "ArrowDown") {
+        event.preventDefault();
+        setAutoScrollRunning((running) => !running);
+        return;
+      }
+      if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        setAutoScroll((current) => ({
+          ...current,
+          speed: adjustSpeed(current.speed, event.key === "ArrowUp" ? 0.5 : -0.5),
+        }));
+        return;
+      }
       // 缩略图流（READ-13）：⌘F 开关
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && !session.rawOnly) {
         event.preventDefault();
@@ -735,6 +811,28 @@ export function App({ client }: AppProps) {
               {fit}
             </ToolbarButton>
             <ToolbarButton
+              disabled={!session}
+              shortcut="⇧⌘↓"
+              title={
+                autoScrollRunning
+                  ? `自动滚动中（${autoScroll.direction} · ${autoScroll.speed}×）`
+                  : `自动滚动（方向 ${autoScroll.direction} · ${autoScroll.speed}×）`
+              }
+              onClick={() => {
+                if (autoScrollRunning) {
+                  setAutoScrollRunning(false);
+                  return;
+                }
+                setAutoScroll((current) => ({
+                  ...current,
+                  direction: nextDirection(current.direction),
+                }));
+                setAutoScrollRunning(true);
+              }}
+            >
+              {`自动滚动 ${autoScrollRunning ? "开" : "关"} ${autoScroll.speed}×`}
+            </ToolbarButton>
+            <ToolbarButton
               disabled={!session || session.rawOnly}
               shortcut="⌘F"
               onClick={() => setThumbnailOpen((open) => !open)}
@@ -811,6 +909,13 @@ export function App({ client }: AppProps) {
       }
     >
       <div
+        ref={viewportRef}
+        onWheel={() => {
+          if (autoScrollRunning) {
+            setAutoScrollRunning(false);
+            setStatus("滚轮已暂停自动滚动（⇧⌘↓ 继续）");
+          }
+        }}
         style={{
           // 关键布局用内联样式 + 视口推导出的像素尺寸：
           // 不依赖 Tailwind 类名，也不依赖祖先的百分比高度是否解析成功
