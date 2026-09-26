@@ -20,14 +20,16 @@ use comic_ipc::{
     LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto, LibraryProgressRequest,
     LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
     LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey,
-    NameCreateRequest, PingResult, ReadingListDto, ReadingListReorderRequest, RenameRequest,
-    ScanProgressDto, ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
-    TaxonomyAssignRequest, ViewCountsDto,
+    MetadataExportRequest, MetadataWritebackResultDto, NameCreateRequest, PingResult,
+    ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanProgressDto, ScanSummaryDto,
+    SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest,
+    ViewCountsDto,
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
     MetadataDetail, MetadataPatch, ReadingList, ScanOptions, ScanSummary, SearchQuery,
-    SortDirection as CoreSortDirection, SortKey, ViewCounts, rescan_comic, scan_library,
+    SortDirection as CoreSortDirection, SortKey, ViewCounts, WritebackMode, rescan_comic,
+    scan_library,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager};
@@ -1072,6 +1074,41 @@ fn library_comic_update_metadata_batch(
         .map_err(to_ipc)
 }
 
+/// 把库内元数据写回文件（LIB-21）：ZIP 原地、其它格式按设置走侧车。
+#[tauri::command]
+fn library_writeback_metadata(
+    state: tauri::State<'_, LibraryState>,
+    app: tauri::State<'_, AppState>,
+    comic_id: i64,
+) -> Result<MetadataWritebackResultDto, IpcError> {
+    let mode = app
+        .load_settings()
+        .map(|settings| settings.metadata_writeback_mode)
+        .unwrap_or_else(|_| "sidecar".to_string());
+    let mode = WritebackMode::from_key(&mode).map_err(to_ipc)?;
+    let outcome = state
+        .store()?
+        .writeback_metadata(comic_id, mode, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(MetadataWritebackResultDto {
+        target: outcome.target.map(|path| path.display().to_string()),
+        hash_changed: outcome.hash_changed,
+        hash_conflict: outcome.hash_conflict,
+    })
+}
+
+/// 导出元数据到目录（LIB-21 的手动入口，不修改原文件）。
+#[tauri::command]
+fn library_export_metadata(
+    state: tauri::State<'_, LibraryState>,
+    request: MetadataExportRequest,
+) -> Result<u32, IpcError> {
+    let store = state.store()?;
+    store
+        .export_metadata_dir(&request.comic_ids, std::path::Path::new(&request.dir))
+        .map_err(to_ipc)
+}
+
 /// DTO → 核心补丁（`None` 透传为「不改这一列」）。
 fn patch_from_dto(dto: ComicMetadataPatchDto) -> MetadataPatch {
     MetadataPatch {
@@ -1471,6 +1508,8 @@ pub fn run() {
             library_comic_metadata,
             library_comic_update_metadata,
             library_comic_update_metadata_batch,
+            library_writeback_metadata,
+            library_export_metadata,
             library_set_progress,
             library_set_read,
             library_set_rating,

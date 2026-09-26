@@ -219,6 +219,14 @@ Locations / Main Character / Review / Tags / Series Group 等字段尚未入库�
 **交互**：设置 `metadata.writebackMode`：`sidecar`（默认，非 ZIP 格式用侧车 XML）/ `skip`（从不写回）；编辑器与批量编辑保存时自动触发；另有"导出元数据到文件…"手动入口（选择目标目录，为每部漫画生成 XML，不修改原文件）。
 
 **数据与接口**：`metadata_write_comicinfo`；实现细节见 `03` 第 4.3 节。
+**已实现（2026-09-26）**：设置键 `metadataWritebackMode`（`sidecar` = ZIP 原地写回 + 其它格式侧车 XML；
+`skip` = 从不写回，只存库内）；`library_writeback_metadata`（单条，编辑器保存后自动调用）、
+`library_export_metadata`（右键「导出元数据到文件…」，写 `<目录>/<文件名>.xml`，不改原文件）；
+写回前校验文件可写 + 剩余空间 ≥ 文件大小 × 1.2，ZIP 走「临时文件 → fsync → 原子替换」并保留条目顺序与压缩方式，
+条目被占用时重试 2 次；写回后重算哈希并按新哈希更新 `comic_info.hash`（**保留 `comic_info.id` 与进度/评分/标签**），
+成功写 `organize_journal(action = 'metadata_writeback')`。
+**仍待补**：写回后哈希与另一条记录冲突时的**记录合并**（当前保留旧哈希并提示，留给 M5-8 去重）、
+以及把 `page_index` 的尺寸/宽页标记写入 `<Pages>`（需要先落地逐页索引表）。
 
 **边界与错误**
 

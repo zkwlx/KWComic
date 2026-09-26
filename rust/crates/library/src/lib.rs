@@ -16,6 +16,7 @@ mod ingest;
 pub mod metadata;
 pub mod metadata_edit;
 pub mod metadata_ops;
+pub mod metadata_writeback;
 pub mod query;
 pub mod registry;
 pub mod remove;
@@ -32,6 +33,9 @@ pub use folder_ops::validate_folder_name;
 pub use import::{ImportResult, is_supported_file};
 pub use metadata::{ComicMetadata, read_metadata};
 pub use metadata_edit::{MAX_COUNT, MAX_YEAR, MIN_YEAR, MetadataDetail, MetadataPatch};
+pub use metadata_writeback::{
+    WritebackMode, WritebackOutcome, comicinfo_xml, sidecar_path, write_zip_in_place,
+};
 pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortDirection, SortKey};
 pub use registry::{LibraryEntry, LibraryRegistry};
 pub use scan::{ScanOptions, ScanSummary, rescan_comic, scan_library};

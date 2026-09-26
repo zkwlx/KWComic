@@ -24,6 +24,8 @@ pub enum SettingKey {
     ImageVsync,
     /// 低性能设备模式（M4-12：降交付分辨率、关动画、缩略图流平铺）。
     LowPerformanceMode,
+    /// 元数据写回模式（LIB-21）：`sidecar`（默认）/ `skip`。
+    MetadataWritebackMode,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

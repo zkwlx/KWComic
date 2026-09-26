@@ -10,6 +10,7 @@ comic-archive = { path = "../archive" }
 comic-core = { path = "../core" }
 comic-imaging = { path = "../imaging" }
 image.workspace = true
+fs4.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -134,4 +134,35 @@ describe("MetadataEditor", () => {
     );
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it("写回失败时提示已保存到库内（LIB-21）", async () => {
+    const base = createMockClient({ libraryComicCount: 1 });
+    const onSaved = vi.fn();
+    const ipc = {
+      ...base,
+      comicMetadata: async () => DETAIL,
+      updateMetadata: async () => undefined,
+      writebackMetadata: async () => {
+        throw new Error("文件只读");
+      },
+    };
+    render(
+      <MetadataEditor
+        ipc={ipc}
+        comicId={1}
+        onClose={() => undefined}
+        onSaved={onSaved}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("metadata-field-series")).toHaveValue("星落"));
+    fireEvent.change(screen.getByTestId("metadata-field-series"), {
+      target: { value: "写回失败也要保存" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存（1 个字段）" }));
+
+    await waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith("已保存 1 个字段（写回文件失败，已保存到库内）"),
+    );
+  });
 });

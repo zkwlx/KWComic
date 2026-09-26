@@ -66,6 +66,9 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::ImageScaling => SettingValue::Text(settings.image_scaling.clone()),
         SettingKey::ImageVsync => SettingValue::Boolean(settings.image_vsync),
         SettingKey::LowPerformanceMode => SettingValue::Boolean(settings.low_performance_mode),
+        SettingKey::MetadataWritebackMode => {
+            SettingValue::Text(settings.metadata_writeback_mode.clone())
+        }
     }
 }
 
@@ -103,6 +106,12 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::LowPerformanceMode, SettingValue::Boolean(value)) => {
             settings.low_performance_mode = value;
+        }
+        (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "sidecar" | "skip") {
+                return Err(AppError::InvalidInput(format!("未知写回模式: {value}")));
+            }
+            settings.metadata_writeback_mode = value;
         }
         (SettingKey::ImageFiltersDefault, SettingValue::Text(value)) => {
             crate::state::validate_filters_default(&value).map_err(AppError::InvalidInput)?;

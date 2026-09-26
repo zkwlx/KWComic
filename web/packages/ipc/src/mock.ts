@@ -41,6 +41,7 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   imageScaling: "lanczos3",
   imageVsync: true,
   lowPerformanceMode: false,
+  metadataWritebackMode: "sidecar",
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {
@@ -376,6 +377,11 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       }
       return request.comicIds.length;
     },
+    writebackMetadata: async () => ({
+      hashChanged: false,
+      hashConflict: false,
+    }),
+    exportMetadata: async (request) => request.comicIds.length,
     syncReaderState: async () => 0,
     labels: async () => [],
     createLabel: async (name) => ({ id: 1, name, color: "#2F6FEB", comicCount: 0 }),

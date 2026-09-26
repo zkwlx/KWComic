@@ -508,3 +508,27 @@ pub struct ComicUpdateMetadataBatchRequest {
     pub comic_ids: Vec<i64>,
     pub patch: ComicMetadataPatchDto,
 }
+
+/// 写回结果（LIB-21）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MetadataWritebackResultDto {
+    /// 未写回（模式为 skip）时为缺省。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub target: Option<String>,
+    /// 文件内容变化导致哈希更新（原地写回）。
+    pub hash_changed: bool,
+    /// 新哈希与库里另一条记录冲突（去重见 M5-8，此时保留原哈希）。
+    pub hash_conflict: bool,
+}
+
+/// 导出元数据到目录（LIB-21 的手动入口，不修改原文件）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MetadataExportRequest {
+    pub comic_ids: Vec<i64>,
+    pub dir: String,
+}

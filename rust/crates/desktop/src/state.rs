@@ -31,6 +31,8 @@ pub struct AppSettings {
     pub image_vsync: bool,
     /// 低性能设备模式（M4-12）：交付分辨率 -30%、关闭动画、缩略图流平铺。
     pub low_performance_mode: bool,
+    /// 元数据写回模式（LIB-21）：`sidecar`（默认）/ `skip`。
+    pub metadata_writeback_mode: String,
 }
 
 impl Default for AppSettings {
@@ -49,6 +51,7 @@ impl Default for AppSettings {
             image_scaling: "lanczos3".to_string(),
             image_vsync: true,
             low_performance_mode: false,
+            metadata_writeback_mode: "sidecar".to_string(),
         }
     }
 }
@@ -80,6 +83,9 @@ impl SettingsSpec for AppSettings {
             "nearest" | "bilinear" | "lanczos3"
         ) {
             return Err(format!("未知缩放算法: {}", self.image_scaling));
+        }
+        if !matches!(self.metadata_writeback_mode.as_str(), "sidecar" | "skip") {
+            return Err(format!("未知写回模式: {}", self.metadata_writeback_mode));
         }
         Ok(())
     }

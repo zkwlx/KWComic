@@ -60,5 +60,7 @@ export type { ComicMetadataDto } from "../generated/ComicMetadataDto";
 export type { ComicMetadataPatchDto } from "../generated/ComicMetadataPatchDto";
 export type { ComicUpdateMetadataRequest } from "../generated/ComicUpdateMetadataRequest";
 export type { ComicUpdateMetadataBatchRequest } from "../generated/ComicUpdateMetadataBatchRequest";
+export type { MetadataWritebackResultDto } from "../generated/MetadataWritebackResultDto";
+export type { MetadataExportRequest } from "../generated/MetadataExportRequest";
 export type { LibraryImportRequest } from "../generated/LibraryImportRequest";
 export type { LibraryImportResultDto } from "../generated/LibraryImportResultDto";

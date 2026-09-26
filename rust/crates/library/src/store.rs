@@ -197,7 +197,7 @@ impl LibraryStore {
     ///
     /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
     fn migrate_versioned(&self) -> Result<(), LibraryError> {
-        const MIGRATIONS: [(i64, &str); 6] = [
+        const MIGRATIONS: [(i64, &str); 7] = [
             (2, include_str!("../migrations/0002_metadata_fields.sql")),
             (3, include_str!("../migrations/0003_cover_stamp.sql")),
             (4, include_str!("../migrations/0004_comic_type.sql")),
@@ -207,6 +207,7 @@ impl LibraryStore {
                 include_str!("../migrations/0006_fts_metadata_columns.sql"),
             ),
             (7, include_str!("../migrations/0007_metadata_edit.sql")),
+            (8, include_str!("../migrations/0008_organize_journal.sql")),
         ];
         let connection = self.connection()?;
         let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -404,7 +405,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 7, "0002~0007 迁移应已应用");
+        assert_eq!(version, 8, "0002~0008 迁移应已应用");
 
         let columns: Vec<String> = {
             let connection = store.connection().expect("连接");
@@ -431,6 +432,18 @@ mod tests {
             assert!(columns.iter().any(|name| name == column), "缺少列 {column}");
         }
 
+        // 0008：整理/写回审计表
+        let journal_tables: i64 = store
+            .connection()
+            .expect("连接")
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'organize_journal'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询");
+        assert_eq!(journal_tables, 1, "organize_journal 应存在");
+
         // 重新打开不应重复应用（ALTER 会报重复列）
         let reopened = LibraryStore::open(dir.path()).expect("重开");
         let version: i64 = reopened
@@ -438,7 +451,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
     }
 
     #[test]

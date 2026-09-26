@@ -88,6 +88,8 @@ export interface LibraryCommands {
   metadataEditor: { comicId: number | null; batchIds: number[]; fileName: string } | null;
   openMetadataEditor: () => void;
   closeMetadataEditor: () => void;
+  /** 导出选中（或右键那一部）的元数据到目录（LIB-21）。 */
+  exportMetadata: (comicId: number) => void;
   /** 批量评分（0–5）。 */
   batchRate: (rating: number) => void;
   batchDelete: () => void;
@@ -415,6 +417,19 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
       setMetadataEditor({ comicId: target.id, batchIds: [], fileName: target.fileName });
     },
     closeMetadataEditor: () => setMetadataEditor(null),
+    exportMetadata: (comicId) => {
+      run(async () => {
+        const { open } = await import("@tauri-apps/plugin-dialog");
+        const dir = await open({ directory: true, multiple: false });
+        if (typeof dir !== "string") return;
+        const targets =
+          data.selected.length > 1 && data.selected.includes(comicId)
+            ? data.selected
+            : [comicId];
+        const written = await ipc.exportMetadata({ comicIds: targets, dir });
+        data.setActiveViewValue(`已导出 ${written} 份 ComicInfo.xml`);
+      });
+    },
     applySearchPreset: (query) => data.setSearchText(query),
     clearSearch: () => data.setSearchText(""),
 

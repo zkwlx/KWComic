@@ -156,7 +156,17 @@ export function MetadataEditor({
       const patch = buildPatch();
       if (batchMode) {
         const updated = await ipc.updateMetadataBatch({ comicIds: [...batchIds], patch });
-        onSaved(`已更新 ${updated} 部漫画的 ${dirtyKeys.length} 个字段`);
+        // 批量保存后逐部写回文件（LIB-21：写回失败不影响库内数据）
+        let writebackFailed = 0;
+        for (const id of batchIds) {
+          const outcome = await ipc.writebackMetadata(id).catch(() => null);
+          if (outcome === null) writebackFailed += 1;
+        }
+        onSaved(
+          `已更新 ${updated} 部漫画的 ${dirtyKeys.length} 个字段${
+            writebackFailed > 0 ? `（${writebackFailed} 部写回文件失败，已保存到库内）` : ""
+          }`,
+        );
       } else {
         await ipc.updateMetadata({
           comicId: comicId ?? 0,
@@ -165,7 +175,14 @@ export function MetadataEditor({
             ? { expectedEditedAt: values.lastTimeMetadataSet }
             : {}),
         });
-        onSaved(`已保存 ${dirtyKeys.length} 个字段`);
+        const outcome = await ipc.writebackMetadata(comicId ?? 0).catch(() => null);
+        onSaved(
+          outcome === null
+            ? `已保存 ${dirtyKeys.length} 个字段（写回文件失败，已保存到库内）`
+            : outcome.hashConflict
+              ? `已保存 ${dirtyKeys.length} 个字段（写回后检测到重复内容，去重见 M5-8）`
+              : `已保存 ${dirtyKeys.length} 个字段${outcome.target ? "，并写回 ComicInfo.xml" : ""}`,
+        );
       }
       onClose();
     } catch (cause) {

@@ -483,6 +483,11 @@ export function App({ client }: AppProps) {
               commands.closeMenu();
               if (comicId !== undefined) commands.deleteMetadata(comicId);
             }}
+            onExportMetadata={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.exportMetadata(comicId);
+            }}
             onRescan={() => {
               const comicId = data.menu?.comicId;
               commands.closeMenu();
