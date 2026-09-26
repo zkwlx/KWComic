@@ -913,4 +913,33 @@ describe("App (library)", () => {
       expect(revealed).toEqual([9]);
     });
   });
+
+  it("renames labels and changes their color from the sidebar", async () => {
+    const renames: Array<[number, string]> = [];
+    const colors: Array<[number, string]> = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      labels: async () => [{ id: 4, name: "待重读", color: "#2F6FEB", comicCount: 0 }],
+      renameLabel: async (labelId, name) => {
+        renames.push([labelId, name]);
+      },
+      setLabelColor: async (labelId, color) => {
+        colors.push([labelId, color]);
+      },
+    });
+    const promptSpy = vi.spyOn(window, "prompt").mockReturnValue("重读清单");
+    render(<App client={client} />);
+    await screen.findByTestId("label-item");
+
+    fireEvent.click(screen.getByTestId("label-edit-4"));
+    await waitFor(() => {
+      expect(renames).toEqual([[4, "重读清单"]]);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "待重读 设为 #E4572E" }));
+    await waitFor(() => {
+      expect(colors).toEqual([[4, "#E4572E"]]);
+    });
+    promptSpy.mockRestore();
+  });
 });

@@ -228,6 +228,8 @@ export function App({ client }: AppProps) {
           onSelectList={data.selectList}
           onCreateLabel={commands.createLabel}
           onCreateList={commands.createList}
+          onRenameLabel={(label) => commands.renameLabel(label.id, label.name)}
+          onSetLabelColor={(label, color) => commands.setLabelColor(label.id, color)}
           canEdit={data.library !== null}
           folders={data.folders}
           activeFolderId={data.view.folderId}

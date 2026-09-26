@@ -156,6 +156,8 @@ export interface IpcClient {
   createLabel(name: string): Promise<LabelDto>;
   /** 删除标签（只删标签与关联）。 */
   deleteLabel(labelId: number): Promise<void>;
+  /** 设置标签颜色（必须是调色板里的值，LIB-15）。 */
+  setLabelColor(labelId: number, color: string): Promise<void>;
   /** 打标签 / 取消标签。 */
   setLabel(comicId: number, targetId: number, assigned: boolean): Promise<void>;
   /** 全部阅读列表（含计数）。 */
@@ -283,6 +285,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     labels: () => call<LabelDto[]>("library_labels"),
     createLabel: (name) => call<LabelDto>("library_create_label", { request: { name } }),
     deleteLabel: (labelId) => call<void>("library_delete_label", { labelId }),
+    setLabelColor: (labelId, color) =>
+      call<void>("library_set_label_color", { labelId, color }),
     setLabel: (comicId, targetId, assigned) =>
       call<void>("library_set_label", { request: { comicId, targetId, assigned } }),
     readingLists: () => call<ReadingListDto[]>("library_reading_lists"),

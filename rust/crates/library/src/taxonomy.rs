@@ -209,6 +209,22 @@ impl LibraryStore {
         })
     }
 
+    /// 设置标签颜色（必须是调色板里的值，见 LIB-15）。
+    pub fn set_label_color(&self, label_id: i64, color: &str) -> Result<(), LibraryError> {
+        if !LABEL_COLORS.contains(&color) {
+            return Err(LibraryError::Invalid(format!("不允许的标签颜色: {color}")));
+        }
+        let connection = self.connection()?;
+        let affected = connection.execute(
+            "UPDATE label SET color = ?1 WHERE id = ?2",
+            rusqlite::params![color, label_id],
+        )?;
+        if affected == 0 {
+            return Err(LibraryError::NotFound(format!("标签 {label_id}")));
+        }
+        Ok(())
+    }
+
     /// 重命名标签（重名会被 `label.name` 的唯一约束拒绝）。
     pub fn rename_label(&self, label_id: i64, name: &str) -> Result<Label, LibraryError> {
         let name = validate_name(name, "标签")?;
@@ -537,6 +553,18 @@ mod tests {
         store.rename_label(label.id, "新标签").expect("重命名标签");
         assert_eq!(store.list_labels().expect("标签")[0].name, "新标签");
         assert!(store.rename_label(label.id, &"x".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn sets_label_color_from_palette_only() {
+        let (_dir, store) = seeded();
+        let label = store.create_label("临时", None).expect("建标签");
+        store
+            .set_label_color(label.id, LABEL_COLORS[3])
+            .expect("设置颜色");
+        assert_eq!(store.list_labels().expect("标签")[0].color, LABEL_COLORS[3]);
+        assert!(store.set_label_color(label.id, "#123456").is_err());
+        assert!(store.set_label_color(9_999, LABEL_COLORS[0]).is_err());
     }
 
     #[test]

@@ -249,6 +249,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     labels: async () => [],
     createLabel: async (name) => ({ id: 1, name, color: "#2F6FEB", comicCount: 0 }),
     deleteLabel: async () => undefined,
+    setLabelColor: async () => undefined,
     setLabel: async () => undefined,
     readingLists: async () => [],
     createList: async (name) => ({ id: 1, name, comicCount: 0 }),

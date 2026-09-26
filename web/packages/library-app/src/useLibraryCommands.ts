@@ -46,6 +46,8 @@ export interface LibraryCommands {
   toggleSortDirection: () => void;
   createLabel: () => void;
   createList: () => void;
+  renameLabel: (labelId: number, currentName: string) => void;
+  setLabelColor: (labelId: number, color: string) => void;
   renameActiveList: () => void;
   deleteActiveList: () => void;
   openInReader: (comicPath: string) => void;
@@ -311,6 +313,20 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
       if (!name) return;
       run(async () => {
         await ipc.createLabel(name);
+        await data.refreshSidebar();
+      });
+    },
+    renameLabel: (labelId, currentName) => {
+      const name = window.prompt("标签名称", currentName);
+      if (!name || name === currentName) return;
+      run(async () => {
+        await ipc.renameLabel(labelId, name);
+        await data.refreshSidebar();
+      });
+    },
+    setLabelColor: (labelId, color) => {
+      run(async () => {
+        await ipc.setLabelColor(labelId, color);
         await data.refreshSidebar();
       });
     },

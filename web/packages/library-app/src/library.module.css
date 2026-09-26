@@ -415,6 +415,43 @@
   font-size: 12px;
 }
 
+/* 标签行：重命名与颜色选择（LIB-15）*/
+.labelRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.labelEdit {
+  border: none;
+  background: transparent;
+  color: var(--cs-text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.labelColors {
+  display: none;
+  gap: 2px;
+  width: 100%;
+  padding: 2px 8px;
+}
+
+.labelRow:hover .labelColors,
+.labelRow:focus-within .labelColors {
+  display: flex;
+}
+
+.labelColorSwatch {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 1px solid var(--cs-border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
 /* 继续阅读横幅（LIB-17）*/
 .continueBanner {
   display: flex;

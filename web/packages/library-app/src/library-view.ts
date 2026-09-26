@@ -45,6 +45,18 @@ export const SEARCH_PRESETS: readonly { label: string; query: string }[] = [
   { label: "已收藏", query: "list:favorites" },
 ];
 
+/** 标签调色板（与后端 `LABEL_COLORS` 一致，见 LIB-15）。 */
+export const LABEL_COLORS: readonly string[] = [
+  "#E4572E",
+  "#F3A712",
+  "#A8C256",
+  "#2E9E5B",
+  "#2F6FEB",
+  "#8E5BD9",
+  "#D94F8A",
+  "#6B6B70",
+];
+
 /** 漫画类型（LIB-12）：与后端的 type 枚举一致。 */
 export const COMIC_TYPES: readonly { id: number; label: string }[] = [
   { id: 0, label: "漫画书" },

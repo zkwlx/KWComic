@@ -3,6 +3,7 @@
 import type { FolderNodeDto, LabelDto, ReadingListDto } from "@comic-suite/ipc";
 
 import { FolderTree } from "./FolderTree";
+import { LABEL_COLORS } from "./library-view";
 import styles from "./library.module.css";
 
 export interface SidebarView {
@@ -22,6 +23,8 @@ export interface SidebarProps {
   onSelectList: (list: ReadingListDto) => void;
   onCreateLabel: () => void;
   onCreateList: () => void;
+  onRenameLabel: (label: LabelDto) => void;
+  onSetLabelColor: (label: LabelDto, color: string) => void;
   /** 还没有打开库时禁用新建入口（避免无库状态下点击报错）。 */
   canEdit: boolean;
   folders: readonly FolderNodeDto[];
@@ -43,6 +46,8 @@ export function Sidebar({
   onSelectList,
   onCreateLabel,
   onCreateList,
+  onRenameLabel,
+  onSetLabelColor,
   canEdit,
   folders,
   activeFolderId,
@@ -77,20 +82,44 @@ export function Sidebar({
           <p className={styles.sidebarCount}>还没有标签</p>
         ) : (
           labels.map((label) => (
-            <button
-              key={label.id}
-              type="button"
-              data-testid="label-item"
-              onClick={() => onSelectLabel(label)}
-              className={`${styles.sidebarItem} ${
-                activeScope.kind === "label" && activeScope.id === label.id
-                  ? styles.sidebarItemActive
-                  : ""
-              }`}
-            >
-              <span style={{ color: label.color }}>● {label.name}</span>
-              <span className={styles.sidebarCount}>{label.comicCount}</span>
-            </button>
+            <div key={label.id} className={styles.labelRow}>
+              <button
+                type="button"
+                data-testid="label-item"
+                onClick={() => onSelectLabel(label)}
+                className={`${styles.sidebarItem} ${
+                  activeScope.kind === "label" && activeScope.id === label.id
+                    ? styles.sidebarItemActive
+                    : ""
+                }`}
+              >
+                <span style={{ color: label.color }}>● {label.name}</span>
+                <span className={styles.sidebarCount}>{label.comicCount}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.labelEdit}
+                aria-label={`编辑标签 ${label.name}`}
+                data-testid={`label-edit-${label.id}`}
+                disabled={!canEdit}
+                onClick={() => onRenameLabel(label)}
+              >
+                ✎
+              </button>
+              <div className={styles.labelColors} role="group" aria-label={`${label.name} 颜色`}>
+                {LABEL_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    className={styles.labelColorSwatch}
+                    style={{ background: color }}
+                    aria-label={`${label.name} 设为 ${color}`}
+                    disabled={!canEdit}
+                    onClick={() => onSetLabelColor(label, color)}
+                  />
+                ))}
+              </div>
+            </div>
           ))
         )}
         <button

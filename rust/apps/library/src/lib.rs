@@ -766,6 +766,19 @@ fn library_rename_label(
         .map_err(to_ipc)
 }
 
+/// 设置标签颜色（LIB-15）。
+#[tauri::command]
+fn library_set_label_color(
+    state: tauri::State<'_, LibraryState>,
+    label_id: i64,
+    color: String,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .set_label_color(label_id, &color)
+        .map_err(to_ipc)
+}
+
 /// 重命名阅读列表。
 #[tauri::command]
 fn library_rename_list(
@@ -1153,6 +1166,7 @@ pub fn run() {
             library_comic_taxonomy,
             library_rename_label,
             library_rename_list,
+            library_set_label_color,
             library_reorder_list,
             library_rescan_comic,
             library_set_favorite,
