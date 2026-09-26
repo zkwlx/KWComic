@@ -89,25 +89,57 @@ pub enum SortKey {
     LastOpened,
 }
 
+/// 排序方向（LIB-11 的「升序/降序」切换）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SortDirection {
+    #[default]
+    Asc,
+    Desc,
+}
+
+impl SortDirection {
+    fn as_sql(self) -> &'static str {
+        match self {
+            SortDirection::Asc => "ASC",
+            SortDirection::Desc => "DESC",
+        }
+    }
+}
+
 impl SortKey {
     /// 白名单映射到 SQL（禁止拼接用户输入）。
-    fn order_by(self) -> &'static str {
+    ///
+    /// 返回 `(缺失判定表达式, 排序表达式)`：缺失判定固定 `ASC`（缺失项始终在后，见 LIB-11 边界），
+    /// 排序表达式按用户选择的方向。自然序与 `archive::natural_sort` 同源（SQL 侧注册的
+    /// `natural_key` 函数，见 store.rs）。
+    fn order_expressions(self) -> (&'static str, &'static str) {
         match self {
-            // 自然序与 archive::natural_sort 同源（SQL 侧注册的 natural_key 函数，见 store.rs）
-            SortKey::FileName => "natural_key(c.file_name) ASC",
-            SortKey::Title => "ci.title = '', natural_key(ci.title) ASC",
-            SortKey::Series => {
-                "ci.series = '', natural_key(ci.series) ASC, natural_key(ci.number) ASC"
-            }
-            SortKey::Number => "ci.number = '', natural_key(ci.number) ASC",
-            SortKey::Volume => "ci.volume = '', natural_key(ci.volume) ASC",
-            SortKey::Publisher => "ci.publisher = '', natural_key(ci.publisher) ASC",
-            SortKey::Year => "ci.year IS NULL, ci.year DESC",
-            SortKey::Rating => "ci.rating DESC",
-            SortKey::PageCount => "COALESCE(ci.num_pages, 0) DESC",
-            SortKey::Size => "c.size_bytes DESC",
-            SortKey::Added => "c.added DESC",
-            SortKey::LastOpened => "ci.last_time_opened IS NULL, ci.last_time_opened DESC",
+            SortKey::FileName => ("", "natural_key(c.file_name)"),
+            SortKey::Title => ("ci.title = ''", "natural_key(ci.title)"),
+            SortKey::Series => (
+                "ci.series = ''",
+                "natural_key(ci.series) || natural_key(ci.number)",
+            ),
+            SortKey::Number => ("ci.number = ''", "natural_key(ci.number)"),
+            SortKey::Volume => ("ci.volume = ''", "natural_key(ci.volume)"),
+            SortKey::Publisher => ("ci.publisher = ''", "natural_key(ci.publisher)"),
+            SortKey::Year => ("ci.year IS NULL", "ci.year"),
+            SortKey::Rating => ("", "ci.rating"),
+            SortKey::PageCount => ("", "COALESCE(ci.num_pages, 0)"),
+            SortKey::Size => ("", "c.size_bytes"),
+            SortKey::Added => ("", "c.added"),
+            SortKey::LastOpened => ("ci.last_time_opened IS NULL", "ci.last_time_opened"),
+        }
+    }
+
+    /// 组合出 `ORDER BY`（缺失项在后 + 用户方向 + `c.id` 稳定次序）。
+    fn order_by(self, direction: SortDirection) -> String {
+        let (nulls, expression) = self.order_expressions();
+        if nulls.is_empty() {
+            format!("{expression} {}, c.id ASC", direction.as_sql())
+        } else {
+            format!("{nulls} ASC, {expression} {}, c.id ASC", direction.as_sql())
         }
     }
 }
@@ -126,6 +158,8 @@ pub struct SearchQuery {
     pub folder_id: Option<i64>,
     /// 只看收藏（LIB-17）。
     pub favorites_only: bool,
+    /// 排序方向（默认升序）。
+    pub direction: SortDirection,
     /// 0 = 不限制。
     pub limit: u32,
 }
@@ -229,7 +263,7 @@ impl LibraryStore {
             format!(
                 "{rank_order},
 {}",
-                params.sort.order_by()
+                params.sort.order_by(params.direction)
             )
         } else if params.list_id.is_some() {
             format!(
@@ -237,7 +271,7 @@ impl LibraryStore {
                    WHERE cr.comic_id = c.id AND cr.reading_list_id = ?{list_index}) ASC, c.id ASC"
             )
         } else {
-            params.sort.order_by().to_string()
+            params.sort.order_by(params.direction)
         };
         let sql = format!(
             "SELECT {SELECT_COLUMNS}
@@ -472,6 +506,43 @@ mod tests {
                 .unwrap_or_else(|error| panic!("排序键 {key:?} 失败：{error:?}"));
             assert_eq!(rows.len(), 2, "{key:?}");
         }
+    }
+
+    #[test]
+    fn sort_direction_flips_order_and_keeps_missing_last() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_cbz(dir.path(), "a.cbz", "甲", "1", "张三");
+        write_cbz(dir.path(), "b.cbz", "乙", "2", "李四");
+        write_cbz(dir.path(), "c.cbz", "丙", "3", "王五");
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comics = store.list_comics(0).expect("列表");
+        store.set_rating(comics[0].id, 2.0).expect("评分");
+        store.set_rating(comics[1].id, 5.0).expect("评分");
+
+        let asc: Vec<f64> = store
+            .search(&SearchQuery {
+                sort: SortKey::Rating,
+                direction: SortDirection::Asc,
+                ..Default::default()
+            })
+            .expect("升序")
+            .into_iter()
+            .map(|comic| comic.rating)
+            .collect();
+        assert_eq!(asc, vec![0.0, 2.0, 5.0]);
+
+        let desc: Vec<f64> = store
+            .search(&SearchQuery {
+                sort: SortKey::Rating,
+                direction: SortDirection::Desc,
+                ..Default::default()
+            })
+            .expect("降序")
+            .into_iter()
+            .map(|comic| comic.rating)
+            .collect();
+        assert_eq!(desc, vec![5.0, 2.0, 0.0]);
     }
 
     #[test]

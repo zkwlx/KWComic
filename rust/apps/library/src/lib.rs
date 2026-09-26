@@ -13,16 +13,17 @@ use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, ComicRowDto, ComicTaxonomyDto, CoverCacheStatsDto, FolderNodeDto, LabelDto,
-    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryProgressRequest,
-    LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
-    LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortKey, NameCreateRequest, PingResult,
-    ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SearchFieldDto,
-    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
+    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryPreferenceDto,
+    LibraryProgressRequest, LibraryRatingRequest, LibraryRegistryRenameRequest,
+    LibraryRelocateRequest, LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection,
+    LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto, ReadingListReorderRequest,
+    RenameRequest, ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
+    TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
-    ReadingList, ScanOptions, ScanSummary, SearchQuery, SortKey, ViewCounts, rescan_comic,
-    scan_library,
+    ReadingList, ScanOptions, ScanSummary, SearchQuery, SortDirection as CoreSortDirection,
+    SortKey, ViewCounts, rescan_comic, scan_library,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager};
@@ -386,6 +387,13 @@ fn sort_key_from_dto(key: LibrarySortKey) -> SortKey {
     }
 }
 
+fn direction_from_dto(direction: Option<LibrarySortDirection>) -> CoreSortDirection {
+    match direction {
+        Some(LibrarySortDirection::Desc) => CoreSortDirection::Desc,
+        _ => CoreSortDirection::Asc,
+    }
+}
+
 fn filter_from_dto(filter: LibraryFilter) -> CoreFilter {
     match filter {
         LibraryFilter::All => CoreFilter::All,
@@ -459,6 +467,7 @@ fn library_search(
             list_id: request.list_id,
             folder_id: request.folder_id,
             favorites_only: request.favorites_only.unwrap_or(false),
+            direction: direction_from_dto(request.direction),
             limit: request.limit,
         })
         .map_err(to_ipc)?;
@@ -546,6 +555,65 @@ fn library_registry_relocate(
         .map_err(|_| internal("库注册表锁失效"))?
         .relocate(&request.old_path, &request.new_path)
         .map_err(to_ipc)
+}
+
+/// 读取库级排序偏好（LIB-11；没有记录时返回默认「文件名升序」）。
+#[tauri::command]
+fn library_sort_preference(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<LibraryPreferenceDto, IpcError> {
+    let store = state.store()?;
+    let sort = match store.setting("sortKey").map_err(to_ipc)?.as_deref() {
+        Some("title") => LibrarySortKey::Title,
+        Some("series") => LibrarySortKey::Series,
+        Some("number") => LibrarySortKey::Number,
+        Some("volume") => LibrarySortKey::Volume,
+        Some("publisher") => LibrarySortKey::Publisher,
+        Some("year") => LibrarySortKey::Year,
+        Some("rating") => LibrarySortKey::Rating,
+        Some("pageCount") => LibrarySortKey::PageCount,
+        Some("size") => LibrarySortKey::Size,
+        Some("added") => LibrarySortKey::Added,
+        Some("lastOpened") => LibrarySortKey::LastOpened,
+        _ => LibrarySortKey::FileName,
+    };
+    let direction = match store.setting("sortDirection").map_err(to_ipc)?.as_deref() {
+        Some("desc") => LibrarySortDirection::Desc,
+        _ => LibrarySortDirection::Asc,
+    };
+    Ok(LibraryPreferenceDto { sort, direction })
+}
+
+/// 保存排序偏好（LIB-11：按库记忆）。
+#[tauri::command]
+fn library_set_sort_preference(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryPreferenceDto,
+) -> Result<(), IpcError> {
+    let store = state.store()?;
+    let sort = match request.sort {
+        LibrarySortKey::Title => "title",
+        LibrarySortKey::Series => "series",
+        LibrarySortKey::Number => "number",
+        LibrarySortKey::Volume => "volume",
+        LibrarySortKey::Publisher => "publisher",
+        LibrarySortKey::Year => "year",
+        LibrarySortKey::Rating => "rating",
+        LibrarySortKey::PageCount => "pageCount",
+        LibrarySortKey::Size => "size",
+        LibrarySortKey::Added => "added",
+        LibrarySortKey::LastOpened => "lastOpened",
+        LibrarySortKey::FileName => "fileName",
+    };
+    let direction = match request.direction {
+        LibrarySortDirection::Desc => "desc",
+        LibrarySortDirection::Asc => "asc",
+    };
+    store.set_setting("sortKey", sort).map_err(to_ipc)?;
+    store
+        .set_setting("sortDirection", direction)
+        .map_err(to_ipc)?;
+    Ok(())
 }
 
 /// 目录树（扁平列表 + 每级计数；见 LIB-09）。
@@ -963,6 +1031,8 @@ pub fn run() {
             library_open,
             library_info,
             library_registry,
+            library_sort_preference,
+            library_set_sort_preference,
             library_registry_rename,
             library_registry_remove,
             library_registry_relocate,

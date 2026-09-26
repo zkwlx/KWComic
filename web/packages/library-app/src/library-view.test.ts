@@ -32,6 +32,7 @@ describe("library-view", () => {
     expect(request).toEqual({
       query: "星",
       sort: "fileName",
+      direction: "asc",
       filter: "all",
       limit: 0,
       labelId: 3,

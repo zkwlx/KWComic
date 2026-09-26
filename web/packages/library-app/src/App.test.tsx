@@ -259,7 +259,7 @@ describe("App (library)", () => {
       libraryInfo: async () => ({ name: "x", rootPath: "/x", comicCount: 1, folderCount: 0 }),
       libraryComics: async () => [row({ id: 1, fileName: "a.cbz" })],
       librarySearch: async (request) => {
-        searched.push(`${request.query}|${request.sort}`);
+          searched.push(`${request.query}|${request.sort}|${request.direction ?? "asc"}`);
         return [row({ id: 1, fileName: "a.cbz" })];
       },
     };
@@ -269,7 +269,7 @@ describe("App (library)", () => {
     fireEvent.change(screen.getByLabelText("排序"), { target: { value: "series" } });
 
     await waitFor(() => {
-      expect(searched).toContain("|series");
+      expect(searched).toContain("|series|asc");
     });
   });
 
@@ -842,5 +842,35 @@ describe("App (library)", () => {
     await waitFor(() => {
       expect(revealed).toEqual([1]);
     });
+  });
+
+  it("persists sort direction per library and flips the order", async () => {
+    const saved: Array<{ sort: string; direction: string }> = [];
+    const searched: string[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      sortPreference: async () => ({ sort: "rating", direction: "desc" }),
+      setSortPreference: async (preference) => {
+        saved.push({ sort: preference.sort, direction: preference.direction });
+      },
+      librarySearch: async (request) => {
+        searched.push(`${request.sort}|${request.direction ?? "asc"}`);
+        return rows;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    // 打开的库带偏好：评分 + 降序
+    await waitFor(() => {
+      expect(searched).toContain("rating|desc");
+    });
+    expect(screen.getByLabelText("排序")).toHaveValue("rating");
+
+    fireEvent.click(screen.getByRole("button", { name: /降序/ }));
+    await waitFor(() => {
+      expect(saved).toContainEqual({ sort: "rating", direction: "asc" });
+    });
+    expect(searched).toContain("rating|asc");
   });
 });

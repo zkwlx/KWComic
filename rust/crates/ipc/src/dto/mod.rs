@@ -9,11 +9,11 @@ mod settings;
 pub use app::{AppInfo, PingResult, PlatformInfo};
 pub use library::{
     ComicRowDto, ComicTaxonomyDto, CoverCacheStatsDto, FolderNodeDto, LabelDto,
-    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryProgressRequest,
-    LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
-    LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortKey, NameCreateRequest, ReadingListDto,
-    ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SearchFieldDto,
-    TaxonomyAssignRequest, ViewCountsDto,
+    LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryPreferenceDto,
+    LibraryProgressRequest, LibraryRatingRequest, LibraryRegistryRenameRequest,
+    LibraryRelocateRequest, LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection,
+    LibrarySortKey, NameCreateRequest, ReadingListDto, ReadingListReorderRequest, RenameRequest,
+    ScanSummaryDto, SearchFieldDto, TaxonomyAssignRequest, ViewCountsDto,
 };
 pub use page::Page;
 pub use reader::{

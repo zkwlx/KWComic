@@ -1,6 +1,11 @@
 // 网格视图状态的纯函数（见 docs/05 LIB-08~LIB-17）。
 // 数据来源：侧栏/工具栏的用户操作；消费方：`useLibraryData` 的查询与 `App` 的面包屑。
-import type { LibraryFilter, LibrarySearchRequest, LibrarySortKey } from "@comic-suite/ipc";
+import type {
+  LibraryFilter,
+  LibrarySearchRequest,
+  LibrarySortDirection,
+  LibrarySortKey,
+} from "@comic-suite/ipc";
 
 /** 侧栏范围：整个库 / 某个标签 / 某个阅读列表。 */
 export interface ViewScope {
@@ -12,6 +17,7 @@ export interface ViewScope {
 export interface ViewState {
   query: string;
   sort: LibrarySortKey;
+  direction: LibrarySortDirection;
   filter: LibraryFilter;
   scope: ViewScope;
   folderId: number | null;
@@ -22,6 +28,7 @@ export interface ViewState {
 export const DEFAULT_VIEW: ViewState = {
   query: "",
   sort: "fileName",
+  direction: "asc",
   filter: "all",
   scope: { kind: "all" },
   folderId: null,
@@ -80,6 +87,7 @@ export function searchRequestFor(state: ViewState): LibrarySearchRequest {
   return {
     query: state.query,
     sort: state.sort,
+    direction: state.direction,
     filter: state.filter,
     limit: 0,
     ...(state.scope.kind === "label" && state.scope.id !== undefined

@@ -19,6 +19,8 @@ import {
   type LabelDto,
   type CoverCacheStatsDto,
   type LibraryEntryDto,
+  type LibrarySortDirection,
+  type LibrarySortKey,
   type LibraryInfoDto,
   type PingResult,
   type ReadingListDto,
@@ -100,6 +102,8 @@ export interface LibraryData {
   setActiveViewValue: (view: string) => void;
   setLibraryInfo: (info: LibraryInfoDto) => void;
   resetView: () => void;
+  /** 应用排序偏好（打开库时调用）。 */
+  applySortPreference: (sort: LibrarySortKey, direction: LibrarySortDirection) => void;
   setScanSummary: (summary: ScanSummaryDto) => void;
   setComics: Dispatch<SetStateAction<ComicRowDto[]>>;
   loadComics: (state: ViewState) => Promise<void>;
@@ -215,6 +219,17 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
         if (current) {
           await refreshSidebar();
           await refreshCacheStats();
+          // 排序偏好按库记忆（LIB-11）
+          try {
+            const preference = await ipc.sortPreference();
+            setView((currentView) => ({
+              ...currentView,
+              sort: preference.sort,
+              direction: preference.direction,
+            }));
+          } catch {
+            // 偏好读取失败时保持默认排序
+          }
         }
       } catch (cause) {
         if (!cancelled) setError(describeError(cause));
@@ -452,6 +467,8 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     setViewValue: setView,
     setActiveViewValue: setActiveView,
     setLibraryInfo: setLibrary,
+    applySortPreference: (sort, direction) =>
+      setView((current) => ({ ...current, sort, direction })),
     resetView: () => setView(DEFAULT_VIEW),
     setScanSummary,
     setComics,

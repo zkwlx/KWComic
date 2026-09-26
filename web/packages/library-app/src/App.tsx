@@ -177,6 +177,13 @@ export function App({ client }: AppProps) {
                 </option>
               ))}
             </select>
+            <ToolbarButton
+              disabled={!data.library}
+              onClick={commands.toggleSortDirection}
+              title={data.view.direction === "asc" ? "升序（点击切换为降序）" : "降序（点击切换为升序）"}
+            >
+              {data.view.direction === "asc" ? "↑ 升序" : "↓ 降序"}
+            </ToolbarButton>
           </ToolbarGroup>
           <ToolbarLabel>
             <span data-testid="backend-status">

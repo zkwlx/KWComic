@@ -208,6 +208,8 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       comicCount: 0,
       folderCount: 0,
     }),
+    sortPreference: async () => ({ sort: "fileName", direction: "asc" }),
+    setSortPreference: async () => undefined,
     registry: async () => [],
     renameRegistryEntry: async () => undefined,
     removeRegistryEntry: async () => undefined,

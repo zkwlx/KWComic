@@ -14,6 +14,7 @@ import type {
   LibraryEntryDto,
   LibraryFilter,
   LibraryInfoDto,
+  LibraryPreferenceDto,
   LibrarySearchRequest,
   OpenComicRequest,
   OpenComicResult,
@@ -105,6 +106,10 @@ export interface IpcClient {
   libraryOpen(path: string): Promise<LibraryInfoDto>;
   /** 当前库信息；未打开库时返回 null。 */
   libraryInfo(): Promise<LibraryInfoDto | null>;
+  /** 库级排序偏好（LIB-11：按库记忆）。 */
+  sortPreference(): Promise<LibraryPreferenceDto>;
+  /** 保存库级排序偏好。 */
+  setSortPreference(preference: LibraryPreferenceDto): Promise<void>;
   /** 多库注册表（libraries.json）。 */
   registry(): Promise<LibraryEntryDto[]>;
   /** 重命名库（只改显示名）。 */
@@ -241,6 +246,9 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     libraryCreate: (request) => call<LibraryInfoDto>("library_create", { request }),
     libraryOpen: (path) => call<LibraryInfoDto>("library_open", { path }),
     libraryInfo: () => call<LibraryInfoDto | null>("library_info"),
+    sortPreference: () => call<LibraryPreferenceDto>("library_sort_preference"),
+    setSortPreference: (preference) =>
+      call<void>("library_set_sort_preference", { request: preference }),
     registry: () => call<LibraryEntryDto[]>("library_registry"),
     renameRegistryEntry: (path, name) =>
       call<void>("library_registry_rename", { request: { path, name } }),

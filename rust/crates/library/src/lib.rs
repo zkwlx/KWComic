@@ -26,7 +26,7 @@ pub use cover::extract_cover;
 pub use error::LibraryError;
 pub use folder::{FolderNode, ViewCounts};
 pub use metadata::{ComicMetadata, read_metadata};
-pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortKey};
+pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortDirection, SortKey};
 pub use registry::{LibraryEntry, LibraryRegistry};
 pub use scan::{ScanOptions, ScanSummary, rescan_comic, scan_library};
 pub use search::{

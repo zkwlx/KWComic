@@ -197,10 +197,11 @@ impl LibraryStore {
     ///
     /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
     fn migrate_versioned(&self) -> Result<(), LibraryError> {
-        const MIGRATIONS: [(i64, &str); 3] = [
+        const MIGRATIONS: [(i64, &str); 4] = [
             (2, include_str!("../migrations/0002_metadata_fields.sql")),
             (3, include_str!("../migrations/0003_cover_stamp.sql")),
             (4, include_str!("../migrations/0004_comic_type.sql")),
+            (5, include_str!("../migrations/0005_library_settings.sql")),
         ];
         let connection = self.connection()?;
         let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -251,6 +252,30 @@ impl LibraryStore {
             "UPDATE comic_info SET cover_file = ?1, cover_stamp = ?2, cover_attempts = ?3
              WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?4)",
             rusqlite::params![cover_file, cover_stamp, cover_attempts, comic_id],
+        )?;
+        Ok(())
+    }
+
+    /// 读取库级设置（不存在返回 `None`）。
+    pub fn setting(&self, key: &str) -> Result<Option<String>, LibraryError> {
+        let connection = self.connection()?;
+        let value = connection
+            .query_row(
+                "SELECT value FROM library_settings WHERE key = ?1",
+                [key],
+                |row| row.get::<_, String>(0),
+            )
+            .ok();
+        Ok(value)
+    }
+
+    /// 写入库级设置（UPSERT）。
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        connection.execute(
+            "INSERT INTO library_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![key, value],
         )?;
         Ok(())
     }
@@ -374,7 +399,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 4, "0002~0004 迁移应已应用");
+        assert_eq!(version, 5, "0002~0005 迁移应已应用");
 
         let columns: Vec<String> = {
             let connection = store.connection().expect("连接");
@@ -406,7 +431,26 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
+    }
+
+    #[test]
+    fn library_settings_round_trip() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        assert_eq!(store.setting("sortKey").expect("读"), None);
+        store.set_setting("sortKey", "rating").expect("写");
+        store.set_setting("sortDirection", "desc").expect("写");
+        assert_eq!(
+            store.setting("sortKey").expect("读").as_deref(),
+            Some("rating")
+        );
+        let reopened = LibraryStore::open(dir.path()).expect("重开");
+        assert_eq!(
+            reopened.setting("sortDirection").expect("读").as_deref(),
+            Some("desc"),
+            "偏好应持久化到库里"
+        );
     }
 
     #[test]

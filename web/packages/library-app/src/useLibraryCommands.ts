@@ -8,6 +8,7 @@ import {
   type ComicRowDto,
   type ComicTaxonomyDto,
   type FolderNodeDto,
+  type LibrarySortDirection,
   type LibrarySortKey,
   type ReadingListDto,
   type SearchFieldDto,
@@ -41,6 +42,8 @@ export interface LibraryCommands {
   relocateCurrentLibrary: () => void;
   setQuery: (query: string) => void;
   setSort: (sort: LibrarySortKey) => void;
+  /** 切换升/降序并保存到当前库（LIB-11）。 */
+  toggleSortDirection: () => void;
   createLabel: () => void;
   createList: () => void;
   renameActiveList: () => void;
@@ -288,7 +291,20 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
       });
     },
     setQuery: (query) => data.setViewValue((current) => ({ ...current, query })),
-    setSort: (sort) => data.setViewValue((current) => ({ ...current, sort })),
+    setSort: (sort) => {
+      data.setViewValue((current) => ({ ...current, sort }));
+      run(() =>
+        ipc.setSortPreference({
+          sort: data.view.sort === sort ? data.view.sort : sort,
+          direction: data.view.direction,
+        }),
+      );
+    },
+    toggleSortDirection: () => {
+      const direction: LibrarySortDirection = data.view.direction === "asc" ? "desc" : "asc";
+      data.setViewValue((current) => ({ ...current, direction }));
+      run(() => ipc.setSortPreference({ sort: data.view.sort, direction }));
+    },
 
     createLabel: () => {
       const name = window.prompt("新标签名称");

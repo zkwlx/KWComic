@@ -121,6 +121,15 @@ pub enum LibrarySortKey {
     LastOpened,
 }
 
+/// 排序方向（LIB-11 的升序/降序切换）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum LibrarySortDirection {
+    Asc,
+    Desc,
+}
+
 /// 搜索请求：空 `query` 表示不过滤。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -128,6 +137,10 @@ pub enum LibrarySortKey {
 pub struct LibrarySearchRequest {
     pub query: String,
     pub sort: LibrarySortKey,
+    /// 排序方向（null / "asc" = 升序）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub direction: Option<LibrarySortDirection>,
     pub filter: LibraryFilter,
     /// 只看该标签（null = 不限）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -313,4 +326,13 @@ pub struct CoverCacheStatsDto {
 pub struct LibrarySetTypeRequest {
     pub comic_id: i64,
     pub type_id: i64,
+}
+
+/// 库级设置（当前用于排序偏好，LIB-11）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryPreferenceDto {
+    pub sort: LibrarySortKey,
+    pub direction: LibrarySortDirection,
 }
