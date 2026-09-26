@@ -188,6 +188,7 @@ fn library_scan(state: tauri::State<'_, LibraryState>) -> Result<ScanSummaryDto,
     let summary: ScanSummary = scan_library(&store, ScanOptions::default()).map_err(to_ipc)?;
     tracing::info!(
         added = summary.added,
+        updated = summary.updated,
         skipped = summary.skipped,
         failed = summary.failed,
         missing = summary.missing,
@@ -195,6 +196,7 @@ fn library_scan(state: tauri::State<'_, LibraryState>) -> Result<ScanSummaryDto,
     );
     Ok(ScanSummaryDto {
         added: summary.added,
+        updated: summary.updated,
         skipped: summary.skipped,
         failed: summary.failed,
         missing: summary.missing,

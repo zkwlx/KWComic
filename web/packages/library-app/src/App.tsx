@@ -475,7 +475,7 @@ export function App({ client }: AppProps) {
             <div className={styles.inspectorLabel}>最近一次扫描</div>
             <div className={styles.inspectorValue}>
               {scanSummary
-                ? `新增 ${scanSummary.added} · 跳过 ${scanSummary.skipped} · 失败 ${scanSummary.failed}${
+                ? `新增 ${scanSummary.added} · 更新 ${scanSummary.updated} · 跳过 ${scanSummary.skipped} · 失败 ${scanSummary.failed}${
                     scanSummary.missing > 0 ? ` · 缺失 ${scanSummary.missing}` : ""
                   }`
                 : "—"}

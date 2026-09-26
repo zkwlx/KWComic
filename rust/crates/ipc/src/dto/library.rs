@@ -27,6 +27,8 @@ pub struct LibraryInfoDto {
 #[ts(export)]
 pub struct ScanSummaryDto {
     pub added: u32,
+    /// 文件内容变化后被重新扫描的数量。
+    pub updated: u32,
     pub skipped: u32,
     pub failed: u32,
     /// 磁盘上已不存在的漫画数量（已标记 missing，记录保留）。

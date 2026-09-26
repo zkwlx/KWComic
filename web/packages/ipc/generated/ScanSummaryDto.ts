@@ -3,7 +3,11 @@
 /**
  * 扫描结果汇总。
  */
-export type ScanSummaryDto = { added: number, skipped: number, failed: number, 
+export type ScanSummaryDto = { added: number, 
+/**
+ * 文件内容变化后被重新扫描的数量。
+ */
+updated: number, skipped: number, failed: number, 
 /**
  * 磁盘上已不存在的漫画数量（已标记 missing，记录保留）。
  */

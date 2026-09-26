@@ -8,7 +8,7 @@ use std::path::Path;
 
 use comic_archive::{content_hash, open_path, supported_file_extensions};
 
-use crate::cover::extract_cover;
+use crate::cover::{extract_cover, extract_cover_at};
 use crate::metadata::read_metadata;
 use comic_core::clock::Clock;
 
@@ -36,6 +36,8 @@ impl Default for ScanOptions {
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
     pub added: u32,
+    /// 文件内容变化后被重新扫描的漫画数量。
+    pub updated: u32,
     pub skipped: u32,
     pub failed: u32,
     /// 本次扫描中发现磁盘上已不存在的漫画数量（标记 missing）。
@@ -76,8 +78,9 @@ pub fn scan_library(
             seen_paths.push(relative.to_string_lossy().to_string());
         }
         match insert_comic(store, &root, path, options.extract_covers) {
-            Ok(true) => summary.added += 1,
-            Ok(false) => summary.skipped += 1,
+            Ok(Upsert::Added) => summary.added += 1,
+            Ok(Upsert::Updated) => summary.updated += 1,
+            Ok(Upsert::Unchanged) => summary.skipped += 1,
             Err(err) => {
                 summary.failed += 1;
                 tracing::warn!(path = %path.display(), error = %err, "入库失败，已跳过");
@@ -103,29 +106,61 @@ fn mark_missing(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, Libr
     Ok(count as u32)
 }
 
-/// 返回 `true` 表示新增，`false` 表示已存在（跳过）。
+/// 单次入库的结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Upsert {
+    Added,
+    Updated,
+    Unchanged,
+}
+
+/// 新增 / 内容变化后刷新 / 未变化跳过。
 fn insert_comic(
     store: &LibraryStore,
     root: &Path,
     path: &Path,
     extract_covers: bool,
-) -> Result<bool, LibraryError> {
+) -> Result<Upsert, LibraryError> {
     let relative = path
         .strip_prefix(root)
         .map_err(|_| LibraryError::Invalid("文件不在库根目录内".to_string()))?
         .to_string_lossy()
         .to_string();
 
-    {
+    let file_metadata = std::fs::metadata(path).ok();
+    let size_bytes = file_metadata.as_ref().map(|meta| meta.len()).unwrap_or(0) as i64;
+    let mtime = file_metadata
+        .as_ref()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
+
+    let existing: Option<(i64, i64, i64, i64)> = {
         let connection = store.connection()?;
-        let existing: i64 = connection.query_row(
-            "SELECT COUNT(*) FROM comic WHERE path = ?1",
-            [&relative],
-            |row| row.get(0),
-        )?;
-        if existing > 0 {
-            return Ok(false);
+        connection
+            .query_row(
+                "SELECT id, size_bytes, mtime, comic_info_id FROM comic WHERE path = ?1",
+                [&relative],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .ok()
+    };
+    if let Some((comic_id, stored_size, stored_mtime, comic_info_id)) = existing {
+        // 大小与修改时间都没变 → 内容视为未变（见 docs/05 LIB-03）
+        if stored_size == size_bytes && stored_mtime == mtime {
+            return Ok(Upsert::Unchanged);
         }
+        refresh_comic(
+            store,
+            path,
+            comic_id,
+            comic_info_id,
+            size_bytes,
+            mtime,
+            extract_covers,
+        )?;
+        return Ok(Upsert::Updated);
     }
 
     let hash = content_hash(path)?;
@@ -209,7 +244,77 @@ fn insert_comic(
          VALUES (0, ?1, ?2, ?3, ?4, ?5, 0, ?6)",
         rusqlite::params![comic_info_id, file_name, relative, size_bytes, mtime, now],
     )?;
-    Ok(true)
+    Ok(Upsert::Added)
+}
+
+/// 文件内容变化后刷新：只更新内容事实（页数/封面/元数据/大小/时间），**保留用户状态**。
+fn refresh_comic(
+    store: &LibraryStore,
+    path: &Path,
+    comic_id: i64,
+    comic_info_id: i64,
+    size_bytes: i64,
+    mtime: i64,
+    extract_covers: bool,
+) -> Result<(), LibraryError> {
+    let hash = content_hash(path)?;
+    let page_count = {
+        let source = open_path(path)?;
+        source.page_count() as u32
+    };
+    let metadata = read_metadata(path).unwrap_or_default();
+
+    let cover_page: u32 = {
+        let connection = store.connection()?;
+        connection.query_row(
+            "SELECT cover_page FROM comic_info WHERE id = ?1",
+            [comic_info_id],
+            |row| row.get::<_, i64>(0),
+        )? as u32
+    };
+    let cover_file = if extract_covers {
+        let page = cover_page.max(1).min(page_count.max(1));
+        match extract_cover_at(path, &store.cover_dir(), &hash, page) {
+            Ok(cover) => cover
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string),
+            Err(err) => {
+                tracing::warn!(path = %path.display(), error = %err, "刷新封面失败");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let connection = store.connection()?;
+    connection.execute(
+        "UPDATE comic_info SET
+             num_pages = ?1, title = ?2, series = ?3, number = ?4, volume = ?5,
+             writer = ?6, publisher = ?7, year = ?8, genre = ?9,
+             cover_file = COALESCE(?10, cover_file)
+         WHERE id = ?11",
+        rusqlite::params![
+            i64::from(page_count),
+            metadata.title,
+            metadata.series,
+            metadata.number,
+            metadata.volume,
+            metadata.writer,
+            metadata.publisher,
+            metadata.year,
+            metadata.genre,
+            cover_file,
+            comic_info_id
+        ],
+    )?;
+    connection.execute(
+        "UPDATE comic SET size_bytes = ?1, mtime = ?2, missing = 0 WHERE id = ?3",
+        rusqlite::params![size_bytes, mtime, comic_id],
+    )?;
+    tracing::info!(comic_id, pages = page_count, "文件内容变化，已刷新库记录");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -285,6 +390,38 @@ mod tests {
         assert_eq!(comics[0].file_name, "book.cbz");
         let cover = comics[0].cover_file.clone().expect("应有封面");
         assert!(store.cover_dir().join(cover).exists(), "封面文件应落盘");
+    }
+
+    #[test]
+    fn rescan_refreshes_changed_files_and_keeps_user_state() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let path = write_cbz(dir.path(), "book.cbz", 2);
+        scan_library(&store, ScanOptions::default()).expect("首扫");
+        let comic = store.list_comics(0).expect("列表")[0].clone();
+        assert_eq!(comic.page_count, 2);
+
+        // 用户状态：读到第 2 页 + 4.5 星
+        store.set_progress(comic.id, 2, false).expect("进度");
+        store.set_rating(comic.id, 4.5).expect("评分");
+
+        // 文件内容变化（页数 2 → 5），并让 mtime 明确变化
+        std::fs::remove_file(&path).expect("删除旧文件");
+        write_cbz(dir.path(), "book.cbz", 5);
+        let file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("打开文件");
+        drop(file);
+
+        let summary = scan_library(&store, ScanOptions::default()).expect("重扫");
+        assert_eq!(summary.updated, 1, "应识别为内容变化");
+        assert_eq!(summary.added, 0, "不应重复新增");
+
+        let refreshed = store.list_comics(0).expect("列表")[0].clone();
+        assert_eq!(refreshed.page_count, 5, "页数应刷新");
+        assert_eq!(refreshed.rating, 4.5, "评分应保留");
+        assert_eq!(refreshed.current_page, 2, "阅读进度应保留");
     }
 
     #[test]
