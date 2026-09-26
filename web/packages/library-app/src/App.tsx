@@ -237,6 +237,8 @@ export function App({ client }: AppProps) {
           onPurgeMissing={commands.purgeMissing}
           cacheStats={data.cacheStats}
           onClearCache={commands.clearCoverCache}
+          selectedComics={data.comics.filter((comic) => data.selected.includes(comic.id))}
+          onRevealInFinder={commands.revealInFinder}
         />
       }
       statusBar={
@@ -374,6 +376,8 @@ export function App({ client }: AppProps) {
             onMarkRead={commands.batchMarkRead}
             onAssignLabel={commands.batchAssignLabel}
             onAssignList={commands.batchAssignList}
+            onAssignType={commands.batchAssignType}
+            onRateSelected={commands.batchRate}
             onDelete={commands.batchDelete}
             onClear={commands.clearSelection}
           />
@@ -470,6 +474,7 @@ export function App({ client }: AppProps) {
               onContextMenu={commands.openMenu}
               onRate={commands.rateComic}
               onToggleFavorite={commands.setFavorite}
+              onSetType={commands.setType}
             />
           )}
         </div>

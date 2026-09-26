@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComicRowDto } from "@comic-suite/ipc";
 
 import styles from "./library.module.css";
+import { COMIC_TYPES } from "./library-view";
 import { useVirtualRows } from "./use-virtual-rows";
 
 /** 卡片最小宽度（决定每行几列，见 docs/05 LIB-08：3–10 列自适应）。 */
@@ -41,6 +42,8 @@ export interface ComicGridProps {
   onOpen: (comic: ComicRowDto) => void;
   onContextMenu: (comicId: number, x: number, y: number) => void;
   onRate: (comicId: number, rating: number) => void;
+  /** 批量设置类型（0–4）。 */
+  onSetType: (comicId: number, typeId: number) => void;
   onToggleFavorite: (comicId: number, favorite: boolean) => void;
 }
 
@@ -70,6 +73,7 @@ export function ComicGrid({
   onContextMenu,
   onRate,
   onToggleFavorite,
+  onSetType,
 }: ComicGridProps) {
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTargetId, setDropTargetId] = useState<number | null>(null);
@@ -282,25 +286,56 @@ export function ComicGrid({
             >
               {comic.favorite ? "♥" : "♡"}
             </button>
-            {[1, 2, 3, 4, 5].map((star) => (
-              <button
-                key={star}
-                type="button"
-                aria-label={`评 ${star} 星`}
-                data-testid={`rate-${star}`}
-                onClick={() => onRate(comic.id, comic.rating === star ? 0 : star)}
-                className={styles.ratingStar}
-                style={{ color: comic.rating >= star ? "var(--cs-warning)" : "var(--cs-border)" }}
-              >
-                ★
-              </button>
-            ))}
+            {[1, 2, 3, 4, 5].map((star) => {
+              const current = comic.rating === star;
+              return (
+                <button
+                  key={star}
+                  type="button"
+                  aria-label={`评 ${star} 星`}
+                  title={`评 ${star} 星（⌥ 点击 = ${star - 0.5} 星，再点一次清除）`}
+                  data-testid={`rate-${star}`}
+                  onClick={(event) => {
+                    if (event.altKey) {
+                      onRate(comic.id, star - 0.5);
+                      return;
+                    }
+                    onRate(comic.id, current ? 0 : star);
+                  }}
+                  className={styles.ratingStar}
+                  style={{
+                    color: comic.rating >= star - 0.5 ? "var(--cs-warning)" : "var(--cs-border)",
+                  }}
+                >
+                  {comic.rating >= star ? "★" : comic.rating >= star - 0.5 ? "⯪" : "☆"}
+                </button>
+              );
+            })}
           </span>
           {comic.missing ? (
             <span className={styles.comicMeta} style={{ color: "var(--cs-danger)" }}>
               ⚠ 文件缺失
             </span>
           ) : null}
+          <span
+            className={styles.comicMeta}
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <select
+              aria-label={`类型 ${comic.fileName}`}
+              data-testid="type-select"
+              className={styles.typeSelect}
+              value={comic.typeId}
+              onChange={(event) => onSetType(comic.id, Number(event.target.value))}
+            >
+              {COMIC_TYPES.map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.label}
+                </option>
+              ))}
+            </select>
+          </span>
           <span className={styles.comicMeta}>
             {comic.read
               ? "☑ 已读"

@@ -135,6 +135,8 @@ export interface IpcClient {
   setRead(comicId: number, read: boolean): Promise<void>;
   /** 设置评分（0–5，允许半星）。 */
   setRating(comicId: number, rating: number): Promise<void>;
+  /** 设置漫画类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。 */
+  setType(comicId: number, typeId: number): Promise<void>;
   /** 把阅读器独立状态库的进度合并进当前库（返回更新条数）。 */
   syncReaderState(): Promise<number>;
   /** 仅按筛选列出（等价于空查询 + filter）。 */
@@ -167,6 +169,8 @@ export interface IpcClient {
   setCustomCover(comicId: number, imagePath: string): Promise<void>;
   /** 重置为默认封面。 */
   resetCover(comicId: number): Promise<void>;
+  /** 在系统文件管理器中显示该漫画（LIB-14）。 */
+  revealInFinder(comicId: number): Promise<void>;
   /** 封面缓存统计（文件数 / 字节数）。 */
   cacheStats(): Promise<CoverCacheStatsDto>;
   /** 清理封面缓存（返回删除的文件数）。 */
@@ -257,6 +261,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     setRead: (comicId, read) => call<void>("library_set_read", { comicId, read }),
     setRating: (comicId, rating) =>
       call<void>("library_set_rating", { request: { comicId, rating } }),
+    setType: (comicId, typeId) =>
+      call<void>("library_set_type", { request: { comicId, typeId } }),
     syncReaderState: () => call<number>("library_sync_reader_state"),
     labels: () => call<LabelDto[]>("library_labels"),
     createLabel: (name) => call<LabelDto>("library_create_label", { request: { name } }),
@@ -282,6 +288,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     setCustomCover: (comicId, imagePath) =>
       call<void>("library_set_custom_cover", { comicId, imagePath }),
     resetCover: (comicId) => call<void>("library_reset_cover", { comicId }),
+    revealInFinder: (comicId) => call<void>("library_reveal_in_finder", { comicId }),
     cacheStats: () => call<CoverCacheStatsDto>("library_cache_stats"),
     clearCache: () => call<number>("library_clear_cache"),
     deleteMany: (comicIds, deleteFile) =>

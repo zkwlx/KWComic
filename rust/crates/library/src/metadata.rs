@@ -30,6 +30,27 @@ pub struct ComicMetadata {
     pub genre: String,
     pub notes: String,
     pub summary: String,
+    /// ComicInfo 的 `<Manga>`（No / Yes / YesAndRightToLeft）。
+    pub manga: String,
+}
+
+/// ComicInfo `<Manga>` → 我们的类型枚举（0 comic / 1 manga）。
+pub fn comic_type_from_manga(manga: &str) -> i64 {
+    match manga.trim().to_ascii_lowercase().as_str() {
+        "yes" | "yesandrighttoleft" => 1,
+        _ => 0,
+    }
+}
+
+/// 类型枚举的中文名（信息面板与批量条共用）。
+pub fn type_label(type_id: i64) -> &'static str {
+    match type_id {
+        1 => "漫画",
+        2 => "美漫",
+        3 => "网络漫画",
+        4 => "四格",
+        _ => "漫画书",
+    }
 }
 
 impl ComicMetadata {
@@ -66,6 +87,7 @@ pub fn parse_comic_info(xml: &str) -> Option<ComicMetadata> {
         ("Genre", &mut metadata.genre),
         ("Notes", &mut metadata.notes),
         ("Summary", &mut metadata.summary),
+        ("Manga", &mut metadata.manga),
     ] {
         if let Some(value) = element_text(xml, tag) {
             *target = value;

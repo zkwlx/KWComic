@@ -1,5 +1,7 @@
 // 右侧信息面板（见 docs/05 LIB-14）：当前库、选中漫画/目录详情、封面管理、缺失记录。
 // 数据来源：`App` 持有的库信息、扫描结果、选中项与标签/列表归属。
+import { comicTypeLabel } from "./library-view";
+import { formatAddedAt, formatBytes } from "./ComicHoverCard";
 import type {
   AppInfo,
   ComicRowDto,
@@ -29,6 +31,9 @@ export interface InspectorProps {
   onPurgeMissing: () => void;
   cacheStats: { files: number; bytes: number } | null;
   onClearCache: () => void;
+  /** 多选时的批量统计（LIB-14）。 */
+  selectedComics: readonly ComicRowDto[];
+  onRevealInFinder: (comicId: number) => void;
 }
 
 export function Inspector({
@@ -47,6 +52,8 @@ export function Inspector({
   onPurgeMissing,
   cacheStats,
   onClearCache,
+  selectedComics,
+  onRevealInFinder,
 }: InspectorProps) {
   const labelNames = labels
     .filter((label) => activeTaxonomy?.labelIds.includes(label.id))
@@ -96,7 +103,26 @@ export function Inspector({
         </div>
       ) : null}
 
-      {activeComic ? (
+      {selectedComics.length > 1 ? (
+        <div className={styles.inspectorBlock} data-testid="multi-select-panel">
+          <div className={styles.inspectorLabel}>已选 {selectedComics.length} 部</div>
+          <div className={styles.inspectorValue}>
+            {`总体积 ${formatBytes(
+              selectedComics.reduce((sum, comic) => sum + comic.sizeBytes, 0),
+            )} · 总页数 ${selectedComics.reduce((sum, comic) => sum + comic.pageCount, 0)}`}
+          </div>
+          <div className={styles.inspectorValue}>
+            {`平均评分 ${(
+              selectedComics.reduce((sum, comic) => sum + comic.rating, 0) / selectedComics.length
+            ).toFixed(1)}`}
+          </div>
+          <div className={styles.inspectorValue}>
+            {`类型：${Array.from(new Set(selectedComics.map((comic) => comicTypeLabel(comic.typeId)))).join("、")}`}
+          </div>
+        </div>
+      ) : null}
+
+      {activeComic && selectedComics.length <= 1 ? (
         <>
           <div className={styles.inspectorBlock}>
             <div className={styles.inspectorLabel}>选中漫画</div>
@@ -125,6 +151,18 @@ export function Inspector({
               ],
               ["评分", activeComic.rating > 0 ? `${activeComic.rating} 星` : "未评分"],
               ["收藏", activeTaxonomy?.favorite ? "已收藏" : ""],
+              ["类型", comicTypeLabel(activeComic.typeId)],
+              ["体积", formatBytes(activeComic.sizeBytes)],
+              ["添加时间", formatAddedAt(activeComic.addedAt)],
+              [
+                "阅读进度",
+                activeComic.pageCount > 0
+                  ? `${activeComic.currentPage}/${activeComic.pageCount}（${Math.round(
+                      (activeComic.currentPage / activeComic.pageCount) * 100,
+                    )}%）`
+                  : "",
+              ],
+              ["路径", activeComic.path],
               ["标签", labelNames.join("、")],
               ["阅读列表", listNames.join("、")],
             ] as const
@@ -136,6 +174,24 @@ export function Inspector({
               </div>
             ) : null,
           )}
+          <div className={styles.inspectorBlock}>
+            <button
+              type="button"
+              className={styles.sidebarItem}
+              onClick={() => {
+                void navigator.clipboard?.writeText(activeComic.path).catch(() => undefined);
+              }}
+            >
+              复制路径
+            </button>
+            <button
+              type="button"
+              className={styles.sidebarItem}
+              onClick={() => onRevealInFinder(activeComic.id)}
+            >
+              在该目录中显示
+            </button>
+          </div>
           <div className={styles.inspectorBlock}>
             <div className={styles.inspectorLabel}>封面</div>
             <button

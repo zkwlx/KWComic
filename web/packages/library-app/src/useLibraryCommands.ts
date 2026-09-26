@@ -57,6 +57,8 @@ export interface LibraryCommands {
   rescanComic: (comicId: number) => void;
   removeComic: (comicId: number, deleteFile: boolean) => void;
   clearCoverCache: () => void;
+  /** 在系统文件管理器中显示（LIB-14）。 */
+  revealInFinder: (comicId: number) => void;
   markRead: (comicId: number, read: boolean) => void;
   rateComic: (comicId: number, rating: number) => void;
   toggleSelected: (comicId: number) => void;
@@ -64,6 +66,12 @@ export interface LibraryCommands {
   batchMarkRead: (read: boolean) => void;
   batchAssignLabel: (labelId: number) => void;
   batchAssignList: (listId: number) => void;
+  /** 设置类型（单条或批量）。 */
+  setType: (comicId: number, typeId: number) => void;
+  /** 批量设置类型。 */
+  batchAssignType: (typeId: number) => void;
+  /** 批量评分（0–5）。 */
+  batchRate: (rating: number) => void;
   batchDelete: () => void;
   removeSelectedFromScope: () => void;
   reorderList: (orderedIds: number[]) => void;
@@ -403,6 +411,8 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
       });
     },
 
+    revealInFinder: (comicId) => run(() => ipc.revealInFinder(comicId)),
+
     clearCoverCache: () => {
       const stats = data.cacheStats;
       const size = stats ? `${(stats.bytes / 1024 / 1024).toFixed(1)} MB` : "";
@@ -449,6 +459,13 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     batchMarkRead: (read) => run(() => runBatch((id) => ipc.setRead(id, read))),
     batchAssignLabel: (labelId) => run(() => runBatch((id) => ipc.setLabel(id, labelId, true))),
     batchAssignList: (listId) => run(() => runBatch((id) => ipc.setList(id, listId, true))),
+    setType: (comicId, typeId) =>
+      run(async () => {
+        await ipc.setType(comicId, typeId);
+        await data.loadComics(data.view);
+      }),
+    batchAssignType: (typeId) => run(() => runBatch((id) => ipc.setType(id, typeId))),
+    batchRate: (rating) => run(() => runBatch((id) => ipc.setRating(id, rating))),
     batchDelete: () => {
       if (!window.confirm(`将把 ${data.selected.length} 部漫画移入废纸篓（可恢复）。继续？`)) return;
       run(async () => {

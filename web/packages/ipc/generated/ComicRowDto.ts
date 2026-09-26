@@ -31,4 +31,8 @@ sizeBytes: number,
 /**
  * 入库时间（UTC 秒）。
  */
-addedAt: number, };
+addedAt: number, 
+/**
+ * 类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。
+ */
+typeId: number, };

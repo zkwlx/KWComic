@@ -61,6 +61,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       missing: false,
       favorite: index % 7 === 0,
       sizeBytes: 1_000_000 + index * 1_000,
+      typeId: index % 5,
       addedAt: 1_800_000_000 - (index % 365) * 86_400,
     }),
   );
@@ -239,6 +240,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     setProgressForComic: async () => undefined,
     setRead: async () => undefined,
     setRating: async () => undefined,
+    setType: async () => undefined,
     syncReaderState: async () => 0,
     labels: async () => [],
     createLabel: async (name) => ({ id: 1, name, color: "#2F6FEB", comicCount: 0 }),
@@ -255,6 +257,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     setCoverPage: async () => undefined,
     setCustomCover: async () => undefined,
     resetCover: async () => undefined,
+    revealInFinder: async () => undefined,
     cacheStats: async () => ({ files: 0, bytes: 0 }),
     clearCache: async () => 0,
     deleteMany: async (comicIds) => comicIds.length,

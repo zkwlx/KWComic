@@ -67,6 +67,8 @@ pub struct ComicRowDto {
     pub size_bytes: i64,
     /// 入库时间（UTC 秒）。
     pub added_at: i64,
+    /// 类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。
+    pub type_id: i64,
 }
 
 /// 侧栏默认列表筛选。
@@ -302,4 +304,13 @@ pub struct LibraryRelocateRequest {
 pub struct CoverCacheStatsDto {
     pub files: u32,
     pub bytes: u64,
+}
+
+/// 设置漫画类型（LIB-12）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibrarySetTypeRequest {
+    pub comic_id: i64,
+    pub type_id: i64,
 }

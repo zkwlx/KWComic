@@ -32,6 +32,7 @@ function row(overrides: Partial<ComicRowDto> & { id: number; fileName: string })
     favorite: false,
     sizeBytes: 1_024_000,
     addedAt: 1_800_000_000,
+    typeId: 0,
     ...overrides,
   };
 }
@@ -788,5 +789,58 @@ describe("App (library)", () => {
 
     fireEvent.mouseLeave(card);
     expect(screen.queryByTestId("hover-card")).not.toBeInTheDocument();
+  });
+
+  it("sets half-star ratings and types from the card", async () => {
+    const ratings: Array<[number, number]> = [];
+    const types: Array<[number, number]> = [];
+    const rows = [row({ id: 1, fileName: "a.cbz", typeId: 0 })];
+    const client = clientWithOverrides(rows, {
+      setRating: async (comicId, rating) => {
+        ratings.push([comicId, rating]);
+      },
+      setType: async (comicId, typeId) => {
+        types.push([comicId, typeId]);
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByTestId("rate-4"), { altKey: true });
+    await waitFor(() => {
+      expect(ratings).toEqual([[1, 3.5]]);
+    });
+
+    fireEvent.change(screen.getByTestId("type-select"), { target: { value: "1" } });
+    await waitFor(() => {
+      expect(types).toEqual([[1, 1]]);
+    });
+  });
+
+  it("shows aggregate stats and reveal action in the inspector", async () => {
+    const revealed: number[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" }), row({ id: 2, fileName: "b.cbz" })];
+    const client = clientWithOverrides(rows, {
+      librarySearch: async () => rows,
+      revealInFinder: async (comicId) => {
+        revealed.push(comicId);
+      },
+    });
+    render(<App client={client} />);
+    const cards = await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(cards[0] as HTMLElement);
+    fireEvent.click(cards[1] as HTMLElement, { metaKey: true });
+
+    const panel = await screen.findByTestId("multi-select-panel");
+    expect(panel).toHaveTextContent("已选 2 部");
+    expect(panel).toHaveTextContent("总体积");
+    expect(panel).toHaveTextContent("平均评分");
+
+    fireEvent.click(cards[0] as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "在该目录中显示" }));
+    await waitFor(() => {
+      expect(revealed).toEqual([1]);
+    });
   });
 });

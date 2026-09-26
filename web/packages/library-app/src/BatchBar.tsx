@@ -2,6 +2,8 @@
 // 数据来源：`App` 的选中集合；动作全部回给父组件执行。
 import type { LabelDto, ReadingListDto } from "@comic-suite/ipc";
 
+import { COMIC_TYPES } from "./library-view";
+
 import styles from "./library.module.css";
 
 export interface BatchBarProps {
@@ -13,6 +15,8 @@ export interface BatchBarProps {
   onMarkRead: (read: boolean) => void;
   onAssignLabel: (labelId: number) => void;
   onAssignList: (listId: number) => void;
+  onAssignType: (typeId: number) => void;
+  onRateSelected: (rating: number) => void;
   onDelete: () => void;
   onClear: () => void;
 }
@@ -25,6 +29,8 @@ export function BatchBar({
   onMarkRead,
   onAssignLabel,
   onAssignList,
+  onAssignType,
+  onRateSelected,
   onDelete,
   onClear,
 }: BatchBarProps) {
@@ -68,6 +74,40 @@ export function BatchBar({
         {lists.map((list) => (
           <option key={list.id} value={list.id}>
             {list.name}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="批量设类型"
+        defaultValue=""
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value === "") return;
+          onAssignType(Number(value));
+          event.target.value = "";
+        }}
+      >
+        <option value="">设类型…</option>
+        {COMIC_TYPES.map((type) => (
+          <option key={type.id} value={type.id}>
+            {type.label}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="批量评分"
+        defaultValue=""
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value === "") return;
+          onRateSelected(Number(value));
+          event.target.value = "";
+        }}
+      >
+        <option value="">设评分…</option>
+        {[0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((rating) => (
+          <option key={rating} value={rating}>
+            {rating === 0 ? "清除评分" : `${rating} 星`}
           </option>
         ))}
       </select>

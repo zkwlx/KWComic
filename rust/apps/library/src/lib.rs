@@ -15,9 +15,9 @@ use comic_ipc::{
     AppInfo, ComicRowDto, ComicTaxonomyDto, CoverCacheStatsDto, FolderNodeDto, LabelDto,
     LibraryCreateRequest, LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryProgressRequest,
     LibraryRatingRequest, LibraryRegistryRenameRequest, LibraryRelocateRequest,
-    LibrarySearchRequest, LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto,
-    ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SearchFieldDto, SettingKey,
-    SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
+    LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortKey, NameCreateRequest, PingResult,
+    ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SearchFieldDto,
+    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
@@ -144,6 +144,7 @@ fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
             favorite: row.favorite,
             size_bytes: row.size_bytes,
             added_at: row.added_at,
+            type_id: row.type_id,
         })
         .collect()
 }
@@ -630,6 +631,18 @@ fn library_set_favorite(
         .map_err(to_ipc)
 }
 
+/// 设置漫画类型（LIB-12）。
+#[tauri::command]
+fn library_set_type(
+    state: tauri::State<'_, LibraryState>,
+    request: LibrarySetTypeRequest,
+) -> Result<(), IpcError> {
+    state
+        .store()?
+        .set_metadata_type(request.comic_id, request.type_id)
+        .map_err(to_ipc)
+}
+
 /// 删除漫画元数据（清空标题/系列/作者等，保留进度、评分、标签与封面）。
 #[tauri::command]
 fn library_delete_metadata(
@@ -675,6 +688,39 @@ fn library_set_custom_cover(
         .store()?
         .set_custom_cover(comic_id, &bytes)
         .map_err(to_ipc)
+}
+
+/// 在访达中显示该漫画（LIB-14 的“在该目录中显示”）。
+#[tauri::command]
+fn library_reveal_in_finder(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+) -> Result<(), IpcError> {
+    let path = state
+        .store()?
+        .comic_absolute_path(comic_id)
+        .map_err(to_ipc)?;
+    if !path.exists() {
+        return Err(not_found(&format!("找不到文件: {}", path.display())));
+    }
+    let result = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn()
+    } else {
+        // 其它平台打开所在目录（不依赖额外插件）
+        let dir = path.parent().unwrap_or(&path);
+        std::process::Command::new(if cfg!(target_os = "windows") {
+            "explorer"
+        } else {
+            "xdg-open"
+        })
+        .arg(dir)
+        .spawn()
+    };
+    result.map_err(|err| internal(&format!("打开文件管理器失败: {err}")))?;
+    Ok(())
 }
 
 /// 封面缓存统计（信息面板展示占用）。
@@ -933,6 +979,7 @@ pub fn run() {
             library_rescan_comic,
             library_set_favorite,
             library_delete_metadata,
+            library_set_type,
             library_set_progress,
             library_set_read,
             library_set_rating,
@@ -954,6 +1001,7 @@ pub fn run() {
             library_reset_cover,
             library_cache_stats,
             library_clear_cache,
+            library_reveal_in_finder,
             library_open_in_reader,
             library_cli_path,
             frontend_log

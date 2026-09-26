@@ -44,3 +44,4 @@ export type { LibraryEntryDto } from "../generated/LibraryEntryDto";
 export type { LibraryRegistryRenameRequest } from "../generated/LibraryRegistryRenameRequest";
 export type { LibraryRelocateRequest } from "../generated/LibraryRelocateRequest";
 export type { CoverCacheStatsDto } from "../generated/CoverCacheStatsDto";
+export type { LibrarySetTypeRequest } from "../generated/LibrarySetTypeRequest";

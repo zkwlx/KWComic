@@ -79,7 +79,7 @@ pub const FIELDS: [FieldSpec; 49] = [
         true,
         "volume:=2",
     ),
-    spec("type", "type", FieldKind::Enum, "常规", false, "type:manga"),
+    spec("type", "type", FieldKind::Enum, "常规", true, "type:manga"),
     spec(
         "rating",
         "rating",
