@@ -286,9 +286,9 @@
 
 | 检查项 | 命令 / 样本 | 结果 |
 |---|---|---|
-| Rust 全量 | `cargo test --workspace` | 482 通过（含 reader 19 / reader-core 54） |
+| Rust 全量 | `cargo test --workspace` | 481 通过（含 reader 19 / reader-core 54） |
 | Rust 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 无警告 |
-| 前端全量 | `pnpm -r test` | 146 通过（ui 18 / ipc 8 / library 46 / reader 75） |
+| 前端全量 | `pnpm -r test` | 147 通过（ui 18 / ipc 8 / library 46 / reader 75） |
 | 前端类型与 lint | `pnpm -r typecheck`、`pnpm -r lint` | 4 个包全部通过 |
 | IPC 类型生成 | `./scripts/gen-ipc.sh` | 60 个类型（新增导出/队列/问题/设置键）；无漂移 |
 | 条漫验收样本 | `cargo test -p comic-reader -- --ignored slices_the_800x25000_acceptance_sample` | 800×25000 长图首/中/末切片 1600×2048/2096、25 片共用一份解码缓存 |
