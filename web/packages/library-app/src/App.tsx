@@ -64,6 +64,35 @@ export function App({ client }: AppProps) {
       toolbar={
         <>
           <ToolbarGroup>
+            {data.registry.length > 0 ? (
+              <select
+                aria-label="切换库"
+                className={styles.sortSelect}
+                value={data.library?.rootPath ?? ""}
+                disabled={data.busy}
+                onChange={(event) => commands.switchLibrary(event.target.value)}
+              >
+                {data.library === null ? <option value="">选择库…</option> : null}
+                {data.registry.map((entry) => (
+                  <option key={entry.path} value={entry.path}>
+                    {entry.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {data.library ? (
+              <>
+                <ToolbarButton disabled={data.busy} onClick={commands.renameCurrentLibrary}>
+                  重命名库
+                </ToolbarButton>
+                <ToolbarButton disabled={data.busy} onClick={commands.relocateCurrentLibrary}>
+                  重新定位
+                </ToolbarButton>
+                <ToolbarButton disabled={data.busy} onClick={commands.removeCurrentLibrary}>
+                  从库列表移除
+                </ToolbarButton>
+              </>
+            ) : null}
             <ToolbarButton disabled={data.busy} onClick={() => void data.createLibrary()}>
               新建库
             </ToolbarButton>

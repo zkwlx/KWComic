@@ -204,6 +204,10 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       comicCount: 0,
       folderCount: 0,
     }),
+    registry: async () => [],
+    renameRegistryEntry: async () => undefined,
+    removeRegistryEntry: async () => undefined,
+    relocateRegistryEntry: async () => undefined,
     libraryInfo: async () =>
       mockComics.length > 0
         ? {

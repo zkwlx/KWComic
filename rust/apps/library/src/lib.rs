@@ -7,22 +7,25 @@
 
 use std::sync::{Arc, Mutex};
 
+use comic_core::clock::Clock;
 use comic_core::error::IpcError;
 use comic_core::paths;
 use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, ComicRowDto, ComicTaxonomyDto, FolderNodeDto, LabelDto, LibraryCreateRequest,
-    LibraryFilter, LibraryInfoDto, LibraryProgressRequest, LibraryRatingRequest,
-    LibrarySearchRequest, LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto,
-    ReadingListReorderRequest, RenameRequest, ScanSummaryDto, SearchFieldDto, SettingKey,
-    SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
+    LibraryEntryDto, LibraryFilter, LibraryInfoDto, LibraryProgressRequest, LibraryRatingRequest,
+    LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest, LibrarySortKey,
+    NameCreateRequest, PingResult, ReadingListDto, ReadingListReorderRequest, RenameRequest,
+    ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
+    TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
-    FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryStore, ReadingList,
-    ScanOptions, ScanSummary, SearchQuery, SortKey, ViewCounts, rescan_comic, scan_library,
+    FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
+    ReadingList, ScanOptions, ScanSummary, SearchQuery, SortKey, ViewCounts, rescan_comic,
+    scan_library,
 };
-use tauri::Manager;
 use tauri::http::{Response, StatusCode};
+use tauri::{Emitter, Manager};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -31,11 +34,29 @@ pub struct LibraryState {
     pub app: Arc<AppState>,
     /// 当前库句柄；`None` 表示还没有选择库。
     pub current: Mutex<Option<Arc<LibraryStore>>>,
+    /// 多库注册表（`libraries.json`，见 LIB-36）。
+    pub registry: Mutex<LibraryRegistry>,
     /// 启动参数里的目录（拖放/命令行打开库或建库时由前端取走）。
     pub cli_path: Option<String>,
 }
 
 impl LibraryState {
+    /// 把一条库记录写进注册表（建库/打开库都会刷新最近打开时间）。
+    fn touch_registry(&self, path: &str, name: &str) {
+        let result = self
+            .registry
+            .lock()
+            .map_err(|_| LibraryErrorShim::Lock)
+            .and_then(|mut registry| {
+                registry
+                    .upsert(path, name, comic_core::clock::SystemClock.now_unix())
+                    .map_err(|_| LibraryErrorShim::Write)
+            });
+        if result.is_err() {
+            tracing::warn!(path, "库注册表写入失败（不影响本次打开）");
+        }
+    }
+
     pub fn new() -> Self {
         let data_root = paths::default_app_data_root()
             .unwrap_or_else(|| std::path::PathBuf::from(".comic-suite"));
@@ -49,9 +70,11 @@ impl LibraryState {
         let cli_path = std::env::args()
             .skip(1)
             .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).is_dir());
+        let registry = LibraryRegistry::load(paths::libraries_registry_path(&data_root));
         Self {
             app,
             current: Mutex::new(None),
+            registry: Mutex::new(registry),
             cli_path,
         }
     }
@@ -69,6 +92,12 @@ impl Default for LibraryState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// 注册表写入失败时的内部标记（只用于日志，不向用户暴露）。
+enum LibraryErrorShim {
+    Lock,
+    Write,
 }
 
 fn internal(message: &str) -> IpcError {
@@ -174,6 +203,7 @@ fn library_create(
     request: LibraryCreateRequest,
 ) -> Result<LibraryInfoDto, IpcError> {
     let store = LibraryStore::create(&request.path, &request.name).map_err(to_ipc)?;
+    state.touch_registry(&request.path, &request.name);
     tracing::info!(path = %request.path, name = %request.name, "已创建库");
     let info = store.info().map_err(to_ipc)?;
     *state.current.lock().map_err(|_| internal("库状态锁失效"))? = Some(Arc::new(store));
@@ -188,6 +218,7 @@ fn library_open(
 ) -> Result<LibraryInfoDto, IpcError> {
     let store = LibraryStore::open(&path).map_err(to_ipc)?;
     let info = store.info().map_err(to_ipc)?;
+    state.touch_registry(&path, &info.name);
     tracing::info!(path = %path, comics = info.comic_count, "已打开库");
     *state.current.lock().map_err(|_| internal("库状态锁失效"))? = Some(Arc::new(store));
     Ok(info_dto(info))
@@ -449,6 +480,68 @@ fn library_search_fields() -> Vec<SearchFieldDto> {
             example: field.example.to_string(),
         })
         .collect()
+}
+
+/// 库注册表（多库切换，见 LIB-36）。
+#[tauri::command]
+fn library_registry(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<Vec<LibraryEntryDto>, IpcError> {
+    let registry = state
+        .registry
+        .lock()
+        .map_err(|_| internal("库注册表锁失效"))?;
+    Ok(registry
+        .list()
+        .into_iter()
+        .map(|entry| LibraryEntryDto {
+            name: entry.name,
+            path: entry.path,
+            last_opened_at: entry.last_opened_at,
+        })
+        .collect())
+}
+
+/// 重命名库（只改显示名，不动磁盘目录）。
+#[tauri::command]
+fn library_registry_rename(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryRegistryRenameRequest,
+) -> Result<(), IpcError> {
+    state
+        .registry
+        .lock()
+        .map_err(|_| internal("库注册表锁失效"))?
+        .rename(&request.path, &request.name)
+        .map_err(to_ipc)
+}
+
+/// 从注册表移除（不删除磁盘文件）。
+#[tauri::command]
+fn library_registry_remove(
+    state: tauri::State<'_, LibraryState>,
+    path: String,
+) -> Result<(), IpcError> {
+    state
+        .registry
+        .lock()
+        .map_err(|_| internal("库注册表锁失效"))?
+        .remove(&path)
+        .map_err(to_ipc)
+}
+
+/// 重新定位库目录（用户在访达里移动过）。
+#[tauri::command]
+fn library_registry_relocate(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryRelocateRequest,
+) -> Result<(), IpcError> {
+    state
+        .registry
+        .lock()
+        .map_err(|_| internal("库注册表锁失效"))?
+        .relocate(&request.old_path, &request.new_path)
+        .map_err(to_ipc)
 }
 
 /// 目录树（扁平列表 + 每级计数；见 LIB-09）。
@@ -732,6 +825,34 @@ fn frontend_log(level: String, message: String) {
     }
 }
 
+/// 启动“阅读器进度通知”监听：收到后 emit 给前端，由前端调用 `library_sync_reader_state`。
+fn start_progress_listener(handle: tauri::AppHandle) {
+    let data_root = handle.state::<LibraryState>().app.data_root.clone();
+    let socket_path = comic_core::open_channel::library_progress_socket_path(&data_root);
+    let listener = match comic_core::open_channel::bind_open_listener(&socket_path) {
+        Ok(listener) => listener,
+        Err(err) => {
+            tracing::warn!(path = %socket_path.display(), error = %err, "进度通知通道未启动");
+            return;
+        }
+    };
+    tracing::info!(path = %socket_path.display(), "进度通知通道已监听");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { break };
+            match comic_core::open_channel::read_progress_notice(stream) {
+                Ok(hash) => {
+                    tracing::debug!(hash = %hash, "收到阅读进度通知");
+                    if let Err(err) = handle.emit("library-progress", hash) {
+                        tracing::warn!(error = %err, "进度事件发送失败");
+                    }
+                }
+                Err(err) => tracing::warn!(error = %err, "进度通知无效"),
+            }
+        }
+    });
+}
+
 /// 启动参数里的目录（前端挂载后调用一次）。
 #[tauri::command]
 fn library_cli_path(state: tauri::State<'_, LibraryState>) -> Option<String> {
@@ -760,6 +881,10 @@ pub fn run() {
     );
 
     let builder = tauri::Builder::default()
+        .setup(|app| {
+            start_progress_listener(app.handle().clone());
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
@@ -770,6 +895,10 @@ pub fn run() {
             library_create,
             library_open,
             library_info,
+            library_registry,
+            library_registry_rename,
+            library_registry_remove,
+            library_registry_relocate,
             library_scan,
             library_comics,
             library_search,

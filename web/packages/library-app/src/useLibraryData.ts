@@ -10,6 +10,7 @@ import {
   type FolderNodeDto,
   type IpcClient,
   type LabelDto,
+  type LibraryEntryDto,
   type LibraryInfoDto,
   type PingResult,
   type ReadingListDto,
@@ -54,6 +55,8 @@ export interface LibraryData {
   info: AppInfo | null;
   ping: PingResult | null;
   library: LibraryInfoDto | null;
+  /** 多库注册表（libraries.json）。 */
+  registry: LibraryEntryDto[];
   comics: ComicRowDto[];
   scanSummary: ScanSummaryDto | null;
   busy: boolean;
@@ -81,12 +84,14 @@ export interface LibraryData {
   setSearchText: (text: string) => void;
   setViewValue: Dispatch<SetStateAction<ViewState>>;
   setActiveViewValue: (view: string) => void;
+  setLibraryInfo: (info: LibraryInfoDto) => void;
   resetView: () => void;
   setScanSummary: (summary: ScanSummaryDto) => void;
   setComics: Dispatch<SetStateAction<ComicRowDto[]>>;
   loadComics: (state: ViewState) => Promise<void>;
   refreshSidebar: () => Promise<void>;
   refreshLibraryInfo: () => Promise<void>;
+  refreshRegistry: () => Promise<void>;
   selectDefaultView: (item: string) => void;
   selectLabel: (label: LabelDto) => void;
   selectList: (list: ReadingListDto) => void;
@@ -102,6 +107,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [ping, setPing] = useState<PingResult | null>(null);
   const [library, setLibrary] = useState<LibraryInfoDto | null>(null);
+  const [registry, setRegistry] = useState<LibraryEntryDto[]>([]);
   const [comics, setComics] = useState<ComicRowDto[]>([]);
   const [scanSummary, setScanSummary] = useState<ScanSummaryDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,6 +157,15 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     }
   }, [ipc]);
 
+  /** 多库注册表（失败时保留上一次结果）。 */
+  const refreshRegistry = useCallback(async () => {
+    try {
+      setRegistry(await ipc.registry());
+    } catch (cause) {
+      setError(describeError(cause));
+    }
+  }, [ipc]);
+
   const refreshLibraryInfo = useCallback(async () => {
     const refreshed = await ipc.libraryInfo();
     if (refreshed) setLibrary(refreshed);
@@ -169,6 +184,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
         setInfo(appInfo);
         setPing(pingResult);
         setLibrary(current);
+        await refreshRegistry();
         if (current) await refreshSidebar();
       } catch (cause) {
         if (!cancelled) setError(describeError(cause));
@@ -177,7 +193,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     return () => {
       cancelled = true;
     };
-  }, [ipc, refreshSidebar]);
+  }, [ipc, refreshRegistry, refreshSidebar]);
 
   // 视图状态是网格数据的唯一来源：变化即重新查询
   useEffect(() => {
@@ -325,7 +341,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     } finally {
       setBusy(false);
     }
-  }, [ipc, refreshSidebar]);
+  }, [ipc, refreshRegistry, refreshSidebar]);
 
   const rescan = useCallback(async () => {
     setBusy(true);
@@ -347,6 +363,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     info,
     ping,
     library,
+    registry,
     comics,
     scanSummary,
     busy,
@@ -373,12 +390,14 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     setSearchText,
     setViewValue: setView,
     setActiveViewValue: setActiveView,
+    setLibraryInfo: setLibrary,
     resetView: () => setView(DEFAULT_VIEW),
     setScanSummary,
     setComics,
     loadComics,
     refreshSidebar,
     refreshLibraryInfo,
+    refreshRegistry,
     selectDefaultView,
     selectLabel,
     selectList,

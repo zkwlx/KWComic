@@ -40,3 +40,6 @@ export type { ComicTaxonomyDto } from "../generated/ComicTaxonomyDto";
 export type { RenameRequest } from "../generated/RenameRequest";
 export type { ReadingListReorderRequest } from "../generated/ReadingListReorderRequest";
 export type { SearchFieldDto } from "../generated/SearchFieldDto";
+export type { LibraryEntryDto } from "../generated/LibraryEntryDto";
+export type { LibraryRegistryRenameRequest } from "../generated/LibraryRegistryRenameRequest";
+export type { LibraryRelocateRequest } from "../generated/LibraryRelocateRequest";

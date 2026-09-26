@@ -10,6 +10,7 @@ import type {
   IpcError,
   LabelDto,
   LibraryCreateRequest,
+  LibraryEntryDto,
   LibraryFilter,
   LibraryInfoDto,
   LibrarySearchRequest,
@@ -103,6 +104,14 @@ export interface IpcClient {
   libraryOpen(path: string): Promise<LibraryInfoDto>;
   /** 当前库信息；未打开库时返回 null。 */
   libraryInfo(): Promise<LibraryInfoDto | null>;
+  /** 多库注册表（libraries.json）。 */
+  registry(): Promise<LibraryEntryDto[]>;
+  /** 重命名库（只改显示名）。 */
+  renameRegistryEntry(path: string, name: string): Promise<void>;
+  /** 从注册表移除（不删磁盘文件）。 */
+  removeRegistryEntry(path: string): Promise<void>;
+  /** 重新定位库目录。 */
+  relocateRegistryEntry(oldPath: string, newPath: string): Promise<void>;
   /** 扫描当前库（首次含封面生成）。 */
   libraryScan(): Promise<ScanSummaryDto>;
   /** 列出当前库漫画（limit = 0 表示全部）。 */
@@ -177,6 +186,20 @@ export interface IpcClient {
   closeSession(sessionId: string): Promise<boolean>;
 }
 
+/**
+ * 订阅后端事件（Tauri 事件总线）。
+ *
+ * 浏览器开发模式 / 前端单测没有 Tauri 运行时：调用会抛错，由调用方忽略即可。
+ * 返回取消订阅函数。
+ */
+export async function subscribe<T>(
+  event: string,
+  handler: (payload: T) => void,
+): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<T>(event, (message) => handler(message.payload));
+}
+
 /** 用注入的 invoke 构造客户端；错误统一转成 `BackendError`。 */
 export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
   const call = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -209,6 +232,12 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     libraryCreate: (request) => call<LibraryInfoDto>("library_create", { request }),
     libraryOpen: (path) => call<LibraryInfoDto>("library_open", { path }),
     libraryInfo: () => call<LibraryInfoDto | null>("library_info"),
+    registry: () => call<LibraryEntryDto[]>("library_registry"),
+    renameRegistryEntry: (path, name) =>
+      call<void>("library_registry_rename", { request: { path, name } }),
+    removeRegistryEntry: (path) => call<void>("library_registry_remove", { path }),
+    relocateRegistryEntry: (oldPath, newPath) =>
+      call<void>("library_registry_relocate", { request: { oldPath, newPath } }),
     libraryScan: () => call<ScanSummaryDto>("library_scan"),
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
     librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),

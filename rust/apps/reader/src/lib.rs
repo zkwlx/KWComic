@@ -144,17 +144,50 @@ fn reader_state(
     state_dto(&state.manager, &session_id)
 }
 
+/// 从会话 key（`f:<hash>:<pages>`）里取出内容哈希；格式不符时返回 `None`。
+fn hash_from_session_key(key: &str) -> Option<String> {
+    let mut parts = key.split(':');
+    if parts.next()? != "f" {
+        return None;
+    }
+    let hash = parts.next()?;
+    if hash.is_empty() {
+        return None;
+    }
+    Some(hash.to_string())
+}
+
+/// 通知书库“进度已更新”（书库侧秒级同步，见 M3 门槛 ≤300 ms）；书库没在跑时静默失败。
+fn notify_library_progress(handle: &tauri::AppHandle, key: &str) {
+    let Some(hash) = hash_from_session_key(key) else {
+        return;
+    };
+    let data_root = handle.state::<ReaderState>().app.data_root.clone();
+    let socket = comic_core::open_channel::library_progress_socket_path(&data_root);
+    match comic_core::open_channel::send_progress_notice(&socket, &hash) {
+        Ok(()) => tracing::debug!(hash = %hash, "已通知书库进度更新"),
+        Err(err) => tracing::debug!(error = %err, "书库未在运行，跳过进度通知"),
+    }
+}
+
 #[tauri::command]
 fn reader_set_progress(
+    app: tauri::AppHandle,
     state: tauri::State<'_, ReaderState>,
     session_id: String,
     page: u32,
     read: bool,
 ) -> Result<ReaderStateDto, IpcError> {
+    let key = state
+        .manager
+        .summary(&session_id)
+        .map(|summary| summary.key)
+        .unwrap_or_default();
     state
         .manager
         .set_progress(&session_id, page, read)
         .map_err(to_ipc)?;
+    notify_library_progress(&app, &key);
     state_dto(&state.manager, &session_id)
 }
 
@@ -445,5 +478,25 @@ mod tests {
         for direction in [ReadingDirection::LeftToRight, ReadingDirection::RightToLeft] {
             assert_eq!(ipc_direction(core_direction(direction)), direction);
         }
+    }
+}
+
+#[cfg(test)]
+mod progress_notice_tests {
+    use super::hash_from_session_key;
+
+    #[test]
+    fn extracts_hash_from_session_key() {
+        assert_eq!(
+            hash_from_session_key("f:13dbffee6f3f9120e8f8ef49b95c796effb9a0c9:980"),
+            Some("13dbffee6f3f9120e8f8ef49b95c796effb9a0c9".to_string())
+        );
+        assert_eq!(
+            hash_from_session_key("d:/tmp/a.cbz"),
+            None,
+            "目录会话没有内容哈希"
+        );
+        assert_eq!(hash_from_session_key("f::980"), None);
+        assert_eq!(hash_from_session_key("f:abc"), Some("abc".to_string()));
     }
 }

@@ -5,6 +5,7 @@ import {
   createMockClient,
   describeError,
   shouldUseMock,
+  subscribe,
   type IpcClient,
   type ReaderStateDto,
   type RecentComicDto,
@@ -274,10 +275,9 @@ export function App({ client }: AppProps) {
     let unlisten: (() => void) | undefined;
     void (async () => {
       try {
-        const { listen } = await import("@tauri-apps/api/event");
-        const stop = await listen<string>("reader-open-request", (event) => {
-          setPathInput(event.payload);
-          void openPath(event.payload);
+        const stop = await subscribe<string>("reader-open-request", (payload) => {
+          setPathInput(payload);
+          void openPath(payload);
         });
         if (cancelled) {
           stop();

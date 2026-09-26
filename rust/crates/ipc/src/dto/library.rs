@@ -260,3 +260,31 @@ pub struct SearchFieldDto {
     pub supported: bool,
     pub example: String,
 }
+
+/// 库注册表（`libraries.json`）里的一条记录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryEntryDto {
+    pub name: String,
+    pub path: String,
+    pub last_opened_at: i64,
+}
+
+/// 注册表操作请求：重命名 / 重新定位（path 为定位用键）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryRegistryRenameRequest {
+    pub path: String,
+    pub name: String,
+}
+
+/// 重新定位请求。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryRelocateRequest {
+    pub old_path: String,
+    pub new_path: String,
+}

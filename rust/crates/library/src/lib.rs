@@ -14,6 +14,7 @@ mod ingest;
 pub mod metadata;
 pub mod metadata_ops;
 pub mod query;
+pub mod registry;
 pub mod remove;
 pub mod scan;
 pub mod search;
@@ -26,6 +27,7 @@ pub use error::LibraryError;
 pub use folder::{FolderNode, ViewCounts};
 pub use metadata::{ComicMetadata, read_metadata};
 pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortKey};
+pub use registry::{LibraryEntry, LibraryRegistry};
 pub use scan::{ScanOptions, ScanSummary, rescan_comic, scan_library};
 pub use search::{
     FIELDS as SEARCH_FIELDS, FieldKind as SearchFieldKind, FieldSpec as SearchFieldSpec,

@@ -630,4 +630,49 @@ describe("App (library)", () => {
     expect(screen.getAllByTestId("folder-item").length).toBeLessThan(folders.length);
     expect((tree.firstElementChild as HTMLElement).style.height).not.toBe("");
   });
+
+  it("switches libraries from the registry dropdown", async () => {
+    const opened: string[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      registry: async () => [
+        { name: "甲库", path: "/libs/a", lastOpenedAt: 200 },
+        { name: "乙库", path: "/libs/b", lastOpenedAt: 100 },
+      ],
+      libraryOpen: async (path) => {
+        opened.push(path);
+        return { name: "乙库", rootPath: path, comicCount: 1, folderCount: 0 };
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.change(await screen.findByLabelText("切换库"), { target: { value: "/libs/b" } });
+
+    await waitFor(() => {
+      expect(opened).toEqual(["/libs/b"]);
+    });
+    expect(screen.getByTestId("library-name")).toHaveTextContent("乙库");
+  });
+
+  it("removes the current library from the registry list after confirmation", async () => {
+    const removed: string[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      registry: async () => [{ name: "测试库", path: "/comics", lastOpenedAt: 100 }],
+      removeRegistryEntry: async (path) => {
+        removed.push(path);
+      },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByRole("button", { name: "从库列表移除" }));
+
+    await waitFor(() => {
+      expect(removed).toEqual(["/comics"]);
+    });
+    confirmSpy.mockRestore();
+  });
 });

@@ -11,6 +11,55 @@ pub fn reader_open_socket_path(data_root: &Path) -> PathBuf {
     data_root.join("reader").join("open.sock")
 }
 
+/// 书库监听“阅读进度已更新”通知的 socket 路径（阅读器 → 书库，见 M3 门槛 300 ms）。
+pub fn library_progress_socket_path(data_root: &Path) -> PathBuf {
+    data_root.join("library").join("progress.sock")
+}
+
+/// 把“进度已更新”的通知发给书库（内容为漫画内容哈希；书库据此增量同步）。
+#[cfg(unix)]
+pub fn send_progress_notice(socket_path: &Path, comic_hash: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
+    let mut stream = UnixStream::connect(socket_path)?;
+    stream.write_all(comic_hash.as_bytes())?;
+    stream.write_all(b"\n")?;
+    stream.flush()
+}
+
+#[cfg(not(unix))]
+pub fn send_progress_notice(_socket_path: &Path, _comic_hash: &str) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "本机通知通道仅在 Unix 平台可用",
+    ))
+}
+
+/// 读取一条进度通知（书库侧）。
+#[cfg(unix)]
+pub fn read_progress_notice(stream: std::os::unix::net::UnixStream) -> std::io::Result<String> {
+    use std::io::{BufRead, BufReader};
+
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    let read = reader.read_line(&mut line)?;
+    if read == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "进度通知为空",
+        ));
+    }
+    let hash = line.trim_end_matches(['\n', '\r']).to_string();
+    if hash.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "进度通知缺少哈希",
+        ));
+    }
+    Ok(hash)
+}
+
 /// 把“打开这本漫画”的请求发给正在运行的阅读器。
 ///
 /// 返回 `Ok(())` 表示请求已送达（阅读器进程存在且接受连接）；
@@ -120,6 +169,20 @@ mod tests {
         std::fs::create_dir_all(socket.parent().expect("父目录")).expect("建目录");
         std::fs::write(&socket, b"stale").expect("写陈旧文件");
         assert!(bind_open_listener(&socket).is_ok(), "陈旧文件应被回收");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sends_and_receives_progress_notice() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let socket = library_progress_socket_path(dir.path());
+        let listener = bind_open_listener(&socket).expect("监听");
+        let handle = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("接受连接");
+            read_progress_notice(stream).expect("读取通知")
+        });
+        send_progress_notice(&socket, "abc123").expect("发送");
+        assert_eq!(handle.join().expect("线程"), "abc123");
     }
 
     #[cfg(unix)]

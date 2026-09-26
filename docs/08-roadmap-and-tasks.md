@@ -202,7 +202,7 @@
 | ID | 任务 | 交付 |
 |---|---|---|
 | M3-1 | `crates/library`：schema + 迁移框架 + 连接/事务封装（单写者 actor） | 单测（迁移、并发写） |
-| M3-2 | 库生命周期命令（创建/添加/重命名/移除/重新定位）+ `libraries.json` | 单测 + E2E |
+| M3-2 | 库生命周期：创建/打开 + **多库注册表 `libraries.json`**（列表/重命名/从列表移除/重新定位，按最近打开排序，损坏回退并备份）| 单测 + E2E |
 | M3-3 | 扫描器：枚举 → 哈希 → 入库 → 元数据 → 封面（分阶段、可取消、可续做） | 单测 + 2,000 文件基准 |
 | M3-4 | ComicInfo.xml 解析（宽容）与字段映射（黄金样本 20 字段） | 单测 |
 | M3-5 | 缩略图生成与缓存（`cover://` 协议） | 单测 + 吞吐基准 |
@@ -240,6 +240,7 @@
 | 实机语法查询（dev 窗口） | 临时库 + 默认搜索串 `series:连载` | 日志 `库搜索完成 rows=2 query=series:连载`（4 本库中命中 2 本连载），随后恢复为空查询 rows=4 |
 | socket 打开通道（第十四步） | `cargo test -p comic-core open_channel`、真机 socket 请求 | 4 条（发送/接收、无监听者回退、陈旧 socket 回收、重复监听拒绝）；实机：阅读器日志 `打开通道已监听` → 用 `AF_UNIX` 发路径 → `收到 socket 打开请求` → `已打开漫画 pages=3` → 页面渲染 `可见=true` |
 | 收藏与删除元数据（第十三步） | `cargo test --workspace`、`pnpm -r test` | 收藏：`set_comic_favorite`/`is_favorite`/`favorites_count`、`favorites_only` 范围、语法 `list:favorites`、`⌘D` 与右键/心形入口；删除元数据：清空 9 个字段并保留进度/评分/标签（含扫描会重新读入的边界用例） |
+| 多库与进度同步（第十八步） | `cargo test --workspace`、真机 socket 通知 | 注册表：upsert/重命名/移除/重新定位/损坏备份 6 条单测；前端切换库与「从库列表移除」用例；实机：向 `library/progress.sock` 发通知 → 日志 `收到阅读进度通知` → `已同步阅读器进度 updated=1`（间隔 **2 ms**，≤300 ms 门槛），库内 `current_page` 由 1 变 3 |
 | 排序/基准/并发（第十七步） | `cargo test --workspace`、`cargo bench -p comic-library-core --bench scan` | 12 个排序键全部可查（含自然序 `1,2,10`）；2,000 文件扫描 364 ms；单封面 1.10 ms（≈900 张/s ≥ 20 张/s 门槛）；8 线程并发写无死锁/丢写 |
 | 迁移与 20 字段映射（第十六步） | `cargo test --workspace` | 0002 迁移：`PRAGMA user_version = 2` 且 `comic_info` 含 count/penciller/cover_artist/editor/notes 等列，重开库不重复应用；黄金样本 20 字段（含实体解码与非法数字降级）单测；真实文件库按 `penciller:Lee` / `count>=10` 搜索命中 |
 | FTS（第十六步） | `cargo bench -p comic-library-core --bench query -- free_text` | 索引随元数据写入/清空同步（触发器）；ASCII 裸文本相关度排序 1.9 ms（10,000 部，token 命中排在子串命中前且不丢结果）；中文仍 8.0 ms 走 `LIKE` |
@@ -251,7 +252,7 @@
 
 - LIB-01~18、36 全部通过验收标准。
 - 10,000 项库启动 ≤ 2 s，网格滚动 60 fps。
-- 书库 ↔ 阅读器进度同步在 300 ms 内反映到 UI。
+- 书库 ↔ 阅读器进度同步在 300 ms 内反映到 UI（已实测：阅读器写进度 → 本机通道通知 → 书库同步 + 刷新，通知到同步完成 2 ms）。
 
 > 门槛中的性能与搜索语法项对应上方“M3 剩余”，未完成前 M3 不标记为已完成。
 

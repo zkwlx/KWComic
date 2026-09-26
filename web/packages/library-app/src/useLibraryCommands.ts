@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import {
   describeError,
+  subscribe,
   type ComicRowDto,
   type ComicTaxonomyDto,
   type FolderNodeDto,
@@ -33,6 +34,11 @@ export interface LibraryCommands {
   applySearchPreset: (query: string) => void;
   clearSearch: () => void;
   syncReaderProgress: () => void;
+  /** 切换到注册表里的另一个库。 */
+  switchLibrary: (path: string) => void;
+  renameCurrentLibrary: () => void;
+  removeCurrentLibrary: () => void;
+  relocateCurrentLibrary: () => void;
   setQuery: (query: string) => void;
   setSort: (sort: LibrarySortKey) => void;
   createLabel: () => void;
@@ -116,6 +122,37 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     };
   }, [data.activeComicId, ipc]);
 
+  // 阅读器写进度后会通过本机通道通知书库：立即增量同步并刷新网格（M3 门槛 ≤300 ms）
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const stop = await subscribe<string>("library-progress", () => {
+          void (async () => {
+            try {
+              await ipc.syncReaderState();
+              await data.refreshSidebar();
+              await data.loadComics(data.view);
+            } catch (cause) {
+              data.setError(describeError(cause));
+            }
+          })();
+        });
+        if (cancelled) stop();
+        else unlisten = stop;
+      } catch {
+        // 浏览器模式 / 单测没有 Tauri 事件总线：忽略
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+    // data/ipc 每次渲染都会变，事件监听只装一次即可（回调里读到的 data 是安装时的快照，
+    // 但 syncReaderState/refreshSidebar/loadComics 都只依赖 ipc 与传入的 view，行为等价）
+  }, [ipc]);
+
   // 语法帮助打开时拉取字段白名单（后端是唯一来源，未接入字段也在表里）
   useEffect(() => {
     if (!helpOpen || searchFields.length > 0) return;
@@ -190,6 +227,50 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     applySearchPreset: (query) => data.setSearchText(query),
     clearSearch: () => data.setSearchText(""),
 
+    switchLibrary: (path) => {
+      run(async () => {
+        const opened = await ipc.libraryOpen(path);
+        data.setLibraryInfo(opened);
+        data.resetView();
+        data.setActiveViewValue("全部漫画");
+        await data.refreshSidebar();
+        await data.refreshRegistry();
+      });
+    },
+    renameCurrentLibrary: () => {
+      const current = data.library;
+      if (!current) return;
+      const name = window.prompt("库名称", current.name);
+      if (!name || name === current.name) return;
+      run(async () => {
+        await ipc.renameRegistryEntry(current.rootPath, name);
+        data.setLibraryInfo({ ...current, name });
+        await data.refreshRegistry();
+      });
+    },
+    removeCurrentLibrary: () => {
+      const current = data.library;
+      if (!current) return;
+      if (!window.confirm(`把《${current.name}》从库列表移除？磁盘上的库文件会保留。`)) return;
+      run(async () => {
+        await ipc.removeRegistryEntry(current.rootPath);
+        await data.refreshRegistry();
+      });
+    },
+    relocateCurrentLibrary: () => {
+      const current = data.library;
+      if (!current) return;
+      run(async () => {
+        const { open } = await import("@tauri-apps/plugin-dialog");
+        const picked = await open({ directory: true, multiple: false, title: "选择库的新位置" });
+        if (typeof picked !== "string") return;
+        await ipc.relocateRegistryEntry(current.rootPath, picked);
+        const opened = await ipc.libraryOpen(picked);
+        data.setLibraryInfo(opened);
+        await data.refreshSidebar();
+        await data.refreshRegistry();
+      });
+    },
     syncReaderProgress: () => {
       run(async () => {
         const updated = await ipc.syncReaderState();
