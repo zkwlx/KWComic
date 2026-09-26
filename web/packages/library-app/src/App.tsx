@@ -136,13 +136,19 @@ export function App({ client }: AppProps) {
             <ToolbarButton disabled={data.busy} onClick={() => void data.openExistingLibrary()}>
               打开库
             </ToolbarButton>
-            <ToolbarButton
-              disabled={data.busy || !data.library}
-              shortcut="⌘R"
-              onClick={() => void data.rescan()}
-            >
-              更新库
-            </ToolbarButton>
+            {data.scanProgress ? (
+              <ToolbarButton onClick={commands.cancelScan}>
+                {`取消扫描（${data.scanProgress.scanned}/${data.scanProgress.total}）`}
+              </ToolbarButton>
+            ) : (
+              <ToolbarButton
+                disabled={data.busy || !data.library}
+                shortcut="⌘R"
+                onClick={commands.startScan}
+              >
+                更新库
+              </ToolbarButton>
+            )}
             <ToolbarButton
               disabled={data.busy || !data.library}
               onClick={commands.syncReaderProgress}
@@ -270,11 +276,13 @@ export function App({ client }: AppProps) {
               : `${data.comics.length} 部漫画`}
           </span>
           <span>
-            {data.busy
-              ? "正在扫描…"
-              : data.selected.length > 0
+            {data.scanProgress
+              ? `正在扫描 ${data.scanProgress.scanned}/${data.scanProgress.total}（新增 ${data.scanProgress.added}）`
+              : data.busy
+                ? "正在扫描…"
+                : data.selected.length > 0
                 ? `已选 ${data.selected.length} 部`
-                : "双击封面用阅读器打开"}
+                  : "双击封面用阅读器打开"}
           </span>
         </>
       }

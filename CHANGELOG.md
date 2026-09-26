@@ -248,3 +248,10 @@
 - **监听（`apps/library/src/watch.rs`）**：用 `notify` 递归监听库根目录；忽略 `.comiclibrarian/` 内的事件（库自身的数据库/缓存会持续写），事件按 1.5 s 去抖后触发一次**增量扫描**（跳过未变化文件），完成后 emit `library-changed`，前端刷新网格、侧栏与库信息。监听在打开/新建库时启动并替换旧句柄；启动失败只记日志（10 分钟定时扫描仍然兜底）。
 - **实测**：库已打开时向子目录写入一本新 CBZ → 约 2.2 s 后日志 `检测到库内容变化，开始增量扫描` → `监听触发的扫描完成 added=1` → 前端列表由 `rows=4` 变为 `rows=5`。
 - **验证**：`cargo test --workspace` 419 通过（新增“忽略元数据目录事件”用例）；`pnpm -r test` 78 通过；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏⑧：扫描进度与取消（M3-3）
+
+- **核心层**：`ScanOptions` 增加 `cancel`（`Arc<AtomicBool>`）与 `on_progress` 回调；扫描改为两阶段——先枚举文件（拿到总数），再逐个入库并按文件推送 `ScanProgress`；取消在当前文件结束后生效，**已入库部分保留**，重新扫描即续做（增量跳过未变化文件）；取消时不执行 missing 标记。`ScanSummary` 增加 `cancelled`。
+- **应用**：新增 `library_scan_start`（后台线程 + `library-scan-progress` 进度事件 + `library-scan-done` 汇总 + `library-scan-failed`）与 `library_scan_cancel`；同步的 `library_scan` 保留给定时任务与首扫。
+- **界面**：工具栏「更新库」在扫描中变成「取消扫描（x/y）」，状态条显示 `正在扫描 x/y（新增 n）`；完成事件后自动刷新网格、侧栏、缓存与库信息。
+- **验证**：`cargo test --workspace` 421 通过（新增“进度首个回调带总数、最后回调=x/y”与“取消后不入库、不标 missing”用例）；`pnpm -r test` 79 通过（新增启动/取消命令与映射用例）；clippy/fmt/lint/typecheck 全绿。

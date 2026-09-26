@@ -47,3 +47,4 @@ export type { CoverCacheStatsDto } from "../generated/CoverCacheStatsDto";
 export type { LibrarySetTypeRequest } from "../generated/LibrarySetTypeRequest";
 export type { LibrarySortDirection } from "../generated/LibrarySortDirection";
 export type { LibraryPreferenceDto } from "../generated/LibraryPreferenceDto";
+export type { ScanProgressDto } from "../generated/ScanProgressDto";

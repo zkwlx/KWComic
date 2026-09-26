@@ -11,4 +11,8 @@ updated: number, skipped: number, failed: number,
 /**
  * 磁盘上已不存在的漫画数量（已标记 missing，记录保留）。
  */
-missing: number, };
+missing: number, 
+/**
+ * 是否被用户取消（已入库的部分保留，重新扫描可续做）。
+ */
+cancelled: boolean, };

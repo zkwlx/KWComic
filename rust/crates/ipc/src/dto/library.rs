@@ -33,6 +33,8 @@ pub struct ScanSummaryDto {
     pub failed: u32,
     /// 磁盘上已不存在的漫画数量（已标记 missing，记录保留）。
     pub missing: u32,
+    /// 是否被用户取消（已入库的部分保留，重新扫描可续做）。
+    pub cancelled: bool,
 }
 
 /// 网格里的一部漫画。
@@ -335,4 +337,17 @@ pub struct LibrarySetTypeRequest {
 pub struct LibraryPreferenceDto {
     pub sort: LibrarySortKey,
     pub direction: LibrarySortDirection,
+}
+
+/// 扫描进度（LIB-02：可取消、有进度）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScanProgressDto {
+    pub scanned: u32,
+    pub total: u32,
+    pub added: u32,
+    pub updated: u32,
+    pub skipped: u32,
+    pub failed: u32,
 }

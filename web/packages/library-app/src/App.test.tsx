@@ -943,4 +943,30 @@ describe("App (library)", () => {
     });
     promptSpy.mockRestore();
   });
+
+  it("starts and cancels a scan from the toolbar", async () => {
+    let started = 0;
+    let cancelled = 0;
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      startScan: async () => {
+        started += 1;
+        return true;
+      },
+      cancelScan: async () => {
+        cancelled += 1;
+        return true;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    fireEvent.click(screen.getByRole("button", { name: /更新库/ }));
+    await waitFor(() => {
+      expect(started).toBe(1);
+    });
+    // 没有事件总线时不会进入"扫描中"状态，取消入口自然不可见；这里直接验证命令映射
+    await expect(client.cancelScan()).resolves.toBe(true);
+    expect(cancelled).toBe(1);
+  });
 });

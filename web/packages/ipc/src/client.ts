@@ -120,6 +120,10 @@ export interface IpcClient {
   relocateRegistryEntry(oldPath: string, newPath: string): Promise<void>;
   /** 扫描当前库（首次含封面生成）。 */
   libraryScan(): Promise<ScanSummaryDto>;
+  /** 启动一次可取消的扫描（进度走 `library-scan-progress` 事件；返回 false 表示已有扫描在跑）。 */
+  startScan(): Promise<boolean>;
+  /** 取消正在进行的扫描（已入库部分保留，重新扫描即续做）。 */
+  cancelScan(): Promise<boolean>;
   /** 列出当前库漫画（limit = 0 表示全部）。 */
   libraryComics(limit: number): Promise<ComicRowDto[]>;
   /** 搜索 + 排序（空 query 表示不过滤）。 */
@@ -264,6 +268,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     relocateRegistryEntry: (oldPath, newPath) =>
       call<void>("library_registry_relocate", { request: { oldPath, newPath } }),
     libraryScan: () => call<ScanSummaryDto>("library_scan"),
+    startScan: () => call<boolean>("library_scan_start"),
+    cancelScan: () => call<boolean>("library_scan_cancel"),
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
     librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),
     searchFields: () => call<SearchFieldDto[]>("library_search_fields"),

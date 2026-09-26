@@ -19,8 +19,8 @@ use comic_ipc::{
     LibraryProgressRequest, LibraryRatingRequest, LibraryRegistryRenameRequest,
     LibraryRelocateRequest, LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection,
     LibrarySortKey, NameCreateRequest, PingResult, ReadingListDto, ReadingListReorderRequest,
-    RenameRequest, ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
-    TaxonomyAssignRequest, ViewCountsDto,
+    RenameRequest, ScanProgressDto, ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue,
+    SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
     FolderNode, Label, LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore,
@@ -49,6 +49,8 @@ pub struct LibraryState {
     pub search_count: SearchCountCache,
     /// 库内容监听（LIB-03 的“自动检测”）；打开/新建库时替换。
     pub watcher: Mutex<Option<watch::LibraryWatcher>>,
+    /// 正在进行的扫描的取消标志（None = 没有扫描在跑）。
+    pub scan_cancel: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     /// 启动参数里的目录（拖放/命令行打开库或建库时由前端取走）。
     pub cli_path: Option<String>,
 }
@@ -90,6 +92,7 @@ impl LibraryState {
             registry: Mutex::new(registry),
             search_count: SearchCountCache::default(),
             watcher: Mutex::new(None),
+            scan_cancel: Mutex::new(None),
             cli_path,
         }
     }
@@ -281,6 +284,98 @@ fn library_info(state: tauri::State<'_, LibraryState>) -> Result<Option<LibraryI
     }
 }
 
+/// 启动一次可取消的扫描（后台线程 + 进度事件；封面在首次扫描时生成）。
+///
+/// 返回 `false` 表示已有扫描在跑。扫描完成后 emit `library-scan-done`（含汇总），
+/// 进度通过 `library-scan-progress` 推送；取消用 `library_scan_cancel`。
+#[tauri::command]
+fn library_scan_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LibraryState>,
+) -> Result<bool, IpcError> {
+    let mut slot = state
+        .scan_cancel
+        .lock()
+        .map_err(|_| internal("扫描状态锁失效"))?;
+    if slot.is_some() {
+        return Ok(false);
+    }
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *slot = Some(Arc::clone(&cancel));
+    drop(slot);
+
+    let store = state.store()?;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let progress_handle = handle.clone();
+        let options = ScanOptions {
+            extract_covers: true,
+            max_files: 0,
+            cancel: Some(Arc::clone(&cancel)),
+            on_progress: Some(Box::new(move |progress| {
+                let _ = progress_handle.emit(
+                    "library-scan-progress",
+                    ScanProgressDto {
+                        scanned: progress.scanned,
+                        total: progress.total,
+                        added: progress.added,
+                        updated: progress.updated,
+                        skipped: progress.skipped,
+                        failed: progress.failed,
+                    },
+                );
+            })),
+        };
+        match scan_library(&store, options) {
+            Ok(summary) => {
+                tracing::info!(
+                    added = summary.added,
+                    updated = summary.updated,
+                    skipped = summary.skipped,
+                    failed = summary.failed,
+                    missing = summary.missing,
+                    cancelled = summary.cancelled,
+                    "库扫描完成"
+                );
+                let dto = ScanSummaryDto {
+                    added: summary.added,
+                    updated: summary.updated,
+                    skipped: summary.skipped,
+                    failed: summary.failed,
+                    missing: summary.missing,
+                    cancelled: summary.cancelled,
+                };
+                let _ = handle.emit("library-scan-done", dto);
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "库扫描失败");
+                let _ = handle.emit("library-scan-failed", err.to_string());
+            }
+        }
+        let state = handle.state::<LibraryState>();
+        if let Ok(mut slot) = state.scan_cancel.lock() {
+            *slot = None;
+        }
+    });
+    Ok(true)
+}
+
+/// 取消正在进行的扫描（已入库的部分保留，重新扫描即续做）。
+#[tauri::command]
+fn library_scan_cancel(state: tauri::State<'_, LibraryState>) -> Result<bool, IpcError> {
+    let slot = state
+        .scan_cancel
+        .lock()
+        .map_err(|_| internal("扫描状态锁失效"))?;
+    match slot.as_ref() {
+        Some(flag) => {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
 /// 扫描当前库（同步执行；封面在首次扫描时生成）。
 #[tauri::command]
 fn library_scan(state: tauri::State<'_, LibraryState>) -> Result<ScanSummaryDto, IpcError> {
@@ -300,6 +395,7 @@ fn library_scan(state: tauri::State<'_, LibraryState>) -> Result<ScanSummaryDto,
         skipped: summary.skipped,
         failed: summary.failed,
         missing: summary.missing,
+        cancelled: summary.cancelled,
     })
 }
 
@@ -1187,6 +1283,8 @@ pub fn run() {
             library_registry_remove,
             library_registry_relocate,
             library_scan,
+            library_scan_start,
+            library_scan_cancel,
             library_comics,
             library_search,
             library_search_fields,

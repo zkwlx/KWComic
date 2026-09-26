@@ -35,6 +35,10 @@ export interface LibraryCommands {
   applySearchPreset: (query: string) => void;
   clearSearch: () => void;
   syncReaderProgress: () => void;
+  /** 启动可取消扫描（有进度事件；返回 false 表示已有扫描在跑）。 */
+  startScan: () => void;
+  /** 取消正在进行的扫描。 */
+  cancelScan: () => void;
   /** 切换到注册表里的另一个库。 */
   switchLibrary: (path: string) => void;
   renameCurrentLibrary: () => void;
@@ -165,6 +169,73 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     };
     // data/ipc 每次渲染都会变，事件监听只装一次即可（回调里读到的 data 是安装时的快照，
     // 但 syncReaderState/refreshSidebar/loadComics 都只依赖 ipc 与传入的 view，行为等价）
+  }, [ipc]);
+
+  // 扫描进度与完成事件（M3-3：分阶段、可取消）
+  useEffect(() => {
+    let cancelled = false;
+    const stops: Array<() => void> = [];
+    void (async () => {
+      try {
+        const stopProgress = await subscribe<{
+          scanned: number;
+          total: number;
+          added: number;
+          updated: number;
+          skipped: number;
+          failed: number;
+        }>("library-scan-progress", (progress) => {
+          data.setScanProgress({
+            scanned: progress.scanned,
+            total: progress.total,
+            added: progress.added,
+            updated: progress.updated,
+            skipped: progress.skipped,
+            failed: progress.failed,
+          });
+        });
+        const stopDone = await subscribe<{
+          added: number;
+          updated: number;
+          skipped: number;
+          failed: number;
+          missing: number;
+          cancelled: boolean;
+        }>("library-scan-done", (summary) => {
+          data.setScanProgress(null);
+          data.setBusy(false);
+          data.setScanSummary(summary);
+          void (async () => {
+            try {
+              await data.refreshSidebar();
+              await data.loadComics(data.view);
+              await data.refreshLibraryInfo();
+              await data.refreshCacheStats();
+            } catch (cause) {
+              data.setError(describeError(cause));
+            }
+          })();
+        });
+        const stopFailed = await subscribe<string>("library-scan-failed", (message) => {
+          data.setScanProgress(null);
+          data.setBusy(false);
+          data.setError(message);
+        });
+        if (cancelled) {
+          stopProgress();
+          stopDone();
+          stopFailed();
+        } else {
+          stops.push(stopProgress, stopDone, stopFailed);
+        }
+      } catch {
+        // 浏览器模式 / 单测没有 Tauri 事件总线：忽略
+      }
+    })();
+    return () => {
+      cancelled = true;
+      for (const stop of stops) stop();
+    };
   }, [ipc]);
 
   // 文件系统监听触发的库变化：刷新网格与侧栏（M3-15；失败由轮询兜底）
@@ -312,6 +383,23 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
         data.setLibraryInfo(opened);
         await data.refreshSidebar();
         await data.refreshRegistry();
+      });
+    },
+    startScan: () => {
+      if (!data.library) return;
+      data.setBusy(true);
+      data.setError(null);
+      run(async () => {
+        const started = await ipc.startScan();
+        if (!started) {
+          data.setError("已有扫描在进行中");
+          data.setBusy(false);
+        }
+      });
+    },
+    cancelScan: () => {
+      run(async () => {
+        await ipc.cancelScan();
       });
     },
     syncReaderProgress: () => {

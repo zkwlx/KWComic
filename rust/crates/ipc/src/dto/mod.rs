@@ -13,7 +13,7 @@ pub use library::{
     LibraryProgressRequest, LibraryRatingRequest, LibraryRegistryRenameRequest,
     LibraryRelocateRequest, LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection,
     LibrarySortKey, NameCreateRequest, ReadingListDto, ReadingListReorderRequest, RenameRequest,
-    ScanSummaryDto, SearchFieldDto, TaxonomyAssignRequest, ViewCountsDto,
+    ScanProgressDto, ScanSummaryDto, SearchFieldDto, TaxonomyAssignRequest, ViewCountsDto,
 };
 pub use page::Page;
 pub use reader::{

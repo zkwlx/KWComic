@@ -18,6 +18,7 @@ import {
   type IpcClient,
   type LabelDto,
   type CoverCacheStatsDto,
+  type ScanProgressDto,
   type LibraryEntryDto,
   type LibrarySortDirection,
   type LibrarySortKey,
@@ -71,6 +72,8 @@ export interface LibraryData {
   cacheStats: CoverCacheStatsDto | null;
   /** 当前查询命中的总数（服务端 COUNT，LIB-10）。 */
   resultCount: number | null;
+  /** 扫描进度（进行中非 null）。 */
+  scanProgress: ScanProgressDto | null;
   /** 继续阅读（LIB-17：在读 + 最近打开倒序，最多 3 部）。 */
   continueReading: ComicRowDto[];
   comics: ComicRowDto[];
@@ -109,6 +112,7 @@ export interface LibraryData {
   /** 应用排序偏好（打开库时调用）。 */
   applySortPreference: (sort: LibrarySortKey, direction: LibrarySortDirection) => void;
   setScanSummary: (summary: ScanSummaryDto) => void;
+  setScanProgress: (progress: ScanProgressDto | null) => void;
   setComics: Dispatch<SetStateAction<ComicRowDto[]>>;
   loadComics: (state: ViewState) => Promise<void>;
   refreshSidebar: () => Promise<void>;
@@ -133,6 +137,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
   const [registry, setRegistry] = useState<LibraryEntryDto[]>([]);
   const [cacheStats, setCacheStats] = useState<CoverCacheStatsDto | null>(null);
   const [resultCount, setResultCount] = useState<number | null>(null);
+  const [scanProgress, setScanProgress] = useState<ScanProgressDto | null>(null);
   const [continueReading, setContinueReading] = useState<ComicRowDto[]>([]);
   const [comics, setComics] = useState<ComicRowDto[]>([]);
   const [scanSummary, setScanSummary] = useState<ScanSummaryDto | null>(null);
@@ -458,6 +463,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     registry,
     cacheStats,
     resultCount,
+    scanProgress,
     continueReading,
     comics,
     scanSummary,
@@ -492,6 +498,7 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
       setView((current) => ({ ...current, sort, direction })),
     resetView: () => setView(DEFAULT_VIEW),
     setScanSummary,
+    setScanProgress,
     setComics,
     loadComics,
     refreshSidebar,

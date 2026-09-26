@@ -10,19 +10,48 @@ use crate::error::LibraryError;
 use crate::ingest::{Upsert, ingest_comic};
 use crate::store::{LibraryStore, METADATA_DIR};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 扫描进度（LIB-02：分阶段、可取消；这里给前端做进度条）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScanProgress {
+    /// 已处理的文件数。
+    pub scanned: u32,
+    /// 本次扫描枚举到的文件总数（含未变化与失败）。
+    pub total: u32,
+    pub added: u32,
+    pub updated: u32,
+    pub skipped: u32,
+    pub failed: u32,
+}
+
+/// 扫描回调：每处理完一个文件调用一次（回调里不要做重活）。
+pub type ScanProgressCallback = Box<dyn Fn(ScanProgress) + Send + Sync>;
+
 pub struct ScanOptions {
     /// 生成封面缩略图（首扫建议开启）。
     pub extract_covers: bool,
     /// 最多扫描多少个漫画文件（0 = 不限制，测试用）。
     pub max_files: u32,
+    /// 取消标志：置位后扫描在当前文件结束后停止（已入库的记录保留，再扫即可续做）。
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// 进度回调（可选）。
+    pub on_progress: Option<ScanProgressCallback>,
 }
 
 impl Default for ScanOptions {
+    /// 默认选项：生成封面、不限制、不取消、无进度回调。
     fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScanOptions {
+    /// 默认选项（生成封面、不限制、不取消）。
+    pub fn new() -> Self {
         Self {
             extract_covers: true,
             max_files: 0,
+            cancel: None,
+            on_progress: None,
         }
     }
 }
@@ -37,6 +66,8 @@ pub struct ScanSummary {
     pub failed: u32,
     /// 本次扫描中发现磁盘上已不存在的漫画数量（标记 missing）。
     pub missing: u32,
+    /// 是否因为取消而提前结束（已处理部分仍然生效，重新扫描可续做）。
+    pub cancelled: bool,
 }
 
 /// 递归扫描库根目录并入库（已存在的路径跳过，不修改用户文件）。
@@ -47,16 +78,15 @@ pub fn scan_library(
     let root = store.root().to_path_buf();
     let mut summary = ScanSummary::default();
 
-    let mut seen_paths: Vec<String> = Vec::new();
+    // 第一阶段：枚举（先拿到总数，进度条才有百分比；也让取消能在开始前生效）
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     let mut seen_directories: Vec<String> = Vec::new();
     let walker = walkdir::WalkDir::new(&root)
         .follow_links(false)
         .into_iter()
         .filter_entry(|entry| entry.file_name() != METADATA_DIR);
-
     for entry in walker.filter_map(Result::ok) {
         if entry.file_type().is_dir() {
-            // 目录层级交给 `folder::sync_folders` 落库（含空目录，供树导航）
             if let Ok(relative) = entry.path().strip_prefix(&root) {
                 let relative = relative.to_string_lossy().to_string();
                 if !relative.is_empty() {
@@ -68,18 +98,27 @@ pub fn scan_library(
         if !entry.file_type().is_file() {
             continue;
         }
-        if options.max_files > 0 && summary.added >= options.max_files {
-            break;
-        }
         let path = entry.path();
         let Some(extension) = path.extension().and_then(|ext| ext.to_str()) else {
             continue;
         };
         let lower = format!(".{}", extension.to_ascii_lowercase());
-        if !supported_file_extensions().contains(&lower.as_str()) {
-            continue;
+        if supported_file_extensions().contains(&lower.as_str()) {
+            candidates.push(path.to_path_buf());
         }
+    }
 
+    // 第二阶段：逐个入库（可取消、可观察进度）
+    let mut seen_paths: Vec<String> = Vec::new();
+    let total = candidates.len() as u32;
+    for path in &candidates {
+        if is_cancelled(&options) {
+            summary.cancelled = true;
+            break;
+        }
+        if options.max_files > 0 && summary.added >= options.max_files {
+            break;
+        }
         if let Ok(relative) = path.strip_prefix(&root) {
             seen_paths.push(relative.to_string_lossy().to_string());
         }
@@ -92,10 +131,38 @@ pub fn scan_library(
                 tracing::warn!(path = %path.display(), error = %err, "入库失败，已跳过");
             }
         }
+        if let Some(on_progress) = &options.on_progress {
+            on_progress(ScanProgress {
+                scanned: summary.added + summary.updated + summary.skipped + summary.failed,
+                total,
+                added: summary.added,
+                updated: summary.updated,
+                skipped: summary.skipped,
+                failed: summary.failed,
+            });
+        }
     }
-    crate::folder::sync_folders(store, &seen_directories)?;
-    summary.missing = mark_missing(store, &seen_paths)?;
+
+    if !summary.cancelled {
+        crate::folder::sync_folders(store, &seen_directories)?;
+        summary.missing = mark_missing(store, &seen_paths)?;
+    } else {
+        tracing::info!(
+            scanned = seen_paths.len(),
+            total,
+            "扫描被取消，已入库的部分保留"
+        );
+    }
     Ok(summary)
+}
+
+/// 取消标志是否已置位。
+fn is_cancelled(options: &ScanOptions) -> bool {
+    options
+        .cancel
+        .as_ref()
+        .map(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+        .unwrap_or(false)
 }
 
 /// 强制重扫单本漫画：忽略 `size` / `mtime` 是否变化，按磁盘现状刷新页数、元数据与封面。
@@ -339,6 +406,60 @@ mod tests {
             hash_after, hash_before,
             "内容变化后哈希应更新（供阅读器进度匹配）"
         );
+    }
+
+    #[test]
+    fn reports_progress_and_stops_when_cancelled() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        for index in 0..5 {
+            write_cbz(dir.path(), &format!("{index}.cbz"), 1);
+        }
+
+        // 进度：总数与实际处理数
+        let seen: Arc<Mutex<Vec<(u32, u32)>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let summary = scan_library(
+            &store,
+            ScanOptions {
+                extract_covers: false,
+                max_files: 0,
+                cancel: None,
+                on_progress: Some(Box::new(move |progress| {
+                    sink.lock()
+                        .expect("锁")
+                        .push((progress.scanned, progress.total));
+                })),
+            },
+        )
+        .expect("扫描");
+        assert_eq!(summary.added, 5);
+        let progress = seen.lock().expect("锁").clone();
+        assert_eq!(progress.first().copied(), Some((1, 5)), "首个进度应带总数");
+        assert_eq!(progress.last().copied(), Some((5, 5)), "最后一个进度应完成");
+
+        // 取消：先置位，扫描应立即结束且不标 missing
+        let dir2 = tempfile::tempdir().expect("tempdir");
+        let store2 = LibraryStore::create(dir2.path(), "测试库2").expect("建库");
+        write_cbz(dir2.path(), "a.cbz", 1);
+        let cancel = Arc::new(AtomicBool::new(true));
+        let summary = scan_library(
+            &store2,
+            ScanOptions {
+                extract_covers: false,
+                max_files: 0,
+                cancel: Some(Arc::clone(&cancel)),
+                on_progress: None,
+            },
+        )
+        .expect("取消扫描");
+        assert!(summary.cancelled, "应标记为已取消");
+        assert_eq!(summary.added, 0, "取消后不应继续入库");
+        assert_eq!(summary.missing, 0, "取消时不执行 missing 标记");
+        assert!(cancel.load(Ordering::Relaxed));
     }
 
     #[test]

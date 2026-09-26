@@ -41,9 +41,11 @@ fn bench_scan(c: &mut Criterion) {
     for index in 0..2_000 {
         write_cbz(&dir.path().join(format!("{index:05}.cbz")), 2);
     }
-    let options = ScanOptions {
+    let options = || ScanOptions {
         extract_covers: false,
         max_files: 0,
+        cancel: None,
+        on_progress: None,
     };
     c.bench_function("scan_2000_files", |bench| {
         bench.iter(|| {
@@ -53,7 +55,7 @@ fn bench_scan(c: &mut Criterion) {
                 .execute("DELETE FROM comic", [])
                 .expect("清空 comic");
             drop(connection);
-            black_box(scan_library(&store, options).expect("扫描"))
+            black_box(scan_library(&store, options()).expect("扫描"))
         })
     });
 }

@@ -68,6 +68,8 @@ describe("createIpcClient", () => {
     await client.renameRegistryEntry("/libs/a", "新名字");
     await client.relocateRegistryEntry("/libs/a", "/libs/b");
     await client.removeRegistryEntry("/libs/b");
+    await client.startScan();
+    await client.cancelScan();
     await client.searchCount({ query: "", sort: "fileName", filter: "all", limit: 0 });
     await client.continueReading(3);
     await client.revealFolder(9);
@@ -104,14 +106,16 @@ describe("createIpcClient", () => {
       request: { oldPath: "/libs/a", newPath: "/libs/b" },
     });
     expect(invoke).toHaveBeenNthCalledWith(15, "library_registry_remove", { path: "/libs/b" });
-    expect(invoke).toHaveBeenNthCalledWith(16, "library_search_count", {
+    expect(invoke).toHaveBeenNthCalledWith(16, "library_scan_start", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(17, "library_scan_cancel", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(18, "library_search_count", {
       request: { query: "", sort: "fileName", filter: "all", limit: 0 },
     });
-    expect(invoke).toHaveBeenNthCalledWith(17, "library_continue_reading", { limit: 3 });
-    expect(invoke).toHaveBeenNthCalledWith(18, "library_reveal_folder", { folderId: 9 });
-    expect(invoke).toHaveBeenNthCalledWith(19, "library_cache_stats", undefined);
-    expect(invoke).toHaveBeenNthCalledWith(20, "library_clear_cache", undefined);
-    expect(invoke).toHaveBeenNthCalledWith(21, "library_delete_metadata", { comicId: 3 });
+    expect(invoke).toHaveBeenNthCalledWith(19, "library_continue_reading", { limit: 3 });
+    expect(invoke).toHaveBeenNthCalledWith(20, "library_reveal_folder", { folderId: 9 });
+    expect(invoke).toHaveBeenNthCalledWith(21, "library_cache_stats", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(22, "library_clear_cache", undefined);
+    expect(invoke).toHaveBeenNthCalledWith(23, "library_delete_metadata", { comicId: 3 });
   });
 
   it("wraps non-structured failures as internal errors", async () => {
