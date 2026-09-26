@@ -8,6 +8,7 @@ import {
   subscribe,
   type IpcClient,
   type OpenComicResult,
+  type PageProblemDto,
   type ReaderMemoryDto,
   type ReaderQueueDto,
   type ReaderStateDto,
@@ -40,6 +41,7 @@ import { FiltersPanel } from "./FiltersPanel";
 import { ThumbnailStrip, type ThumbnailPreset } from "./ThumbnailStrip";
 import { Magnifier } from "./Magnifier";
 import { PdfView } from "./PdfView";
+import { ProblemsPanel } from "./ProblemsPanel";
 import {
   READER_SHORTCUTS,
   useReaderShortcuts,
@@ -131,6 +133,9 @@ export function App({ client }: AppProps) {
   /** 快捷键覆盖（M4-9）：来自设置 JSON；空对象表示全部用默认值。 */
   const [shortcuts, setShortcuts] = useState<ShortcutMap>({});
   const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
+  /** 文件问题（READ-30）：渲染失败的页清单与面板开关。 */
+  const [problems, setProblems] = useState<PageProblemDto[]>([]);
+  const [problemsOpen, setProblemsOpen] = useState(false);
   /** 放大镜（READ-20）：null = 关闭。 */
   const [magnifier, setMagnifier] = useState<MagnifierSpec | null>(null);
   /** 导出（READ-22）：null = 关闭；`save` = ⌘S 另存当前页，`range` = 导出页码范围…。 */
@@ -412,7 +417,22 @@ export function App({ client }: AppProps) {
       } catch {
         setQueue(null);
       }
+      // 换书后清空上一本的问题清单（READ-30）
+      setProblems([]);
+      setProblemsOpen(false);
       return state;
+    },
+    [ipc],
+  );
+
+  /** 刷新文件问题清单（渲染失败或用户点开面板时）。 */
+  const refreshProblems = useCallback(
+    async (sessionId: string) => {
+      try {
+        setProblems(await ipc.problems(sessionId));
+      } catch {
+        // 问题清单拿不到不影响阅读
+      }
     },
     [ipc],
   );
@@ -622,6 +642,26 @@ export function App({ client }: AppProps) {
       }, 800);
     },
     [armNextHint, ipc, openAdjacent, queue, session],
+  );
+
+  /** 跳过损坏页：后端标记占位交付，前端跳到下一可读页（READ-30）。 */
+  const skipProblem = useCallback(
+    async (page: number) => {
+      if (!session) return;
+      try {
+        const next = await ipc.skipProblem({ sessionId: session.sessionId, page });
+        await refreshProblems(session.sessionId);
+        if (next === null) {
+          setStatus(`第 ${page} 页已跳过（后面没有可读页）`);
+          return;
+        }
+        goToSpread(spreadIndexOfPage(next, session.spreads));
+        setStatus(`第 ${page} 页已跳过，继续从第 ${next} 页阅读`);
+      } catch (cause) {
+        setError(describeError(cause));
+      }
+    },
+    [goToSpread, ipc, refreshProblems, session],
   );
 
   /** 切换版式：D 在单页/双页之间切换；C 直接进连续滚动（docs/07 快捷键表）。 */
@@ -1279,6 +1319,19 @@ export function App({ client }: AppProps) {
             </button>
           </div>
         ) : null}
+        {problems.length > 0 ? (
+          <button
+            type="button"
+            className={styles.problemBanner}
+            data-testid="problem-banner"
+            onClick={() => {
+              setProblemsOpen(true);
+              if (session) void refreshProblems(session.sessionId);
+            }}
+          >
+            {`检测到 ${problems.length} 页问题（点击查看）`}
+          </button>
+        ) : null}
         {error ? (
           <p data-testid="reader-error" className={styles.errorText}>
             {error}
@@ -1322,6 +1375,8 @@ export function App({ client }: AppProps) {
             onError={() => {
               setLoading(false);
               setError("页面加载失败（图片未能从 comic:// 取回）");
+              // 登记为文件问题并刷新面板数据（READ-30）
+              void refreshProblems(session.sessionId);
               void ipc.log("error", `页面图片加载失败 · ${imageUrl ?? ""}`);
             }}
             style={{
@@ -1417,6 +1472,15 @@ export function App({ client }: AppProps) {
                 .catch((cause) => setError(describeError(cause)));
             }}
             onClose={() => setShortcutEditorOpen(false)}
+          />
+        ) : null}
+        {problemsOpen && session ? (
+          <ProblemsPanel
+            fileName={session.title}
+            problems={problems}
+            onSkip={skipProblem}
+            onClose={() => setProblemsOpen(false)}
+            onStatus={setStatus}
           />
         ) : null}
         {loading && imageUrl && continuousMode !== "webtoon" ? (

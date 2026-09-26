@@ -53,5 +53,8 @@ export type { ReaderExportNaming } from "../generated/ReaderExportNaming";
 export type { ReaderExportRequest } from "../generated/ReaderExportRequest";
 export type { ReaderExportSummaryDto } from "../generated/ReaderExportSummaryDto";
 export type { ReaderQueueDto } from "../generated/ReaderQueueDto";
+export type { PageProblemDto } from "../generated/PageProblemDto";
+export type { ReaderProblemKind } from "../generated/ReaderProblemKind";
+export type { ReaderSkipProblemRequest } from "../generated/ReaderSkipProblemRequest";
 export type { LibraryImportRequest } from "../generated/LibraryImportRequest";
 export type { LibraryImportResultDto } from "../generated/LibraryImportResultDto";

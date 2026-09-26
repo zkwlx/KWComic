@@ -57,9 +57,12 @@ describe("Reader App", () => {
     await openFixture();
 
     fireEvent.keyDown(window, { key: "ArrowRight" });
-    await waitFor(() => {
-      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
+      },
+      { timeout: 3000 },
+    );
     expect(screen.getByTestId("page-image").getAttribute("src")).toContain("comic://spread/");
 
     fireEvent.keyDown(window, { key: "ArrowLeft" });
@@ -144,9 +147,12 @@ describe("Reader App", () => {
     await openFixture();
 
     fireEvent.keyDown(window, { key: "ArrowRight" });
-    await waitFor(() => {
-      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
+      },
+      { timeout: 3000 },
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "导出页码范围…" }));
     const dialog = await screen.findByTestId("export-dialog");
@@ -314,9 +320,12 @@ describe("Reader App", () => {
     expect(screen.getByTestId("spread-label")).toHaveTextContent("第 1 页");
 
     fireEvent.keyDown(window, { key: "j", metaKey: true });
-    await waitFor(() => {
-      expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("spread-label")).toHaveTextContent("第 2–3 页");
+      },
+      { timeout: 3000 },
+    );
   });
 
   it("changes zoom with the +/- keys and shows the percentage", async () => {

@@ -18,9 +18,10 @@ pub use library::{
 };
 pub use page::Page;
 pub use reader::{
-    LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, ReaderExportNaming,
-    ReaderExportRequest, ReaderExportSummaryDto, ReaderFiltersRequest, ReaderMemoryDto,
-    ReaderQueueDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection, RecentComicDto,
-    SetLayoutRequest, ViewMode,
+    LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageProblemDto, PageSize,
+    ReaderExportNaming, ReaderExportRequest, ReaderExportSummaryDto, ReaderFiltersRequest,
+    ReaderMemoryDto, ReaderProblemKind, ReaderQueueDto, ReaderRotationRequest,
+    ReaderSkipProblemRequest, ReaderStateDto, ReadingDirection, RecentComicDto, SetLayoutRequest,
+    ViewMode,
 };
 pub use settings::{SettingKey, SettingValue, SettingsSetRequest};

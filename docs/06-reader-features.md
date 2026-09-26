@@ -550,7 +550,11 @@
 
 **交互**：出现页码损坏、加密、截断等问题时，在浮层显示可点击的警告；点击打开"文件问题"面板，列出问题页与原因，提供"复制详情"（脱敏）与"跳过损坏页继续阅读"。
 
-**数据与接口**：`scan_error`（库内）或内存事件（独立）。
+**数据与接口**：`scan_error`（库内）或内存事件（独立）。阅读器当前实现为**会话内存问题清单**：
+渲染失败时渲染器登记（`note_problem_by_key`，按错误映射 `encrypted/corrupt/truncated/unsupported/unknown`，
+原因去掉绝对路径并截断 160 字），IPC `reader_problems` 返回清单、`reader_skip_problem` 标记跳过并返回下一可读页；
+跳过的页由 `comic://` 交付占位图（不再重试、不中断滚动）。验收样本由
+`test_support::write_corrupt_cbz` 生成（不入库二进制 fixture）。
 
 **验收标准**：使用 `fixtures/corrupt.cbz` 打开时能在不崩溃的情况下显示第 N 页损坏并继续。
 

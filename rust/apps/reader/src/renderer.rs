@@ -6,8 +6,8 @@ use comic_desktop::protocol::url::{ComicUrl, FitMode as UrlFitMode, OutputFormat
 use comic_desktop::protocol::{PLACEHOLDER_PNG, PageRenderer, RenderError, RenderedBytes};
 use comic_imaging::{Filters, FitMode, OutputFormat, Rotation};
 use comic_reader_core::{
-    DecodedPage, PageRenderRequest, ReaderSession, SessionManager, decode_page_image, render_page,
-    render_spread, render_tile_from_image,
+    DecodedPage, PageRenderRequest, ReaderSession, SessionManager, decode_page_image, error_page,
+    render_page, render_spread, render_tile_from_image,
 };
 
 /// 交付缓存的内存占用快照（供 M2-15 的内存压力提示使用）。
@@ -206,18 +206,16 @@ impl ReaderRenderer {
         session: &ReaderSession,
         key: &str,
         page: u32,
-    ) -> Result<Arc<DecodedPage>, RenderError> {
+    ) -> Result<Arc<DecodedPage>, comic_reader_core::ReaderError> {
         let cache_key = format!("{key}:{page}");
         let mut cache = self
             .decoded
             .lock()
-            .map_err(|_| RenderError::Failed("解码缓存锁失效".to_string()))?;
+            .map_err(|_| comic_reader_core::ReaderError::State("解码缓存锁失效".to_string()))?;
         if let Some(hit) = cache.get(&cache_key) {
             return Ok(hit);
         }
-        let image = Arc::new(
-            decode_page_image(session, page).map_err(|err| RenderError::Failed(err.to_string()))?,
-        );
+        let image = Arc::new(decode_page_image(session, page)?);
         cache.put(cache_key, Arc::clone(&image));
         Ok(image)
     }
@@ -307,6 +305,29 @@ impl PageRenderer for ReaderRenderer {
 }
 
 impl ReaderRenderer {
+    /// 已跳过的页交付占位图（READ-30：不再重试、不中断滚动）。
+    fn skipped_placeholder(&self, key: &str, page: u32) -> Option<RenderedBytes> {
+        if !self.manager.is_page_skipped(key, page) {
+            return None;
+        }
+        Some(RenderedBytes {
+            bytes: PLACEHOLDER_PNG.to_vec(),
+            content_type: "image/png".to_string(),
+        })
+    }
+
+    /// 渲染失败：登记问题页并返回错误（面板据此提示，READ-30）。
+    fn problem(
+        &self,
+        key: &str,
+        fallback_page: u32,
+        error: comic_reader_core::ReaderError,
+    ) -> RenderError {
+        let page = error_page(&error).unwrap_or(fallback_page);
+        self.manager.note_problem_by_key(key, page, &error);
+        RenderError::Failed(error.to_string())
+    }
+
     fn render_uncached(&self, url: &ComicUrl) -> Result<RenderedBytes, RenderError> {
         match url {
             ComicUrl::Ping => Ok(RenderedBytes {
@@ -314,50 +335,65 @@ impl ReaderRenderer {
                 content_type: "image/png".to_string(),
             }),
             ComicUrl::Page(page) => {
-                let session = self
-                    .manager
-                    .session_by_key(page.key.as_str())
-                    .map_err(|err| RenderError::NotFound(err.to_string()))?;
-                let guard = session
-                    .lock()
-                    .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
-                let request = PageRenderRequest {
-                    target: (page.size.width, page.size.height),
-                    fit: convert_fit(page.fit),
-                    zoom: 1.0,
-                    filters: convert_filters(page.filters),
-                    rotation: convert_rotation(page.rotation),
-                    quality: page.quality,
-                    format: convert_format(page.format),
-                    gap: 8,
+                if let Some(placeholder) = self.skipped_placeholder(page.key.as_str(), page.page) {
+                    return Ok(placeholder);
+                }
+                // 渲染期间持有会话锁；失败记账要等锁释放后再做（否则自锁死）
+                let outcome = {
+                    let session = self
+                        .manager
+                        .session_by_key(page.key.as_str())
+                        .map_err(|err| RenderError::NotFound(err.to_string()))?;
+                    let guard = session
+                        .lock()
+                        .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
+                    let request = PageRenderRequest {
+                        target: (page.size.width, page.size.height),
+                        fit: convert_fit(page.fit),
+                        zoom: 1.0,
+                        filters: convert_filters(page.filters),
+                        rotation: convert_rotation(page.rotation),
+                        quality: page.quality,
+                        format: convert_format(page.format),
+                        gap: 8,
+                    };
+                    render_page(&guard, page.page, &request)
                 };
-                let rendered = render_page(&guard, page.page, &request)
-                    .map_err(|err| RenderError::Failed(err.to_string()))?;
+                let rendered =
+                    outcome.map_err(|err| self.problem(page.key.as_str(), page.page, err))?;
                 Ok(RenderedBytes {
                     bytes: rendered.bytes,
                     content_type: rendered.content_type,
                 })
             }
             ComicUrl::Spread(spread) => {
-                let session = self
-                    .manager
-                    .session_by_key(spread.key.as_str())
-                    .map_err(|err| RenderError::NotFound(err.to_string()))?;
-                let guard = session
-                    .lock()
-                    .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
-                let request = PageRenderRequest {
-                    target: (spread.size.width, spread.size.height),
-                    fit: FitMode::Contain,
-                    zoom: 1.0,
-                    filters: convert_filters(spread.filters),
-                    rotation: convert_rotation(spread.rotation),
-                    quality: spread.quality,
-                    format: OutputFormat::Auto,
-                    gap: 8,
+                for page in [spread.left, spread.right] {
+                    if let Some(placeholder) = self.skipped_placeholder(spread.key.as_str(), page) {
+                        return Ok(placeholder);
+                    }
+                }
+                let outcome = {
+                    let session = self
+                        .manager
+                        .session_by_key(spread.key.as_str())
+                        .map_err(|err| RenderError::NotFound(err.to_string()))?;
+                    let guard = session
+                        .lock()
+                        .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
+                    let request = PageRenderRequest {
+                        target: (spread.size.width, spread.size.height),
+                        fit: FitMode::Contain,
+                        zoom: 1.0,
+                        filters: convert_filters(spread.filters),
+                        rotation: convert_rotation(spread.rotation),
+                        quality: spread.quality,
+                        format: OutputFormat::Auto,
+                        gap: 8,
+                    };
+                    render_spread(&guard, &[spread.left, spread.right], &request)
                 };
-                let rendered = render_spread(&guard, &[spread.left, spread.right], &request)
-                    .map_err(|err| RenderError::Failed(err.to_string()))?;
+                let rendered =
+                    outcome.map_err(|err| self.problem(spread.key.as_str(), spread.left, err))?;
                 Ok(RenderedBytes {
                     bytes: rendered.bytes,
                     content_type: rendered.content_type,
@@ -367,31 +403,39 @@ impl ReaderRenderer {
                 "缩略图导航在 M4 提供（docs/06 READ-13）".to_string(),
             )),
             ComicUrl::Tile(tile) => {
+                if let Some(placeholder) = self.skipped_placeholder(tile.key.as_str(), tile.page) {
+                    return Ok(placeholder);
+                }
                 let session = self
                     .manager
                     .session_by_key(tile.key.as_str())
                     .map_err(|err| RenderError::NotFound(err.to_string()))?;
-                let guard = session
-                    .lock()
-                    .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
-                let request = PageRenderRequest {
-                    target: (tile.size.width, tile.size.height),
-                    fit: FitMode::Contain,
-                    zoom: tile.scale,
-                    filters: convert_filters(tile.filters),
-                    rotation: convert_rotation(tile.rotation),
-                    quality: 92,
-                    format: OutputFormat::Auto,
-                    gap: 8,
+                let outcome = {
+                    let guard = session
+                        .lock()
+                        .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
+                    let request = PageRenderRequest {
+                        target: (tile.size.width, tile.size.height),
+                        fit: FitMode::Contain,
+                        zoom: tile.scale,
+                        filters: convert_filters(tile.filters),
+                        rotation: convert_rotation(tile.rotation),
+                        quality: 92,
+                        format: OutputFormat::Auto,
+                        gap: 8,
+                    };
+                    let source = self.decoded_source(&guard, tile.key.as_str(), tile.page);
+                    source.and_then(|source| {
+                        render_tile_from_image(
+                            &source,
+                            (tile.x, tile.y, tile.size.width, tile.size.height),
+                            tile.scale,
+                            &request,
+                        )
+                    })
                 };
-                let source = self.decoded_source(&guard, tile.key.as_str(), tile.page)?;
-                let rendered = render_tile_from_image(
-                    &source,
-                    (tile.x, tile.y, tile.size.width, tile.size.height),
-                    tile.scale,
-                    &request,
-                )
-                .map_err(|err| RenderError::Failed(err.to_string()))?;
+                let rendered =
+                    outcome.map_err(|err| self.problem(tile.key.as_str(), tile.page, err))?;
                 Ok(RenderedBytes {
                     bytes: rendered.bytes,
                     content_type: rendered.content_type,
@@ -677,5 +721,40 @@ mod memory_tests {
         };
         renderer.cache_put("comic://spread/x/1/2", &rendered);
         assert!(renderer.memory_info().degraded, "≥80% 预算应提示降级");
+    }
+
+    #[test]
+    fn corrupt_page_is_reported_and_can_be_skipped() {
+        // READ-30 验收：损坏页不崩溃、登记问题、跳过后交付占位图并继续读下一页
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = crate::test_support::write_corrupt_cbz(dir.path(), "corrupt.cbz", 4, 2, 60, 80);
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = Arc::new(SessionManager::new(store));
+        let opened = manager.open(&path, None).expect("打开损坏样本");
+        let renderer = ReaderRenderer::new(Arc::clone(&manager), 768);
+
+        let good =
+            ComicUrl::parse(&format!("comic://page/{}/1?w=60&h=80", opened.key)).expect("解析");
+        assert!(renderer.render(&good).is_ok(), "正常页应能渲染");
+
+        let bad =
+            ComicUrl::parse(&format!("comic://page/{}/2?w=60&h=80", opened.key)).expect("解析");
+        assert!(renderer.render(&bad).is_err(), "损坏页应返回错误而不是崩溃");
+        let problems = manager.problems(&opened.session_id).expect("问题清单");
+        assert_eq!(problems.len(), 1, "应登记一条问题：{problems:?}");
+        assert_eq!(problems[0].page, 2);
+        assert!(!problems[0].skipped, "刚报错时还没跳过");
+
+        assert_eq!(
+            manager.skip_problem(&opened.session_id, 2).expect("跳过"),
+            Some(3)
+        );
+        let placeholder = renderer.render(&bad).expect("跳过页应交付占位图");
+        assert_eq!(placeholder.content_type, "image/png");
+        assert_eq!(placeholder.bytes, PLACEHOLDER_PNG.to_vec());
+
+        let next =
+            ComicUrl::parse(&format!("comic://page/{}/3?w=60&h=80", opened.key)).expect("解析");
+        assert!(renderer.render(&next).is_ok(), "跳过后应能继续读下一页");
     }
 }

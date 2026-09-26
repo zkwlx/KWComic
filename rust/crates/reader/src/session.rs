@@ -55,6 +55,8 @@ pub struct ReaderSession {
     pub state: SessionState,
     /// 逐页尺寸缓存（连续滚动占位用；惰性填充）。
     pub page_sizes: Vec<Option<(u32, u32)>>,
+    /// 阅读中出现的问题页（READ-30：损坏/加密/截断的汇总）。
+    pub problems: Vec<crate::problems::PageProblem>,
 }
 
 impl std::fmt::Debug for ReaderSession {
@@ -244,6 +246,7 @@ impl SessionManager {
             source,
             state,
             page_sizes: Vec::new(),
+            problems: Vec::new(),
         };
 
         let opened = OpenedComic {

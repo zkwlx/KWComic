@@ -250,6 +250,8 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       if (path === undefined) return null;
       return client.openComic({ path });
     },
+    problems: async () => [],
+    skipProblem: async () => null,
     memoryInfo: async () => ({
       cacheBytes: 0,
       capacityBytes: 192 * 1024 * 1024,

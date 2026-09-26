@@ -58,6 +58,39 @@ pub struct ReaderQueueDto {
     pub next_title: Option<String>,
 }
 
+/// 文件问题类型（READ-30）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReaderProblemKind {
+    Encrypted,
+    Corrupt,
+    Truncated,
+    Unsupported,
+    Unknown,
+}
+
+/// 一页的问题记录（`reason` 已脱敏，见 READ-30）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PageProblemDto {
+    pub page: u32,
+    pub kind: ReaderProblemKind,
+    pub reason: String,
+    /// 用户已选择跳过该页（交付占位图）。
+    pub skipped: bool,
+}
+
+/// `reader_skip_problem` 请求：跳过某页损坏内容（READ-30）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderSkipProblemRequest {
+    pub session_id: String,
+    pub page: u32,
+}
+
 /// 打开结果：会话建立后的基本信息。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

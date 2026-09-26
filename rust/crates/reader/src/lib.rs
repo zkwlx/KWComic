@@ -11,6 +11,7 @@
 pub mod error;
 pub mod export;
 pub mod layout;
+pub mod problems;
 pub mod queue;
 pub mod render;
 pub mod session;
@@ -24,6 +25,7 @@ pub use export::{
     OverwritePolicy, parse_range,
 };
 pub use layout::{LayoutOptions, ReadingDirection, ViewMode, spread_index, spread_label, spreads};
+pub use problems::{PageProblem, ProblemKind, error_page, problem_kind};
 pub use queue::{QueueDirection, ReadingQueue, queue_title};
 pub use render::{
     DecodedPage, PageRenderRequest, Rendered, decode_page_image, render_page, render_spread,

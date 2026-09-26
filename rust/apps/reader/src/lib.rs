@@ -14,14 +14,15 @@ use comic_core::paths;
 use comic_desktop::protocol::register_with_renderer;
 use comic_desktop::state::AppState;
 use comic_ipc::{
-    AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageSize, PingResult,
-    ReaderExportNaming, ReaderExportRequest, ReaderExportSummaryDto, ReaderFiltersRequest,
-    ReaderMemoryDto, ReaderQueueDto, ReaderRotationRequest, ReaderStateDto, ReadingDirection,
+    AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageProblemDto, PageSize,
+    PingResult, ReaderExportNaming, ReaderExportRequest, ReaderExportSummaryDto,
+    ReaderFiltersRequest, ReaderMemoryDto, ReaderProblemKind, ReaderQueueDto,
+    ReaderRotationRequest, ReaderSkipProblemRequest, ReaderStateDto, ReadingDirection,
     RecentComicDto, SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
     ExportFormat, ExportJob, ExportNaming, ExportProgress, ExportRequest, ExportSummary,
-    LayoutOptions, OverwritePolicy, QueueDirection, ReaderError, ReaderStateStore,
+    LayoutOptions, OverwritePolicy, ProblemKind, QueueDirection, ReaderError, ReaderStateStore,
     ReadingDirection as CoreDirection, SessionManager, ViewMode as CoreViewMode, queue_title,
 };
 
@@ -535,6 +536,45 @@ fn reader_export_conflicts(
         .collect())
 }
 
+/// 文件问题清单（READ-30）：损坏/加密/截断的页与原因（原因已脱敏）。
+#[tauri::command]
+fn reader_problems(
+    state: tauri::State<'_, ReaderState>,
+    session_id: String,
+) -> Result<Vec<PageProblemDto>, IpcError> {
+    let problems = state.manager.problems(&session_id).map_err(to_ipc)?;
+    Ok(problems.into_iter().map(problem_to_dto).collect())
+}
+
+/// 跳过损坏页并返回下一可读页（READ-30；跳过后该页交付占位图，不再重试）。
+#[tauri::command]
+fn reader_skip_problem(
+    state: tauri::State<'_, ReaderState>,
+    request: ReaderSkipProblemRequest,
+) -> Result<Option<u32>, IpcError> {
+    let next = state
+        .manager
+        .skip_problem(&request.session_id, request.page)
+        .map_err(to_ipc)?;
+    tracing::info!(page = request.page, next = ?next, "已跳过问题页");
+    Ok(next)
+}
+
+fn problem_to_dto(problem: comic_reader_core::PageProblem) -> PageProblemDto {
+    PageProblemDto {
+        page: problem.page,
+        kind: match problem.kind {
+            ProblemKind::Encrypted => ReaderProblemKind::Encrypted,
+            ProblemKind::Corrupt => ReaderProblemKind::Corrupt,
+            ProblemKind::Truncated => ReaderProblemKind::Truncated,
+            ProblemKind::Unsupported => ReaderProblemKind::Unsupported,
+            ProblemKind::Unknown => ReaderProblemKind::Unknown,
+        },
+        reason: problem.reason,
+        skipped: problem.skipped,
+    }
+}
+
 /// 启动本机打开通道：书库应用优先通过它把路径交给**已运行**的阅读器（见 M3-14）。
 /// 已有实例在监听（正常情况：本应用就是那个实例）或平台不支持时只记日志。
 fn start_open_listener(handle: tauri::AppHandle) {
@@ -760,6 +800,8 @@ pub fn run() {
             reader_export_pages,
             reader_export_conflicts,
             reader_export_cancel,
+            reader_problems,
+            reader_skip_problem,
             reader_clear_cache,
             reader_take_pending_path,
             frontend_log

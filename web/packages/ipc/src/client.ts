@@ -20,11 +20,13 @@ import type {
   LibrarySearchRequest,
   OpenComicRequest,
   OpenComicResult,
+  PageProblemDto,
   PageInfoDto,
   PingResult,
   ReaderMemoryDto,
   ReaderExportRequest,
   ReaderQueueDto,
+  ReaderSkipProblemRequest,
   ReaderStateDto,
   ReadingListDto,
   RecentComicDto,
@@ -125,6 +127,10 @@ export interface IpcClient {
     sessionId: string,
     direction: "previous" | "next",
   ): Promise<OpenComicResult | null>;
+  /** 文件问题清单（READ-30：损坏/加密/截断的页与原因）。 */
+  problems(sessionId: string): Promise<PageProblemDto[]>;
+  /** 跳过损坏页，返回下一可读页（跳过后该页交付占位图）。 */
+  skipProblem(request: ReaderSkipProblemRequest): Promise<number | null>;
   /** 阅读器内存快照（M2-15）。 */
   memoryInfo(): Promise<ReaderMemoryDto>;
   /** 释放交付缓存（内存压力降级），返回释放条目数。 */
@@ -327,6 +333,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     queueInfo: (sessionId) => call<ReaderQueueDto>("reader_queue_info", { sessionId }),
     openAdjacent: (sessionId, direction) =>
       call<OpenComicResult | null>("reader_open_adjacent", { sessionId, direction }),
+    problems: (sessionId) => call<PageProblemDto[]>("reader_problems", { sessionId }),
+    skipProblem: (request) => call<number | null>("reader_skip_problem", { request }),
     memoryInfo: () => call<ReaderMemoryDto>("reader_memory_info"),
     clearReaderCache: () => call<number>("reader_clear_cache"),
     log: (level, message) => call<void>("frontend_log", { level, message }),
