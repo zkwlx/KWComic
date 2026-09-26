@@ -1,11 +1,25 @@
 // 封面网格（见 docs/05 LIB-08）：选择、评分角标、右键菜单入口；
 // 阅读列表视图下额外提供序号与拖拽排序（LIB-16）。
 // 数据来源：`library_search` 的 `ComicRowDto[]`；排序结果由父组件回写后端。
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ComicRowDto } from "@comic-suite/ipc";
 
 import styles from "./library.module.css";
+import { useVirtualRows } from "./use-virtual-rows";
+
+/** 卡片最小宽度（决定每行几列，见 docs/05 LIB-08：3–10 列自适应）。 */
+const GRID_CARD_MIN_WIDTH = 150;
+/** 固定行高（封面 2:3 + 文本两行 + 元信息），虚拟化按它计算偏移。 */
+export const GRID_ROW_HEIGHT = 264;
+/** 超过该数量才虚拟化（docs/10 第 6 节：> 200 项必须虚拟化；按漫画数而不是行数判断）。 */
+const VIRTUALIZE_THRESHOLD = 200;
+
+/** 容器宽度 → 列数（3–10 列）。 */
+export function columnsForWidth(width: number): number {
+  if (width <= 0) return 6;
+  return Math.min(10, Math.max(3, Math.floor(width / GRID_CARD_MIN_WIDTH)));
+}
 
 export interface ComicGridProps {
   comics: readonly ComicRowDto[];
@@ -47,6 +61,29 @@ export function ComicGrid({
 }: ComicGridProps) {
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTargetId, setDropTargetId] = useState<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+
+  // 列数随容器宽度自适应（3–10 列）；jsdom 下宽度为 0 → 兜底 6 列
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const measure = () => setViewportWidth(element.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const columns = columnsForWidth(viewportWidth);
+  const rowCount = Math.ceil(comics.length / columns);
+  const virtual = useVirtualRows(
+    scrollRef,
+    rowCount,
+    GRID_ROW_HEIGHT,
+    comics.length > VIRTUALIZE_THRESHOLD,
+  );
 
   const handleDrop = (targetId: number) => {
     if (onReorder && draggedId !== null) {
@@ -56,9 +93,43 @@ export function ComicGrid({
     setDropTargetId(null);
   };
 
+  const visibleRows: number[] = [];
+  for (let index = virtual.startIndex; index < virtual.endIndex; index += 1) {
+    visibleRows.push(index);
+  }
+
   return (
-    <div className={styles.grid} data-testid="comic-grid">
-      {comics.map((comic, index) => (
+    <div
+      ref={scrollRef}
+      className={styles.gridScroll}
+      data-testid="comic-grid"
+      onScroll={virtual.onScroll}
+    >
+      <div
+        className={virtual.virtualized ? undefined : styles.grid}
+        style={virtual.virtualized ? { height: virtual.totalHeight, position: "relative" } : undefined}
+      >
+      {visibleRows.map((rowIndex) => (
+        <div
+          key={rowIndex}
+          className={styles.gridRow}
+          data-testid="comic-row"
+          style={
+            virtual.virtualized
+              ? {
+                  position: "absolute",
+                  top: virtual.offsetFor(rowIndex),
+                  left: 0,
+                  right: 0,
+                  height: GRID_ROW_HEIGHT,
+                  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                }
+              : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
+          }
+        >
+        {comics.slice(rowIndex * columns, rowIndex * columns + columns).map((comic, columnIndex) => {
+          const index = rowIndex * columns + columnIndex;
+          return (
         <div
           key={comic.id}
           role="button"
@@ -181,7 +252,11 @@ export function ComicGrid({
             {comic.rating > 0 ? ` · ★${comic.rating}` : ""}
           </span>
         </div>
+          );
+        })}
+        </div>
       ))}
+      </div>
     </div>
   );
 }

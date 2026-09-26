@@ -2,6 +2,7 @@
 import type { IpcClient } from "./client";
 import type {
   ComicRowDto,
+  FolderNodeDto,
   AppInfo,
   LibraryInfoDto,
   OpenComicResult,
@@ -18,6 +19,9 @@ export interface MockOptions {
   settings?: Partial<Record<SettingKey, SettingValue>>;
   /** 预置的页面数量（模拟打开一本 N 页的漫画）。 */
   pageCount?: number;
+  /** 合成书库规模：用于浏览器里做网格/目录树性能采样（见 docs/08 的 M3 性能门槛）。 */
+  libraryComicCount?: number;
+  libraryFolderCount?: number;
 }
 
 const DEFAULTS: Record<SettingKey, SettingValue> = {
@@ -35,6 +39,43 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
   const sessions = new Map<string, ReaderStateDto>();
   const recents: RecentComicDto[] = [];
   let nextSession = 1;
+  const mockComics: ComicRowDto[] = Array.from(
+    { length: options.libraryComicCount ?? 0 },
+    (_value, index) => ({
+      id: index + 1,
+      fileName: `${String(index).padStart(5, "0")}.cbz`,
+      path: `系列${String(index % 200).padStart(3, "0")}/卷${String(index % 997).padStart(3, "0")}/${String(index).padStart(5, "0")}.cbz`,
+      pageCount: 80 + (index % 220),
+      hasCover: false,
+      title: `第 ${index} 部`,
+      series: `性能系列${String(index % 200).padStart(3, "0")}`,
+      number: String(index % 40),
+      writer: "采样作者",
+      publisher: "采样出版社",
+      year: 2021,
+      read: index % 2 === 0,
+      currentPage: 1,
+      rating: ((index % 10) / 2) as number,
+      coverPage: 1,
+      missing: false,
+      favorite: index % 7 === 0,
+    }),
+  );
+  const mockFolders: FolderNodeDto[] = Array.from(
+    { length: options.libraryFolderCount ?? 0 },
+    (_value, index) => ({
+      id: index + 1,
+      parentId: index < 100 ? 0 : (index % 100) + 1,
+      name: index < 100 ? `系列${String(index).padStart(3, "0")}` : `卷${String(index).padStart(3, "0")}`,
+      path:
+        index < 100
+          ? `系列${String(index).padStart(3, "0")}`
+          : `系列${String(index % 100).padStart(3, "0")}/卷${String(index).padStart(3, "0")}`,
+      comicCount: 0,
+      totalComicCount: Math.floor(mockComics.length / Math.max(options.libraryFolderCount ?? 1, 1)),
+      folderCount: index < 100 ? Math.ceil(((options.libraryFolderCount ?? 0) - 100) / 100) : 0,
+    }),
+  );
 
   const spreadsFor = (pageCount: number, mode: ViewMode, coverSingle: boolean): number[][] => {
     if (pageCount <= 0) return [];
@@ -163,20 +204,28 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       comicCount: 0,
       folderCount: 0,
     }),
-    libraryInfo: async () => null,
+    libraryInfo: async () =>
+      mockComics.length > 0
+        ? {
+            name: "浏览器采样库",
+            rootPath: "/mock",
+            comicCount: mockComics.length,
+            folderCount: mockFolders.length,
+          }
+        : null,
     libraryScan: async () => ({ added: 0, updated: 0, skipped: 0, failed: 0, missing: 0 }),
-    libraryComics: async (): Promise<ComicRowDto[]> => [],
-    librarySearch: async (): Promise<ComicRowDto[]> => [],
+    libraryComics: async (): Promise<ComicRowDto[]> => mockComics,
+    librarySearch: async (): Promise<ComicRowDto[]> => mockComics,
     searchFields: async () => [],
-    folders: async () => [],
+    folders: async () => mockFolders,
     viewCounts: async () => ({
-      all: 0,
-      unread: 0,
+      all: mockComics.length,
+      unread: mockComics.filter((comic) => !comic.read).length,
       inProgress: 0,
-      highlyRated: 0,
-      recent: 0,
+      highlyRated: mockComics.filter((comic) => comic.rating >= 4).length,
+      recent: mockComics.length,
       missing: 0,
-      favorites: 0,
+      favorites: mockComics.filter((comic) => comic.favorite).length,
     }),
     comicTaxonomy: async () => ({ labelIds: [], listIds: [], favorite: false }),
     setFavorite: async () => undefined,

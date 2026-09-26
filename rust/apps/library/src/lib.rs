@@ -715,6 +715,16 @@ fn cover_response(state: &LibraryState, url: &str) -> (StatusCode, String, Vec<u
     }
 }
 
+/// 前端日志（排查 WebView 侧问题；性能探针也写这里，见 docs/08 的 M3 性能门槛）。
+#[tauri::command]
+fn frontend_log(level: String, message: String) {
+    match level.as_str() {
+        "error" => tracing::error!(target: "frontend", "{message}"),
+        "warn" => tracing::warn!(target: "frontend", "{message}"),
+        _ => tracing::info!(target: "frontend", "{message}"),
+    }
+}
+
 /// 启动参数里的目录（前端挂载后调用一次）。
 #[tauri::command]
 fn library_cli_path(state: tauri::State<'_, LibraryState>) -> Option<String> {
@@ -786,7 +796,8 @@ pub fn run() {
             library_set_custom_cover,
             library_reset_cover,
             library_open_in_reader,
-            library_cli_path
+            library_cli_path,
+            frontend_log
         ])
         .register_asynchronous_uri_scheme_protocol("cover", move |ctx, request, responder| {
             let url = request.uri().to_string();

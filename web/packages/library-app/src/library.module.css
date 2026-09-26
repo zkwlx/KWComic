@@ -72,6 +72,19 @@
   gap: 16px;
 }
 
+/* 虚拟化网格：外层滚动 + 每行一个 grid（列数由容器宽度决定）*/
+.gridScroll {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.gridRow {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  padding-bottom: 4px;
+}
+
 .gridCard {
   display: flex;
   flex-direction: column;
@@ -220,6 +233,11 @@
 }
 
 /* 文件夹树（LIB-09）*/
+.treeScroll {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
 .treeRow {
   display: flex;
   align-items: center;

@@ -175,3 +175,12 @@
 - **阅读器**：启动时（`setup`）监听打开通道，收到请求后写入 `pending_open` 并发 `reader-open-request` 事件；新增命令 `reader_take_pending_path`——前端挂载比事件晚时仍能取到请求。前端新增事件监听 + 挂载后取待打开路径兜底（浏览器/单测环境静默跳过）。
 - **书库**：`library_open_in_reader` 改为 **socket 优先**（成功即复用已运行窗口），失败才回退到同目录 `comic-reader` 参数拉起 / `open -a`，日志区分两条路径。
 - **验证**：`cargo test -p comic-core open_channel` 4 条（发送/接收、无监听者返回错误便于回退、陈旧 socket 回收、重复监听拒绝）；实机同时启动阅读器与 Vite，`AF_UNIX` 发送真实 CBZ 路径后日志依次为 `打开通道已监听` → `收到 socket 打开请求` → `已打开漫画 pages=3` → `页面已渲染 … 可见=true`；`pnpm -r test` 65 通过（含 `reader_take_pending_path` 命令映射）。
+
+## 2026-09-26 — M3 第十五步：网格与目录树虚拟化 + 20,000 项性能采样
+
+- **虚拟化**：新增自研 `use-virtual-rows.ts`（固定行高 + 2 行 overscan + ResizeObserver 测视口；docs/02 的 `@tanstack/react-virtual` 因 pnpm 12 supply-chain 校验在本机阻塞安装，先把等价实现落地并把替换点收敛到该文件）。网格按漫画数 > 200 行虚拟化、列数随容器宽度 3–10 列自适应；目录树 > 200 行虚拟化，键盘 ↑↓←→ 在虚拟化窗口边界会自动把目标行滚入视口后聚焦。
+- **开发期性能探针（`perf-probe.ts`，`VITE_PERF_PROBE=1` 才启用）**：等首屏出现后采样「挂载→首批卡片」「卡片/树 DOM 数」「3 秒滚动帧率与 p95 帧耗时」「目录树展开耗时」，同时写 DOM 面板、浏览器 console 与（新增的书库 `frontend_log` 命令）Rust 日志。
+- **合成大库（mock 扩展）**：`VITE_IPC_MOCK=1` 下可用 `VITE_MOCK_COMICS` / `VITE_MOCK_FOLDERS` 让浏览器里的 mock 库返回合成漫画与目录，用于网格/目录树性能采样。
+- **顺手修掉的真实 bug**：`shouldUseMock()` 通过 `const meta = import.meta` 间接取 env，Vite 只做 `import.meta.env` 的静态替换 → 浏览器里 `VITE_IPC_MOCK=1` 静默失效、页面报“内部错误”。改为直接读 `import.meta.env` 后浏览器开发模式恢复可用。
+- **实测（可见浏览器 + 20,000 项 / 10,000 目录合成库）**：首屏 252–301 ms；卡片 DOM 仅 20 个、树行 DOM 100–199 个（虚拟化生效）；滚动 3 秒 180–182 帧 = **59.7–60.3 fps**，p95 帧耗时 17.1–17.4 ms；目录树展开 22–64 ms。WKWebView 实机（20,000 项真实 SQLite 库）：首屏 585–1683 ms（含首次扫描把 20,000 条标记 missing）、卡片 DOM 25–36 个；WKWebView 被遮挡时 rAF 被系统节流，帧率改由可见浏览器采样（同一前端构建）。
+- **测试**：`pnpm -r test` 67 通过（新增“大网格虚拟化只渲染部分卡片 + 内容高度撑起滚动条”“大目录树虚拟化”两条）；`cargo test --workspace` 386 通过；clippy/fmt/lint/typecheck 全绿。

@@ -6,6 +6,8 @@ export function shouldUseMock(env?: Record<string, unknown>): boolean {
 
 /** 读取 Vite 注入的环境变量；未在 Vite 下运行时返回空对象。 */
 function buildEnv(): Record<string, unknown> {
-  const meta = import.meta as ImportMeta & { env?: Record<string, unknown> };
-  return meta.env ?? {};
+  // 必须直接写 `import.meta.env`：Vite 只做静态替换，绕一层变量（如 const meta = import.meta）
+  // 在浏览器里会拿到 undefined，从而让 `VITE_IPC_MOCK=1` 静默失效。
+  const env = (import.meta as ImportMeta & { env?: Record<string, unknown> }).env;
+  return env ?? {};
 }

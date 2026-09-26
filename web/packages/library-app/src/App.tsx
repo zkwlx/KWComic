@@ -1,6 +1,6 @@
 // 书库应用外壳：装配工具栏 / 侧栏 / 网格 / 信息面板。
 // 数据流：`useLibraryData`（状态与加载）→ `useLibraryCommands`（动作）→ 本文件只做渲染。
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   createIpcClient,
@@ -23,15 +23,22 @@ import { ReadingListHeader } from "./ReadingListHeader";
 import { SearchBar } from "./SearchBar";
 import { SearchHelpDialog } from "./SearchHelpDialog";
 import { Sidebar } from "./Sidebar";
+import { startPerfProbe } from "./perf-probe";
 import { distinctFolderCount } from "./library-view";
 import { useLibraryCommands } from "./useLibraryCommands";
 import { useLibraryData } from "./useLibraryData";
 import styles from "./library.module.css";
 
 export function createDefaultClient(): IpcClient {
-  return shouldUseMock()
-    ? createMockClient({ appName: "Comic Library (mock)" })
-    : createIpcClient();
+  if (!shouldUseMock()) return createIpcClient();
+  // 浏览器开发模式下可用 VITE_MOCK_COMICS / VITE_MOCK_FOLDERS 造合成大库做性能采样
+  const comics = Number(import.meta.env.VITE_MOCK_COMICS ?? 0);
+  const folders = Number(import.meta.env.VITE_MOCK_FOLDERS ?? 0);
+  return createMockClient({
+    appName: "Comic Library (mock)",
+    libraryComicCount: Number.isFinite(comics) ? comics : 0,
+    libraryFolderCount: Number.isFinite(folders) ? folders : 0,
+  });
 }
 
 export interface AppProps {
@@ -43,6 +50,13 @@ export function App({ client }: AppProps) {
   const [ipc] = useState(() => client ?? createDefaultClient());
   const data = useLibraryData(ipc);
   const commands = useLibraryCommands(data);
+
+  // 开发期性能探针（VITE_PERF_PROBE=1 才生效，见 docs/08 的 M3 性能门槛）
+  useEffect(() => {
+    startPerfProbe((message) => {
+      void ipc.log("info", message).catch(() => undefined);
+    });
+  }, [ipc]);
 
   return (
     <AppShell

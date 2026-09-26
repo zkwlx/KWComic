@@ -596,4 +596,38 @@ describe("App (library)", () => {
       expect(calls).toEqual([[8, true]]);
     });
   });
+
+  it("virtualizes very large grids instead of rendering every card", async () => {
+    const rows = Array.from({ length: 1_200 }, (_value, index) =>
+      row({ id: index + 1, fileName: `c${index}.cbz` }),
+    );
+    const client = clientWithOverrides(rows, { librarySearch: async () => rows });
+    render(<App client={client} />);
+
+    const grid = await screen.findByTestId("comic-grid");
+    await waitFor(() => {
+      expect(screen.getAllByTestId("comic-card").length).toBeGreaterThan(0);
+    });
+    const rendered = screen.getAllByTestId("comic-card").length;
+    expect(rendered).toBeLessThan(rows.length);
+    // 内容容器有虚拟总高度（撑起滚动条）
+    const inner = grid.firstElementChild as HTMLElement;
+    expect(inner.style.height).not.toBe("");
+  });
+
+  it("virtualizes very large folder trees", async () => {
+    const folders: FolderNodeDto[] = Array.from({ length: 600 }, (_value, index) =>
+      folder(index + 1, 0, `系列${index}`, `系列${index}`),
+    );
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, { folders: async () => folders });
+    render(<App client={client} />);
+
+    const tree = await screen.findByTestId("folder-tree");
+    await waitFor(() => {
+      expect(screen.getAllByTestId("folder-item").length).toBeGreaterThan(0);
+    });
+    expect(screen.getAllByTestId("folder-item").length).toBeLessThan(folders.length);
+    expect((tree.firstElementChild as HTMLElement).style.height).not.toBe("");
+  });
 });

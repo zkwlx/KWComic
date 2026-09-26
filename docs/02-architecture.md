@@ -83,7 +83,7 @@
 | Tailwind CSS | `4.3.3` | 样式 |
 | Radix UI primitives | 最新 | 无障碍基础组件（shadcn 风格） |
 | `zustand` | `5.0.15` | 应用状态 |
-| `@tanstack/react-virtual` | `3.14.13` | 网格/长列表虚拟化 |
+| `@tanstack/react-virtual` | `3.14.13` | 网格/长列表虚拟化。**暂未引入**：pnpm 12 的 supply-chain 校验在本机会阻塞安装；当前用 `web/packages/library-app/src/use-virtual-rows.ts` 的等价实现（固定行高 + overscan），依赖可用后替换该文件即可 |
 | `pdfjs-dist` | `6.3.289` | PDF 渲染 |
 | `i18next` + `react-i18next` | 最新 | 国际化 |
 | `vitest` + `@testing-library/react` | 最新 | 前端单元测试 |
