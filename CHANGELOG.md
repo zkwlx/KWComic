@@ -281,3 +281,9 @@
 - **核心层 `folder_ops.rs`**：`create_folder`（校验名称并落盘 + 建行）、`rename_folder`（磁盘 rename + **同一事务**更新自身/子孙目录与 `comic.path` 前缀）、`delete_folder`（整棵目录树移入废纸篓 + 递归删库记录）与 `remove_folder_records`（只删记录，便于测试与后续复用）；名称校验禁止 `/`、`:`、`.` 开头与重名。
 - **命令与界面**：`library_create_folder` / `library_rename_folder` / `library_delete_folder`；目录右键菜单新增「新建文件夹… / 重命名… / 移入废纸篓…」，删除要求**输入目录名**二次确认（LIB-18 的目录删除语义）。
 - **验证**：`cargo test --workspace` 432 通过（新增名称校验与新建、重命名后子孙目录与漫画路径同步、递归删记录 3 条）；`pnpm -r test` 83 通过（新增目录新建/重命名/删除确认 1 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M5 先行②：系统默认列表补齐与 FTS 索引扩列
+
+- **默认列表（LIB-17）**：`default_list` 种下全部 5 个 kind（favorites / continue_reading / recent / unread / in_progress）；搜索语法支持计算型系统列表——`list:unread`、`list:in_progress`、`list:continue_reading`（=在读）、`list:recent`（最近 7 天），`list:favorites` 仍走收藏表。
+- **FTS 扩列（LIB-10）**：迁移 0006 重建 `comic_fts`（含触发器与 rebuild），索引从 6 列扩到 15 列（新增期号/画师/墨线/上色/字效/封面绘/编辑/备注/副系列），裸文本的相关度排序随之覆盖这些字段。
+- **验证**：`cargo test --workspace` 435 通过（新增系统默认列表 5 个 kind 的种子、4 个 `list:` 查询、FTS 画师列命中 3 条）；clippy/fmt/lint/typecheck 全绿。

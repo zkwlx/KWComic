@@ -128,13 +128,12 @@ impl Compiler {
         value: &str,
         position: usize,
     ) -> Result<String, SearchSyntaxError> {
-        // `list:favorites` 指向系统默认列表（LIB-17），不走用户阅读列表的名字匹配；
+        // `list:<kind>` 指向系统默认列表（LIB-17），不走用户阅读列表的名字匹配；
         // 必须在绑定参数之前返回，否则占位符编号会错位
-        if field.name == "list" && value.eq_ignore_ascii_case("favorites") {
-            return Ok("EXISTS (SELECT 1 FROM comic_default_list cdl
-                               WHERE cdl.comic_id = c.id
-                                 AND cdl.default_list_id = 1)"
-                .to_string());
+        if field.name == "list" {
+            if let Some(clause) = default_list_clause(value) {
+                return Ok(clause);
+            }
         }
         let pattern = if op == CompareOp::Equal {
             self.bind(Value::Text(value.to_string()))
@@ -380,6 +379,23 @@ fn number_as_days(value: Value) -> Option<i64> {
     match value {
         Value::Integer(days) => Some(days),
         Value::Real(days) if days.fract() == 0.0 => Some(days as i64),
+        _ => None,
+    }
+}
+
+/// 系统默认列表（LIB-17）→ WHERE 片段；不是系统列表时返回 `None`（交给用户阅读列表匹配）。
+fn default_list_clause(value: &str) -> Option<String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "favorites" => Some(
+            "EXISTS (SELECT 1 FROM comic_default_list cdl
+                      WHERE cdl.comic_id = c.id AND cdl.default_list_id = 1)"
+                .to_string(),
+        ),
+        "continue_reading" | "in_progress" => {
+            Some("(ci.has_been_opened = 1 AND ci.read = 0)".to_string())
+        }
+        "unread" => Some("(ci.has_been_opened = 0)".to_string()),
+        "recent" => Some("(c.added >= strftime('%s','now') - 7*86400)".to_string()),
         _ => None,
     }
 }

@@ -12,6 +12,15 @@ use crate::store::LibraryStore;
 pub const FAVORITES_LIST_ID: i64 = 1;
 pub const FAVORITES_KIND: &str = "favorites";
 
+/// 系统默认列表的全部 kind（LIB-17；除收藏外都是计算型过滤器，这里只种下记录以便 `list:<kind>` 查询）。
+pub const DEFAULT_LIST_KINDS: [(i64, &str, &str); 5] = [
+    (FAVORITES_LIST_ID, FAVORITES_KIND, "library.favorites"),
+    (2, "continue_reading", "library.continueReading"),
+    (3, "recent", "library.recent"),
+    (4, "unread", "library.unread"),
+    (5, "in_progress", "library.inProgress"),
+];
+
 impl LibraryStore {
     /// 建表 + 种下收藏列表（与 `store::migrate` 同批调用）。
     pub fn migrate_favorites(&self) -> Result<(), LibraryError> {
@@ -31,12 +40,14 @@ impl LibraryStore {
                  PRIMARY KEY (comic_id, default_list_id)
              );",
         )?;
-        connection.execute(
-            "INSERT INTO default_list (id, kind, name_key, ordering)
-             VALUES (?1, ?2, 'library.favorites', 0)
-             ON CONFLICT(kind) DO NOTHING",
-            rusqlite::params![FAVORITES_LIST_ID, FAVORITES_KIND],
-        )?;
+        for (id, kind, name_key) in DEFAULT_LIST_KINDS {
+            connection.execute(
+                "INSERT INTO default_list (id, kind, name_key, ordering)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(kind) DO NOTHING",
+                rusqlite::params![id, kind, name_key, id - 1],
+            )?;
+        }
         Ok(())
     }
 
@@ -129,6 +140,29 @@ mod tests {
         store.set_comic_favorite(comic_id, false).expect("取消");
         assert!(!store.is_favorite(comic_id).expect("已取消"));
         assert_eq!(store.favorites_count().expect("计数"), 0);
+    }
+
+    #[test]
+    fn seeds_all_default_list_kinds() {
+        let (_dir, store) = seeded();
+        let kinds: Vec<String> = {
+            let connection = store.connection().expect("连接");
+            let mut statement = connection
+                .prepare("SELECT kind FROM default_list ORDER BY id")
+                .expect("查询");
+            let rows = statement.query_map([], |row| row.get(0)).expect("行");
+            rows.filter_map(Result::ok).collect()
+        };
+        assert_eq!(
+            kinds,
+            vec![
+                "favorites",
+                "continue_reading",
+                "recent",
+                "unread",
+                "in_progress"
+            ]
+        );
     }
 
     #[test]

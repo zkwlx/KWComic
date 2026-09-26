@@ -197,11 +197,15 @@ impl LibraryStore {
     ///
     /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
     fn migrate_versioned(&self) -> Result<(), LibraryError> {
-        const MIGRATIONS: [(i64, &str); 4] = [
+        const MIGRATIONS: [(i64, &str); 5] = [
             (2, include_str!("../migrations/0002_metadata_fields.sql")),
             (3, include_str!("../migrations/0003_cover_stamp.sql")),
             (4, include_str!("../migrations/0004_comic_type.sql")),
             (5, include_str!("../migrations/0005_library_settings.sql")),
+            (
+                6,
+                include_str!("../migrations/0006_fts_metadata_columns.sql"),
+            ),
         ];
         let connection = self.connection()?;
         let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -399,7 +403,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 5, "0002~0005 迁移应已应用");
+        assert_eq!(version, 6, "0002~0006 迁移应已应用");
 
         let columns: Vec<String> = {
             let connection = store.connection().expect("连接");
@@ -431,7 +435,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]

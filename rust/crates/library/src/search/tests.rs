@@ -414,6 +414,26 @@ fn rejects_fractional_days() {
 }
 
 #[test]
+fn compiles_system_default_lists() {
+    let (sql, params) = compiled("list:unread");
+    assert!(sql.contains("has_been_opened = 0"), "{sql}");
+    assert!(params.is_empty(), "系统列表不需要绑定参数");
+
+    assert!(
+        compiled("list:in_progress")
+            .0
+            .contains("has_been_opened = 1 AND ci.read = 0")
+    );
+    assert!(
+        compiled("list:continue_reading")
+            .0
+            .contains("has_been_opened = 1")
+    );
+    assert!(compiled("list:recent").0.contains("strftime"));
+    assert!(compiled("list:favorites").0.contains("comic_default_list"));
+}
+
+#[test]
 fn compiles_enum_type_field_with_aliases() {
     let (sql, params) = compiled("type:manga");
     assert!(sql.contains("ci.type = ?1"), "{sql}");

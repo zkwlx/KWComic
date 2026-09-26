@@ -179,6 +179,20 @@ mod tests {
     }
 
     #[test]
+    fn fts_covers_extended_metadata_columns() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_and_scan(
+            &store,
+            dir.path(),
+            "a.cbz",
+            "<ComicInfo><Series>星落</Series><Penciller>Leefall</Penciller></ComicInfo>",
+        );
+        assert_eq!(fts_matches(&store, "leefall"), 1, "画师列应进入 FTS 索引");
+        assert_eq!(fts_matches(&store, "unknown"), 0);
+    }
+
+    #[test]
     fn bare_text_ranks_token_prefix_matches_first_without_losing_recall() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
