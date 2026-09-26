@@ -607,3 +607,68 @@ pub struct ComicVineApplyRequest {
     /// 是否把封面写入自定义封面（不修改原文件）。
     pub download_cover: bool,
 }
+
+/// 重命名预览的一行（LIB-26）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrganizeRenameRowDto {
+    pub comic_id: i64,
+    pub current_name: String,
+    pub target_name: String,
+    /// `will_rename` / `unchanged` / `conflict` / `missing` / `no_metadata` / `manual_change`。
+    pub status: String,
+    /// 目标相对库根路径（应用时原样回传）。
+    pub target_path: String,
+    pub detail: String,
+}
+
+/// 重命名预览请求（只读计算）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrganizePreviewRequest {
+    pub comic_ids: Vec<i64>,
+    pub template: String,
+}
+
+/// 重命名应用请求：回传（可能被手工改过的）预览行。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrganizeApplyRequest {
+    pub rows: Vec<OrganizeRenameRowDto>,
+    pub template: String,
+}
+
+/// 应用结果（N 已重命名 / M 跳过 / K 失败 + 失败明细）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrganizeApplyResultDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub run_id: Option<i64>,
+    pub renamed: u32,
+    pub skipped: u32,
+    pub failed: u32,
+    pub failures: Vec<String>,
+}
+
+/// 撤销请求（整批）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrganizeUndoRequest {
+    pub run_id: i64,
+}
+
+/// 撤销结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrganizeUndoResultDto {
+    pub restored: u32,
+    pub failed: u32,
+    pub failures: Vec<String>,
+}

@@ -595,6 +595,15 @@ value      := quoted_string | bare_token
 
 **数据与接口**：`organize_preview`（只读计算，返回每行状态与新名）、`organize_apply`、`organize_undo`；写 `organize_run` / `organize_journal`。
 
+**已实现（2026-09-26，核心 + IPC）**：迁移 0010 `organize_run`（批次，崩溃后 `status = running` 可提示继续/撤销）；
+`render_template` 支持 `{field}` / `{field:000}`（数字补零，非数字原样）/ `<可选段>`（段内全空整段消失，含标点）/ 文件名中禁 `/`；
+`sanitize_name` 处理 `:` `/`、前导 `.` 与 255 字节上限；预览六类状态全部实现（`will_rename` / `unchanged` / `conflict` / `missing` /
+`no_metadata` / `manual_change`，手改行由 `with_manual_target` 生成、目标已存在时降级为 conflict）；
+应用逐行改名 + 写库 + `organize_journal` 记账（仅大小写变化走临时名两步改名），撤销按相反顺序还原且单行失败不影响其它行；
+IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
+**仍待补**：重命名对话框 UI（预览表、只显示需变更、逐行手改、移出列表）、`organize_run` 的「上次未完成」提示入口、
+`/` 路径模板（属 LIB-27）。
+
 **边界与错误**
 
 - 非法字符：macOS 上 `/` 与 `:`（Finder 显示为 `/`）必须替换；文件名以 `.` 开头需告警；长度 > 255 字节需截断并提示。

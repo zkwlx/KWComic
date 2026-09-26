@@ -22,15 +22,18 @@ use comic_ipc::{
     LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
     LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
     LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MetadataExportRequest,
-    MetadataWritebackResultDto, NameCreateRequest, PingResult, ReadingListDto,
-    ReadingListReorderRequest, RenameRequest, ScanProgressDto, ScanSummaryDto, SearchFieldDto,
-    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ViewCountsDto,
+    MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest, OrganizeApplyResultDto,
+    OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
+    PingResult, ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanProgressDto,
+    ScanSummaryDto, SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest,
+    TaxonomyAssignRequest, ViewCountsDto,
 };
 use comic_library_core::{
-    ComicVineClient, CoverExportFormat, FolderNode, IssueHit, Label, LibraryFilter as CoreFilter,
-    LibraryInfo, LibraryRegistry, LibraryStore, MetadataDetail, MetadataPatch, ReadingList,
-    ScanOptions, ScanSummary, SearchQuery, SortDirection as CoreSortDirection, SortKey, ViewCounts,
-    VolumeHit, WritebackMode, rescan_comic, scan_library,
+    ComicVineClient, CoverExportFormat, FolderNode, IssueHit, Label, LibraryError,
+    LibraryFilter as CoreFilter, LibraryInfo, LibraryRegistry, LibraryStore, MetadataDetail,
+    MetadataPatch, ReadingList, RenameRow, RenameStatus, ScanOptions, ScanSummary, SearchQuery,
+    SortDirection as CoreSortDirection, SortKey, ViewCounts, VolumeHit, WritebackMode,
+    rescan_comic, scan_library,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager};
@@ -1133,6 +1136,85 @@ fn library_export_covers(
     })
 }
 
+/// 重命名预览（LIB-26：只读计算每行的新名与状态，六类之一）。
+#[tauri::command]
+fn library_organize_preview(
+    state: tauri::State<'_, LibraryState>,
+    request: OrganizePreviewRequest,
+) -> Result<Vec<OrganizeRenameRowDto>, IpcError> {
+    let rows = state
+        .store()?
+        .organize_preview(&request.comic_ids, &request.template)
+        .map_err(to_ipc)?;
+    Ok(rows.into_iter().map(rename_row_to_dto).collect())
+}
+
+/// 应用重命名（LIB-26）：回传（可含手工改名的）预览行，返回汇总与批次 id。
+#[tauri::command]
+fn library_organize_apply(
+    state: tauri::State<'_, LibraryState>,
+    request: OrganizeApplyRequest,
+) -> Result<OrganizeApplyResultDto, IpcError> {
+    let rows = request
+        .rows
+        .into_iter()
+        .map(rename_row_from_dto)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(to_ipc)?;
+    let summary = state
+        .store()?
+        .organize_apply(&rows, &request.template, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(OrganizeApplyResultDto {
+        run_id: summary.run_id,
+        renamed: summary.renamed,
+        skipped: summary.skipped,
+        failed: summary.failed,
+        failures: summary.failures,
+    })
+}
+
+/// 撤销一次重命名（LIB-26：整批撤销，单行失败不影响其它行）。
+#[tauri::command]
+fn library_organize_undo(
+    state: tauri::State<'_, LibraryState>,
+    request: OrganizeUndoRequest,
+) -> Result<OrganizeUndoResultDto, IpcError> {
+    let summary = state
+        .store()?
+        .organize_undo(request.run_id, SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    Ok(OrganizeUndoResultDto {
+        restored: summary.restored,
+        failed: summary.failed,
+        failures: summary.failures,
+    })
+}
+
+fn rename_row_to_dto(row: RenameRow) -> OrganizeRenameRowDto {
+    OrganizeRenameRowDto {
+        comic_id: row.comic_id,
+        current_name: row.current_name,
+        target_name: row.target_name,
+        status: row.status.key().to_string(),
+        target_path: row.target_path,
+        detail: row.detail,
+    }
+}
+
+fn rename_row_from_dto(dto: OrganizeRenameRowDto) -> Result<RenameRow, LibraryError> {
+    let status = RenameStatus::from_key(&dto.status)
+        .ok_or_else(|| LibraryError::Invalid(format!("未知重命名状态: {}", dto.status)))?;
+    Ok(RenameRow {
+        comic_id: dto.comic_id,
+        current_name: dto.current_name,
+        target_name: dto.target_name,
+        status,
+        target_path: dto.target_path,
+        detail: dto.detail,
+    })
+}
+
 /// Comic Vine：按关键词搜卷（LIB-24）。API Key 来自设置 `comicVineApiKey`。
 #[tauri::command]
 fn library_comicvine_search_volumes(
@@ -1664,6 +1746,9 @@ pub fn run() {
             library_comicvine_search_volumes,
             library_comicvine_list_issues,
             library_comicvine_apply,
+            library_organize_preview,
+            library_organize_apply,
+            library_organize_undo,
             library_set_progress,
             library_set_read,
             library_set_rating,

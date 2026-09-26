@@ -191,6 +191,16 @@ impl LibraryStore {
         // 库内路径是相对库根的（与 remove.rs 一致）
         Ok((self.root().join(relative), info_id, hash))
     }
+
+    /// 库内相对路径（`comic.path`，与 `cover://` / 重命名共用同一口径）。
+    pub fn comic_relative_path(&self, comic_id: i64) -> Result<Option<String>, LibraryError> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row("SELECT path FROM comic WHERE id = ?1", [comic_id], |row| {
+                row.get::<_, String>(0)
+            })
+            .ok())
+    }
 }
 
 /// 生成 ComicInfo.xml（固定字段顺序、省略空字段；XML 特殊字符转义）。

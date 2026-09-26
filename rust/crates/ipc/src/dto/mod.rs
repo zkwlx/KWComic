@@ -16,9 +16,10 @@ pub use library::{
     LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
     LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
     LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MetadataExportRequest,
-    MetadataWritebackResultDto, NameCreateRequest, ReadingListDto, ReadingListReorderRequest,
-    RenameRequest, ScanProgressDto, ScanSummaryDto, SearchFieldDto, TaxonomyAssignRequest,
-    ViewCountsDto,
+    MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest, OrganizeApplyResultDto,
+    OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
+    ReadingListDto, ReadingListReorderRequest, RenameRequest, ScanProgressDto, ScanSummaryDto,
+    SearchFieldDto, TaxonomyAssignRequest, ViewCountsDto,
 };
 pub use page::Page;
 pub use reader::{
