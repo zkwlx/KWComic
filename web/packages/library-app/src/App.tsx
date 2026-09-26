@@ -27,6 +27,7 @@ import { SearchBar } from "./SearchBar";
 import { SearchHelpDialog } from "./SearchHelpDialog";
 import { ComicVineDialog } from "./ComicVineDialog";
 import { MetadataEditor } from "./MetadataEditor";
+import { OrganizeDialog } from "./OrganizeDialog";
 import { Sidebar } from "./Sidebar";
 import { startPerfProbe } from "./perf-probe";
 import { distinctFolderCount } from "./library-view";
@@ -332,6 +333,16 @@ export function App({ client }: AppProps) {
             onApplied={() => void data.loadComics(data.view)}
           />
         ) : null}
+        {commands.organizeDialog ? (
+          <OrganizeDialog
+            ipc={ipc}
+            mode={commands.organizeDialog.mode}
+            comics={commands.organizeDialog.targets}
+            onClose={commands.closeOrganize}
+            onStatus={setNotice}
+            onApplied={() => void data.loadComics(data.view)}
+          />
+        ) : null}
         <div className={styles.breadcrumb} data-testid="breadcrumb">
           <button
             type="button"
@@ -507,6 +518,16 @@ export function App({ client }: AppProps) {
               const comicId = data.menu?.comicId;
               commands.closeMenu();
               if (comicId !== undefined) commands.openComicVine(comicId);
+            }}
+            onRenameFiles={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.openOrganize(comicId, "rename");
+            }}
+            onOrganizeFolder={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.openOrganize(comicId, "folder");
             }}
             onRescan={() => {
               const comicId = data.menu?.comicId;

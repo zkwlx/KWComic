@@ -98,6 +98,10 @@ export interface LibraryCommands {
   closeComicVine: () => void;
   /** 参与抓取的漫画（向导用）。 */
   comicVineTargets: ComicRowDto[];
+  /** 重命名/整理对话框（LIB-26/27）：null = 关闭。 */
+  organizeDialog: { mode: "rename" | "folder"; targets: ComicRowDto[] } | null;
+  openOrganize: (comicId: number, mode: "rename" | "folder") => void;
+  closeOrganize: () => void;
   /** 批量评分（0–5）。 */
   batchRate: (rating: number) => void;
   batchDelete: () => void;
@@ -121,6 +125,10 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
   } | null>(null);
   const [comicVineTargets, setComicVineTargets] = useState<ComicRowDto[]>([]);
   const [comicVineOpen, setComicVineOpen] = useState(false);
+  const [organizeDialog, setOrganizeDialog] = useState<{
+    mode: "rename" | "folder";
+    targets: ComicRowDto[];
+  } | null>(null);
   const [searchFields, setSearchFields] = useState<SearchFieldDto[]>([]);
   const { ipc, view } = data;
   const menuComicId = data.menuComicId;
@@ -471,6 +479,14 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
       setComicVineOpen(true);
     },
     closeComicVine: () => setComicVineOpen(false),
+    organizeDialog,
+    openOrganize: (comicId, mode) => {
+      const selected = data.selected.includes(comicId) ? data.selected : [comicId];
+      const targets = data.comics.filter((comic) => selected.includes(comic.id));
+      if (targets.length === 0) return;
+      setOrganizeDialog({ mode, targets });
+    },
+    closeOrganize: () => setOrganizeDialog(null),
     applySearchPreset: (query) => data.setSearchText(query),
     clearSearch: () => data.setSearchText(""),
 

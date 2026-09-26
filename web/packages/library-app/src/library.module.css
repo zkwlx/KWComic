@@ -728,3 +728,60 @@
   color: var(--cs-text-2);
   font-size: 11px;
 }
+
+/* 重命名 / 整理预览表（LIB-26 / LIB-27） */
+.organizeTable {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 44vh;
+  margin: 8px 0;
+  overflow-y: auto;
+}
+
+.organizeRow {
+  display: grid;
+  grid-template-columns: 84px 1fr 1.4fr auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--cs-border);
+  font-size: 12px;
+}
+
+.organizeStatus {
+  font-size: 11px;
+  color: var(--cs-text-2);
+}
+
+.organizeStatus[data-status="will_rename"],
+.organizeStatus[data-status="manual_change"] {
+  color: var(--cs-accent);
+}
+
+.organizeStatus[data-status="conflict"],
+.organizeStatus[data-status="missing"],
+.organizeStatus[data-status="no_metadata"] {
+  color: var(--cs-danger);
+}
+
+.organizeCurrent {
+  color: var(--cs-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.organizeTarget {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.organizeRow input {
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 12px;
+}

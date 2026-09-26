@@ -30,6 +30,10 @@ export interface ComicContextMenuProps {
   onExportCovers: () => void;
   /** 从 Comic Vine 获取元数据（LIB-24）。 */
   onComicVine: () => void;
+  /** 按元数据重命名文件（LIB-26）。 */
+  onRenameFiles: () => void;
+  /** 按元数据整理到文件夹（LIB-27）。 */
+  onOrganizeFolder: () => void;
   onRescan: () => void;
   onRemove: (deleteFile: boolean) => void;
 }
@@ -60,6 +64,8 @@ export function ComicContextMenu({
   onExportMetadata,
   onExportCovers,
   onComicVine,
+  onRenameFiles,
+  onOrganizeFolder,
   onRescan,
   onRemove,
 }: ComicContextMenuProps) {
@@ -118,6 +124,8 @@ export function ComicContextMenu({
       <MenuButton label="导出元数据到文件…" onClick={onExportMetadata} />
       <MenuButton label="保存封面为图片…" onClick={onExportCovers} />
       <MenuButton label="从 Comic Vine 获取…" onClick={onComicVine} />
+      <MenuButton label="重命名文件…" onClick={onRenameFiles} />
+      <MenuButton label="整理到文件夹…" onClick={onOrganizeFolder} />
 
       <div className={styles.menuGroupTitle}>文件</div>
       <MenuButton label="移入废纸篓…" onClick={() => onRemove(true)} />

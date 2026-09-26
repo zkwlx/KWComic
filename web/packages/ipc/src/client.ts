@@ -27,6 +27,12 @@ import type {
   LibraryPreferenceDto,
   LibrarySearchRequest,
   MetadataExportRequest,
+  OrganizeApplyRequest,
+  OrganizeApplyResultDto,
+  OrganizePreviewRequest,
+  OrganizeRenameRowDto,
+  OrganizeUndoResultDto,
+  UnfinishedOrganizeDto,
   MetadataWritebackResultDto,
   OpenComicRequest,
   OpenComicResult,
@@ -211,6 +217,18 @@ export interface IpcClient {
   exportMetadata(request: MetadataExportRequest): Promise<number>;
   /** 批量导出封面（LIB-23：系列 期号.ext，重名追加序号）。 */
   exportCovers(request: CoverExportRequest): Promise<CoverExportSummaryDto>;
+  /** 重命名预览（LIB-26）：只读计算每行新名与状态。 */
+  organizePreview(request: OrganizePreviewRequest): Promise<OrganizeRenameRowDto[]>;
+  /** 应用重命名（回传可手改的预览行）。 */
+  organizeApply(request: OrganizeApplyRequest): Promise<OrganizeApplyResultDto>;
+  /** 整批撤销一次整理运行。 */
+  organizeUndo(runId: number): Promise<OrganizeUndoResultDto>;
+  /** 整理到文件夹预览（LIB-27）。 */
+  organizeFolderPreview(request: OrganizePreviewRequest): Promise<OrganizeRenameRowDto[]>;
+  /** 应用整理到文件夹。 */
+  organizeFolderApply(request: OrganizeApplyRequest): Promise<OrganizeApplyResultDto>;
+  /** 未完成的整理批次（崩溃后提示继续/撤销）。 */
+  organizeUnfinished(): Promise<UnfinishedOrganizeDto[]>;
   /** Comic Vine 搜卷（LIB-24）。 */
   comicVineSearchVolumes(query: string): Promise<ComicVineVolumeDto[]>;
   /** Comic Vine 列出某卷期号。 */
@@ -408,6 +426,18 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     exportMetadata: (request) => call<number>("library_export_metadata", { request }),
     exportCovers: (request) =>
       call<CoverExportSummaryDto>("library_export_covers", { request }),
+    organizePreview: (request) =>
+      call<OrganizeRenameRowDto[]>("library_organize_preview", { request }),
+    organizeApply: (request) =>
+      call<OrganizeApplyResultDto>("library_organize_apply", { request }),
+    organizeUndo: (runId) =>
+      call<OrganizeUndoResultDto>("library_organize_undo", { request: { runId } }),
+    organizeFolderPreview: (request) =>
+      call<OrganizeRenameRowDto[]>("library_organize_folder_preview", { request }),
+    organizeFolderApply: (request) =>
+      call<OrganizeApplyResultDto>("library_organize_folder_apply", { request }),
+    organizeUnfinished: () =>
+      call<UnfinishedOrganizeDto[]>("library_organize_unfinished"),
     comicVineSearchVolumes: (query) =>
       call<ComicVineVolumeDto[]>("library_comicvine_search_volumes", { query }),
     comicVineListIssues: (volumeId) =>

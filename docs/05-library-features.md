@@ -601,8 +601,10 @@ value      := quoted_string | bare_token
 `no_metadata` / `manual_change`，手改行由 `with_manual_target` 生成、目标已存在时降级为 conflict）；
 应用逐行改名 + 写库 + `organize_journal` 记账（仅大小写变化走临时名两步改名），撤销按相反顺序还原且单行失败不影响其它行；
 IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
-**仍待补**：重命名对话框 UI（预览表、只显示需变更、逐行手改、移出列表）、`organize_run` 的「上次未完成」提示入口、
-`/` 路径模板（属 LIB-27）。
+**对话框已落地（2026-09-26）**：右键「重命名文件…」→ 顶部填格式（默认 `{series} {number:000}`）、300ms 防抖实时预览、
+「只显示需要变更的项」开关、逐行手改目标名（转为 `manual_change`）、逐行「移出列表/移回列表」、
+应用后显示 `N 已处理 / M 跳过 / K 失败` 与「撤销本次操作」「复制失败明细」；`/` 路径模板属 LIB-27 的「整理到文件夹…」。
+**仍待补**：`organize_run` 的「上次未完成」提示入口（命令 `library_organize_unfinished` 已就绪，界面提示待接）。
 
 **边界与错误**
 
@@ -628,7 +630,8 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 `organize_folder_preview`（复用六类状态；目标在库外/含 `..` 判为 conflict 并说明；需要建目录时在 `detail` 标注；模板以 `/` 结尾时只给目录、沿用原文件名）、
 `organize_folder_apply`（建目录 → 同卷 `rename`、失败回退「复制 + 校验 + 删除」→ 同步 `comic.path`/`parent_id` 与 `folder` 表 → 写 `organize_journal`），
 撤销复用 `organize_undo`（日志记相对路径，跨目录也能还原到原位置）；IPC `library_organize_folder_preview` / `_apply` 与 `library_organize_unfinished`（未完成批次）。
-**仍待补**：整理对话框 UI（与重命名同屏切换）、空目录自动清理与汇总提示。
+**对话框已落地（2026-09-26）**：右键「整理到文件夹…」复用同一预览表（默认模板 `{series}/Vol.{volume}/`），逐行手改/移出列表/只显示需变更/应用/撤销都可直接用。
+**仍待补**：空目录自动清理与汇总提示、与重命名同屏的模式切换（现为两个右键入口）。
 
 **规则**
 
