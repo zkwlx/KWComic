@@ -31,6 +31,7 @@ pub mod search;
 pub mod state;
 pub mod store;
 pub mod taxonomy;
+pub mod ydb;
 
 pub use assign_numbers::{
     AssignNumberRow, AssignNumberStatus, AssignNumbersLastRun, AssignNumbersOptions,
@@ -65,3 +66,4 @@ pub use search::{
 pub use state::ReadingState;
 pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};
 pub use taxonomy::{ComicTaxonomy, LABEL_COLORS, Label, ReadingList};
+pub use ydb::{YdbExportSummary, YdbImportSummary, YdbPreview, YdbPreviewEntry};

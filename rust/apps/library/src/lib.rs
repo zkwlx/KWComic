@@ -33,7 +33,8 @@ use comic_ipc::{
     OrganizeUndoResultDto, PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto,
     RenameRequest, RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto,
     SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest,
-    UnfinishedOrganizeDto, ViewCountsDto,
+    UnfinishedOrganizeDto, ViewCountsDto, YdbExportRequest, YdbExportResultDto, YdbImportRequest,
+    YdbImportResultDto, YdbPreviewDto, YdbPreviewEntryDto,
 };
 use comic_library_core::{
     AssignNumberRow, AssignNumberStatus, AssignNumbersOptions, ComicVineClient, CoverExportFormat,
@@ -1614,6 +1615,78 @@ fn backup_entry_dto(entry: comic_library_core::BackupEntry) -> BackupEntryDto {
     }
 }
 
+/// 导出漫画信息包（LIB-31）：目标文件已存在时拒绝，避免覆盖用户文件。
+#[tauri::command]
+fn library_export_ydb(
+    state: tauri::State<'_, LibraryState>,
+    request: YdbExportRequest,
+) -> Result<YdbExportResultDto, IpcError> {
+    let summary = state
+        .store()?
+        .export_ydb(
+            &request.comic_ids,
+            std::path::Path::new(&request.path),
+            SystemClock.now_unix(),
+        )
+        .map_err(to_ipc)?;
+    Ok(YdbExportResultDto {
+        path: summary.path,
+        exported: summary.exported,
+        labels: summary.labels,
+        lists: summary.lists,
+    })
+}
+
+/// 导入预览：按哈希匹配库内记录（不写入任何数据）。
+#[tauri::command]
+fn library_ydb_preview(
+    state: tauri::State<'_, LibraryState>,
+    path: String,
+) -> Result<YdbPreviewDto, IpcError> {
+    let preview = state
+        .store()?
+        .ydb_preview(std::path::Path::new(&path))
+        .map_err(to_ipc)?;
+    Ok(YdbPreviewDto {
+        total: preview.total,
+        matched: preview.matched,
+        unmatched: preview.unmatched,
+        entries: preview
+            .entries
+            .into_iter()
+            .map(|entry| YdbPreviewEntryDto {
+                hash: entry.hash,
+                title: entry.title,
+                series: entry.series,
+                number: entry.number,
+                status: entry.status.to_string(),
+            })
+            .collect(),
+    })
+}
+
+/// 导入漫画信息包（默认只填空白；用户状态按并集合并；失败整批回滚）。
+#[tauri::command]
+fn library_ydb_import(
+    state: tauri::State<'_, LibraryState>,
+    request: YdbImportRequest,
+) -> Result<YdbImportResultDto, IpcError> {
+    let summary = state
+        .store()?
+        .import_ydb(
+            std::path::Path::new(&request.path),
+            request.overwrite,
+            SystemClock.now_unix(),
+        )
+        .map_err(to_ipc)?;
+    Ok(YdbImportResultDto {
+        matched: summary.matched,
+        unmatched: summary.unmatched,
+        labels_added: summary.labels_added,
+        lists_added: summary.lists_added,
+    })
+}
+
 fn repair_report_dto(report: comic_library_core::RepairReport) -> RepairReportDto {
     RepairReportDto {
         ok: report.ok,
@@ -2202,6 +2275,9 @@ pub fn run() {
             library_maintenance_diagnose,
             library_maintenance_repair_path,
             library_maintenance_restore_path,
+            library_export_ydb,
+            library_ydb_preview,
+            library_ydb_import,
             library_set_progress,
             library_set_read,
             library_set_rating,

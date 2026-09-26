@@ -100,5 +100,11 @@ export type { MaintenanceRepairRequest } from "../generated/MaintenanceRepairReq
 export type { RepairReportDto } from "../generated/RepairReportDto";
 export type { RebuildReportDto } from "../generated/RebuildReportDto";
 export type { LibraryDiagnosisDto } from "../generated/LibraryDiagnosisDto";
+export type { YdbExportRequest } from "../generated/YdbExportRequest";
+export type { YdbExportResultDto } from "../generated/YdbExportResultDto";
+export type { YdbPreviewEntryDto } from "../generated/YdbPreviewEntryDto";
+export type { YdbPreviewDto } from "../generated/YdbPreviewDto";
+export type { YdbImportRequest } from "../generated/YdbImportRequest";
+export type { YdbImportResultDto } from "../generated/YdbImportResultDto";
 export type { LibraryImportRequest } from "../generated/LibraryImportRequest";
 export type { LibraryImportResultDto } from "../generated/LibraryImportResultDto";

@@ -1,12 +1,14 @@
 // 书库应用外壳：装配工具栏 / 侧栏 / 网格 / 信息面板。
 // 数据流：`useLibraryData`（状态与加载）→ `useLibraryCommands`（动作）→ 本文件只做渲染。
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   createIpcClient,
   createMockClient,
+  describeError,
   shouldUseMock,
   type IpcClient,
+  type YdbPreviewDto,
 } from "@comic-suite/ipc";
 import type { LibrarySortKey } from "@comic-suite/ipc";
 import {
@@ -22,6 +24,7 @@ import { ComicHoverCard } from "./ComicHoverCard";
 import { DuplicatesDialog } from "./DuplicatesDialog";
 import { DamagedLibraryDialog } from "./DamagedLibraryDialog";
 import { MaintenanceDialog } from "./MaintenanceDialog";
+import { YdbImportDialog } from "./YdbImportDialog";
 import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
 import { ContinueReadingBanner } from "./ContinueReadingBanner";
@@ -80,8 +83,46 @@ export function App({ client }: AppProps) {
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   /** 库维护对话框（LIB-30）。 */
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  /** 导入漫画信息包对话框（LIB-31）：null = 关闭。 */
+  const [ydbImport, setYdbImport] = useState<{
+    path: string;
+    preview: YdbPreviewDto;
+  } | null>(null);
 
   // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
+  /** 导出漫画信息包（LIB-31）：有选中时只导选中，否则导出当前视图。 */
+  const exportYdb = useCallback(async () => {
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const target = await save({
+        defaultPath: `${data.library?.name ?? "library"}-info.ydb`,
+        filters: [{ name: "漫画信息包", extensions: ["ydb"] }],
+      });
+      if (typeof target !== "string") return;
+      const comicIds =
+        data.selected.length > 0 ? data.selected : data.comics.map((comic) => comic.id);
+      const result = await ipc.exportYdb({ path: target, comicIds });
+      setNotice(`已导出 ${result.exported} 条到 ${result.path}`);
+    } catch (cause) {
+      setNotice(describeError(cause));
+    }
+  }, [data.comics, data.library, data.selected, ipc]);
+
+  /** 选择 .ydb → 预览匹配结果（不写数据）。 */
+  const importYdb = useCallback(async () => {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({
+        multiple: false,
+        filters: [{ name: "漫画信息包", extensions: ["ydb"] }],
+      });
+      if (typeof picked !== "string") return;
+      setYdbImport({ path: picked, preview: await ipc.ydbPreview(picked) });
+    } catch (cause) {
+      setNotice(describeError(cause));
+    }
+  }, [ipc]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -184,6 +225,18 @@ export function App({ client }: AppProps) {
               onClick={() => setMaintenanceOpen(true)}
             >
               库维护
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={data.busy || !data.library}
+              onClick={() => void exportYdb()}
+            >
+              导出漫画信息…
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={data.busy || !data.library}
+              onClick={() => void importYdb()}
+            >
+              导入漫画信息…
             </ToolbarButton>
           </ToolbarGroup>
           <SearchBar
@@ -401,6 +454,19 @@ export function App({ client }: AppProps) {
             diagnosis={data.damagedLibrary.diagnosis}
             onClose={data.closeDamagedLibrary}
             onRetry={() => void data.retryDamagedLibrary()}
+          />
+        ) : null}
+        {ydbImport ? (
+          <YdbImportDialog
+            ipc={ipc}
+            path={ydbImport.path}
+            preview={ydbImport.preview}
+            onClose={() => setYdbImport(null)}
+            onStatus={setNotice}
+            onApplied={() => {
+              void data.loadComics(data.view);
+              void data.refreshSidebar();
+            }}
           />
         ) : null}
         <div className={styles.breadcrumb} data-testid="breadcrumb">

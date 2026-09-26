@@ -2,6 +2,25 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-26 — 漫画信息包导出/导入（M5-11 / LIB-31）
+
+- **实现**：核心 `ydb` 模块。导出写 `db_info(version, app, exported_at)` + `comic_info`
+  （本项目 snake_case 子集 + `labels`/`lists`/`favorite`），同哈希副本只导一条，目标文件已存在时拒绝覆盖；
+  导入先整包校验（`quick_check`、必须有 `comic_info` 表、每行必须有 hash、整数版本高于当前则提示更新应用），
+  再整批一个事务写入、任何错误回滚；按哈希匹配库内记录，未匹配计入统计；
+  默认只填空白字段（可选「覆盖已有元数据」），进度/评分/最近打开取较大值、`read`/`has_been_opened` 取或、
+  `added` 取较早、标签/列表取并集（缺的按名字补建）、收藏取或；读取同时接受 YACReader 的 camelCase 列名
+  （`genere`/`synopsis`/`date`/`coverPage`/`lastTimeOpened` 等），未知列忽略、缺失列取默认值；
+  `ydb_preview` 先给匹配/未匹配结果。IPC `library_export_ydb` / `library_ydb_preview` / `library_ydb_import`；
+  UI 工具栏「导出漫画信息…」（默认 `<库名>-info.ydb`，有选中导选中、否则导当前视图）与
+  「导入漫画信息…」（预览 + 覆盖开关 + 导入）。
+- **验证**：`cargo test -p comic-library-core ydb` 6 条 —— 导出→清库→导入后元数据与用户状态（评分/已读/标签/列表/收藏）完全一致；
+  预览匹配/未匹配计数与拒绝覆盖已存在文件；默认不覆盖、开启覆盖后写入；
+  未知表/未来版本被拒；YACReader 风格包（TEXT 版本 + camelCase 列 + 未知列）按别名导入成功；
+  含空 hash 的坏包在写入前整体拒绝。`cargo test --workspace` 全部通过（library-core 209 条）；
+  前端新增 2 条（预览与覆盖开关、无匹配时禁用），library-app 测试 65 条、前端合计 166 条。
+- **仍待补**：反向互通（我们的包给 YACReader 读）未验证；M8-4 的 YACReader 库导入会复用这里的列名别名表。
+
 ## 2026-09-26 — 库维护：备份/恢复/修复/重建 + 损坏向导（M5-9 / LIB-30）
 
 - **实现**：迁移 0012 建 `backup_history`；`maintenance.lock` 用独占文件锁（最多等 10 s，超时提示关闭阅读器）。

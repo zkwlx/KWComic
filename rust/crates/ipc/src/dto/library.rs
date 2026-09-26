@@ -987,3 +987,67 @@ pub struct LibraryDiagnosisDto {
     pub comics: Option<u32>,
     pub backups: Vec<BackupEntryDto>,
 }
+
+/// 导出漫画信息包（LIB-31）：`comic_ids` 为要导出的记录（当前选择或当前视图）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct YdbExportRequest {
+    pub path: String,
+    pub comic_ids: Vec<i64>,
+}
+
+/// 导出结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct YdbExportResultDto {
+    pub path: String,
+    pub exported: u32,
+    pub labels: u32,
+    pub lists: u32,
+}
+
+/// 导入预览的一行。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct YdbPreviewEntryDto {
+    pub hash: String,
+    pub title: String,
+    pub series: String,
+    pub number: String,
+    /// `matched`（库内有同哈希文件）/ `unmatched`。
+    pub status: String,
+}
+
+/// 导入预览（按哈希匹配 N 条 / 未匹配 M 条）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct YdbPreviewDto {
+    pub total: u32,
+    pub matched: u32,
+    pub unmatched: u32,
+    pub entries: Vec<YdbPreviewEntryDto>,
+}
+
+/// 导入请求（`overwrite = true` 才覆盖已有元数据；用户状态始终取并集）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct YdbImportRequest {
+    pub path: String,
+    pub overwrite: bool,
+}
+
+/// 导入结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct YdbImportResultDto {
+    pub matched: u32,
+    pub unmatched: u32,
+    pub labels_added: u32,
+    pub lists_added: u32,
+}

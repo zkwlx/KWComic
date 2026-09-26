@@ -941,6 +941,27 @@ IPC：`library_duplicates` / `_ignore` / `_delete` / `_export`；UI：工具栏�
 
 **验收标准**：导出 → 清库 → 导入，元数据与用户状态完全一致；与 YACReader 导出的 `.ydb` 互相导入成功（fixture 测试）。
 
+**已实现（2026-09-26，核心 + IPC + UI）**：核心 `ydb` 模块。
+- **格式**：`db_info(version INTEGER, app TEXT, exported_at INTEGER)` + `comic_info`（本项目 snake_case 子集：
+  20 个元数据列 + `count`/`alternate_*` + `read`/`rating`/`current_page`/`has_been_opened`/`last_time_opened`/
+  `added`/`num_pages`/`cover_page`/`edited`/`last_time_metadata_set`，另加 `labels`/`lists`（JSON 名数组）与 `favorite`）。
+- **导出** `export_ydb(comic_ids, path)`：按 `comic_info` 去重（同哈希副本只导一条），目标文件已存在时拒绝覆盖；
+  标签/列表取名字并集、收藏取或。
+- **导入** `import_ydb(path, overwrite)`：整包先校验（`quick_check` + 必须有 `comic_info` + 每行必须有 hash +
+  整数版本不得高于当前），再整批一个事务写入，任何错误回滚；
+  按哈希匹配库内记录，未匹配计入 `unmatched`；**默认只填空白字段**，`overwrite = true` 才覆盖已有元数据；
+  进度/评分/最近打开取较大值、`read`/`has_been_opened` 取或、`added` 取较早、标签/列表取并集（缺的标签/列表按名字补建）、收藏取或。
+- **互通**：读取按列名取值，同时接受 YACReader 的 camelCase 列名（`genere`→`genre`、`synopsis`→`summary`、
+  `date`→`year`、`coverPage`/`numPages`/`currentPage`/`hasBeenOpened`/`lastTimeOpened`/`lastTimeMetadataSet`、
+  `alternateSeries`/`alternateNumber`/`alternateCount`/`coverArtist`），未知列忽略、缺失列取默认值，
+  TEXT 版本号（YACReader 的 `db_info.version`）放行。
+- **预览** `ydb_preview(path)`：只读返回总数 + 匹配/未匹配计数 + 前 200 条（系列/期号/状态），界面先看结果再决定导入。
+- IPC：`library_export_ydb` / `library_ydb_preview` / `library_ydb_import`；UI：工具栏「导出漫画信息…」
+  （默认文件名 `<库名>-info.ydb`，有选中导选中、否则导当前视图）与「导入漫画信息…」（预览 + 覆盖开关 + 导入）。
+
+**仍待补**：反向互通（把我们导出的包给 YACReader 读）未验证——我们的列名是 snake_case，YACReader 按 camelCase 取值，
+需要改导出列名或另写一套列；M8-4「从 YACReader 库导入（LIB-42）」会复用这里的列名别名表。
+
 ### LIB-42 从 YACReader 库导入（P2）
 
 **目标**：老用户迁移。
