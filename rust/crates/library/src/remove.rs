@@ -75,10 +75,7 @@ mod tests {
 
         store.remove_comic(comic.id).expect("移除");
 
-        assert!(
-            !dir.path().join(&comic.path).exists() == false,
-            "文件应仍在磁盘"
-        );
+        assert!(dir.path().join(&comic.path).exists(), "文件应仍在磁盘");
         assert_eq!(store.counts().expect("计数").comics, 1);
         assert!(matches!(
             store.remove_comic(comic.id),
