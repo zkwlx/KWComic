@@ -227,6 +227,8 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     libraryComics: async (): Promise<ComicRowDto[]> => mockComics,
     librarySearch: async (): Promise<ComicRowDto[]> => mockComics,
     searchFields: async () => [],
+    searchCount: async (): Promise<number> => mockComics.length,
+    continueReading: async (limit): Promise<ComicRowDto[]> => mockComics.slice(0, limit),
     folders: async () => mockFolders,
     viewCounts: async () => ({
       all: mockComics.length,
@@ -260,6 +262,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     setCustomCover: async () => undefined,
     resetCover: async () => undefined,
     revealInFinder: async () => undefined,
+    revealFolder: async () => undefined,
     cacheStats: async () => ({ files: 0, bytes: 0 }),
     clearCache: async () => 0,
     deleteMany: async (comicIds) => comicIds.length,

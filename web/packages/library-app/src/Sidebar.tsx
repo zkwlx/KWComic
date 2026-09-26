@@ -29,6 +29,7 @@ export interface SidebarProps {
   expandedFolderIds: readonly number[];
   onSelectFolder: (folderId: number) => void;
   onToggleFolder: (folderId: number) => void;
+  onFolderContextMenu?: (folderId: number, x: number, y: number) => void;
 }
 
 export function Sidebar({
@@ -48,6 +49,7 @@ export function Sidebar({
   expandedFolderIds,
   onSelectFolder,
   onToggleFolder,
+  onFolderContextMenu,
 }: SidebarProps) {
   return (
     <nav>
@@ -144,6 +146,7 @@ export function Sidebar({
             expandedIds={expandedFolderIds}
             onSelect={onSelectFolder}
             onToggle={onToggleFolder}
+            {...(onFolderContextMenu ? { onContextMenu: onFolderContextMenu } : {})}
           />
         )}
       </section>

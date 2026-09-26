@@ -60,6 +60,8 @@ function clientWithOverrides(rows: ComicRowDto[], overrides: Partial<IpcClient>)
   return {
     ...clientWith(rows),
     librarySearch: async () => rows,
+    searchCount: async () => rows.length,
+    continueReading: async () => [],
     ...overrides,
   };
 }
@@ -872,5 +874,43 @@ describe("App (library)", () => {
       expect(saved).toContainEqual({ sort: "rating", direction: "asc" });
     });
     expect(searched).toContain("rating|asc");
+  });
+
+  it("shows the continue-reading banner and folder context menu", async () => {
+    const rows = [row({ id: 1, fileName: "a.cbz", series: "星落", currentPage: 5 })];
+    const opened: string[] = [];
+    const revealed: number[] = [];
+    const client = clientWithOverrides(rows, {
+      continueReading: async () => rows,
+      openInReader: async (path) => {
+        opened.push(path);
+      },
+      revealFolder: async (folderId) => {
+        revealed.push(folderId);
+      },
+      folders: async () => [folder(9, 0, "连载", "连载", { totalComicCount: 1 })],
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    // 继续阅读横幅（LIB-17）
+    const banner = await screen.findByTestId("continue-banner");
+    expect(banner).toHaveTextContent("星落 · 第 5 页");
+    fireEvent.click(screen.getByRole("button", { name: /星落 · 第 5 页/ }));
+    await waitFor(() => {
+      expect(opened).toEqual(["a.cbz"]);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "收起继续阅读" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("continue-banner")).not.toBeInTheDocument();
+    });
+
+    // 目录右键菜单（LIB-09）
+    fireEvent.contextMenu(await screen.findByTestId("folder-item"));
+    const menu = await screen.findByTestId("folder-menu");
+    fireEvent.click(within(menu).getByRole("button", { name: "在访达中显示" }));
+    await waitFor(() => {
+      expect(revealed).toEqual([9]);
+    });
   });
 });

@@ -31,12 +31,20 @@ use tauri::{Emitter, Manager};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 书库应用状态：应用信息 + 当前打开的库。
+/// 搜索结果计数的 5 秒缓存（LIB-10：总数单独查询并缓存）。
+#[derive(Default)]
+pub struct SearchCountCache {
+    entry: Mutex<Option<(String, std::time::Instant, u32)>>,
+}
+
 pub struct LibraryState {
     pub app: Arc<AppState>,
     /// 当前库句柄；`None` 表示还没有选择库。
     pub current: Mutex<Option<Arc<LibraryStore>>>,
     /// 多库注册表（`libraries.json`，见 LIB-36）。
     pub registry: Mutex<LibraryRegistry>,
+    /// 搜索结果计数缓存（5 秒）。
+    pub search_count: SearchCountCache,
     /// 启动参数里的目录（拖放/命令行打开库或建库时由前端取走）。
     pub cli_path: Option<String>,
 }
@@ -76,6 +84,7 @@ impl LibraryState {
             app,
             current: Mutex::new(None),
             registry: Mutex::new(registry),
+            search_count: SearchCountCache::default(),
             cli_path,
         }
     }
@@ -557,6 +566,102 @@ fn library_registry_relocate(
         .map_err(to_ipc)
 }
 
+/// 搜索结果总数（LIB-10：`COUNT(*)` 单独查询并缓存 5 秒）。
+#[tauri::command]
+fn library_search_count(
+    state: tauri::State<'_, LibraryState>,
+    request: LibrarySearchRequest,
+) -> Result<u32, IpcError> {
+    let key = format!(
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        request.query,
+        request.filter,
+        request.label_id,
+        request.list_id,
+        request.folder_id,
+        request.favorites_only
+    );
+    {
+        let cache = state
+            .search_count
+            .entry
+            .lock()
+            .map_err(|_| internal("搜索计数缓存锁失效"))?;
+        if let Some((cached_key, at, count)) = cache.as_ref() {
+            if cached_key == &key && at.elapsed() < std::time::Duration::from_secs(5) {
+                return Ok(*count);
+            }
+        }
+    }
+    let store = state.store()?;
+    let query = SearchQuery {
+        keyword: request.query,
+        sort: sort_key_from_dto(request.sort),
+        filter: filter_from_dto(request.filter),
+        label_id: request.label_id,
+        list_id: request.list_id,
+        folder_id: request.folder_id,
+        favorites_only: request.favorites_only.unwrap_or(false),
+        direction: direction_from_dto(request.direction),
+        limit: 0,
+    };
+    let count = store.search_count(&query).map_err(to_ipc)?;
+    let mut cache = state
+        .search_count
+        .entry
+        .lock()
+        .map_err(|_| internal("搜索计数缓存锁失效"))?;
+    *cache = Some((key, std::time::Instant::now(), count));
+    Ok(count)
+}
+
+/// 继续阅读（LIB-17：在读且按最近打开倒序，最多 `limit` 部）。
+#[tauri::command]
+fn library_continue_reading(
+    state: tauri::State<'_, LibraryState>,
+    limit: u32,
+) -> Result<Vec<ComicRowDto>, IpcError> {
+    let store = state.store()?;
+    let rows = store
+        .search(&SearchQuery {
+            filter: CoreFilter::InProgress,
+            sort: SortKey::LastOpened,
+            direction: CoreSortDirection::Desc,
+            limit,
+            ..Default::default()
+        })
+        .map_err(to_ipc)?;
+    Ok(rows_dto(rows))
+}
+
+/// 在访达中显示某个库内目录（LIB-09 的「在访达中显示」）。
+#[tauri::command]
+fn library_reveal_folder(
+    state: tauri::State<'_, LibraryState>,
+    folder_id: i64,
+) -> Result<(), IpcError> {
+    let store = state.store()?;
+    let (path,): (String,) = {
+        let connection = store.connection().map_err(|_| internal("库锁失效"))?;
+        connection
+            .query_row(
+                "SELECT path FROM folder WHERE id = ?1",
+                [folder_id],
+                |row| Ok((row.get(0)?,)),
+            )
+            .map_err(|_| not_found(&format!("目录 {folder_id}")))?
+    };
+    let absolute = store.root().join(path);
+    if !absolute.is_dir() {
+        return Err(not_found(&format!("目录不存在: {}", absolute.display())));
+    }
+    std::process::Command::new("open")
+        .arg(&absolute)
+        .spawn()
+        .map_err(|err| internal(&format!("打开目录失败: {err}")))?;
+    Ok(())
+}
+
 /// 读取库级排序偏好（LIB-11；没有记录时返回默认「文件名升序」）。
 #[tauri::command]
 fn library_sort_preference(
@@ -1032,6 +1137,9 @@ pub fn run() {
             library_info,
             library_registry,
             library_sort_preference,
+            library_search_count,
+            library_continue_reading,
+            library_reveal_folder,
             library_set_sort_preference,
             library_registry_rename,
             library_registry_remove,

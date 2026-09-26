@@ -69,6 +69,10 @@ export interface LibraryData {
   registry: LibraryEntryDto[];
   /** 封面缓存占用（LIB-07）。 */
   cacheStats: CoverCacheStatsDto | null;
+  /** 当前查询命中的总数（服务端 COUNT，LIB-10）。 */
+  resultCount: number | null;
+  /** 继续阅读（LIB-17：在读 + 最近打开倒序，最多 3 部）。 */
+  continueReading: ComicRowDto[];
   comics: ComicRowDto[];
   scanSummary: ScanSummaryDto | null;
   busy: boolean;
@@ -128,6 +132,8 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
   const [library, setLibrary] = useState<LibraryInfoDto | null>(null);
   const [registry, setRegistry] = useState<LibraryEntryDto[]>([]);
   const [cacheStats, setCacheStats] = useState<CoverCacheStatsDto | null>(null);
+  const [resultCount, setResultCount] = useState<number | null>(null);
+  const [continueReading, setContinueReading] = useState<ComicRowDto[]>([]);
   const [comics, setComics] = useState<ComicRowDto[]>([]);
   const [scanSummary, setScanSummary] = useState<ScanSummaryDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,8 +158,21 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
 
   const loadComics = useCallback(
     async (state: ViewState) => {
-      const rows = await ipc.librarySearch(searchRequestFor(state));
+      const request = searchRequestFor(state);
+      const rows = await ipc.librarySearch(request);
       setComics(rows);
+      // 命中总数（服务端 COUNT + 5 秒缓存，LIB-10）；失败时退回已加载行数
+      try {
+        setResultCount(await ipc.searchCount(request));
+      } catch {
+        setResultCount(rows.length);
+      }
+      // 继续阅读横幅（LIB-17：在读 + 最近打开倒序）
+      try {
+        setContinueReading(await ipc.continueReading(3));
+      } catch {
+        setContinueReading([]);
+      }
     },
     [ipc],
   );
@@ -438,6 +457,8 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     library,
     registry,
     cacheStats,
+    resultCount,
+    continueReading,
     comics,
     scanSummary,
     busy,

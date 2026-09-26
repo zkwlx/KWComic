@@ -20,6 +20,7 @@ import { BatchBar } from "./BatchBar";
 import { ComicHoverCard } from "./ComicHoverCard";
 import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
+import { ContinueReadingBanner } from "./ContinueReadingBanner";
 import { Inspector } from "./Inspector";
 import { ReadingListHeader } from "./ReadingListHeader";
 import { SearchBar } from "./SearchBar";
@@ -57,6 +58,14 @@ export function App({ client }: AppProps) {
     x: number;
     y: number;
     labelNames: string[];
+  } | null>(null);
+  /** 继续阅读横幅是否已被用户收起（LIB-17）。 */
+  const [continueDismissed, setContinueDismissed] = useState(false);
+  /** 目录右键菜单（LIB-09）。 */
+  const [folderMenu, setFolderMenu] = useState<{
+    folderId: number;
+    x: number;
+    y: number;
   } | null>(null);
 
   // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
@@ -225,6 +234,7 @@ export function App({ client }: AppProps) {
           expandedFolderIds={data.expandedFolders}
           onSelectFolder={data.selectFolder}
           onToggleFolder={data.toggleFolder}
+          onFolderContextMenu={(folderId, x, y) => setFolderMenu({ folderId, x, y })}
         />
       }
       inspector={
@@ -252,7 +262,7 @@ export function App({ client }: AppProps) {
         <>
           <span>
             {data.view.query
-              ? `找到 ${data.comics.length} 部漫画 / ${distinctFolderCount(
+              ? `找到 ${data.resultCount ?? data.comics.length} 部漫画 / ${distinctFolderCount(
                   data.comics.map((comic) => comic.path),
                 )} 个目录`
               : `${data.comics.length} 部漫画`}
@@ -267,7 +277,13 @@ export function App({ client }: AppProps) {
         </>
       }
     >
-      <div className={styles.content} onClick={commands.closeMenu}>
+      <div
+        className={styles.content}
+        onClick={() => {
+          commands.closeMenu();
+          setFolderMenu(null);
+        }}
+      >
         {commands.helpOpen ? (
           <SearchHelpDialog fields={commands.searchFields} onClose={commands.closeHelp} />
         ) : null}
@@ -302,6 +318,46 @@ export function App({ client }: AppProps) {
           </span>
         </div>
 
+        {folderMenu ? (
+          <div
+            className={styles.contextMenu}
+            style={{ top: folderMenu.y, left: folderMenu.x }}
+            data-testid="folder-menu"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className={styles.menuGroupTitle}>文件夹</div>
+            <button
+              type="button"
+              className={styles.menuItem}
+              onClick={() => {
+                const folderId = folderMenu.folderId;
+                setFolderMenu(null);
+                data.selectFolder(folderId);
+                void data.rescan();
+              }}
+            >
+              更新此文件夹
+            </button>
+            <button
+              type="button"
+              className={styles.menuItem}
+              onClick={() => {
+                const folderId = folderMenu.folderId;
+                setFolderMenu(null);
+                void ipc.revealFolder(folderId).catch(() => undefined);
+              }}
+            >
+              在访达中显示
+            </button>
+          </div>
+        ) : null}
+        {!continueDismissed && !data.view.query ? (
+          <ContinueReadingBanner
+            comics={data.continueReading}
+            onContinue={(comic) => void commands.openInReader(comic.path)}
+            onDismiss={() => setContinueDismissed(true)}
+          />
+        ) : null}
         {hover ? (
           (() => {
             const comic = data.comics.find((item) => item.id === hover.comicId);

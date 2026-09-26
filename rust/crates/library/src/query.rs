@@ -330,6 +330,62 @@ impl LibraryStore {
         Ok(comics)
     }
 
+    /// 命中总数（LIB-10：分页与「找到 N 部」用，单独 `COUNT(*)`）。
+    pub fn search_count(&self, params: &SearchQuery) -> Result<u32, LibraryError> {
+        let connection = self.connection()?;
+        let now = comic_core::clock::SystemClock.now_unix();
+        let compiled = crate::search::compile_query(&params.keyword, 1, now).map_err(|error| {
+            LibraryError::Search {
+                detail: error.detail(),
+            }
+        })?;
+        let label_index = compiled.params.len() + 1;
+        let list_index = label_index + 1;
+        let folder_index = list_index + 1;
+        let favorites_index = folder_index + 1;
+        let favorites_list_id = crate::favorites::FAVORITES_LIST_ID;
+        let sql = format!(
+            "SELECT COUNT(*)
+             FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
+             LEFT JOIN comic_default_list fav
+                    ON fav.comic_id = c.id AND fav.default_list_id = {favorites_list_id}
+             WHERE ({})
+               AND (?{label_index} IS NULL OR EXISTS (SELECT 1 FROM comic_label cl WHERE cl.comic_id = c.id AND cl.label_id = ?{label_index}))
+               AND (?{list_index} IS NULL OR EXISTS (SELECT 1 FROM comic_reading_list cr WHERE cr.comic_id = c.id AND cr.reading_list_id = ?{list_index}))
+               AND (?{folder_index} IS NULL OR c.parent_id IN (
+                    WITH RECURSIVE subtree(id) AS (
+                        SELECT ?{folder_index}
+                        UNION ALL
+                        SELECT child.id FROM folder child JOIN subtree ON child.parent_id = subtree.id
+                    )
+                    SELECT id FROM subtree))
+               AND (?{favorites_index} = 0 OR fav.comic_id IS NOT NULL)
+               AND ({})",
+            params.filter.where_clause(),
+            compiled.where_sql
+        );
+        let mut bindings = compiled.params;
+        bindings.push(match params.label_id {
+            Some(label_id) => rusqlite::types::Value::Integer(label_id),
+            None => rusqlite::types::Value::Null,
+        });
+        bindings.push(match params.list_id {
+            Some(list_id) => rusqlite::types::Value::Integer(list_id),
+            None => rusqlite::types::Value::Null,
+        });
+        bindings.push(match params.folder_id {
+            Some(folder_id) => rusqlite::types::Value::Integer(folder_id),
+            None => rusqlite::types::Value::Null,
+        });
+        bindings.push(rusqlite::types::Value::Integer(i64::from(
+            params.favorites_only,
+        )));
+        let mut statement = connection.prepare(&sql)?;
+        let count: i64 =
+            statement.query_row(rusqlite::params_from_iter(bindings), |row| row.get(0))?;
+        Ok(count as u32)
+    }
+
     pub fn counts(&self) -> Result<LibraryCounts, LibraryError> {
         let connection = self.connection()?;
         let comics: i64 =

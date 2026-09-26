@@ -124,6 +124,10 @@ export interface IpcClient {
   libraryComics(limit: number): Promise<ComicRowDto[]>;
   /** 搜索 + 排序（空 query 表示不过滤）。 */
   librarySearch(request: LibrarySearchRequest): Promise<ComicRowDto[]>;
+  /** 搜索结果总数（服务端 5 秒缓存，LIB-10）。 */
+  searchCount(request: LibrarySearchRequest): Promise<number>;
+  /** 继续阅读（在读 + 最近打开倒序，LIB-17）。 */
+  continueReading(limit: number): Promise<ComicRowDto[]>;
   /** 搜索语法帮助的字段白名单（含是否已接入）。 */
   searchFields(): Promise<SearchFieldDto[]>;
   /** 目录树（扁平列表 + 每级计数）。 */
@@ -176,6 +180,8 @@ export interface IpcClient {
   resetCover(comicId: number): Promise<void>;
   /** 在系统文件管理器中显示该漫画（LIB-14）。 */
   revealInFinder(comicId: number): Promise<void>;
+  /** 在访达中显示库内目录（LIB-09）。 */
+  revealFolder(folderId: number): Promise<void>;
   /** 封面缓存统计（文件数 / 字节数）。 */
   cacheStats(): Promise<CoverCacheStatsDto>;
   /** 清理封面缓存（返回删除的文件数）。 */
@@ -259,6 +265,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     libraryComics: (limit) => call<ComicRowDto[]>("library_comics", { limit }),
     librarySearch: (request) => call<ComicRowDto[]>("library_search", { request }),
     searchFields: () => call<SearchFieldDto[]>("library_search_fields"),
+    searchCount: (request) => call<number>("library_search_count", { request }),
+    continueReading: (limit) => call<ComicRowDto[]>("library_continue_reading", { limit }),
     folders: () => call<FolderNodeDto[]>("library_folders"),
     viewCounts: () => call<ViewCountsDto>("library_view_counts"),
     comicTaxonomy: (comicId) => call<ComicTaxonomyDto>("library_comic_taxonomy", { comicId }),
@@ -297,6 +305,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<void>("library_set_custom_cover", { comicId, imagePath }),
     resetCover: (comicId) => call<void>("library_reset_cover", { comicId }),
     revealInFinder: (comicId) => call<void>("library_reveal_in_finder", { comicId }),
+    revealFolder: (folderId) => call<void>("library_reveal_folder", { folderId }),
     cacheStats: () => call<CoverCacheStatsDto>("library_cache_stats"),
     clearCache: () => call<number>("library_clear_cache"),
     deleteMany: (comicIds, deleteFile) =>

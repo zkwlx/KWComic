@@ -415,6 +415,45 @@
   font-size: 12px;
 }
 
+/* 继续阅读横幅（LIB-17）*/
+.continueBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  font-size: 12px;
+}
+
+.continueTitle {
+  color: var(--cs-text-2);
+  font-weight: 600;
+}
+
+.continueItem {
+  padding: 3px 8px;
+  border: 1px solid var(--cs-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cs-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.continueItem:hover {
+  background: var(--cs-surface);
+}
+
+.continueDismiss {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--cs-text-2);
+  font-size: 14px;
+  cursor: pointer;
+}
+
 /* 悬停简要信息卡（LIB-08，停留 600ms）*/
 .hoverCard {
   position: fixed;

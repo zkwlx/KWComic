@@ -19,6 +19,8 @@ export interface FolderTreeProps {
   expandedIds: readonly number[];
   onSelect: (folderId: number) => void;
   onToggle: (folderId: number) => void;
+  /** 目录右键（LIB-09）：更新此文件夹 / 在访达中显示。 */
+  onContextMenu?: (folderId: number, x: number, y: number) => void;
 }
 
 /** 目录树；空库或没有目录时不渲染任何内容（父组件负责空态文案）。 */
@@ -28,6 +30,7 @@ export function FolderTree({
   expandedIds,
   onSelect,
   onToggle,
+  onContextMenu,
 }: FolderTreeProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
@@ -159,6 +162,11 @@ export function FolderTree({
               }`}
               title={`${row.node.path}（直属 ${row.node.comicCount} 部 · 子目录 ${row.node.folderCount} 个）`}
               onClick={() => onSelect(row.node.id)}
+              onContextMenu={(event) => {
+                if (!onContextMenu) return;
+                event.preventDefault();
+                onContextMenu(row.node.id, event.clientX, event.clientY);
+              }}
               onKeyDown={(event) => handleKeyDown(event, row, index)}
             >
               <span className={styles.treeName}>{row.node.name}</span>
