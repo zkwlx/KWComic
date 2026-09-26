@@ -129,6 +129,8 @@ export interface IpcClient {
   deleteList(listId: number): Promise<void>;
   /** 加入 / 移出阅读列表。 */
   setList(comicId: number, targetId: number, assigned: boolean): Promise<void>;
+  /** 删除漫画：deleteFile=true 移入废纸篓，false 仅从库移除。 */
+  removeComic(comicId: number, deleteFile: boolean): Promise<void>;
   /** 用阅读器打开指定漫画（相对库根的路径）。 */
   openInReader(comicPath: string): Promise<void>;
   /** 启动参数里的目录（命令行/拖放打开库）。 */
@@ -191,6 +193,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<ComicRowDto[]>("library_search", {
         request: { query: "", sort: "fileName", filter, limit: 0 },
       }),
+    removeComic: (comicId, deleteFile) =>
+      call<void>("library_remove_comic", { comicId, deleteFile }),
     openInReader: (comicPath) => call<void>("library_open_in_reader", { comicPath }),
     libraryCliPath: () => call<string | null>("library_cli_path"),
     closeSession: (sessionId) => call<boolean>("reader_close", { sessionId }),

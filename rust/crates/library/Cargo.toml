@@ -17,6 +17,7 @@ thiserror.workspace = true
 tracing.workspace = true
 walkdir.workspace = true
 zip.workspace = true
+trash.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

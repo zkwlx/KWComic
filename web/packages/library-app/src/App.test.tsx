@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createMockClient, type ComicRowDto, type IpcClient } from "@comic-suite/ipc";
 
@@ -150,6 +150,34 @@ describe("App (library)", () => {
     await waitFor(() => {
       expect(labelCalls).toEqual([[5, 9]]);
     });
+  });
+
+  it("opens a context menu and removes a comic from the library only", async () => {
+    const base = createMockClient();
+    const removals: Array<[number, boolean]> = [];
+    const rows = [row({ id: 3, fileName: "menu.cbz" })];
+    const client: IpcClient = {
+      ...base,
+      libraryInfo: async () => ({ name: "x", rootPath: "/x", comicCount: 1, folderCount: 0 }),
+      libraryComics: async () => rows,
+      librarySearch: async () => rows,
+      removeComic: async (comicId, deleteFile) => {
+        removals.push([comicId, deleteFile]);
+      },
+    };
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App client={client} />);
+    const card = await screen.findByTestId("comic-card");
+
+    fireEvent.contextMenu(card);
+    expect(screen.getByTestId("comic-menu")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "从库中移除…" }));
+
+    await waitFor(() => {
+      expect(removals).toEqual([[3, false]]);
+    });
+    confirmSpy.mockRestore();
   });
 
   it("asks the backend for sorted results when a sort key is chosen", async () => {

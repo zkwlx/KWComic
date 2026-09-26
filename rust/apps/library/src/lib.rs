@@ -388,6 +388,21 @@ fn library_search(
     Ok(rows_dto(rows))
 }
 
+/// 删除漫画：`deleteFile = true` 移入废纸篓，`false` 仅从库移除。
+#[tauri::command]
+fn library_remove_comic(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+    delete_file: bool,
+) -> Result<(), IpcError> {
+    let store = state.store()?;
+    if delete_file {
+        store.delete_comic(comic_id).map_err(to_ipc)
+    } else {
+        store.remove_comic(comic_id).map_err(to_ipc)
+    }
+}
+
 /// 用阅读器打开指定漫画（同目录下的 `comic-reader`，失败时回退 `open -a`）。
 #[tauri::command]
 fn library_open_in_reader(
@@ -525,6 +540,7 @@ pub fn run() {
             library_create_list,
             library_delete_list,
             library_set_list,
+            library_remove_comic,
             library_open_in_reader,
             library_cli_path
         ])

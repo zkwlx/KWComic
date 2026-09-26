@@ -179,6 +179,7 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     deleteList: async () => undefined,
     setList: async () => undefined,
     listByFilter: async (): Promise<ComicRowDto[]> => [],
+    removeComic: async () => undefined,
     openInReader: async () => undefined,
     libraryCliPath: async () => null,
   };

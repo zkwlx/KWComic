@@ -9,6 +9,7 @@ pub mod cover;
 pub mod error;
 pub mod metadata;
 pub mod query;
+pub mod remove;
 pub mod scan;
 pub mod state;
 pub mod store;

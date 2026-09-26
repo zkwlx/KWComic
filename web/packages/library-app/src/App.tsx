@@ -56,6 +56,8 @@ export function App({ client }: AppProps) {
   });
   /** 多选集合（批量操作的输入；唯一写入方是本组件）。 */
   const [selected, setSelected] = useState<number[]>([]);
+  /** 卡片右键菜单（相对窗口坐标）。 */
+  const [menu, setMenu] = useState<{ comicId: number; x: number; y: number } | null>(null);
 
   /** 唯一写入方：搜索/排序/筛选/扫描后的网格数据都走这里。 */
   const refreshComics = useCallback(
@@ -226,6 +228,23 @@ export function App({ client }: AppProps) {
   }, [ipc, refreshComics]);
 
   const visibleComics = comics;
+
+  /** 删除/移除：先确认，再按语义调用后端（废纸篓 或 仅移除记录）。 */
+  const removeComic = async (comicId: number, deleteFile: boolean) => {
+    const fileName = comics.find((comic) => comic.id === comicId)?.fileName ?? `#${comicId}`;
+    const message = deleteFile
+      ? `将把《${fileName}》移入废纸篓（可恢复），并从库中移除。继续？`
+      : `只会把《${fileName}》从库中移除，磁盘文件保留。继续？`;
+    if (!window.confirm(message)) return;
+    try {
+      await ipc.removeComic(comicId, deleteFile);
+      setSelected((current) => current.filter((id) => id !== comicId));
+      await refreshComics(search, sort, filterForView(activeView), scope);
+      await refreshTaxonomy();
+    } catch (cause) {
+      setError(describeError(cause));
+    }
+  };
 
   const toggleSelected = (comicId: number) =>
     setSelected((current) =>
@@ -455,8 +474,49 @@ export function App({ client }: AppProps) {
         </>
       }
     >
-      <div className={styles.content}>
+      <div className={styles.content} onClick={() => setMenu(null)}>
         <div className={styles.breadcrumb}>{activeView}</div>
+        {menu ? (
+          <div
+            data-testid="comic-menu"
+            className={styles.recentPanel ?? ""}
+            style={{
+              position: "fixed",
+              top: menu.y,
+              left: menu.x,
+              zIndex: 50,
+              minWidth: 168,
+              padding: 6,
+              border: "1px solid var(--cs-border)",
+              borderRadius: 8,
+              background: "var(--cs-surface)",
+              boxShadow: "0 10px 30px rgb(0 0 0 / 35%)",
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {(
+              [
+                ["用阅读器打开", () => void openInReader(comics.find((c) => c.id === menu.comicId)?.path ?? "")],
+                ["标记已读", () => void ipc.setRead(menu.comicId, true).then(() => refreshComics(search, sort, filterForView(activeView), scope))],
+                ["标记未读", () => void ipc.setRead(menu.comicId, false).then(() => refreshComics(search, sort, filterForView(activeView), scope))],
+                ["移入废纸篓…", () => void removeComic(menu.comicId, true)],
+                ["从库中移除…", () => void removeComic(menu.comicId, false)],
+              ] as const
+            ).map(([label, action]) => (
+              <button
+                key={label}
+                type="button"
+                className={styles.sidebarItem}
+                onClick={() => {
+                  setMenu(null);
+                  action();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {selected.length > 0 ? (
           <div className={styles.scanningBar} data-testid="batch-bar">
             {`已选 ${selected.length} 部：`}
@@ -558,6 +618,10 @@ export function App({ client }: AppProps) {
                   className={styles.comicCard}
                   data-testid="comic-card"
                   onDoubleClick={() => void openInReader(comic.path)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setMenu({ comicId: comic.id, x: event.clientX, y: event.clientY });
+                  }}
                   title={`${comic.fileName}（双击用阅读器打开）`}
                 >
                   <label
