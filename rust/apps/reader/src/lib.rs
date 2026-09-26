@@ -881,7 +881,7 @@ mod tests {
             session_id: "sess-1".to_string(),
             range: "1".to_string(),
             dir: "/tmp/out".to_string(),
-            format: "webp".to_string(),
+            format: "gif".to_string(),
             quality: 80,
             apply_filters: false,
             naming: ReaderExportNaming::Pattern {
@@ -889,7 +889,7 @@ mod tests {
             },
             overwrite: "skip".to_string(),
         };
-        let err = export_request_from_dto(dto).expect_err("webp 未启用应报错");
+        let err = export_request_from_dto(dto).expect_err("未知格式应报错");
         assert!(err.to_string().contains("导出格式不支持"), "实际：{err}");
     }
 

@@ -21,5 +21,9 @@ criterion.workspace = true
 name = "render"
 harness = false
 
+[[bench]]
+name = "encoding"
+harness = false
+
 [lints]
 workspace = true

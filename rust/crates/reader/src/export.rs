@@ -12,11 +12,12 @@ use comic_imaging::{Filters, OutputFormat, Rotation};
 use crate::error::ReaderError;
 use crate::session::{ReaderSession, SessionManager, rotation_degrees};
 
-/// 导出格式（READ-22 的 JPG/PNG；WebP 编码在成像层未启用，见 `docs/04` 第 6 节）。
+/// 导出格式（READ-22 的 JPG/PNG/WebP；WebP 为无损编码，见 `docs/04` 第 6 节）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
     Jpeg,
     Png,
+    Webp,
 }
 
 impl ExportFormat {
@@ -24,16 +25,18 @@ impl ExportFormat {
         match self {
             ExportFormat::Jpeg => "jpg",
             ExportFormat::Png => "png",
+            ExportFormat::Webp => "webp",
         }
     }
 
-    /// 解析 IPC 传来的格式键（`jpg` / `jpeg` / `png`）。
+    /// 解析 IPC 传来的格式键（`jpg` / `jpeg` / `png` / `webp`）。
     pub fn from_key(key: &str) -> Result<Self, ReaderError> {
         match key {
             "jpg" | "jpeg" => Ok(ExportFormat::Jpeg),
             "png" => Ok(ExportFormat::Png),
+            "webp" => Ok(ExportFormat::Webp),
             other => Err(ReaderError::State(format!(
-                "导出格式不支持：{other}（可选 jpg / png）"
+                "导出格式不支持：{other}（可选 jpg / png / webp）"
             ))),
         }
     }
@@ -42,6 +45,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Jpeg => OutputFormat::Jpeg,
             ExportFormat::Png => OutputFormat::Png,
+            ExportFormat::Webp => OutputFormat::Webp,
         }
     }
 }
@@ -683,7 +687,11 @@ mod tests {
             ExportFormat::from_key("png").expect("png"),
             ExportFormat::Png
         );
-        assert!(ExportFormat::from_key("webp").is_err());
+        assert_eq!(
+            ExportFormat::from_key("webp").expect("webp"),
+            ExportFormat::Webp
+        );
+        assert!(ExportFormat::from_key("gif").is_err());
         assert_eq!(
             OverwritePolicy::from_key("skip").expect("skip"),
             OverwritePolicy::Skip

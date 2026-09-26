@@ -208,6 +208,7 @@ export function ExportPagesDialog({
               >
                 <option value="jpg">JPG</option>
                 <option value="png">PNG</option>
+                <option value="webp">WebP（无损）</option>
               </select>
               {format === "jpg" ? (
                 <>

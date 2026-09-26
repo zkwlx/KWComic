@@ -263,6 +263,7 @@ describe("rotation (READ-10)", () => {
 
   it("maps the chosen extension to an export format", () => {
     expect(exportFormatFromPath("/tmp/第5页.PNG")).toBe("png");
+    expect(exportFormatFromPath("/tmp/第5页.webp")).toBe("webp");
     expect(exportFormatFromPath("/tmp/第5页.jpg")).toBe("jpg");
     expect(exportFormatFromPath("/tmp/第5页")).toBe("jpg");
   });

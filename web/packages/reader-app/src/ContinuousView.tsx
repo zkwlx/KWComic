@@ -12,6 +12,7 @@ import {
   webtoonSlicePlan,
   webtoonSliceUrl,
 } from "./reader-view";
+import { createPrefetchQueue, loadImageInBackground, type PrefetchQueue } from "./prefetch";
 import styles from "./reader.module.css";
 
 /** 尺寸未知时的占位比例（宽/高）。 */
@@ -22,6 +23,8 @@ const OVERSCAN = 1;
 const FALLBACK_VIEWPORT_HEIGHT = 800;
 /** 滚动活动通知的最小间隔（毫秒）。 */
 const ACTIVITY_INTERVAL = 200;
+/** 预取后面几页（M4-11：滚到之前就把源图解码好，避免白块）。 */
+const PREFETCH_PAGES = 2;
 
 export interface ContinuousViewProps {
   /** 会话状态：key 用于 `comic://`，旋转按页解析（READ-10）。 */
@@ -62,6 +65,11 @@ export function ContinuousView({
   const lastReported = useRef<number | null>(null);
   /** 滚动活动通知节流。 */
   const lastActivity = useRef(0);
+  /** 有界并发预取队列（M4-11）。 */
+  const prefetch = useRef<PrefetchQueue | null>(null);
+  if (prefetch.current === null) {
+    prefetch.current = createPrefetchQueue(loadImageInBackground);
+  }
 
   // 容器尺寸（列宽决定每页的显示高度）
   useEffect(() => {
@@ -143,13 +151,52 @@ export function ContinuousView({
     }
   }, [onScrollActivity]);
 
-  // 可见页变化 → 回报给父组件（只在变化时）
+  const columnWidth = viewportWidth > 0 ? viewportWidth : 800;
+
+  /** 一页的主交付 URL（渲染与预取共用，保证命中交付缓存）。 */
+  const urlForPage = useCallback(
+    (page: number): string => {
+      const rotation = rotationForPage(state, page);
+      const plan = webtoon ? webtoonSlicePlan(sizes[page] ?? null, columnWidth, dpr) : null;
+      if (plan?.sliced) {
+        return webtoonSliceUrl(
+          state,
+          page,
+          { y: 0, width: plan.width, height: plan.sliceHeight, scale: plan.scale },
+          filters,
+          rotation,
+        );
+      }
+      return continuousPageUrl(
+        state,
+        page,
+        Math.min(2048, Math.round(columnWidth * 2)),
+        filters,
+        rotation,
+      );
+    },
+    [columnWidth, dpr, filters, sizes, state, webtoon],
+  );
+
+  // 可见页变化 → 回报进度 + 预取后面几页（只在变化时）
   useEffect(() => {
     const page = firstVisible + 1;
     if (lastReported.current === page) return;
     lastReported.current = page;
     onVisiblePage(page);
-  }, [firstVisible, onVisiblePage]);
+    const upcoming: string[] = [];
+    for (let offset = 1; offset <= PREFETCH_PAGES; offset += 1) {
+      const target = page + offset;
+      if (target <= pageCount) upcoming.push(urlForPage(target));
+    }
+    prefetch.current?.schedule(upcoming);
+  }, [firstVisible, onVisiblePage, pageCount, urlForPage]);
+
+  // 离开视图时取消未开始的预取
+  useEffect(() => {
+    const queue = prefetch.current;
+    return () => queue?.cancel();
+  }, []);
 
   // 外部跳页（切换模式、书签、Home/End）时滚动到目标页
   useEffect(() => {
@@ -169,7 +216,6 @@ export function ContinuousView({
     rendered.push(index);
   }
 
-  const columnWidth = viewportWidth > 0 ? viewportWidth : 800;
   const percent = scrollPercent(scrollTop, scrollHeight, viewportHeight);
 
   return (
@@ -218,14 +264,13 @@ export function ContinuousView({
               </div>
             );
           }
-          const targetWidth = Math.min(2048, Math.round(columnWidth * 2));
           return (
             <img
               key={page}
               data-testid="continuous-page"
               className={webtoon ? styles.webtoonSlice : styles.continuousPage}
               style={{ top: offsets[index], height }}
-              src={continuousPageUrl(state, page, targetWidth, filters, rotation)}
+              src={urlForPage(page)}
               alt={`第 ${page} 页`}
               loading="lazy"
             />

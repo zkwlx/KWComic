@@ -77,12 +77,18 @@ export function useReaderShortcuts({
   enabled,
 }: UseReaderShortcutsOptions): void {
   const index = useMemo(() => bindingIndex(READER_SHORTCUTS, bindings), [bindings]);
+  // 监听器只在挂载时注册一次：会话/编辑器状态用 ref 读取，
+  // 否则「打开漫画」后的第一下按键可能赶在 effect 重注册之前丢失（实测过的竞态）。
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
   useEffect(() => {
-    if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!enabledRef.current) return;
       const target = event.target as HTMLElement | null;
       const typing =
         target !== null &&
@@ -91,7 +97,7 @@ export function useReaderShortcuts({
 
       const binding = bindingFromEvent(event);
       if (!binding) return;
-      const actionId = index[binding] ?? ALIASES[binding];
+      const actionId = indexRef.current[binding] ?? ALIASES[binding];
       if (!actionId) return;
       const handler = handlersRef.current[actionId];
       if (!handler) return;
@@ -100,5 +106,5 @@ export function useReaderShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, index]);
+  }, []);
 }

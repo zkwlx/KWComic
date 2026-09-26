@@ -707,6 +707,7 @@ export function App({ client }: AppProps) {
         filters: [
           { name: "JPEG", extensions: ["jpg", "jpeg"] },
           { name: "PNG", extensions: ["png"] },
+          { name: "WebP（无损）", extensions: ["webp"] },
         ],
       });
       if (typeof picked !== "string") return;

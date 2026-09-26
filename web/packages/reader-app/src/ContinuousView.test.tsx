@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ReaderStateDto } from "@comic-suite/ipc";
 
@@ -31,6 +31,10 @@ const sizes = {
 };
 
 describe("ContinuousView", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("需要裁剪的长图在条漫模式下按 2048 px 切片", () => {
     render(
       <ContinuousView
@@ -71,5 +75,34 @@ describe("ContinuousView", () => {
     expect(images).toHaveLength(2);
     expect(images[0]?.getAttribute("src")).toContain("comic://page/");
     expect(screen.queryByTestId("webtoon-percent")).not.toBeInTheDocument();
+  });
+
+  it("预取后面两页（M4-11：滚到之前先解码）", () => {
+    const requested: string[] = [];
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(value: string) {
+        requested.push(value);
+        this.onerror?.();
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+
+    render(
+      <ContinuousView
+        state={{ ...state(), pageCount: 5 }}
+        pageCount={5}
+        sizes={sizes}
+        currentPage={1}
+        filters=""
+        webtoon={false}
+        onVisiblePage={() => undefined}
+      />,
+    );
+
+    expect(requested).toHaveLength(2);
+    expect(requested[0]).toContain("/2?");
+    expect(requested[1]).toContain("/3?");
   });
 });

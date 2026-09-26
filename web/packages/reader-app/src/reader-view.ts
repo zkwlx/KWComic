@@ -319,12 +319,15 @@ export function decodeFilters(raw: string | undefined): ImageFilters {
   return filters;
 }
 
-/** 导出格式（READ-22 的 JPG/PNG；WebP 编码未启用，见 docs/04 第 6 节）。 */
-export type ExportFormatKey = "jpg" | "png";
+/** 导出格式（READ-22 的 JPG/PNG/WebP；WebP 为无损编码，见 docs/04 第 6 节）。 */
+export type ExportFormatKey = "jpg" | "png" | "webp";
 
 /** 保存对话框选中的扩展名 → 导出格式；未知扩展名按 JPG 处理。 */
 export function exportFormatFromPath(path: string): ExportFormatKey {
-  return path.toLowerCase().endsWith(".png") ? "png" : "jpg";
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".png")) return "png";
+  if (lower.endsWith(".webp")) return "webp";
+  return "jpg";
 }
 
 /** 导出文件名前缀：去掉扩展名的标题（`星落 7.cbz` → `星落 7`）。 */

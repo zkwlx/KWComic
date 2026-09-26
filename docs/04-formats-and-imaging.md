@@ -246,7 +246,14 @@ PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交�
 3. 需要 alpha 的透明图 → PNG。
 4. 设置项 `image.pngDelivery = jpeg | png | auto` 可强制。
 
-> `image` crate 的 WebP **编码器仅支持无损**；lossy WebP 需引入 `webp` crate（vendored libwebp 编译）。默认先用 JPEG，M4 依据基准决定是否启用 WebP（收益：体积约 -30%，代价：编码 +30–60 ms）。
+> `image` crate 的 WebP **编码器仅支持无损**；lossy WebP 需引入 `webp` crate（vendored libwebp 编译）。
+> **M4-11 结论（实测见 `bench-results/imaging-encoding.json`）**：WebP 已启用为**显式选项**
+> （`fmt=webp`、导出格式 WebP，无损 VP8L）：
+> - 照片 1600×2400：JPEG q88 1.17 MB / 35.0 ms，无损 WebP 1.34 MB / 15.7 ms（大 14%，但比 PNG 小 5.8×）；
+> - 线稿 1600×2400：PNG 253 KB / 6.8 ms，无损 WebP **53 KB** / 11.9 ms（小 4.7×）。
+>
+> `auto` 仍按上面的规则选 JPEG/PNG（不改变既有交付行为，也避免 WebView 之外的消费端兼容风险）；
+> 线稿改投 WebP 的收益已量化，作为后续可选项登记。WebP 编码忽略 `q=`（无损）。
 
 **双页合成（spread）细节**
 

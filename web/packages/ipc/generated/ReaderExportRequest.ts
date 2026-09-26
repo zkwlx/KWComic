@@ -14,7 +14,7 @@ range: string,
  */
 dir: string, 
 /**
- * `jpg` / `png`（WebP 编码未启用，见 `docs/04` 第 6 节）。
+ * `jpg` / `png` / `webp`（WebP 为无损编码，见 `docs/04` 第 6 节）。
  */
 format: string, 
 /**

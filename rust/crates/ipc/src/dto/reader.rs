@@ -185,7 +185,7 @@ pub struct ReaderExportRequest {
     pub range: String,
     /// 输出目录（另存为时为用户选定文件所在目录）。
     pub dir: String,
-    /// `jpg` / `png`（WebP 编码未启用，见 `docs/04` 第 6 节）。
+    /// `jpg` / `png` / `webp`（WebP 为无损编码，见 `docs/04` 第 6 节）。
     pub format: String,
     /// JPEG 质量（1..=100）。
     pub quality: u8,
