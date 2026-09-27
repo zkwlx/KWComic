@@ -945,7 +945,9 @@ describe("App (library)", () => {
     render(<App client={client} />);
     await screen.findAllByTestId("comic-card");
 
-    fireEvent.click(screen.getByRole("button", { name: "从库列表移除" }));
+    // 「从库列表移除」在「更多」菜单里（工具栏只留高频动作，2026-09-27 起）
+    fireEvent.click(screen.getByTestId("toolbar-more"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "从库列表移除" }));
 
     await waitFor(() => {
       expect(removed).toEqual(["/comics"]);

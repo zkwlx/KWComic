@@ -908,6 +908,98 @@
   background: #fff;
 }
 
+/* ── 工具栏：单行不换行 + 溢出菜单（2026-09-27 UI 整理） ───────────── */
+.toolbarRow {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  /* 关键：任何时候都不换行；挤不下时由搜索框收缩，而不是控件互相顶 */
+  flex-wrap: nowrap;
+  min-width: 0;
+  width: 100%;
+}
+
+.toolbarSearch {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 140px;
+}
+
+/* 库选择器：定宽 + 超出省略，避免长库名把后面的按钮挤走 */
+.libraryPicker {
+  flex: 0 1 200px;
+  min-width: 140px;
+}
+
+.toolbarMenuRoot {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.toolbarMenuButton {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.toolbarMenuButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.toolbarMenuPanel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--cs-border);
+  border-radius: 8px;
+  background: var(--cs-surface);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 35%);
+}
+
+/* ── 信息面板：标签在上、控件在下，任何宽度都不互相挤 ───────────────── */
+.inspectorField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+  min-width: 0;
+}
+
+.inspectorFieldLabel {
+  color: var(--cs-text-2);
+  font-size: 11px;
+}
+
+.inspectorControlRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inspectorControlRow input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inspectorControlRow select,
+.inspectorControlRow input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .organizeCurrent {
   color: var(--cs-text-2);
   overflow: hidden;

@@ -123,11 +123,12 @@ describe("Reader App", () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();
 
-    fireEvent.click(screen.getByRole("button", { name: /^双页/ }));
+    // 版式改成了下拉（2026-09-27 UI 整理）
+    fireEvent.change(screen.getByLabelText("版式"), { target: { value: "double" } });
     await waitFor(() => {
       expect(screen.getByTestId("page-image").getAttribute("src")).toContain("comic://page/");
     });
-    expect(screen.getByRole("button", { name: /^单页/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("版式")).toHaveValue("double");
   });
 
   it("sets a bookmark with the 1 key", async () => {
@@ -179,7 +180,9 @@ describe("Reader App", () => {
       { timeout: 3000 },
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "导出页码范围…" }));
+    // 导出入口收进「更多」菜单
+    fireEvent.click(screen.getByTestId("reader-more"));
+    fireEvent.click(await screen.findByRole("button", { name: "导出页码范围…" }));
     const dialog = await screen.findByTestId("export-dialog");
     expect(dialog).toBeInTheDocument();
     expect(screen.getByLabelText("页码范围")).toHaveValue("2");
@@ -299,7 +302,8 @@ describe("Reader App", () => {
     render(<App client={client} />);
     await openFixture();
 
-    fireEvent.click(screen.getByRole("button", { name: /^条漫模式/ }));
+    fireEvent.click(screen.getByTestId("reader-more"));
+    fireEvent.click(await screen.findByRole("button", { name: /^条漫模式/ }));
     await waitFor(() => expect(screen.getByTestId("continuous-view")).toBeInTheDocument());
     expect(saved).toContainEqual(["continuousMode", "webtoon"]);
     expect(screen.getByTestId("webtoon-percent")).toBeInTheDocument();
@@ -418,12 +422,13 @@ describe("Reader App", () => {
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();
 
-    fireEvent.click(screen.getByRole("button", { name: /^contain/ }));
+    fireEvent.change(screen.getByLabelText("适配"), { target: { value: "width" } });
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /^width/ })).toBeInTheDocument();
+      expect(screen.getByLabelText("适配")).toHaveValue("width");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /主题：dark/ }));
+    fireEvent.click(screen.getByTestId("reader-more"));
+    fireEvent.click(await screen.findByRole("button", { name: /主题：dark/ }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /主题：paper/ })).toBeInTheDocument();
     });
@@ -596,7 +601,8 @@ describe("Reader App", () => {
     fireEvent.click(screen.getByRole("button", { name: /打开/ }));
     await screen.findByTestId("page-image");
 
-    fireEvent.click(screen.getByRole("button", { name: "图像调整" }));
+    fireEvent.click(screen.getByTestId("reader-more"));
+    fireEvent.click(await screen.findByRole("button", { name: "图像调整" }));
     const brightness = await screen.findByLabelText("亮度");
     fireEvent.change(brightness, { target: { value: "20" } });
 

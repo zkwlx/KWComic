@@ -23,6 +23,7 @@ import {
   ToolbarField,
   ToolbarGroup,
   ToolbarLabel,
+  ToolbarMenu,
   useI18n,
   parseShortcutMap,
   serializeShortcutMap,
@@ -107,6 +108,8 @@ export function App({ client }: AppProps) {
   const [pathInput, setPathInput] = useState("");
   const [status, setStatus] = useState<string>("拖入漫画文件，或输入路径后按回车");
   const [error, setError] = useState<string | null>(null);
+  /** 是否处于原生全屏（全屏时隐藏常规工具栏，只留自动隐藏的悬浮条）。 */
+  const [fullscreen, setFullscreen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<RecentComicDto[]>([]);
   const [backendVersion, setBackendVersion] = useState<string>("");
@@ -442,6 +445,7 @@ export function App({ client }: AppProps) {
       const window = getCurrentWindow();
       const isFullscreen = await window.isFullscreen();
       await window.setFullscreen(!isFullscreen);
+      setFullscreen(!isFullscreen);
       return;
     } catch {
       // 不是桌面环境（浏览器 / 单测）→ 试 Web 全屏
@@ -456,6 +460,32 @@ export function App({ client }: AppProps) {
       setError(t("reader.fullscreen.unavailable"));
     }
   }, [t]);
+
+  // 全屏状态可能被系统（Esc / 绿灯）改变：订阅窗口尺寸变化并重新查询
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        const window = getCurrentWindow();
+        setFullscreen(await window.isFullscreen());
+        const stop = await window.onResized(() => {
+          void window.isFullscreen().then((value) => {
+            if (!cancelled) setFullscreen(value);
+          });
+        });
+        if (cancelled) stop();
+        else unlisten = stop;
+      } catch {
+        // 浏览器 / 单测没有窗口 API：保持非全屏
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 
   const refreshRecent = useCallback(async () => {
     try {
@@ -1061,19 +1091,16 @@ export function App({ client }: AppProps) {
   return (
     <AppShell
       toolbar={
-        <div
-          data-testid="reader-toolbar"
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "4px 8px",
-            width: "100%",
-            opacity: chromeHidden ? 0 : 1,
-            pointerEvents: chromeHidden ? "none" : "auto",
-            transition: "opacity 200ms ease",
-          }}
-        >
+        fullscreen ? undefined : (
+          <div
+            data-testid="reader-toolbar"
+            className={styles.toolbarRow}
+            style={{
+              opacity: chromeHidden ? 0 : 1,
+              pointerEvents: chromeHidden ? "none" : "auto",
+              transition: "opacity 200ms ease",
+            }}
+          >
           <strong>Comic Reader</strong>
           <ToolbarGroup>
             <ToolbarButton onClick={() => setRecentOpen((open) => !open)}>
@@ -1123,19 +1150,35 @@ export function App({ client }: AppProps) {
             </span>
           </ToolbarLabel>
           <ToolbarGroup>
-            <ToolbarButton disabled={!session} shortcut="D" onClick={() => void toggleMode()}>
-              {session?.layout.mode === "double" ? "双页" : "单页"}
-            </ToolbarButton>
-            <ToolbarButton
+            {/* 版式用一个下拉表达三种模式（原来占三个按钮，见 docs/07 第 2 节） */}
+            <select
+              aria-label={t("reader.toolbar.layout")}
+              className={styles.toolbarSelect}
               disabled={!session}
-              shortcut="C"
-              onClick={() => void switchMode("continuous")}
+              value={session?.layout.mode ?? "single"}
+              onChange={(event) => {
+                const mode = event.target.value as "single" | "double" | "continuous";
+                void switchMode(mode);
+              }}
             >
-              {session?.layout.mode === "continuous" ? "连续中" : "连续"}
-            </ToolbarButton>
-            <ToolbarButton disabled={!session} shortcut="F" onClick={() => setFit(nextFit(fit))}>
-              {fit}
-            </ToolbarButton>
+              <option value="single">{t("reader.toolbar.layout_single")}</option>
+              <option value="double">{t("reader.toolbar.layout_double")}</option>
+              <option value="continuous">{t("reader.toolbar.layout_continuous")}</option>
+            </select>
+            <select
+              aria-label={t("reader.toolbar.fit")}
+              className={styles.toolbarSelect}
+              disabled={!session}
+              value={fit}
+              onChange={(event) => setFit(event.target.value as FitMode)}
+            >
+              <option value="contain">{t("reader.toolbar.fit_contain")}</option>
+              <option value="width">{t("reader.toolbar.fit_width")}</option>
+              <option value="height">{t("reader.toolbar.fit_height")}</option>
+              <option value="original">{t("reader.toolbar.fit_original")}</option>
+            </select>
+            {/* 低频动作统一收进「更多」：直接复用下面的按钮（处理器与快捷键提示不变） */}
+            <ToolbarMenu label={t("reader.toolbar.more")} testId="reader-more">
             <ToolbarButton
               disabled={!session || session.rawOnly}
               title="逆时针旋转 90°（当前页）"
@@ -1288,6 +1331,7 @@ export function App({ client }: AppProps) {
             >
               快捷键…
             </ToolbarButton>
+            </ToolbarMenu>
             <ToolbarButton
               disabled={!session || !queue?.hasPrevious}
               shortcut="⇧⌘←"
@@ -1331,8 +1375,11 @@ export function App({ client }: AppProps) {
             </ToolbarButton>
           </ToolbarGroup>
         </div>
+        )
       }
       statusBar={
+        // 全屏时不要状态栏：阅读区吃掉整块高度（docs/07 第 2 节）
+        fullscreen ? undefined : (
         <>
           <span data-testid="status-message">{status}</span>
           <span>
@@ -1341,6 +1388,7 @@ export function App({ client }: AppProps) {
               : backendVersion}
           </span>
         </>
+        )
       }
     >
       <div
@@ -1387,6 +1435,53 @@ export function App({ client }: AppProps) {
         }}
         onMouseLeave={() => setMagnifierCursor(null)}
       >
+        {/* 全屏模式：内容最大化，只保留一条随鼠标出现、2.5 s 后自动隐藏的悬浮条 */}
+        {fullscreen ? (
+          <div
+            className={styles.fullscreenBar}
+            data-testid="reader-fullscreen-bar"
+            style={{
+              opacity: chromeHidden ? 0 : 1,
+              pointerEvents: chromeHidden ? "none" : "auto",
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <ToolbarButton
+              disabled={!session}
+              onClick={() =>
+                session?.rawOnly ? goToPdfPage(pdfPage - 1) : goToSpread(spreadIndex - 1)
+              }
+            >
+              ‹
+            </ToolbarButton>
+            <span className={styles.fullscreenLabel}>
+              {spread?.label ?? (session?.rawOnly ? `PDF ${pdfPage}` : "—")}
+            </span>
+            <ToolbarButton
+              disabled={!session}
+              onClick={() =>
+                session?.rawOnly ? goToPdfPage(pdfPage + 1) : goToSpread(spreadIndex + 1)
+              }
+            >
+              ›
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || !queue?.hasPrevious}
+              onClick={() => void openAdjacent("previous")}
+            >
+              上一部
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!session || !queue?.hasNext}
+              onClick={() => void openAdjacent("next")}
+            >
+              下一部
+            </ToolbarButton>
+            <ToolbarButton shortcut="F11" onClick={() => void toggleFullscreen()}>
+              {t("reader.fullscreen.exit")}
+            </ToolbarButton>
+          </div>
+        ) : null}
         {recentOpen ? (
           <div className={styles.recentPanel} onClick={(event) => event.stopPropagation()}>
             <div className={styles.recentTitle}>最近打开</div>

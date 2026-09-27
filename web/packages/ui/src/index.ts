@@ -1,4 +1,5 @@
 export { AppShell, type AppShellProps } from "./AppShell";
+export { ToolbarMenu, type ToolbarMenuItem, type ToolbarMenuProps } from "./ToolbarMenu";
 export {
   I18nProvider,
   LANGUAGES,

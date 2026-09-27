@@ -530,3 +530,48 @@
   font-size: 11px;
   cursor: pointer;
 }
+/* ── 工具栏：单行不换行（2026-09-27 UI 整理） ───────────────────── */
+.toolbarRow {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  width: 100%;
+}
+
+.toolbarSelect {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 12px;
+}
+
+/* 全屏悬浮条：内容最大化时唯一保留的 chrome，随鼠标出现 */
+.fullscreenBar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 999px;
+  background: rgb(20 20 22 / 82%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+  transition: opacity 200ms ease;
+}
+
+.fullscreenLabel {
+  padding: 0 6px;
+  color: var(--cs-text);
+  font-size: 12px;
+  white-space: nowrap;
+}

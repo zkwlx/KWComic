@@ -314,8 +314,9 @@ export function Inspector({
       {/* 背景图（LIB-37）：模糊/不透明度可调；帧率不足时本次会话自动关闭 */}
       <div className={styles.inspectorBlock}>
         <div className={styles.inspectorLabel}>外观</div>
-        <label className={styles.inspectorValue}>
-          <span>{t("common.language.label")}</span>
+        <div className={styles.inspectorField}>
+          <span className={styles.inspectorFieldLabel}>{t("common.language.label")}</span>
+          <div className={styles.inspectorControlRow}>
           <select
             aria-label={t("common.language.label")}
             className={styles.sortSelect}
@@ -326,40 +327,51 @@ export function Inspector({
             <option value="zh-CN">{t("common.language.zh-CN")}</option>
             <option value="en">{t("common.language.en")}</option>
           </select>
-        </label>
-        <label className={styles.inspectorValue}>
-          <input
-            type="checkbox"
-            aria-label="背景图用当前封面"
-            checked={background.enabled}
-            onChange={(event) => onSetBackgroundEnabled(event.target.checked)}
-          />
-          <span> 背景图用当前封面</span>
-        </label>
-        <label className={styles.inspectorValue}>
-          <span>{`不透明度 ${Math.round(background.opacity * 100)}%`}</span>
-          <input
-            type="range"
-            aria-label="背景不透明度"
-            min={5}
-            max={80}
-            value={Math.round(background.opacity * 100)}
-            disabled={!background.enabled}
-            onChange={(event) => onSetBackgroundOpacity(Number(event.target.value) / 100)}
-          />
-        </label>
-        <label className={styles.inspectorValue}>
-          <span>{`模糊 ${Math.round(background.blur)} px`}</span>
-          <input
-            type="range"
-            aria-label="背景模糊"
-            min={0}
-            max={40}
-            value={Math.round(background.blur)}
-            disabled={!background.enabled}
-            onChange={(event) => onSetBackgroundBlur(Number(event.target.value))}
-          />
-        </label>
+          </div>
+        </div>
+        <div className={styles.inspectorField}>
+          <label className={styles.inspectorControlRow}>
+            <input
+              type="checkbox"
+              aria-label="背景图用当前封面"
+              checked={background.enabled}
+              onChange={(event) => onSetBackgroundEnabled(event.target.checked)}
+            />
+            <span>背景图用当前封面</span>
+          </label>
+        </div>
+        <div className={styles.inspectorField}>
+          <span
+            className={styles.inspectorFieldLabel}
+          >{`不透明度 ${Math.round(background.opacity * 100)}%`}</span>
+          <div className={styles.inspectorControlRow}>
+            <input
+              type="range"
+              aria-label="背景不透明度"
+              min={5}
+              max={80}
+              value={Math.round(background.opacity * 100)}
+              disabled={!background.enabled}
+              onChange={(event) => onSetBackgroundOpacity(Number(event.target.value) / 100)}
+            />
+          </div>
+        </div>
+        <div className={styles.inspectorField}>
+          <span
+            className={styles.inspectorFieldLabel}
+          >{`模糊 ${Math.round(background.blur)} px`}</span>
+          <div className={styles.inspectorControlRow}>
+            <input
+              type="range"
+              aria-label="背景模糊"
+              min={0}
+              max={40}
+              value={Math.round(background.blur)}
+              disabled={!background.enabled}
+              onChange={(event) => onSetBackgroundBlur(Number(event.target.value))}
+            />
+          </div>
+        </div>
         {background.autoDisabled ? (
           <div className={styles.inspectorValue} data-testid="background-auto-disabled">
             帧率不足，已在本次会话关闭背景

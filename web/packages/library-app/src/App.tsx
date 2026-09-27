@@ -16,8 +16,7 @@ import {
   AppShell,
   I18nProvider,
   ToolbarButton,
-  ToolbarGroup,
-  ToolbarLabel,
+  ToolbarMenu,
   useI18n,
 } from "@comic-suite/ui";
 
@@ -409,170 +408,128 @@ function LibraryApp({
   return (
     <AppShell
       toolbar={
-        <>
-          <ToolbarGroup>
-            {data.registry.length > 0 ? (
-              <select
-                aria-label="切换库"
-                className={styles.sortSelect}
-                value={data.library?.rootPath ?? ""}
-                disabled={data.busy}
-                onChange={(event) => commands.switchLibrary(event.target.value)}
-              >
-                {data.library === null ? <option value="">选择库…</option> : null}
-                {data.registry.map((entry) => (
-                  <option key={entry.path} value={entry.path}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            {data.library ? (
-              <>
-                <ToolbarButton disabled={data.busy} onClick={commands.renameCurrentLibrary}>
-                  {t("library.toolbar.rename_library")}
-                </ToolbarButton>
-                <ToolbarButton disabled={data.busy} onClick={commands.relocateCurrentLibrary}>
-                  {t("library.toolbar.relocate_library")}
-                </ToolbarButton>
-                <ToolbarButton disabled={data.busy} onClick={commands.removeCurrentLibrary}>
-                  {t("library.toolbar.remove_library")}
-                </ToolbarButton>
-              </>
-            ) : null}
-            <ToolbarButton disabled={data.busy} onClick={() => void data.createLibrary()}>
-              {t("library.toolbar.new_library")}
-            </ToolbarButton>
-            <ToolbarButton disabled={data.busy} onClick={() => void data.openExistingLibrary()}>
-              {t("library.toolbar.open_library")}
-            </ToolbarButton>
-            {data.scanProgress ? (
-              <ToolbarButton onClick={commands.cancelScan}>
-                {t("library.toolbar.cancel_scan", {
-                  scanned: data.scanProgress.scanned,
-                  total: data.scanProgress.total,
-                })}
-              </ToolbarButton>
-            ) : (
-              <ToolbarButton
-                disabled={data.busy || !data.library}
-                shortcut="⌘R"
-                onClick={commands.startScan}
-              >
-                {t("library.toolbar.update")}
-              </ToolbarButton>
-            )}
-            <ToolbarButton
-              disabled={data.busy || !data.library}
-              onClick={commands.syncReaderProgress}
-            >
-              {t("library.toolbar.sync_progress")}
-            </ToolbarButton>
-            <ToolbarButton
-              disabled={data.busy || !data.library}
-              onClick={() => setDuplicatesOpen(true)}
-            >
-              {t("library.toolbar.duplicates")}
-            </ToolbarButton>
-            <ToolbarButton
-              disabled={!data.canGoBack}
-              title="后退（⌘[）"
-              onClick={data.goBack}
-            >
-              {t("library.toolbar.back")}
-            </ToolbarButton>
-            <ToolbarButton
-              disabled={!data.canGoForward}
-              title="前进（⌘]）"
-              onClick={data.goForward}
-            >
-              {t("library.toolbar.forward")}
-            </ToolbarButton>
-            <ToolbarButton
-              disabled={data.busy || !data.library}
-              onClick={() => setMaintenanceOpen(true)}
-            >
-              {t("library.toolbar.maintenance")}
-            </ToolbarButton>
-            <ToolbarButton
-              disabled={data.busy || !data.library}
-              onClick={() => setStatsOpen(true)}
-            >
-              {t("library.toolbar.stats")}
-            </ToolbarButton>
-            <ToolbarButton
-              disabled={data.busy || !data.library}
-              onClick={() => void exportYdb()}
-            >
-              {t("library.toolbar.export_ydb")}
-            </ToolbarButton>
-            <ToolbarButton
-              disabled={data.busy || !data.library}
-              onClick={() => void importYdb()}
-            >
-              {t("library.toolbar.import_ydb")}
-            </ToolbarButton>
-          </ToolbarGroup>
-          <SearchBar
-            value={data.searchText}
-            error={data.searchError}
-            disabled={!data.library}
-            onChange={commands.setQuery}
-            onOpenHelp={commands.openHelp}
-          />
-          <ToolbarGroup>
+        <div className={styles.toolbarRow}>
+          {/* 库选择器（定宽省略） */}
+          {data.registry.length > 0 ? (
             <select
-              aria-label="排序"
-              className={styles.sortSelect}
-              value={data.view.sort}
-              disabled={!data.library}
-              onChange={(event) => commands.setSort(event.target.value as LibrarySortKey)}
+              aria-label="切换库"
+              className={`${styles.sortSelect} ${styles.libraryPicker}`}
+              value={data.library?.rootPath ?? ""}
+              disabled={data.busy}
+              onChange={(event) => commands.switchLibrary(event.target.value)}
             >
-              {(
-                [
-                  ["fileName", "文件名"],
-                  ["title", "标题"],
-                  ["series", "系列 + 期号"],
-                  ["number", "期号"],
-                  ["volume", "卷"],
-                  ["publisher", "出版社"],
-                  ["year", "年份"],
-                  ["rating", "评分"],
-                  ["pageCount", "页数"],
-                  ["size", "体积"],
-                  ["added", "添加时间"],
-                  ["lastOpened", "最近打开"],
-                ] as const
-              ).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
+              {data.library === null ? <option value="">{t("library.toolbar.choose_library")}</option> : null}
+              {data.registry.map((entry) => (
+                <option key={entry.path} value={entry.path}>
+                  {entry.name}
                 </option>
               ))}
             </select>
-            <ToolbarButton
-              disabled={!data.library}
-              onClick={commands.toggleSortDirection}
-              title={
-                data.view.direction === "asc"
-                  ? t("library.toolbar.sort_asc_title")
-                  : t("library.toolbar.sort_desc_title")
-              }
-            >
-              {data.view.direction === "asc"
-                ? t("library.toolbar.sort_asc")
-                : t("library.toolbar.sort_desc")}
+          ) : null}
+
+          {/* 高频动作：更新库（扫描中变成取消） */}
+          {data.scanProgress ? (
+            <ToolbarButton onClick={commands.cancelScan}>
+              {t("library.toolbar.cancel_scan", {
+                scanned: data.scanProgress.scanned,
+                total: data.scanProgress.total,
+              })}
             </ToolbarButton>
-          </ToolbarGroup>
-          <ToolbarLabel>
-            <span data-testid="backend-status">
-              {data.ping
-                ? t("common.status.ready", { version: data.ping.version })
-                : data.error
-                  ? t("common.status.error", { message: data.error })
-                  : t("common.status.connecting")}
-            </span>
-          </ToolbarLabel>
-        </>
+          ) : (
+            <ToolbarButton
+              disabled={data.busy || !data.library}
+              shortcut="⌘R"
+              onClick={commands.startScan}
+            >
+              {t("library.toolbar.update")}
+            </ToolbarButton>
+          )}
+
+          {/* 导航前进/后退 */}
+          <ToolbarButton disabled={!data.canGoBack} title="后退（⌘[）" onClick={data.goBack}>
+            {t("library.toolbar.back")}
+          </ToolbarButton>
+          <ToolbarButton
+            disabled={!data.canGoForward}
+            title="前进（⌘]）"
+            onClick={data.goForward}
+          >
+            {t("library.toolbar.forward")}
+          </ToolbarButton>
+
+          {/* 搜索（唯一的弹性区：窗口变窄时先压它） */}
+          <div className={styles.toolbarSearch}>
+            <SearchBar
+              value={data.searchText}
+              error={data.searchError}
+              disabled={!data.library}
+              onChange={commands.setQuery}
+              onOpenHelp={commands.openHelp}
+            />
+          </div>
+
+          {/* 排序 */}
+          <select
+            aria-label="排序"
+            className={styles.sortSelect}
+            value={data.view.sort}
+            disabled={!data.library}
+            onChange={(event) => commands.setSort(event.target.value as LibrarySortKey)}
+          >
+            {(
+              [
+                ["fileName", "文件名"],
+                ["title", "标题"],
+                ["series", "系列 + 期号"],
+                ["number", "期号"],
+                ["volume", "卷"],
+                ["publisher", "出版社"],
+                ["year", "年份"],
+                ["rating", "评分"],
+                ["pageCount", "页数"],
+                ["size", "体积"],
+                ["added", "添加时间"],
+                ["lastOpened", "最近打开"],
+              ] as const
+            ).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <ToolbarButton
+            disabled={!data.library}
+            onClick={commands.toggleSortDirection}
+            title={
+              data.view.direction === "asc"
+                ? t("library.toolbar.sort_asc_title")
+                : t("library.toolbar.sort_desc_title")
+            }
+          >
+            {data.view.direction === "asc"
+              ? t("library.toolbar.sort_asc")
+              : t("library.toolbar.sort_desc")}
+          </ToolbarButton>
+
+          {/* 低频动作收进「更多」：保证工具栏永远单行 */}
+          <ToolbarMenu
+            label={t("library.toolbar.more")}
+            testId="toolbar-more"
+            items={[
+              { label: t("library.toolbar.new_library"), onSelect: () => void data.createLibrary(), disabled: data.busy },
+              { label: t("library.toolbar.open_library"), onSelect: () => void data.openExistingLibrary(), disabled: data.busy },
+              { label: t("library.toolbar.rename_library"), onSelect: commands.renameCurrentLibrary, disabled: data.busy || !data.library },
+              { label: t("library.toolbar.relocate_library"), onSelect: commands.relocateCurrentLibrary, disabled: data.busy || !data.library },
+              { label: t("library.toolbar.remove_library"), onSelect: commands.removeCurrentLibrary, disabled: data.busy || !data.library },
+              { label: t("library.toolbar.sync_progress"), onSelect: commands.syncReaderProgress, disabled: data.busy || !data.library },
+              { label: t("library.toolbar.duplicates"), onSelect: () => setDuplicatesOpen(true), disabled: data.busy || !data.library },
+              { label: t("library.toolbar.maintenance"), onSelect: () => setMaintenanceOpen(true), disabled: data.busy || !data.library },
+              { label: t("library.toolbar.stats"), onSelect: () => setStatsOpen(true), disabled: data.busy || !data.library },
+              { label: t("library.toolbar.export_ydb"), onSelect: () => void exportYdb(), disabled: data.busy || !data.library },
+              { label: t("library.toolbar.import_ydb"), onSelect: () => void importYdb(), disabled: data.busy || !data.library },
+            ]}
+          />
+        </div>
       }
       sidebar={
         <Sidebar
@@ -682,6 +639,14 @@ function LibraryApp({
                 : data.selected.length > 0
                   ? t("library.status.selected", { count: data.selected.length })
                   : t("library.status.double_click_hint")}
+          </span>
+          {/* 后端状态常驻状态栏右侧：工具栏只放动作，不放只读信息 */}
+          <span data-testid="backend-status">
+            {data.ping
+              ? t("common.status.ready", { version: data.ping.version })
+              : data.error
+                ? t("common.status.error", { message: data.error })
+                : t("common.status.connecting")}
           </span>
         </>
       }

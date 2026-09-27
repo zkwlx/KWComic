@@ -66,32 +66,36 @@ export function ServerPanel({
   return (
     <div className={styles.inspectorBlock} data-testid="server-panel">
       <div className={styles.inspectorLabel}>{t("library.server.section")}</div>
-      <label className={styles.inspectorValue}>
-        <span>{t("library.server.bind")}</span>
-        <input
-          aria-label={t("library.server.bind")}
-          className={styles.inspectorInput}
-          value={draftBind}
-          onChange={(event) => setDraftBind(event.target.value)}
-          onBlur={() => onSetBind(draftBind.trim())}
-        />
-      </label>
-      <label className={styles.inspectorValue}>
-        <span>{t("library.server.port")}</span>
-        <input
-          aria-label={t("library.server.port")}
-          className={styles.inspectorInput}
-          inputMode="numeric"
-          value={draftPort}
-          onChange={(event) => setDraftPort(event.target.value)}
-          onBlur={() => {
-            const parsed = Number.parseInt(draftPort, 10);
-            if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 65535) onSetPort(parsed);
-            else setDraftPort(String(port));
-          }}
-        />
-      </label>
-      <label className={styles.inspectorValue}>
+      <div className={styles.inspectorField}>
+        <span className={styles.inspectorFieldLabel}>{t("library.server.bind")}</span>
+        <div className={styles.inspectorControlRow}>
+          <input
+            aria-label={t("library.server.bind")}
+            className={styles.inspectorInput}
+            value={draftBind}
+            onChange={(event) => setDraftBind(event.target.value)}
+            onBlur={() => onSetBind(draftBind.trim())}
+          />
+        </div>
+      </div>
+      <div className={styles.inspectorField}>
+        <span className={styles.inspectorFieldLabel}>{t("library.server.port")}</span>
+        <div className={styles.inspectorControlRow}>
+          <input
+            aria-label={t("library.server.port")}
+            className={styles.inspectorInput}
+            inputMode="numeric"
+            value={draftPort}
+            onChange={(event) => setDraftPort(event.target.value)}
+            onBlur={() => {
+              const parsed = Number.parseInt(draftPort, 10);
+              if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 65535) onSetPort(parsed);
+              else setDraftPort(String(port));
+            }}
+          />
+        </div>
+      </div>
+      <label className={styles.inspectorControlRow}>
         <input
           type="checkbox"
           aria-label={t("library.server.pairing")}
@@ -100,7 +104,7 @@ export function ServerPanel({
         />
         <span> {t("library.server.pairing")}</span>
       </label>
-      <div className={styles.inspectorValue} data-testid="server-url">
+      <div className={styles.inspectorValue} data-testid="server-url" style={{ wordBreak: "break-all" }}>
         {t("library.server.url", { url })}
       </div>
       {qr !== null ? (
