@@ -615,6 +615,9 @@ CREATE TABLE recent_file (
 
 ## 9. 与 YACReader 库的映射（LIB-42 导入用）
 
+> **LIB-42（从 YACReader 库导入）已于 2026-09-27 决定不做**（见 `08` 的 M8-4）。
+> 下表仍保留：M5-11 的 `.ydb` 导入按列名别名读取 YACReader 导出的漫画信息包，别名清单来自这里。
+
 导入时读取 YACReader 的 `library.ydb`（也是 SQLite），映射如下：
 
 | YACReader | 本项目 | 说明 |

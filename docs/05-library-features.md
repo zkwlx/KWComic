@@ -995,6 +995,9 @@ IPC：`library_duplicates` / `_ignore` / `_delete` / `_export`；UI：工具栏�
 
 ### LIB-42 从 YACReader 库导入（P2）
 
+> **不做（2026-09-27 决定）**：不提供「导入 YACReader 库」（`library.ydb` + `.yacreaderlibrary/`）。
+> 下面的交互与验收标准保留为历史记录；映射依据见 `03` 第 9 节（该表仍被 M5-11 的 `.ydb` 列名别名复用）。
+
 **目标**：老用户迁移。
 
 **交互**：菜单"文件 → 导入 YACReader 库…" → 选择 YACReader 库根目录（含 `.yacreaderlibrary/`）→ 预览（漫画数、标签数、列表数、封面数）→ 选择"创建新库"或"导入到当前库" → 执行（进度可取消）。
