@@ -77,6 +77,9 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
             SettingValue::Number(settings.library_background_opacity)
         }
         SettingKey::LibraryBackgroundBlur => SettingValue::Number(settings.library_background_blur),
+        SettingKey::ThirdPartyReaderCommand => {
+            SettingValue::Text(settings.third_party_reader_command.clone())
+        }
     }
 }
 
@@ -126,6 +129,9 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::LibraryBackgroundBlur, SettingValue::Number(value)) => {
             settings.library_background_blur = value;
+        }
+        (SettingKey::ThirdPartyReaderCommand, SettingValue::Text(value)) => {
+            settings.third_party_reader_command = value.trim().to_string();
         }
         (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
             if !matches!(value.as_str(), "sidecar" | "skip") {

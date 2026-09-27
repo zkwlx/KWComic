@@ -46,6 +46,7 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   libraryBackgroundFromCover: false,
   libraryBackgroundOpacity: 0.35,
   libraryBackgroundBlur: 24,
+  thirdPartyReaderCommand: "",
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {
@@ -297,6 +298,12 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     setSortPreference: async () => undefined,
     navigationState: async () => null,
     setNavigationState: async () => undefined,
+    checkThirdParty: async (template) => ({
+      configured: (template ?? "").trim() !== "",
+      exists: true,
+      ...((template ?? "").trim() !== "" ? { program: "/usr/bin/true" } : {}),
+    }),
+    openThirdParty: async () => undefined,
     registry: async () => [],
     renameRegistryEntry: async () => undefined,
     removeRegistryEntry: async () => undefined,

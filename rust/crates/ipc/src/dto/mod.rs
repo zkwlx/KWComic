@@ -27,8 +27,8 @@ pub use library::{
     OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
     ReadingListDto, ReadingListReorderRequest, RebuildReportDto, RenameRequest, RepairReportDto,
     RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto, SearchFieldDto, TaxonomyAssignRequest,
-    UnfinishedOrganizeDto, ViewCountsDto, YdbExportRequest, YdbExportResultDto, YdbImportRequest,
-    YdbImportResultDto, YdbPreviewDto, YdbPreviewEntryDto,
+    ThirdPartyStatusDto, UnfinishedOrganizeDto, ViewCountsDto, YdbExportRequest,
+    YdbExportResultDto, YdbImportRequest, YdbImportResultDto, YdbPreviewDto, YdbPreviewEntryDto,
 };
 pub use page::Page;
 pub use reader::{

@@ -36,6 +36,8 @@ export interface ComicContextMenuProps {
   onOrganizeFolder: () => void;
   /** 按当前顺序分配期号（LIB-28）。 */
   onAssignNumbers: () => void;
+  /** 用第三方阅读器打开（LIB-34）：仅在配置了命令模板时传入。 */
+  onOpenThirdParty?: () => void;
   onRescan: () => void;
   onRemove: (deleteFile: boolean) => void;
 }
@@ -69,6 +71,7 @@ export function ComicContextMenu({
   onRenameFiles,
   onOrganizeFolder,
   onAssignNumbers,
+  onOpenThirdParty,
   onRescan,
   onRemove,
 }: ComicContextMenuProps) {
@@ -81,6 +84,9 @@ export function ComicContextMenu({
     >
       <div className={styles.menuGroupTitle}>{comic.fileName}</div>
       <MenuButton label="用阅读器打开" onClick={onOpen} />
+      {onOpenThirdParty ? (
+        <MenuButton label="用第三方阅读器打开" onClick={onOpenThirdParty} />
+      ) : null}
       <MenuButton label="标记已读" onClick={() => onMarkRead(true)} />
       <MenuButton label="标记未读" onClick={() => onMarkRead(false)} />
       <MenuButton

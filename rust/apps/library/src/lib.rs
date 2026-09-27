@@ -33,9 +33,9 @@ use comic_ipc::{
     OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
     PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto, RenameRequest,
     RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto, SearchFieldDto,
-    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, UnfinishedOrganizeDto,
-    ViewCountsDto, YdbExportRequest, YdbExportResultDto, YdbImportRequest, YdbImportResultDto,
-    YdbPreviewDto, YdbPreviewEntryDto,
+    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ThirdPartyStatusDto,
+    UnfinishedOrganizeDto, ViewCountsDto, YdbExportRequest, YdbExportResultDto, YdbImportRequest,
+    YdbImportResultDto, YdbPreviewDto, YdbPreviewEntryDto,
 };
 use comic_library_core::{
     AssignNumberRow, AssignNumberStatus, AssignNumbersOptions, ComicVineClient, CoverExportFormat,
@@ -878,6 +878,86 @@ fn library_reveal_folder(
         .spawn()
         .map_err(|err| internal(&format!("打开目录失败: {err}")))?;
     Ok(())
+}
+
+/// 第三方阅读器模板状态（LIB-34）：界面据此决定右键菜单是否出现。
+#[tauri::command]
+fn library_check_third_party(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LibraryState>,
+    template: Option<String>,
+) -> Result<ThirdPartyStatusDto, IpcError> {
+    let _ = app;
+    // 传了模板就按它校验（保存前预览），否则读已保存的设置
+    let command = match template {
+        Some(template) => template,
+        None => {
+            state
+                .app
+                .load_settings()
+                .map_err(IpcError::from)?
+                .third_party_reader_command
+        }
+    };
+    if command.trim().is_empty() {
+        return Ok(ThirdPartyStatusDto {
+            configured: false,
+            program: None,
+            exists: false,
+            error: None,
+        });
+    }
+    let values = comic_library_core::ThirdPartyValues {
+        comic_file_path: "/dev/null".to_string(),
+        page: Some(1),
+        library_root: "/".to_string(),
+    };
+    match comic_library_core::build_third_party_command(&command, &values) {
+        Ok(built) => Ok(ThirdPartyStatusDto {
+            configured: true,
+            exists: std::path::Path::new(&built.program).exists(),
+            program: Some(built.program),
+            error: None,
+        }),
+        Err(error) => Ok(ThirdPartyStatusDto {
+            configured: true,
+            program: None,
+            exists: false,
+            error: Some(error.to_string()),
+        }),
+    }
+}
+
+/// 用第三方阅读器打开（LIB-34）：模板 → 参数数组 spawn，不经 shell。
+#[tauri::command]
+fn library_open_third_party(
+    state: tauri::State<'_, LibraryState>,
+    comic_id: i64,
+) -> Result<(), IpcError> {
+    let template = state
+        .app
+        .load_settings()
+        .map_err(IpcError::from)?
+        .third_party_reader_command;
+    let store = state.store()?;
+    let path = store.comic_absolute_path(comic_id).map_err(to_ipc)?;
+    let page = {
+        let connection = store.connection().map_err(to_ipc)?;
+        connection
+            .query_row(
+                "SELECT info.current_page FROM comic c JOIN comic_info info ON info.id = c.comic_info_id WHERE c.id = ?1",
+                [comic_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .ok()
+            .map(|page| page.max(1) as u32)
+    };
+    let values = comic_library_core::ThirdPartyValues {
+        comic_file_path: path.display().to_string(),
+        page,
+        library_root: store.root().display().to_string(),
+    };
+    comic_library_core::spawn_third_party(&template, &values).map_err(to_ipc)
 }
 
 /// 读取导航栈（LIB-38；前端定义 JSON 结构，这里只按键存取）。
@@ -2250,6 +2330,8 @@ pub fn run() {
             library_sort_preference,
             library_navigation_state,
             library_set_navigation_state,
+            library_check_third_party,
+            library_open_third_party,
             library_search_count,
             library_continue_reading,
             library_reveal_folder,

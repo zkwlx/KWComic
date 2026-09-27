@@ -83,6 +83,18 @@
   );
 }
 
+/* 信息面板里的文本输入（第三方阅读器命令模板，LIB-34） */
+.inspectorInput {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 11px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .coverBackgroundLayer {
     transition-duration: 0ms !important;

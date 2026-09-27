@@ -34,6 +34,8 @@ pub enum SettingKey {
     LibraryBackgroundOpacity,
     /// 背景图模糊半径（px，0–40，LIB-37）。
     LibraryBackgroundBlur,
+    /// 第三方阅读器命令模板（LIB-34；空串 = 未配置）。
+    ThirdPartyReaderCommand,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

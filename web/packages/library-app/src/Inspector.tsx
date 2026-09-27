@@ -1,7 +1,10 @@
-// 右侧信息面板（见 docs/05 LIB-14）：当前库、选中漫画/目录详情、封面管理、缺失记录。
+// 右侧信息面板（见 docs/05 LIB-14）：当前库、选中漫画/目录详情、封面管理、缺失记录、外观与第三方阅读器。
 // 数据来源：`App` 持有的库信息、扫描结果、选中项与标签/列表归属。
+import { useEffect, useState } from "react";
+
 import { comicTypeLabel } from "./library-view";
 import { formatAddedAt, formatBytes } from "./ComicHoverCard";
+import { validateThirdPartyTemplate } from "./thirdParty";
 import type {
   AppInfo,
   ComicRowDto,
@@ -46,6 +49,9 @@ export interface InspectorProps {
   onSetBackgroundEnabled: (enabled: boolean) => void;
   onSetBackgroundOpacity: (opacity: number) => void;
   onSetBackgroundBlur: (blur: number) => void;
+  /** 第三方阅读器（LIB-34）：命令模板与保存结果。 */
+  thirdParty: { command: string; message: string | null };
+  onSaveThirdPartyCommand: (command: string) => void;
 }
 
 export function Inspector({
@@ -71,7 +77,15 @@ export function Inspector({
   onSetBackgroundEnabled,
   onSetBackgroundOpacity,
   onSetBackgroundBlur,
+  thirdParty,
+  onSaveThirdPartyCommand,
 }: InspectorProps) {
+  /** 命令模板的本地输入（保存前允许不合法，保存时给提示）。 */
+  const [thirdPartyDraft, setThirdPartyDraft] = useState(thirdParty.command);
+  useEffect(() => {
+    setThirdPartyDraft(thirdParty.command);
+  }, [thirdParty.command]);
+  const thirdPartyError = validateThirdPartyTemplate(thirdPartyDraft);
   const labelNames = labels
     .filter((label) => activeTaxonomy?.labelIds.includes(label.id))
     .map((label) => label.name);
@@ -317,6 +331,39 @@ export function Inspector({
         <div className={styles.inspectorValue} data-testid="app-name">
           {info?.name ?? "加载中…"}
         </div>
+      </div>
+      {/* 第三方阅读器（LIB-34）：模板里有 {comic_file_path} 才会出现在右键菜单 */}
+      <div className={styles.inspectorBlock}>
+        <div className={styles.inspectorLabel}>第三方阅读器</div>
+        <input
+          aria-label="第三方阅读器命令模板"
+          className={styles.inspectorInput}
+          placeholder={`/Applications/Panels.app/Contents/MacOS/Panels "${"{comic_file_path}"}"`}
+          value={thirdPartyDraft}
+          onChange={(event) => setThirdPartyDraft(event.target.value)}
+        />
+        <div className={styles.inspectorValue}>
+          占位符：{`{comic_file_path}`} / {`{page}`} / {`{library_root}`}
+        </div>
+        <button
+          type="button"
+          className={styles.sidebarItem}
+          data-testid="save-third-party"
+          disabled={thirdPartyError !== null && thirdPartyDraft.trim() !== ""}
+          onClick={() => onSaveThirdPartyCommand(thirdPartyDraft)}
+        >
+          保存命令模板
+        </button>
+        {thirdPartyDraft.trim() !== "" && thirdPartyError !== null ? (
+          <div className={styles.inspectorValue} data-testid="third-party-error">
+            {thirdPartyError}
+          </div>
+        ) : null}
+        {thirdParty.message !== null ? (
+          <div className={styles.inspectorValue} data-testid="third-party-message">
+            {thirdParty.message}
+          </div>
+        ) : null}
       </div>
     </>
   );

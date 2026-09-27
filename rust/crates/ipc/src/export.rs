@@ -96,6 +96,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::YdbImportRequest::export_all(&cfg)?;
     crate::dto::YdbImportResultDto::export_all(&cfg)?;
     crate::dto::LibraryNavigationStateDto::export_all(&cfg)?;
+    crate::dto::ThirdPartyStatusDto::export_all(&cfg)?;
     crate::dto::RecentComicDto::export_all(&cfg)?;
     crate::dto::SetLayoutRequest::export_all(&cfg)?;
     crate::dto::PageSize::export_all(&cfg)?;
@@ -143,7 +144,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 111] = [
+pub const EXPECTED_TYPES: [&str; 112] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -222,6 +223,7 @@ pub const EXPECTED_TYPES: [&str; 111] = [
     "YdbImportRequest",
     "YdbImportResultDto",
     "LibraryNavigationStateDto",
+    "ThirdPartyStatusDto",
     "RecentComicDto",
     "SetLayoutRequest",
     "PageSize",

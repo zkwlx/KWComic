@@ -31,6 +31,7 @@ pub mod search;
 pub mod state;
 pub mod store;
 pub mod taxonomy;
+pub mod third_party;
 pub mod ydb;
 
 pub use assign_numbers::{
@@ -66,4 +67,8 @@ pub use search::{
 pub use state::ReadingState;
 pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};
 pub use taxonomy::{ComicTaxonomy, LABEL_COLORS, Label, ReadingList};
+pub use third_party::{
+    ThirdPartyCommand, ThirdPartyValues, build_third_party_command, spawn_third_party,
+    validate_third_party_template,
+};
 pub use ydb::{YdbExportSummary, YdbImportSummary, YdbPreview, YdbPreviewEntry};

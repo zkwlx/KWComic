@@ -858,6 +858,18 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 
 **验收标准**：用 `/usr/bin/true` 与一个脚本（记录参数）验证参数传递正确（参数数组 spawn，无 shell 注入）。
 
+**已实现（2026-09-27，核心 + IPC + UI）**：核心 `third_party` 模块把命令模板转成**参数数组**后直接
+`Command::spawn`（不经 shell，`;` `|` `$(...)` 只会作为普通字符留在同一个参数里），支持双引号包裹与 `\"` 转义，
+三个占位符 `{comic_file_path}` / `{page}` / `{library_root}` 在**每个**参数里替换；
+模板非空、含 `{comic_file_path}`、引号闭合、程序段非空四项校验（设置键 `thirdPartyReaderCommand`）；
+程序不存在 → `NotFound`「找不到第三方阅读器: …」；启动后 500 ms 内非零退出 → 报「退出码 + stderr 摘要（≤500 字符）」，
+仍在运行则视为启动成功并交给后台线程回收（不产生僵尸进程；macOS 对新建可执行文件的首次执行检查会占用这段时间）。
+IPC：`library_check_third_party`（传模板按它校验、不传读设置；返回 `configured` / `program` / `exists` / `error`）与
+`library_open_third_party`（取漫画绝对路径、当前页与库根做替换）。
+UI：信息面板「第三方阅读器」区块（模板输入 + 占位符提示 + 本地校验即时提示 + 保存后显示「已保存：<程序>」或
+「已保存，但找不到程序」；缺占位符时保存按钮禁用）；右键菜单「用第三方阅读器打开」**仅在模板非空时出现**，
+启动失败通过状态栏提示。
+
 ---
 
 ## L10 维护与数据安全

@@ -41,6 +41,8 @@ pub struct AppSettings {
     pub library_background_opacity: f64,
     /// 背景图模糊半径（px，0–40）。
     pub library_background_blur: f64,
+    /// 第三方阅读器命令模板（LIB-34；必须含 `{comic_file_path}`，空串 = 未配置）。
+    pub third_party_reader_command: String,
 }
 
 impl Default for AppSettings {
@@ -64,6 +66,7 @@ impl Default for AppSettings {
             library_background_from_cover: false,
             library_background_opacity: 0.35,
             library_background_blur: 24.0,
+            third_party_reader_command: String::new(),
         }
     }
 }

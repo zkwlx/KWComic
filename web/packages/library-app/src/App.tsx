@@ -98,6 +98,53 @@ export function App({ client }: AppProps) {
   const background = useCoverBackground(ipc, backgroundComic, () =>
     setNotice("帧率不足，已在本次会话关闭背景图（设置保持不变）"),
   );
+  /** 第三方阅读器命令模板（LIB-34）：非空时右键菜单才出现入口。 */
+  const [thirdParty, setThirdParty] = useState<{ command: string; message: string | null }>({
+    command: "",
+    message: null,
+  });
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const command = await ipc.settingsGet("thirdPartyReaderCommand");
+        if (!cancelled) {
+          setThirdParty((current) => ({
+            command: typeof command === "string" ? command : "",
+            message: current.message,
+          }));
+        }
+      } catch {
+        // 读不到设置时视为未配置
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ipc]);
+
+  /** 保存模板：本地先校验，再问后端程序是否存在（不存在也保存，只提示）。 */
+  const saveThirdParty = useCallback(
+    async (command: string) => {
+      try {
+        await ipc.settingsSet("thirdPartyReaderCommand", command.trim());
+        const status = await ipc.checkThirdParty(command.trim());
+        setThirdParty({
+          command: command.trim(),
+          message: status.error
+            ? `模板不可用：${status.error}`
+            : status.configured
+              ? status.exists
+                ? `已保存：${status.program}`
+                : `已保存，但找不到程序：${status.program}`
+              : "已清空命令模板",
+        });
+      } catch (cause) {
+        setThirdParty((current) => ({ ...current, message: describeError(cause) }));
+      }
+    },
+    [ipc],
+  );
 
   // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
   /** 导出漫画信息包（LIB-31）：有选中时只导选中，否则导出当前视图。 */
@@ -390,6 +437,8 @@ export function App({ client }: AppProps) {
           onSetBackgroundEnabled={background.setEnabled}
           onSetBackgroundOpacity={background.setOpacity}
           onSetBackgroundBlur={background.setBlur}
+          thirdParty={thirdParty}
+          onSaveThirdPartyCommand={(command) => void saveThirdParty(command)}
         />
       }
       statusBar={
@@ -705,6 +754,18 @@ export function App({ client }: AppProps) {
               commands.closeMenu();
               if (comicId !== undefined) commands.openAssignNumbers(comicId);
             }}
+            {...(thirdParty.command.trim() !== ""
+              ? {
+                  onOpenThirdParty: () => {
+                    const comicId = data.menu?.comicId;
+                    commands.closeMenu();
+                    if (comicId === undefined) return;
+                    void ipc
+                      .openThirdParty(comicId)
+                      .catch((cause: unknown) => setNotice(describeError(cause)));
+                  },
+                }
+              : {})}
             onRescan={() => {
               const comicId = data.menu?.comicId;
               commands.closeMenu();

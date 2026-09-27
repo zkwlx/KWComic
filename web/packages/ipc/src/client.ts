@@ -67,6 +67,7 @@ import type {
   SetLayoutRequest,
   SettingKey,
   SettingValue,
+  ThirdPartyStatusDto,
   ViewCountsDto,
   YdbExportRequest,
   YdbExportResultDto,
@@ -188,6 +189,10 @@ export interface IpcClient {
   navigationState(): Promise<string | null>;
   /** 保存导航栈（上限 64 KB）。 */
   setNavigationState(state: string): Promise<void>;
+  /** 第三方阅读器模板状态（LIB-34）：传模板则按它校验，不传则读已保存设置。 */
+  checkThirdParty(template?: string): Promise<ThirdPartyStatusDto>;
+  /** 用第三方阅读器打开（参数数组 spawn，不经 shell）。 */
+  openThirdParty(comicId: number): Promise<void>;
   /** 多库注册表（libraries.json）。 */
   registry(): Promise<LibraryEntryDto[]>;
   /** 重命名库（只改显示名）。 */
@@ -458,6 +463,10 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     navigationState: () => call<string | null>("library_navigation_state"),
     setNavigationState: (state) =>
       call<void>("library_set_navigation_state", { request: { state } }),
+    checkThirdParty: (template) =>
+      call<ThirdPartyStatusDto>("library_check_third_party", template === undefined ? {} : { template }),
+    openThirdParty: (comicId) =>
+      call<void>("library_open_third_party", { comicId }),
     registry: () => call<LibraryEntryDto[]>("library_registry"),
     renameRegistryEntry: (path, name) =>
       call<void>("library_registry_rename", { request: { path, name } }),

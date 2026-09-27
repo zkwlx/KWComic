@@ -1059,3 +1059,22 @@ pub struct YdbImportResultDto {
 pub struct LibraryNavigationStateDto {
     pub state: String,
 }
+
+/// 第三方阅读器模板状态（LIB-34）：界面用它决定菜单是否出现、以及填错时提示什么。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ThirdPartyStatusDto {
+    /// 模板非空。
+    pub configured: bool,
+    /// 解析出来的可执行程序（未配置或模板非法时为缺省）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub program: Option<String>,
+    /// 程序在磁盘上存在。
+    pub exists: bool,
+    /// 模板校验失败的原因（合法时为缺省）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+}

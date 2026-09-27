@@ -101,6 +101,7 @@ export type { RepairReportDto } from "../generated/RepairReportDto";
 export type { RebuildReportDto } from "../generated/RebuildReportDto";
 export type { LibraryDiagnosisDto } from "../generated/LibraryDiagnosisDto";
 export type { LibraryNavigationStateDto } from "../generated/LibraryNavigationStateDto";
+export type { ThirdPartyStatusDto } from "../generated/ThirdPartyStatusDto";
 export type { YdbExportRequest } from "../generated/YdbExportRequest";
 export type { YdbExportResultDto } from "../generated/YdbExportResultDto";
 export type { YdbPreviewEntryDto } from "../generated/YdbPreviewEntryDto";

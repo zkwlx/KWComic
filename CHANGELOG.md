@@ -2,6 +2,22 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 第三方阅读器集成（M5-13 / LIB-34）
+
+- **实现**：核心 `third_party` 模块把命令模板切成**参数数组**再 `Command::spawn`（不经 shell，
+  `;` `|` `$(...)` 只会作为普通字符留在同一个参数里），支持双引号包裹与 `\"` 转义；
+  `{comic_file_path}` / `{page}` / `{library_root}` 在每个参数里替换；模板非空、含 `{comic_file_path}`、
+  引号闭合、程序段非空四项校验；程序不存在报「找不到第三方阅读器: …」，启动后 500 ms 内非零退出报
+  「退出码 + stderr 摘要（≤500 字符）」，仍在运行则视为启动成功并交给后台线程回收。
+  设置键 `thirdPartyReaderCommand`；IPC `library_check_third_party`（校验 + 报告程序是否存在）与
+  `library_open_third_party`；信息面板新增「第三方阅读器」区块（输入 + 占位符提示 + 本地校验即时提示 + 保存结果），
+  右键菜单「用第三方阅读器打开」仅在配置后显示。
+- **验证**：`cargo test -p comic-library-core third_party` 6 条 —— 模板校验（空 / 缺占位符 / 引号未闭合）、
+  引号切分与三占位符替换、**shell 元字符留在单个参数内**、`/usr/bin/true` 启动成功 + 不存在程序报错、
+  脚本记录到的参数数组逐项一致、立刻失败的脚本带出 stderr 摘要。
+  `cargo test --workspace` 全绿（library-core 215 条）；`cargo clippy -D warnings`、`cargo fmt --check`、
+  `pnpm -r lint/typecheck/test` 全绿（ipc 8 / ui 18 / reader 75 / library 82 = 183 条）；`gen-ipc.sh` 无漂移。
+
 ## 2026-09-27 — 导航前进/后退与状态恢复、封面背景图（M5-12 / LIB-38、LIB-37）
 
 - **导航历史（LIB-38）**：工具栏「← 后退 / 前进 →」+ `⌘[` / `⌘]`（越界禁用）。

@@ -453,6 +453,61 @@ describe("App (library)", () => {
     expect(screen.getByTestId("active-comic")).toHaveTextContent("a.cbz");
   });
 
+  it("saves the third-party command and opens with it from the menu (LIB-34)", async () => {
+    const saved: Array<[string, unknown]> = [];
+    const opened: number[] = [];
+    const rows = [row({ id: 3, fileName: "menu.cbz" })];
+    const client = clientWithOverrides(rows, {
+      comicTaxonomy: async () => ({ labelIds: [], listIds: [], favorite: false }),
+      settingsSet: async (key, value) => {
+        saved.push([key, value]);
+      },
+      checkThirdParty: async (template) => ({
+        configured: (template ?? "").trim() !== "",
+        exists: true,
+        ...((template ?? "").trim() !== "" ? { program: "/usr/bin/true" } : {}),
+      }),
+      openThirdParty: async (comicId) => {
+        opened.push(comicId);
+      },
+    });
+    render(<App client={client} />);
+    const card = await screen.findByTestId("comic-card");
+
+    // 未配置时菜单里没有入口
+    fireEvent.contextMenu(card);
+    let menu = await screen.findByTestId("comic-menu");
+    expect(within(menu).queryByText("用第三方阅读器打开")).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // 在信息面板里保存模板（缺占位符时按钮禁用）
+    fireEvent.change(screen.getByLabelText("第三方阅读器命令模板"), {
+      target: { value: "/usr/bin/true" },
+    });
+    expect(screen.getByTestId("third-party-error")).toHaveTextContent("{comic_file_path}");
+    expect(screen.getByTestId("save-third-party")).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("第三方阅读器命令模板"), {
+      target: { value: '/usr/bin/true "{comic_file_path}" --page {page}' },
+    });
+    fireEvent.click(screen.getByTestId("save-third-party"));
+    await waitFor(() =>
+      expect(saved).toContainEqual([
+        "thirdPartyReaderCommand",
+        '/usr/bin/true "{comic_file_path}" --page {page}',
+      ]),
+    );
+    expect(await screen.findByTestId("third-party-message")).toHaveTextContent(
+      "已保存：/usr/bin/true",
+    );
+
+    // 配置后菜单出现入口，点击调用后端
+    fireEvent.contextMenu(screen.getByTestId("comic-card"));
+    menu = await screen.findByTestId("comic-menu");
+    fireEvent.click(within(menu).getByText("用第三方阅读器打开"));
+    await waitFor(() => expect(opened).toEqual([3]));
+  });
+
   it("turns the cover background on and off from the inspector (LIB-37)", async () => {
     const saved: Array<[string, unknown]> = [];
     const rows = [row({ id: 1, fileName: "a.cbz", hasCover: true, coverStamp: 2 })];
