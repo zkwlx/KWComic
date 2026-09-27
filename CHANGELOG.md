@@ -2,6 +2,22 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 修复阅读器全屏：改用原生窗口全屏，且报错不再顶掉漫画
+
+- **根因（两个叠加）**：
+  1. 全屏按钮调用的是浏览器 `document.documentElement.requestFullscreen()`，而 WKWebView 不提供 Web Fullscreen API，
+     必然抛错——所以永远进不了全屏；
+  2. 阅读区渲染是 `error ? 提示 : 页面` 的三元分支，全屏失败设了 `error`，于是**整页漫画被一行错误文字替换**
+     （用户看到的「漫画没有了」）。
+- **实现**：全屏改走 Tauri 原生窗口 API（`getCurrentWindow().isFullscreen()` / `setFullscreen()`），
+  并在阅读器能力声明里补上 `core:window:allow-set-fullscreen` 与 `core:window:allow-is-fullscreen`；
+  浏览器 / 单测环境回落到 Web 全屏，两者都不可用时只提示「全屏不可用…」（文案走 i18n）。
+  错误改为顶部横幅，**不再替换阅读区**。
+- **验证**：新增回归用例「全屏失败只给提示，不把漫画顶掉」（jsdom 里两条全屏路径都会失败 → 断言错误横幅出现
+  且 `page-image` 仍在）；reader-app 76 条、`pnpm -r typecheck/lint/test`（5 包 199 条）、`pnpm i18n:check`、
+  `tauri build --debug` 全部通过（能力标识由 tauri-build 校验，写错会直接构建失败）。
+- **仍待人工确认**：真机点一次「全屏」应进入 macOS 原生全屏并可用 F11 / Esc 退出。
+
 ## 2026-09-27 — 修复小库封面缩成指甲盖大小
 
 - **根因**：M3-15 引入网格虚拟化时，非虚拟化路径（≤ 200 本）把每一行 `.gridRow` 放进了外层

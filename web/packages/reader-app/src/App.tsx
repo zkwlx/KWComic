@@ -23,6 +23,7 @@ import {
   ToolbarField,
   ToolbarGroup,
   ToolbarLabel,
+  useI18n,
   parseShortcutMap,
   serializeShortcutMap,
   type ShortcutMap,
@@ -99,6 +100,7 @@ export interface AppProps {
 
 /** 阅读器主界面：默认左到右双页（见 docs/06 READ-04/05）。 */
 export function App({ client }: AppProps) {
+  const { t } = useI18n();
   const [ipc] = useState(() => client ?? createDefaultClient());
   const [session, setSession] = useState<ReaderStateDto | null>(null);
   const [spreadIndex, setSpreadIndex] = useState(0);
@@ -433,6 +435,17 @@ export function App({ client }: AppProps) {
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
+    // 桌面端走 Tauri 的原生窗口全屏（WKWebView 不提供 Web Fullscreen API）；
+    // 浏览器/mock 模式回落到 Web 全屏，两者都不支持时只提示，不影响阅读区。
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const window = getCurrentWindow();
+      const isFullscreen = await window.isFullscreen();
+      await window.setFullscreen(!isFullscreen);
+      return;
+    } catch {
+      // 不是桌面环境（浏览器 / 单测）→ 试 Web 全屏
+    }
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
@@ -440,9 +453,9 @@ export function App({ client }: AppProps) {
         await document.documentElement.requestFullscreen();
       }
     } catch {
-      setError("全屏需要桌面窗口权限");
+      setError(t("reader.fullscreen.unavailable"));
     }
-  }, []);
+  }, [t]);
 
   const refreshRecent = useCallback(async () => {
     try {
@@ -1467,11 +1480,13 @@ export function App({ client }: AppProps) {
             {`检测到 ${problems.length} 页问题（点击查看）`}
           </button>
         ) : null}
+        {/* 错误只做横幅提示、不能替换阅读区：早前这里是 `error ? 提示 : 页面` 的三元分支，非致命错误一出现整页漫画就被一行文字顶掉（2026-09-27 修） */}
         {error ? (
           <p data-testid="reader-error" className={styles.errorText}>
             {error}
           </p>
-        ) : session && session.layout.mode === "continuous" ? (
+        ) : null}
+        {session && session.layout.mode === "continuous" ? (
           <ContinuousView
             state={session}
             pageCount={session.pageCount}

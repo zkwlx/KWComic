@@ -2,8 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMockClient, type IpcClient } from "@comic-suite/ipc";
+import { I18nProvider, createI18n } from "@comic-suite/ui";
 
 import { App } from "./App";
+import readerZh from "../locales/zh-CN/reader.json";
 
 // pdf.js 在 jsdom 里无法真正取字节：用假文档替换，验证 PDF 页数/翻页链路
 vi.mock("pdfjs-dist", () => {
@@ -50,6 +52,29 @@ describe("Reader App", () => {
     const image = screen.getByTestId("page-image");
     expect(image.getAttribute("src")).toContain("comic://page/");
     expect(screen.getByTestId("status-message")).toHaveTextContent("已打开《book.cbz》");
+  });
+
+  it("全屏失败只给提示，不把漫画顶掉（2026-09-27 回归）", async () => {
+    // jsdom 里既没有 Tauri 窗口 API，也没有 Web Fullscreen API → 一定会走到失败分支
+    // 提示文案走 i18n，所以这条用例要装上 Provider
+    const i18n = createI18n({
+      language: "zh-CN",
+      resources: { "zh-CN": { reader: readerZh }, en: {} },
+    });
+    render(
+      <I18nProvider i18n={i18n}>
+        <App client={createMockClient({ pageCount: 6 })} />
+      </I18nProvider>,
+    );
+    await openFixture();
+    expect(screen.getByTestId("page-image")).toBeInTheDocument();
+
+    // 按钮的可见文案可能带快捷键后缀（如「全屏 F11」），用正则匹配
+    fireEvent.click(screen.getByRole("button", { name: /全屏/ }));
+
+    expect(await screen.findByTestId("reader-error")).toHaveTextContent("全屏不可用");
+    // 关键：阅读区还在（早前错误分支会把 page-image 整个换掉）
+    expect(screen.getByTestId("page-image")).toBeInTheDocument();
   });
 
   it("turns to the next spread with the right arrow key", async () => {

@@ -25,7 +25,7 @@
   "web/packages/library-app/src/thirdParty.ts": 4,
   "web/packages/library-app/src/useLibraryCommands.ts": 27,
   "web/packages/library-app/src/useLibraryData.ts": 13,
-  "web/packages/reader-app/src/App.tsx": 85,
+  "web/packages/reader-app/src/App.tsx": 84,
   "web/packages/reader-app/src/ContinuousView.tsx": 2,
   "web/packages/reader-app/src/ExportPagesDialog.tsx": 32,
   "web/packages/reader-app/src/FiltersPanel.tsx": 7,

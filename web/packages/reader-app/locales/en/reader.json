@@ -4,5 +4,8 @@
     "external_fallback_on": "External extractor fallback enabled: system 7z / unrar will be used when the built-in backend fails",
     "external_fallback_off": "External extractor fallback disabled",
     "external_fallback_label": "External extractor fallback"
+  },
+  "fullscreen": {
+    "unavailable": "Full screen unavailable: this window has no desktop full-screen permission (browser preview mode)"
   }
 }

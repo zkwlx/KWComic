@@ -4,5 +4,8 @@
     "external_fallback_on": "已开启外部解压后备：内置后端失败时调用系统 7z / unrar",
     "external_fallback_off": "已关闭外部解压后备",
     "external_fallback_label": "外部解压后备"
+  },
+  "fullscreen": {
+    "unavailable": "全屏不可用：当前窗口没有桌面全屏权限（浏览器预览模式）"
   }
 }
