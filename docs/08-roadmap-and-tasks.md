@@ -346,7 +346,7 @@
 |---|---|
 | M7-1 | `apps/server`：axum 服务 + 库查询复用 + 端口/绑定设置 ✅（`comic-server`：`/api/ping`、`/api/library`、`/api/comics`；`serverBind`/`serverPort` 设置；3 条路由单测） |
 | M7-2 | 图像与页面 HTTP 端点（复用 `comic://` 管线逻辑，抽公共 `PageService`）✅（`comic-desktop::page_service`：封面 / 页码 / 原样交付 / 按宽度重编码；`/api/cover/<id>`、`/api/page/<id>/<index>?width=`；书库的 `cover://` 也改走同一实现） |
-| M7-3 | 进度回写端点 + 冲突策略 |
+| M7-3 | 进度回写端点 + 冲突策略 ✅（`GET/POST /api/progress`；页码取较大值、已读取或；`accepted`/`reason` 让客户端知道是否被采纳） |
 | M7-4 | 配对码与会话安全 + 限流 |
 | M7-5 | WebUI：`IpcAdapter` 抽象 + 网格 + 阅读器组件复用 |
 | M7-6 | 移动端手势（捏合、滑动翻页、滚动） |

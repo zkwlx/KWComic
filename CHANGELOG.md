@@ -2,6 +2,18 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 进度回写与冲突策略（M7-3）
+
+- **实现**：核心新增 `progress_of` 与 `merge_remote_progress`：远端回写时**页码取较大值、已读标记取或**，
+  不做时间戳覆盖（手机与桌面谁读得更靠后就以谁为准，谁都不会把对方往回拖）；
+  返回 `accepted` 与 `reason`（`applied` / `kept_newer`），界面可提示「另一处已读到第 N 页」。
+  HTTP：`GET /api/progress/<comicId>`（返回页码 / 已读 / 总页数）与
+  `POST /api/progress`（`{comicId,page,read}` → 合并后的进度 + 是否采纳）。
+- **验证**：`cargo test -p comic-library-core remote_progress` 1 条（12↔5 保留 12、12→15 采纳、已读取或）、
+  `cargo test -p comic-server` 5 条（含新增的进度回写/冲突/GET 读回用例）；
+  `cargo clippy -D warnings` 与 `cargo fmt --check` 通过。
+- **仍待补**：配对与限流（M7-4）、WebUI（M7-5）、手势（M7-6）、设置面板（M7-7）。
+
 ## 2026-09-27 — 页面与封面 HTTP 端点（M7-2）
 
 - **实现**：新增 `comic-desktop::page_service::PageService`（封面缩略图、页数、按页取图），

@@ -15,6 +15,7 @@ use axum::http::StatusCode;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::routing::post;
 use axum::{Json, Router};
 use comic_ipc::ComicRowDto;
 use comic_library_core::{LibraryStore, SearchQuery, SortDirection, SortKey};
@@ -61,7 +62,72 @@ pub fn build_router(store: Arc<LibraryStore>) -> Router {
         .route("/api/comics", get(list_comics))
         .route("/api/cover/{comic_id}", get(cover))
         .route("/api/page/{comic_id}/{index}", get(page))
+        .route("/api/progress/{comic_id}", get(progress))
+        .route("/api/progress", post(update_progress))
         .with_state(ServerState { store })
+}
+
+/// `GET /api/progress/<comicId>`：当前进度（手机打开一本时先拉它）。
+async fn progress(State(state): State<ServerState>, AxumPath(comic_id): AxumPath<i64>) -> Response {
+    let progress = match state.store.progress_of(comic_id) {
+        Ok(progress) => progress,
+        Err(error) => return server_error(error),
+    };
+    let page_count = state.pages().page_count(comic_id).unwrap_or(0);
+    Json(ProgressDto {
+        comic_id,
+        page: progress.current_page,
+        read: progress.read,
+        page_count,
+        accepted: true,
+        reason: "current",
+    })
+    .into_response()
+}
+
+/// `POST /api/progress`：回写进度（冲突策略：页码取较大值、已读取或）。
+async fn update_progress(
+    State(state): State<ServerState>,
+    Json(body): Json<ProgressUpdateRequest>,
+) -> Response {
+    let page_count = state.pages().page_count(body.comic_id).unwrap_or(0);
+    match state
+        .store
+        .merge_remote_progress(body.comic_id, body.page, body.read)
+    {
+        Ok(merge) => Json(ProgressDto {
+            comic_id: body.comic_id,
+            page: merge.current_page,
+            read: merge.read,
+            page_count,
+            accepted: merge.accepted,
+            reason: merge.reason,
+        })
+        .into_response(),
+        Err(error) => server_error(error),
+    }
+}
+
+/// 进度回写请求（M7-3）。
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressUpdateRequest {
+    pub comic_id: i64,
+    pub page: u32,
+    #[serde(default)]
+    pub read: bool,
+}
+
+/// 进度响应：`accepted = false` 时表示桌面端进度更靠后，`page` 返回的是保留值。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressDto {
+    pub comic_id: i64,
+    pub page: u32,
+    pub read: bool,
+    pub page_count: u32,
+    pub accepted: bool,
+    pub reason: &'static str,
 }
 
 /// `GET /api/cover/<comicId>`：封面缩略图（JPEG，扫描阶段已生成）。
@@ -334,6 +400,93 @@ mod tests {
         assert_eq!(comics.status(), StatusCode::OK);
         let json = body_json(comics).await;
         assert_eq!(json.as_array().expect("数组").len(), 0);
+    }
+
+    /// M7-3：进度回写按「页码取较大值」合并，桌面端更靠后时不倒退。
+    #[tokio::test]
+    async fn progress_endpoint_merges_and_reports_conflicts() {
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let path = dir.path().join("book.cbz");
+        let file = std::fs::File::create(&path).expect("创建");
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("001.png", options).expect("条目");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(20, 30, image::Rgba([1, 2, 3, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码");
+        writer.write_all(&png).expect("图片");
+        writer.finish().expect("收尾");
+        comic_library_core::scan::scan_library(&store, comic_library_core::ScanOptions::default())
+            .expect("扫描");
+        let comic_id = store.list_comics(1).expect("列表")[0].id;
+        // 只有 1 页的样本：先手动把页数改大，便于测「读到第 5 页」
+        store
+            .connection()
+            .expect("连接")
+            .execute("UPDATE comic_info SET num_pages = 20", [])
+            .expect("改页数");
+        store.set_progress(comic_id, 12, false).expect("桌面进度");
+        let router = build_router(Arc::new(store));
+
+        // 手机回写第 5 页 → 保留 12，accepted=false
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/progress")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "comicId": comic_id, "page": 5, "read": false })
+                            .to_string(),
+                    ))
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json = body_json(response).await;
+        assert_eq!(json["page"], 12);
+        assert_eq!(json["accepted"], false);
+        assert_eq!(json["reason"], "kept_newer");
+
+        // 手机读到第 15 页 → 采纳
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/progress")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "comicId": comic_id, "page": 15, "read": false })
+                            .to_string(),
+                    ))
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        let json = body_json(response).await;
+        assert_eq!(json["page"], 15);
+        assert_eq!(json["accepted"], true);
+
+        // GET 读回当前进度
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/progress/{comic_id}"))
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        let json = body_json(response).await;
+        assert_eq!(json["page"], 15);
+        assert_eq!(json["pageCount"], 20);
     }
 
     /// M7-2：封面与页面端点交付真实图片字节（不占用端口，直接打 Router）。

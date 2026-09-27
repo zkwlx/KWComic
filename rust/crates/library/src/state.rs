@@ -21,7 +21,62 @@ pub struct ReadingState {
     pub rating: f64,
 }
 
+/// 远端（服务器/手机浏览器）回写的进度与合并结果（M7-3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgressMerge {
+    pub current_page: u32,
+    pub read: bool,
+    /// 本次回写的页码是否被采纳（`false` = 桌面端进度更靠后，保留了它）。
+    pub accepted: bool,
+    /// `applied` / `kept_newer`（界面据此提示「另一处已读到第 N 页」）。
+    pub reason: &'static str,
+}
+
 impl LibraryStore {
+    /// 读取当前进度（服务器端点与冲突提示用）。
+    pub fn progress_of(&self, comic_id: i64) -> Result<ReadingState, LibraryError> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT ci.read, ci.current_page, ci.rating
+                 FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
+                 WHERE c.id = ?1",
+                [comic_id],
+                |row| {
+                    Ok(ReadingState {
+                        read: row.get::<_, i64>(0)? != 0,
+                        current_page: row.get::<_, i64>(1)? as u32,
+                        rating: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
+    }
+
+    /// 合并一次远端进度回写（M7-3 的冲突策略）：**页码取较大值、已读取或**。
+    ///
+    /// 不做「时间戳覆盖」：手机与桌面可能都有各自的进度，谁读得更靠后就以谁为准，
+    /// 这样两边都不会把对方的进度往回拖。返回值里 `accepted` 表示本次回写是否生效。
+    pub fn merge_remote_progress(
+        &self,
+        comic_id: i64,
+        page: u32,
+        read: bool,
+    ) -> Result<ProgressMerge, LibraryError> {
+        let current = self.progress_of(comic_id)?;
+        let merged_page = current.current_page.max(page).max(1);
+        let merged_read = current.read || read;
+        let accepted = page >= current.current_page;
+        self.set_progress(comic_id, merged_page, merged_read)?;
+        let state = self.progress_of(comic_id)?;
+        Ok(ProgressMerge {
+            current_page: state.current_page,
+            read: state.read,
+            accepted,
+            reason: if accepted { "applied" } else { "kept_newer" },
+        })
+    }
+
     /// 设置阅读进度（页数会被钳制到 [1, 总页数]；读完最后一页自动标记已读）。
     pub fn set_progress(&self, comic_id: i64, page: u32, read: bool) -> Result<(), LibraryError> {
         let connection = self.connection()?;
@@ -173,6 +228,32 @@ mod tests {
         let state = store.reading_state(comic).expect("状态");
         assert_eq!(state.current_page, 4, "应钳制到最后一页");
         assert!(state.read, "读完最后一页自动标记已读");
+    }
+
+    #[test]
+    fn remote_progress_merges_by_taking_the_larger_page() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "book.cbz", 20);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic = store.list_comics(1).expect("列表")[0].id;
+
+        // 桌面端已读到第 12 页，手机回写第 5 页：保留 12，标记未采纳
+        store.set_progress(comic, 12, false).expect("桌面进度");
+        let merge = store.merge_remote_progress(comic, 5, false).expect("合并");
+        assert_eq!(merge.current_page, 12);
+        assert!(!merge.accepted);
+        assert_eq!(merge.reason, "kept_newer");
+
+        // 手机读到第 15 页：采纳并写库
+        let merge = store.merge_remote_progress(comic, 15, false).expect("合并");
+        assert_eq!(merge.current_page, 15);
+        assert!(merge.accepted);
+        assert_eq!(merge.reason, "applied");
+        assert_eq!(store.progress_of(comic).expect("进度").current_page, 15);
+
+        // 已读标记取或：任一端读完都算读完
+        let merge = store.merge_remote_progress(comic, 3, true).expect("合并");
+        assert!(merge.read);
     }
 
     #[test]
