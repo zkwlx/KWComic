@@ -1,0 +1,8 @@
+{
+  "settings": {
+    "external_fallback": "External extractor fallback (use system 7z / unrar when the built-in backend fails)",
+    "external_fallback_on": "External extractor fallback enabled: system 7z / unrar will be used when the built-in backend fails",
+    "external_fallback_off": "External extractor fallback disabled",
+    "external_fallback_label": "External extractor fallback"
+  }
+}

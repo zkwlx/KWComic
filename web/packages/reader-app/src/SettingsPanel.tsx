@@ -5,6 +5,7 @@
 import { useCallback, useState } from "react";
 
 import { describeError, type IpcClient, type SettingKey, type SettingValue } from "@comic-suite/ipc";
+import { useI18n } from "@comic-suite/ui";
 
 import styles from "./reader.module.css";
 import type { ScalingAlgorithmKey, ThemeMode } from "./reader-view";
@@ -49,6 +50,7 @@ export function SettingsPanel({
   onClose,
   onStatus,
 }: SettingsPanelProps) {
+  const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
 
   /** 写入一个设置：失败提示并保留原值（READ-19 的边界：坏值不生效）。 */
@@ -141,19 +143,19 @@ export function SettingsPanel({
           <label className={styles.exportRow}>
             <input
               type="checkbox"
-              aria-label="外部解压后备"
+              aria-label={t("reader.settings.external_fallback_label")}
               checked={values.externalArchiveFallback}
               onChange={(event) =>
                 write(
                   "externalArchiveFallback",
                   event.target.checked,
                   event.target.checked
-                    ? "已开启外部解压后备：内置后端失败时调用系统 7z / unrar"
-                    : "已关闭外部解压后备",
+                    ? t("reader.settings.external_fallback_on")
+                    : t("reader.settings.external_fallback_off"),
                 )
               }
             />
-            <span>外部解压后备（内置失败时调用系统 7z / unrar）</span>
+            <span>{t("reader.settings.external_fallback")}</span>
           </label>
           <label className={styles.exportRow}>
             <span className={styles.exportLabel}>默认图像调整</span>
