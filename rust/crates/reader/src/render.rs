@@ -20,7 +20,7 @@ pub type DecodedPage = image::RgbaImage;
 /// 阅读器应用在交付层实现它（按 `comicKey:page` 做 LRU），核心层只按页码读写：
 /// 命中就不解码；未命中时核心先解码、再回填——解码期间不持有实现方的锁，
 /// 否则多个渲染线程会排队等同一把锁。
-pub trait DecodedPageCache {
+pub trait DecodedPageCache: Send + Sync {
     fn get(&self, page: u32) -> Option<Arc<DecodedPage>>;
     fn put(&self, page: u32, image: Arc<DecodedPage>);
 }
@@ -187,6 +187,47 @@ pub fn plan_page_delivery(
         ));
     }
     Ok(PageDelivery::Decode)
+}
+
+/// 解码跨页的 1–2 页：两页互不依赖，可并行解码（前端保证当前屏渲染时线程池是空闲的）。
+///
+/// 解码是冷交付的大头（2560×3560 的 WebP 一页 100–200 ms）；并行后两页≈单页耗时，
+/// 前提是这一屏独占渲染 worker（见 App 的预取调度）。
+fn decode_spread_pages(
+    target: &RenderTarget<'_>,
+    pages: &[u32],
+    request: &PageRenderRequest,
+    cache: &dyn DecodedPageCache,
+) -> Result<Vec<Arc<DecodedPage>>, ReaderError> {
+    let decode_one = |page: u32| -> Result<Arc<DecodedPage>, ReaderError> {
+        let bytes = target.source.read_page((page - 1) as usize)?;
+        // 跨页必须合成，没有直通快路径；单边上限与整图缩放一致（docs/04 第 5.1 节）
+        plan_page_delivery(&bytes, request)?;
+        decoded_page_cached(page, || decode_page_bytes(&bytes), cache)
+    };
+    let [first, second] = match pages {
+        [first, second] => [*first, *second],
+        [only] => return Ok(vec![decode_one(*only)?]),
+        _ => {
+            return Err(ReaderError::PageOutOfRange {
+                page: pages.first().copied().unwrap_or(0),
+                page_count: target.page_count,
+            });
+        }
+    };
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| decode_one(first));
+        let b = scope.spawn(|| decode_one(second));
+        let first = match a.join() {
+            Ok(result) => result?,
+            Err(_) => return Err(ReaderError::State("解码线程异常退出".to_string())),
+        };
+        let second = match b.join() {
+            Ok(result) => result?,
+            Err(_) => return Err(ReaderError::State("解码线程异常退出".to_string())),
+        };
+        Ok(vec![first, second])
+    })
 }
 
 /// 取已解码源图：命中缓存直接复用，否则解码后回填。
@@ -366,17 +407,7 @@ pub fn render_spread_cached(
     }
 
     let decode_started = std::time::Instant::now();
-    let mut decoded = Vec::with_capacity(pages.len());
-    for page in pages {
-        let bytes = target.source.read_page((*page - 1) as usize)?;
-        // 跨页必须合成，没有直通快路径；单边上限与整图缩放一致（docs/04 第 5.1 节）
-        plan_page_delivery(&bytes, request)?;
-        decoded.push(decoded_page_cached(
-            *page,
-            || decode_page_bytes(&bytes),
-            cache,
-        )?);
-    }
+    let decoded = decode_spread_pages(target, pages, request, cache)?;
     let decode_ms = decode_started.elapsed().as_millis();
     let images: Vec<&DecodedPage> = decoded.iter().map(|image| &**image).collect();
     let rendered = render_decoded_images(&images, target.direction, request, DeliveryMode::Spread)?;

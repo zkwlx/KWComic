@@ -144,6 +144,35 @@ describe("Reader App", () => {
     });
   });
 
+  it("快速翻页时不排队预取，停手后才补预取（2026-09-27 跟不上的翻页回归）", async () => {
+    // 预取和当前屏抢同一个渲染线程池：连翻时每翻一屏就排 2 个 500 ms 的预取，
+    // 当前屏反而排在后面（实测日志里每屏要等 500–690 ms）。
+    const created: string[] = [];
+    class FakeImage {
+      set src(value: string) {
+        created.push(value);
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    try {
+      render(<App client={createMockClient({ pageCount: 20 })} />);
+      await openFixture();
+      created.length = 0;
+      // 连续翻 3 屏，间隔远小于预取延迟（300 ms）
+      for (let i = 0; i < 3; i += 1) {
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        await waitFor(() => expect(screen.getByTestId("page-image")).toBeInTheDocument());
+        // jsdom 不会真的加载图片：手动派发 load，模拟当前屏已渲染完成
+        fireEvent.load(screen.getByTestId("page-image"));
+      }
+      expect(created).toEqual([]);
+      // 停手后补预取
+      await waitFor(() => expect(created.length).toBeGreaterThan(0), { timeout: 2000 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("persists progress after turning a page", async () => {
     const base = createMockClient({ pageCount: 6 });
     const progress: number[] = [];

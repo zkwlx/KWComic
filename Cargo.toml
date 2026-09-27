@@ -71,9 +71,15 @@ strip = true
 # 这里给依赖开 opt-level=2 并关掉调试信息：优化后的依赖 + 全量 DWARF 会让每个
 # 对象文件膨胀到几十 MB（实测依赖调试信息占了构建目录很大一块），而依赖内部基本不需要断点；
 # 本项目自身代码不受 package."*" 覆盖影响，仍保留完整调试信息与断点能力。
+# `debug-assertions` / `overflow-checks` 在依赖里也关掉：dev 默认开启的整数溢出检查
+# 会插进 image-webp / fast_image_resize 的逐像素热循环，实测拖慢约一倍
+# （同一张 2560×3560 的 WebP：开着溢出检查单页解码 ~190ms，关掉后 ~100ms）。
+# 本项目自身代码仍保留断言与溢出检查（`package."*"` 不覆盖 workspace 成员）。
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+debug-assertions = false
+overflow-checks = false
 
 # 图像/读取这两个 crate 在开发构建里也要优化：它们是逐像素热路径，
 # 未优化时同一张跨页的 compose+resize 实测 1256ms（优化后为百毫秒量级）。

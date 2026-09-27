@@ -3,7 +3,7 @@
   "web/packages/library-app/src/AssignNumbersDialog.tsx": 26,
   "web/packages/library-app/src/BatchBar.tsx": 13,
   "web/packages/library-app/src/ComicContextMenu.tsx": 22,
-  "web/packages/library-app/src/ComicGrid.tsx": 9,
+  "web/packages/library-app/src/ComicGrid.tsx": 8,
   "web/packages/library-app/src/ComicHoverCard.tsx": 6,
   "web/packages/library-app/src/ComicVineDialog.tsx": 26,
   "web/packages/library-app/src/ContinueReadingBanner.tsx": 3,

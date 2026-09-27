@@ -45,6 +45,7 @@ import { FiltersPanel } from "./FiltersPanel";
 import { ThumbnailStrip, type ThumbnailPreset } from "./ThumbnailStrip";
 import { Magnifier } from "./Magnifier";
 import { PdfView } from "./PdfView";
+import { createPrefetchQueue, loadImageInBackground, type PrefetchQueue } from "./prefetch";
 import { ProblemsPanel } from "./ProblemsPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import {
@@ -100,6 +101,12 @@ const VIEWPORT_DEBOUNCE_MS = 120;
 /** 阅读区四周留白（CSS px）：页图的实际显示框 = 视口 − 这个值（须与 target 计算一致）。 */
 const READER_PAGE_INSET = 24;
 
+/**
+ * 预取延迟（ms）：翻页后先让当前屏独占渲染线程池，停手 300 ms 再预取后几屏。
+ * 连翻时预取既追不上、又会把当前屏挤在队列后面（见预取 effect 注释）。
+ */
+const PREFETCH_DEBOUNCE_MS = 300;
+
 export interface AppProps {
   /** 允许测试注入客户端；默认按运行环境选择真实或 mock 后端。 */
   client?: IpcClient;
@@ -117,6 +124,14 @@ export function App({ client }: AppProps) {
   /** 是否处于原生全屏（全屏时隐藏常规工具栏，只留自动隐藏的悬浮条）。 */
   const [fullscreen, setFullscreen] = useState(false);
   const [loading, setLoading] = useState(false);
+  /**
+   * 真正上屏的页图 URL（`onLoad` 触发的那一张）。
+   *
+   * 预取只在这之后开始：`loading` 在打开流程里会先 true 后 false（会话加载完就 false，
+   * 但页图还没渲染），拿它当门会把预取排到当前屏前面、抢走渲染线程池（2026-09-27 实测：
+   * 当前屏和预取并行时，两边各慢一倍）。
+   */
+  const [shownUrl, setShownUrl] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentComicDto[]>([]);
   const [backendVersion, setBackendVersion] = useState<string>("");
   /** 阅读区实际可用尺寸（由 ResizeObserver 测量，不再用 `innerHeight - 96` 估算）。 */
@@ -137,6 +152,11 @@ export function App({ client }: AppProps) {
   const [filtersDragging, setFiltersDragging] = useState(false);
   const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
   const filtersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 单页/双页模式的预取队列：并发 1，永远给当前屏留一个空闲渲染 worker。 */
+  const prefetchQueue = useRef<PrefetchQueue | null>(null);
+  if (prefetchQueue.current === null) {
+    prefetchQueue.current = createPrefetchQueue(loadImageInBackground, 1);
+  }
   /** 自动滚动（READ-21）：null = 暂停/未启动。 */
   const [autoScroll, setAutoScroll] = useState<AutoScrollOptions>(DEFAULT_AUTO_SCROLL);
   const [autoScrollRunning, setAutoScrollRunning] = useState(false);
@@ -369,34 +389,53 @@ export function App({ client }: AppProps) {
       : null;
 
   // 预取下一屏（见 docs/06 M2-8）
+  //
+  // 2026-09-27 修「翻到没缓存的屏跟不上手速」：预取和当前屏抢同一个渲染线程池（2 个 worker），
+  // 连翻时每翻一屏就排 2 个 500 ms 的预取，当前屏反而排在后面（实测日志每屏要等 500–690 ms）。
+  // 现在：① 当前屏还在加载时不预取；② 停手 300 ms 才调度；③ 预取队列并发 = 1，
+  // 永远给当前屏留一个空闲 worker。
   // 注意：依赖必须用原始值，不能用每次渲染都新建的对象（否则会变成无限预取循环）
   const targetWidth = target.width;
   const targetHeight = target.height;
   useEffect(() => {
     if (!session || session.rawOnly || !spread || zoom > TILE_ZOOM_THRESHOLD || typeof Image === "undefined")
       return;
+    // 当前屏还没上屏（或 URL 已变）：先让它独占线程池
+    if (shownUrl !== imageUrl) return;
     // 内存降级：暂停预取，避免把预算顶满（M2-15）
     if (memory?.degraded) return;
+    const queue = prefetchQueue.current;
+    const urls: string[] = [];
     // 预取页数来自设置（M4-12：性能分组），0 = 关闭预取
     for (let offset = 1; offset <= prefetchPages; offset += 1) {
       const nextIndex = Math.min(spreadIndex + offset, session.spreads.length - 1);
       const pages = session.spreads[nextIndex];
       if (!pages || nextIndex === spreadIndex) continue;
-      const prefetch = new Image();
-      // 与主视图用同一 URL（含调整、旋转、缩放算法），命中同一份服务端缓存
       const nextPage = pages[0] ?? 1;
-      prefetch.src = withScaling(
-        spreadUrl(
-          session,
-          pages,
-          { width: targetWidth, height: targetHeight },
-          88,
-          filtersSignature,
-          rotationForPage(session, nextPage),
+      // 与主视图用同一 URL（含调整、旋转、缩放算法），命中同一份服务端缓存
+      urls.push(
+        withScaling(
+          spreadUrl(
+            session,
+            pages,
+            { width: targetWidth, height: targetHeight },
+            88,
+            filtersSignature,
+            rotationForPage(session, nextPage),
+          ),
+          imageScaling,
         ),
-        imageScaling,
       );
     }
+    if (urls.length === 0) return;
+    const timer = window.setTimeout(() => {
+      queue?.schedule(urls);
+    }, PREFETCH_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      // 丢掉还没开始的预取（已经在渲染的让它跑完，结果仍会进交付缓存）
+      queue?.cancel();
+    };
   }, [
     session,
     spread,
@@ -404,6 +443,8 @@ export function App({ client }: AppProps) {
     targetWidth,
     targetHeight,
     zoom,
+    shownUrl,
+    imageUrl,
     memory?.degraded,
     filtersSignature,
     imageScaling,
@@ -1656,6 +1697,7 @@ export function App({ client }: AppProps) {
             onLoad={(event) => {
               const image = event.currentTarget;
               setLoading(false);
+              setShownUrl(imageUrl);
               const { naturalWidth, naturalHeight } = image;
               // 记录实际显示框尺寸：0×0 或超出容器说明是布局问题而非渲染问题
               const box = image.getBoundingClientRect();
@@ -1666,6 +1708,8 @@ export function App({ client }: AppProps) {
             }}
             onError={() => {
               setLoading(false);
+              // 渲染失败也算「这一屏结束了」，否则预取会被一直挡住
+              setShownUrl(imageUrl);
               setError("页面加载失败（图片未能从 comic:// 取回）");
               // 登记为文件问题并刷新面板数据（READ-30）
               void refreshProblems(session.sessionId);

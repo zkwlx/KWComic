@@ -963,14 +963,43 @@ mod memory_tests {
         ));
         let (decoded_bytes, _, decoded_entries) = renderer.decoded_cache_stats();
 
+        // 快速翻页场景：连翻 8 屏（每屏都是冷解码，等价于用户连翻到没缓存的地方），
+        // 再回翻同一批（交付缓存命中）。前端现在保证预取不会和当前屏并行，所以这里的
+        // 「单屏冷渲染」就是翻页时用户能感受到的等待时间。
+        let flip_starts: Vec<u32> = (2..=16).step_by(2).collect();
+        let mut flip_cold: Vec<u128> = Vec::new();
+        for start in &flip_starts {
+            let (ms, _) = render_ms(&format!(
+                "comic://spread/{key}/{start}/{}?w=3840&h=2048&fit=contain&q=88",
+                start + 1
+            ));
+            flip_cold.push(ms);
+        }
+        let mut flip_back: Vec<u128> = Vec::new();
+        for start in &flip_starts {
+            let (ms, _) = render_ms(&format!(
+                "comic://spread/{key}/{start}/{}?w=3840&h=2048&fit=contain&q=88",
+                start + 1
+            ));
+            flip_back.push(ms);
+        }
+        let cold_avg = flip_cold.iter().sum::<u128>() / flip_cold.len() as u128;
+        let back_avg = flip_back.iter().sum::<u128>() / flip_back.len() as u128;
+
         println!(
             "单页 冷={cold}ms（{}KB） 同URL={warm}ms 换尺寸={resized}ms（{}KB）\n\
              跨页 冷={spread_cold}ms（{}KB） 同URL={spread_warm}ms 换尺寸={spread_resized}ms（{}KB）\n\
+             连翻 8 屏 冷渲染平均={cold_avg}ms（{}） 回翻平均={back_avg}ms\n\
              解码缓存 {decoded_entries} 项 / {decoded_bytes} B",
             cold_bytes / 1024,
             resized_bytes / 1024,
             spread_bytes / 1024,
             spread_resized_bytes / 1024,
+            flip_cold
+                .iter()
+                .map(|ms| ms.to_string())
+                .collect::<Vec<_>>()
+                .join("/"),
         );
     }
 

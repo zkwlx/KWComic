@@ -286,7 +286,6 @@ export function ComicGrid({
             setDraggedId(null);
             setDropTargetId(null);
           }}
-          title={`${comic.fileName}${onReorder ? "（拖拽调整列表顺序）" : "（双击用阅读器打开）"}`}
         >
           {/*
             卡片 = 封面 + 两行文字；其余控件（勾选/收藏/评分/类型）全部叠在封面上，
