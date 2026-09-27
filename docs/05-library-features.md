@@ -739,6 +739,8 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 
 ### LIB-32 封面包打包 / 解包（P2，兼容 YACReader 的 `.clc`）
 
+> **不做（2026-09-27 决定）**：见 `08` 的 M8-5。下面是历史规格，保留备查。
+
 **目标**：在机器之间迁移封面（YACReader 的 "Pack/Unpack covers"）。
 
 **交互**
