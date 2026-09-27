@@ -186,17 +186,28 @@ PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交�
 
 ### 5.1 解码
 
-统一用 `image` crate（0.25）的解码器：
+默认用 `image` crate（0.25）的解码器；**macOS 上另有 ImageIO 快路径**（见下表）：
 
 | 源格式 | 解码器 | 备注 |
 |---|---|---|
 | JPEG | `zune-jpeg`（`image` 内部快路径） | 主战场，优先保证性能 |
 | PNG | `png` | 支持 8/16 位；alpha 保留 |
-| WebP | `image` 内置解码 | 支持有损/无损静态图 |
+| WebP | **有损静态图走 ImageIO（macOS）**，其余走 `image` 内置解码 | 实测 2560×3560 一页：纯 Rust 130ms → ImageIO 74ms |
 | GIF | `image` | 只取第 1 帧 |
 | BMP | `image` | |
 | AVIF | `image`（`avif` feature） | 解码较慢，谨慎使用 |
 | HEIC / 其它 | ❌ `image` 不支持 | **回退**：把原始字节直接交给 WKWebView（原生支持 HEIC）；需要缩放时报 `Unsupported` |
+
+**macOS ImageIO 快路径（2026-09-27 加入）**
+
+- 用 `imageio` crate（安全封装，内部 Swift bridge；本仓库仍然不写 `unsafe`）。
+  ImageIO 处理 WebP 比纯 Rust 解码器快约 1.8×（2560×3560：130ms → 74ms）。
+- **只接管**：有损 WebP（VP8）、无 alpha、无 EXIF 方向的图。带 alpha 的 WebP 会退回纯 Rust
+  （ImageIO 交付的是预乘 BGRA，与我们的直通 alpha 语义不一致）；JPEG/PNG 也保持纯 Rust
+  （实测我们的解码器更快或持平：JPEG 30 vs 27ms、PNG 30 vs 64ms）。
+- **首次调用要付约 0.9 s 的框架初始化**（按子格式懒加载：1×1 VP8L 0ms → 首个大 VP8 890ms →
+  之后 85ms）。两个应用启动时用 `comic_desktop::prewarm_image_codecs()` 在后台线程提前付掉，
+  常量里内联了一份 278 字节的有损 WebP 用于热身。
 
 **必须处理的特例**
 
@@ -245,6 +256,12 @@ PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交�
 2. 源为 PNG/GIF/BMP 且判定为线稿/低色 → PNG；编码后 > 1.5 MB 时自动降级为 JPEG q94 并记日志。
 3. 需要 alpha 的透明图 → PNG。
 4. 设置项 `image.pngDelivery = jpeg | png | auto` 可强制。
+
+> **macOS JPEG 编码快路径（2026-09-27）**：标准交付质量 **q88** 走 ImageIO
+> （`imageio` crate），实测 2659×1846：纯 Rust 53ms → ImageIO ~25ms；它的默认质量对应
+> PSNR 约 44dB（比我们的 q88 高），体积约大 10%。ImageIO 不暴露质量参数，所以
+> **q≠88 的路径（拖动预览 q60、瓦片 q92）继续用纯 Rust 编码器**，质量参数语义不变。
+> 首次调用同样有框架初始化开销，由 `comic_desktop::prewarm_image_codecs()` 在启动时付掉。
 
 > `image` crate 的 WebP **编码器仅支持无损**；lossy WebP 需引入 `webp` crate（vendored libwebp 编译）。
 > **M4-11 结论（实测见 `bench-results/imaging-encoding.json`）**：WebP 已启用为**显式选项**

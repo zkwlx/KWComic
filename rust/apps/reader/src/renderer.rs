@@ -928,6 +928,8 @@ mod memory_tests {
         // 冷启动 = 解码 + 合成 + 缩放 + 编码；同 URL = 交付缓存；换尺寸 = 只重做合成 + 缩放 + 编码。
         let path =
             std::env::var("COMIC_PERF_ARCHIVE").expect("需要 COMIC_PERF_ARCHIVE 指向真实漫画文件");
+        // 先把系统图像框架的首次初始化（~1s）付掉，测出来的才是真实翻页耗时
+        comic_imaging::prewarm_native_codecs();
         let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
         let manager = Arc::new(SessionManager::new(store));
         let opened = manager

@@ -18,7 +18,7 @@ pub use cache::{ByteLru, CacheStats};
 pub use compose::compose_horizontal;
 pub use decode::{
     DecodedImage, ImagingError, MAX_DIMENSION, MAX_PIXELS, MAX_TALL_DIMENSION, decode, decode_wide,
-    decode_with_max_dimension, probe_dimensions,
+    decode_with_max_dimension, prewarm_native_codecs, probe_dimensions,
 };
 pub use encode::{OutputFormat, choose_format, encode_image, has_alpha};
 pub use filters::{Filters, Rotation, apply_filters, apply_rotation};

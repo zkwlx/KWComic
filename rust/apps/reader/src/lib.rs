@@ -774,6 +774,7 @@ pub fn run() {
         data_root = %state.app.data_root.display(),
         "Comic Reader 启动"
     );
+    comic_desktop::prewarm_image_codecs();
 
     let renderer = Arc::clone(&state.renderer);
 

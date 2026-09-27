@@ -2,6 +2,32 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 解码/编码上 macOS 原生 ImageIO（WebP 解码与 JPEG 编码）
+
+先量后改：纯 Rust 侧继续压榨的收益很小（改成 RGB8 只省 ~11ms/页、去掉跨页 73MB 中间图
+只省 ~14ms），而 ImageIO 有两条实测更快的路：
+
+- **WebP 解码**：2560×3560 一页 纯 Rust 130ms → ImageIO 74ms（1.8×）；
+- **JPEG 编码**：2659×1846 我 53ms → ImageIO ~25ms（2×，默认质量 PSNR 44dB 还比我们 q88 的 41dB 高）。
+
+实现（`imageio` crate = ImageIO 的安全封装，本仓库仍不写 unsafe）：
+
+- 解码：**有损 VP8、无 alpha、无 EXIF 方向**的 WebP 走 ImageIO，其余（带 alpha 的 WebP、
+  JPEG、PNG……）保持纯 Rust —— 实测 JPEG 30 vs 27ms、PNG 30 vs 64ms，我们并不吃亏。
+- 编码：只有标准交付质量 **q88** 走 ImageIO（它不暴露质量参数）；拖动预览 q60、瓦片 q92
+  继续用纯 Rust 编码器。
+- **首次调用要付约 0.9s 的框架初始化**（按子格式懒加载：1×1 VP8L 0ms → 首个大 VP8 890ms →
+  之后 85ms）。两个应用改成启动时在后台线程 `prewarm_image_codecs()`（内联 278 字节有损
+  WebP 热身），用户打开第一本书不会莫名卡一下。
+
+实测（同一本 2560×3560 WebP × 50 页，debug；探针 `heavy_archive_render_timings`）：
+单页冷 288 → 155-183ms、跨页冷 410 → 232-244ms、**连翻 8 屏平均 394 → 216-226ms（-44%）**、
+换尺寸 100 → 54-60ms；release 连翻 203ms。真机：预热后第一屏 334ms、稳态每屏 234ms
+（改前 317/607ms）。
+
+代价与边界：仅 macOS（其它平台/带 alpha/带 EXIF 的都自动回退纯 Rust）；交付 JPEG 体积约大 10%；
+构建需要 Swift 工具链（Xcode Command Line Tools，本来构建 Tauri 就需要）。
+
 ## 2026-09-27 — 书库去掉重复悬浮窗；阅读器加快「翻到没缓存的页」
 
 - **书库悬浮窗重复**：漫画卡片上既有自定义悬停信息卡，又有原生 `title` 提示（只显示文件名，

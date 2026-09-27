@@ -25,6 +25,8 @@ nanoid = "0.5.0"
 # 测试
 tempfile = "3"
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+# 测试夹具：内联一份有损 WebP 的 base64（见 comic-imaging 的解码测试）
+base64 = "0.22.1"
 
 # 格式与图像（见 docs/04）
 zip = { version = "8.6.0", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd", "lzma"] }
@@ -36,6 +38,9 @@ walkdir = "2.5.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 fast_image_resize = "6.1.0"
 kamadak-exif = "0.6.1"
+# macOS 原生解码（ImageIO，安全封装）：可按目标尺寸子采样解码，见 docs/04 第 5 节。
+# 仅 macOS 13+；构建需要 Swift 工具链（Xcode Command Line Tools）。
+imageio = "0.12.0"
 sha1 = "0.10.7"
 trash = "5.2.9"
 fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }

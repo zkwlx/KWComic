@@ -2354,6 +2354,7 @@ pub fn run() {
         data_root = %state.app.data_root.to_string_lossy(),
         "Comic Library 启动"
     );
+    comic_desktop::prewarm_image_codecs();
 
     let builder = tauri::Builder::default()
         .setup(|app| {

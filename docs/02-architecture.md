@@ -40,7 +40,8 @@
 | 7Z | `sevenz-rust2` | `0.23.0` | 纯 Rust，无需外部二进制 |
 | TAR | `tar` + `flate2` | `0.4.46` / `1.1.10` | CBT |
 | SQLite | `rusqlite`（bundled） | `0.40.2` | 自带 SQLite，避免系统版本差异 |
-| 图像解码/编码 | `image` | `0.25.10` | 开启 jpeg/png/webp/gif/bmp/avif 特性 |
+| 图像解码/编码 | `image` | `0.25.10` | 开启 jpeg/png/webp/gif/bmp/avif 特性（纯 Rust 兜底路径） |
+| macOS 原生编解码 | `imageio` | `0.12.0` | 安全封装的 ImageIO（内部 Swift bridge，本仓库不写 unsafe）：**有损 WebP 解码**与**标准质量 JPEG 编码**走它，实测快 1.8–2×（见 `04` 第 5 节） |
 | 高质量缩放 | `fast_image_resize` | `6.1.0` | Lanczos3 |
 | 文件监听 | `notify` | `8.2.0` | macOS 走 FSEvents |
 | HTTP 客户端 | `reqwest` | `0.13.5` | Comic Vine 抓取 |
