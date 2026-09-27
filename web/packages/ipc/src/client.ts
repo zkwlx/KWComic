@@ -38,6 +38,7 @@ import type {
   LibraryImportResultDto,
   LibraryInfoDto,
   LibraryPreferenceDto,
+  LibraryStatsDto,
   LibrarySearchRequest,
   MetadataExportRequest,
   OrganizeApplyRequest,
@@ -197,6 +198,8 @@ export interface IpcClient {
   scanPaused(): Promise<boolean>;
   /** 切换暂停状态（会广播 `library-scan-paused` 事件）。 */
   setScanPaused(paused: boolean): Promise<boolean>;
+  /** 库统计（LIB-43）。 */
+  stats(): Promise<LibraryStatsDto>;
   /** 多库注册表（libraries.json）。 */
   registry(): Promise<LibraryEntryDto[]>;
   /** 重命名库（只改显示名）。 */
@@ -473,6 +476,7 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<void>("library_open_third_party", { comicId }),
     scanPaused: () => call<boolean>("library_scan_paused"),
     setScanPaused: (paused) => call<boolean>("library_set_scan_paused", { paused }),
+    stats: () => call<LibraryStatsDto>("library_stats"),
     registry: () => call<LibraryEntryDto[]>("library_registry"),
     renameRegistryEntry: (path, name) =>
       call<void>("library_registry_rename", { request: { path, name } }),

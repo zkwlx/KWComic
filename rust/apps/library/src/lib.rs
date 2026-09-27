@@ -24,19 +24,20 @@ use comic_ipc::{
     CoverExportRequest, CoverExportSummaryDto, DuplicateCopyDto, DuplicateGroupDto,
     DuplicateIgnoreRequest, DuplicatesDeleteRequest, DuplicatesDeleteResultDto,
     DuplicatesExportRequest, DuplicatesReportDto, DuplicatesRequest, FolderNodeDto, LabelDto,
-    LibraryCreateRequest, LibraryDiagnosisDto, LibraryEntryDto, LibraryFilter,
+    LargestComicDto, LibraryCreateRequest, LibraryDiagnosisDto, LibraryEntryDto, LibraryFilter,
     LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto, LibraryNavigationStateDto,
     LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
     LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
-    LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MaintenanceBackupRequest,
-    MaintenanceRepairRequest, MaintenanceRestoreRequest, MetadataExportRequest,
-    MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest, OrganizeApplyResultDto,
-    OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
-    PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto, RenameRequest,
-    RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto, SearchFieldDto,
-    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, ThirdPartyStatusDto,
-    UnfinishedOrganizeDto, ViewCountsDto, YdbExportRequest, YdbExportResultDto, YdbImportRequest,
-    YdbImportResultDto, YdbPreviewDto, YdbPreviewEntryDto,
+    LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, LibraryStatsDto,
+    MaintenanceBackupRequest, MaintenanceRepairRequest, MaintenanceRestoreRequest,
+    MetadataExportRequest, MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest,
+    OrganizeApplyResultDto, OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest,
+    OrganizeUndoResultDto, PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto,
+    RenameRequest, RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto,
+    SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest, StatsBucketDto,
+    TaxonomyAssignRequest, ThirdPartyStatusDto, UnfinishedOrganizeDto, ViewCountsDto,
+    YdbExportRequest, YdbExportResultDto, YdbImportRequest, YdbImportResultDto, YdbPreviewDto,
+    YdbPreviewEntryDto,
 };
 use comic_library_core::{
     AssignNumberRow, AssignNumberStatus, AssignNumbersOptions, ComicVineClient, CoverExportFormat,
@@ -2335,6 +2336,47 @@ fn library_cli_path(state: tauri::State<'_, LibraryState>) -> Option<String> {
     state.cli_path.clone()
 }
 
+/// 库统计（LIB-43）：总量 + 各维度分布 + 最近 30 天 + 最大 10 部。
+#[tauri::command]
+fn library_stats(state: tauri::State<'_, LibraryState>) -> Result<LibraryStatsDto, IpcError> {
+    let stats = state
+        .store()?
+        .stats(SystemClock.now_unix())
+        .map_err(to_ipc)?;
+    let bucket = |item: comic_library_core::StatsBucket| StatsBucketDto {
+        label: item.label,
+        count: item.count,
+        size_bytes: item.size_bytes,
+    };
+    Ok(LibraryStatsDto {
+        comics: stats.comics,
+        folders: stats.folders,
+        size_bytes: stats.size_bytes,
+        pages: stats.pages,
+        read: stats.read,
+        unread: stats.unread,
+        in_progress: stats.in_progress,
+        favorite: stats.favorite,
+        by_rating: stats.by_rating.into_iter().map(bucket).collect(),
+        by_type: stats.by_type.into_iter().map(bucket).collect(),
+        by_publisher: stats.by_publisher.into_iter().map(bucket).collect(),
+        by_decade: stats.by_decade.into_iter().map(bucket).collect(),
+        recent_days: stats.recent_days.into_iter().map(bucket).collect(),
+        largest: stats
+            .largest
+            .into_iter()
+            .map(|item| LargestComicDto {
+                comic_id: item.comic_id,
+                file_name: item.file_name,
+                size_bytes: item.size_bytes,
+                page_count: item.page_count,
+            })
+            .collect(),
+        sampled: stats.sampled,
+        sample_step: stats.sample_step,
+    })
+}
+
 /// 自动更新是否暂停（LIB-35：托盘菜单与信息面板共用同一开关）。
 #[tauri::command]
 fn library_scan_paused(state: tauri::State<'_, LibraryState>) -> bool {
@@ -2517,6 +2559,7 @@ pub fn run() {
             library_cli_path,
             library_scan_paused,
             library_set_scan_paused,
+            library_stats,
             frontend_log
         ])
         .register_asynchronous_uri_scheme_protocol("cover", move |ctx, request, responder| {

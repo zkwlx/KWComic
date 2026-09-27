@@ -29,6 +29,7 @@ import { DamagedLibraryDialog } from "./DamagedLibraryDialog";
 import { MaintenanceDialog } from "./MaintenanceDialog";
 import { CoverBackground } from "./CoverBackground";
 import { useCoverBackground } from "./useCoverBackground";
+import { StatsDialog } from "./StatsDialog";
 import { YdbImportDialog } from "./YdbImportDialog";
 import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
@@ -113,6 +114,8 @@ function LibraryApp({
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   /** 库维护对话框（LIB-30）。 */
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  /** 统计对话框（LIB-43）。 */
+  const [statsOpen, setStatsOpen] = useState(false);
   /** 导入漫画信息包对话框（LIB-31）：null = 关闭。 */
   const [ydbImport, setYdbImport] = useState<{
     path: string;
@@ -414,6 +417,12 @@ function LibraryApp({
             </ToolbarButton>
             <ToolbarButton
               disabled={data.busy || !data.library}
+              onClick={() => setStatsOpen(true)}
+            >
+              {t("library.toolbar.stats")}
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={data.busy || !data.library}
               onClick={() => void exportYdb()}
             >
               {t("library.toolbar.export_ydb")}
@@ -663,6 +672,9 @@ function LibraryApp({
               void data.refreshLibraryInfo();
             }}
           />
+        ) : null}
+        {statsOpen ? (
+          <StatsDialog ipc={ipc} onClose={() => setStatsOpen(false)} />
         ) : null}
         {data.damagedLibrary ? (
           <DamagedLibraryDialog

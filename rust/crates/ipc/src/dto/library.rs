@@ -1078,3 +1078,49 @@ pub struct ThirdPartyStatusDto {
     #[ts(optional)]
     pub error: Option<String>,
 }
+
+/// 统计分桶（LIB-43）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StatsBucketDto {
+    pub label: String,
+    pub count: u32,
+    pub size_bytes: i64,
+}
+
+/// 体积最大的一部。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LargestComicDto {
+    pub comic_id: i64,
+    pub file_name: String,
+    pub size_bytes: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_count: Option<u32>,
+}
+
+/// 库统计（LIB-43：`sampled` 为真时界面标注「近似统计」）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryStatsDto {
+    pub comics: u32,
+    pub folders: u32,
+    pub size_bytes: i64,
+    pub pages: i64,
+    pub read: u32,
+    pub unread: u32,
+    pub in_progress: u32,
+    pub favorite: u32,
+    pub by_rating: Vec<StatsBucketDto>,
+    pub by_type: Vec<StatsBucketDto>,
+    pub by_publisher: Vec<StatsBucketDto>,
+    pub by_decade: Vec<StatsBucketDto>,
+    pub recent_days: Vec<StatsBucketDto>,
+    pub largest: Vec<LargestComicDto>,
+    pub sampled: bool,
+    pub sample_step: i64,
+}

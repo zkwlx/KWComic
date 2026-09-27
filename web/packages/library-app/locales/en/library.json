@@ -12,6 +12,7 @@
     "sync_progress": "Sync progress",
     "duplicates": "Find duplicates",
     "maintenance": "Maintenance",
+    "stats": "Statistics",
     "export_ydb": "Export info…",
     "import_ydb": "Import info…",
     "back": "← Back",
@@ -55,5 +56,21 @@
     "pause_updates": "Pause automatic updates",
     "paused_hint": "Paused: scheduled scans and “Update library” are skipped; resume from the tray menu",
     "tray_unavailable": "No tray host on this system; closing the window quits the app"
+  },
+  "stats": {
+    "title": "Statistics",
+    "loading": "Crunching numbers…",
+    "totals": "{{comics}} comics · {{folders}} folders · {{size}} total · {{pages}} pages",
+    "reading": "Read {{read}} · In progress {{inProgress}} · Unread {{unread}} · Favorites {{favorite}}",
+    "sampled": "Approximate: distributions sampled at 1/{{step}}; totals and sizes stay exact",
+    "by_type": "By type",
+    "by_publisher": "By publisher (top 10 + other/unknown)",
+    "by_decade": "By decade",
+    "by_rating": "Rating distribution",
+    "recent_days": "Pages read in the last 30 days",
+    "largest": "10 largest comics",
+    "no_data": "No data",
+    "pages_unknown": "Page count unknown",
+    "pages": "{{count}} pages"
   }
 }

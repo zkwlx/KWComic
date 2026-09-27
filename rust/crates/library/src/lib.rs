@@ -29,6 +29,7 @@ pub mod remove;
 pub mod scan;
 pub mod search;
 pub mod state;
+pub mod stats;
 pub mod store;
 pub mod taxonomy;
 pub mod third_party;
@@ -65,6 +66,7 @@ pub use search::{
     FIELDS as SEARCH_FIELDS, FieldKind as SearchFieldKind, FieldSpec as SearchFieldSpec,
 };
 pub use state::ReadingState;
+pub use stats::{LargestComic, LibraryStats, StatsBucket};
 pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};
 pub use taxonomy::{ComicTaxonomy, LABEL_COLORS, Label, ReadingList};
 pub use third_party::{

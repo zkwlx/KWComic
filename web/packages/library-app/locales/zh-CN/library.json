@@ -12,6 +12,7 @@
     "sync_progress": "同步进度",
     "duplicates": "查找重复项",
     "maintenance": "库维护",
+    "stats": "统计",
     "export_ydb": "导出漫画信息…",
     "import_ydb": "导入漫画信息…",
     "back": "← 后退",
@@ -55,5 +56,21 @@
     "pause_updates": "暂停自动更新",
     "paused_hint": "已暂停：定时扫描与「更新库」都会跳过，托盘菜单可恢复",
     "tray_unavailable": "当前系统没有托盘宿主，关闭窗口会直接退出"
+  },
+  "stats": {
+    "title": "统计",
+    "loading": "正在统计…",
+    "totals": "{{comics}} 部漫画 · {{folders}} 个目录 · 共 {{size}} · {{pages}} 页",
+    "reading": "已读 {{read}} · 在读 {{inProgress}} · 未读 {{unread}} · 收藏 {{favorite}}",
+    "sampled": "近似统计：分布类数据按 1/{{step}} 采样，总数与体积仍是精确值",
+    "by_type": "按类型",
+    "by_publisher": "按出版社（Top 10 + 其它/未知）",
+    "by_decade": "按年代",
+    "by_rating": "评分分布",
+    "recent_days": "最近 30 天阅读量",
+    "largest": "最大的 10 部",
+    "no_data": "没有数据",
+    "pages_unknown": "页数未知",
+    "pages": "{{count}} 页"
   }
 }

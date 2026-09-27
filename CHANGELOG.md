@@ -2,6 +2,19 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 统计面板（M6-6 / LIB-43）
+
+- **实现**：核心 `stats` 模块一次给出总量（漫画/目录数、总体积、总页数，索引精确聚合）、
+  阅读状态（未打开/在读/已读/收藏）、类型分布、评分分档、出版社分布（Top 10 + 「其它」+「未知」）、
+  年代分布（无年份归「未知」）、最近 30 天每日阅读量（按 `last_time_opened` 归日并补齐空日期）、体积最大的 10 部；
+  缺失字段一律进「未知」分桶，不丢行。超过 50,000 条时分布类查询按 `id % step` 等距采样并标记，
+  界面显示「近似统计：按 1/N 采样，总数与体积仍是精确值」。
+  IPC `library_stats`；工具栏「统计」打开面板（两行汇总 + 各维度条形图 + 最大 10 部 + 采样标注），文案走 i18n。
+- **验证**：`cargo test -p comic-library-core stats` 3 条（总量与直接 SQL 一致、未知分桶保留行、
+  阅读状态与 30 天窗口）；`--ignored` 性能样本 `stats_on_20k` 实测 **22.7 ms**（门槛 500 ms）；
+  `cargo test --workspace` 全绿（library-core 218 条）；`cargo clippy -D warnings`、`cargo fmt --check`、
+  `pnpm -r lint/typecheck/test` 全绿（ipc 8 / ui 18 / reader 75 / library 88 = 189）；`pnpm i18n:check` 通过。
+
 ## 2026-09-27 — 托盘图标与后台常驻（M6-5 / LIB-35）
 
 - **实现**：书库新增托盘（Tauri `TrayIconBuilder` + `tray-icon` feature，macOS 模板图标自动适配深浅色）。
