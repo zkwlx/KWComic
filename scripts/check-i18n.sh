@@ -26,6 +26,7 @@ SOURCE_GLOBS = [
     "web/packages/library-app/src",
     "web/packages/reader-app/src",
     "web/packages/ui/src",
+    "web/packages/web-ui/src",
 ]
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff]")
 COMMENT_PREFIXES = ("//", "/*", "*", "<!--", "{/*")

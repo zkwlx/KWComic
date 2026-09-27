@@ -99,6 +99,41 @@ pub fn build_router_with_auth(store: Arc<LibraryStore>, auth: Arc<AuthState>) ->
         .layer(axum::Extension(AuthHandle(auth)))
 }
 
+/// 在 API 之外挂上 WebUI 静态资源（M7-5）：`dir` 里没有 `index.html` 时给一张说明页。
+///
+/// SPA 路由回退到 `index.html`，这样 `/reader/3` 这类路径刷新也不会 404。
+pub fn build_web_router(
+    store: Arc<LibraryStore>,
+    auth: Arc<AuthState>,
+    dir: &std::path::Path,
+) -> Router {
+    let api = build_router_with_auth(store, auth);
+    let index = dir.join("index.html");
+    if !index.is_file() {
+        let hint = format!(
+            "WebUI 还没构建：先跑 pnpm --dir web/packages/web-ui build，再启动服务器（当前查找目录：{}）",
+            dir.display()
+        );
+        return api.route(
+            "/",
+            get(move || {
+                let hint = hint.clone();
+                async move {
+                    (
+                        StatusCode::OK,
+                        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                        hint,
+                    )
+                }
+            }),
+        );
+    }
+    let serve = tower_http::services::ServeDir::new(dir)
+        .append_index_html_on_directories(true)
+        .fallback(tower_http::services::ServeFile::new(index));
+    api.fallback_service(serve)
+}
+
 /// 配对请求体。
 #[derive(Debug, serde::Deserialize)]
 pub struct PairRequest {
@@ -446,7 +481,15 @@ pub fn run() {
         );
         tracing::info!(code = auth.pairing_code(), "库服务器配对码");
     }
-    let router = build_router_with_auth(Arc::clone(&store), auth);
+    // WebUI 静态资源目录：`--webui <dir>` 指定，默认取仓库里的构建产物
+    let webui_dir = std::env::args()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == "--webui")
+        .map(|pair| std::path::PathBuf::from(&pair[1]))
+        .unwrap_or_else(|| std::path::PathBuf::from("web/packages/web-ui/dist"));
+    let router = build_web_router(Arc::clone(&store), auth, &webui_dir);
     tracing::info!(%addr, "库服务器启动");
     println!(
         "Comic Library Server 正在监听 http://{addr}（库：{}）",
@@ -733,6 +776,72 @@ mod tests {
             "0.0.0.0:8737"
         );
         assert!(resolve_addr("不是地址", 9000).is_err());
+    }
+
+    /// M7-5：WebUI 静态资源——有构建产物时给 index.html，SPA 路径回退到它；没有时给说明页。
+    #[tokio::test]
+    async fn web_ui_static_files_and_spa_fallback() {
+        let (_dir, store) = seeded();
+        let webui = tempfile::tempdir().expect("webui");
+        std::fs::write(webui.path().join("index.html"), "<html>web-ui</html>").expect("写 index");
+        std::fs::write(webui.path().join("app.js"), "console.log(1)").expect("写资源");
+        let auth = Arc::new(AuthState::new(ServerConfig {
+            pairing_required: false,
+            ..ServerConfig::default()
+        }));
+        let router = build_web_router(store, auth, webui.path());
+
+        let index = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(index.status(), StatusCode::OK);
+
+        // SPA 路由（如 /reader/3）回退到 index.html
+        let spa = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/reader/3")
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(spa.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(spa.into_body(), 1 << 20)
+            .await
+            .expect("读取");
+        assert!(String::from_utf8_lossy(&body).contains("web-ui"));
+
+        // 没有构建产物时：/ 给中文说明页而不是 404
+        let empty = tempfile::tempdir().expect("empty");
+        let store = LibraryStore::create(empty.path(), "空库").expect("建库");
+        let auth = Arc::new(AuthState::new(ServerConfig {
+            pairing_required: false,
+            ..ServerConfig::default()
+        }));
+        let router = build_web_router(Arc::new(store), auth, &empty.path().join("dist"));
+        let hint = router
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(hint.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(hint.into_body(), 1 << 20)
+            .await
+            .expect("读取");
+        assert!(String::from_utf8_lossy(&body).contains("WebUI 还没构建"));
     }
 
     /// M7-4：未配对时 API 401；配对码换 token 后可用；图片端点支持 `?token=`。

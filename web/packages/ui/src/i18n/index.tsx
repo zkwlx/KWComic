@@ -10,6 +10,8 @@ import commonEn from "../../locales/en/common.json";
 import commonZh from "../../locales/zh-CN/common.json";
 import errorsEn from "../../locales/en/errors.json";
 import errorsZh from "../../locales/zh-CN/errors.json";
+import webEn from "../../locales/en/web.json";
+import webZh from "../../locales/zh-CN/web.json";
 
 /** 支持的语言（与 `docs/07` 第 7 节一致：zh-CN 默认 + en）。 */
 export const LANGUAGES = ["zh-CN", "en"] as const;
@@ -42,8 +44,13 @@ export interface CreateI18nOptions {
  */
 export function createI18n({ language, resources }: CreateI18nOptions): I18nInstance {
   const merged = {
-    "zh-CN": { common: commonZh, errors: errorsZh, ...(resources?.["zh-CN"] ?? {}) },
-    en: { common: commonEn, errors: errorsEn, ...(resources?.en ?? {}) },
+    "zh-CN": {
+      common: commonZh,
+      errors: errorsZh,
+      web: webZh,
+      ...(resources?.["zh-CN"] ?? {}),
+    },
+    en: { common: commonEn, errors: errorsEn, web: webEn, ...(resources?.en ?? {}) },
   };
   const instance = i18next.createInstance();
   void instance.use(initReactI18next).init({

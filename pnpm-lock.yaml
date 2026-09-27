@@ -311,6 +311,28 @@ importers:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
 
+  web/packages/web-ui:
+    dependencies:
+      '@comic-suite/ipc':
+        specifier: workspace:*
+        version: link:../ipc
+      '@comic-suite/ui':
+        specifier: workspace:*
+        version: link:../ui
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: 19.3.0
+        version: 19.3.0(react@19.3.0)
+    devDependencies:
+      '@vitejs/plugin-react':
+        specifier: 6.1.1
+        version: 6.1.1(vite@8.3.0(jiti@2.7.0))
+      vite:
+        specifier: 8.3.0
+        version: 8.3.0(jiti@2.7.0)
+
 packages:
 
   '@adobe/css-tools@4.5.0':

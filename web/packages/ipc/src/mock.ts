@@ -49,6 +49,9 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   thirdPartyReaderCommand: "",
   closeToTray: false,
   startHidden: false,
+  serverBind: "127.0.0.1",
+  serverPort: 8737,
+  serverPairingRequired: true,
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {

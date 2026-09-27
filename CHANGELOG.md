@@ -2,6 +2,23 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — WebUI 与 HTTP 适配层（M7-5）
+
+- **实现**：`@comic-suite/ipc` 新增 `createHttpAdapter`（HTTP 适配层）：配对换 token、ping、库信息、
+  漫画列表、进度读写、封面/页面 URL 构造（图片 URL 带 `?token=`，因为 `<img>` 不能带 header），
+  token 存 `localStorage`。新包 `web/packages/web-ui`（Vite + React）：
+  配对页 → 封面网格 → 全屏阅读器（点击左右分区/滑动翻页、页码 HUD）→ 翻页自动回写进度，
+  服务端返回 `accepted=false` 时提示「另一处已读到第 N 页」；文案走 i18n 的 `web` 命名空间（zh-CN/en）。
+  `comic-server` 用 `tower-http` 托管 WebUI 静态资源（`--webui <dir>`，默认 `web/packages/web-ui/dist`），
+  SPA 路径回退到 `index.html`；没有构建产物时 `/` 返回中文说明页而不是 404。
+- **验证**：`pnpm --dir web/packages/ipc test` 10 条（新增 2 条：配对与 Bearer/`?token=`、错误提示与进度合并结果）、
+  `pnpm --dir web/packages/web-ui test` 3 条（点击分区、页码钳制、滑动判定——M7-6 的手势基础）、
+  `cargo test -p comic-server` 11 条（新增静态资源与 SPA 回退 + 无产物时的说明页）；
+  `pnpm -r typecheck/lint/test`（ipc 10 / ui 18 / web-ui 3 / reader 75 / library 88 = 194）与
+  `cargo clippy -D warnings`、`pnpm i18n:check` 全绿。
+- **仍待补**：`ComicGrid`/阅读器组件跨包下沉（当前 WebUI 用自己的网格与阅读视图，复用 DTO 与 ui 原语）、
+  移动端手势细化（M7-6）、服务器设置面板与二维码（M7-7）。
+
 ## 2026-09-27 — 服务器配对码与限流（M7-4）
 
 - **实现**：服务器启动时生成 6 位配对码（打印到终端并记日志），`POST /api/pair` 用码换 32 字符 token；

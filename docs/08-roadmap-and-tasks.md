@@ -348,7 +348,7 @@
 | M7-2 | 图像与页面 HTTP 端点（复用 `comic://` 管线逻辑，抽公共 `PageService`）✅（`comic-desktop::page_service`：封面 / 页码 / 原样交付 / 按宽度重编码；`/api/cover/<id>`、`/api/page/<id>/<index>?width=`；书库的 `cover://` 也改走同一实现） |
 | M7-3 | 进度回写端点 + 冲突策略 ✅（`GET/POST /api/progress`；页码取较大值、已读取或；`accepted`/`reason` 让客户端知道是否被采纳） |
 | M7-4 | 配对码与会话安全 + 限流 ✅（6 位配对码 → `POST /api/pair` 换 32 字符 token；除 `/api/ping` 与 `/api/pair` 外都要 Bearer 或 `?token=`；会话 TTL 12h / 上限 8；API 240 次/10s、配对 5 次/60s，超限 429；`serverPairingRequired` 可关） |
-| M7-5 | WebUI：`IpcAdapter` 抽象 + 网格 + 阅读器组件复用 |
+| M7-5 | WebUI：`IpcAdapter` 抽象 + 网格 + 阅读器 ✅（`@comic-suite/ipc` 新增 HTTP 适配层；新包 `web/packages/web-ui`：配对 → 网格 → 阅读器 → 进度回写；服务器托管静态资源并做 SPA 回退；文案走 i18n 的 `web` 命名空间。组件复用：先用同一套 DTO + ui 原语，`ComicGrid`/阅读器跨包下沉记在待补） |
 | M7-6 | 移动端手势（捏合、滑动翻页、滚动） |
 | M7-7 | 服务器设置面板（IP/端口/二维码/连接数） |
 
