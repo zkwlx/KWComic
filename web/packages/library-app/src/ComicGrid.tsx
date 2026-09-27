@@ -176,7 +176,7 @@ export function ComicGrid({
       onScroll={onScrollPosition === undefined ? undefined : handleScroll}
     >
       <div
-        className={virtualized ? undefined : styles.grid}
+        className={virtualized ? undefined : styles.gridRows}
         style={virtualized ? { height: rowVirtualizer.getTotalSize(), position: "relative" } : undefined}
       >
       {virtualRows.map(({ index: rowIndex, start }) => (

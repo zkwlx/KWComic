@@ -118,9 +118,15 @@
   padding: 16px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+/*
+ * 非虚拟化（≤ 200 本）时的行容器：**必须是普通块级流**。
+ * 早前这里用的是 `display: grid; repeat(auto-fill, minmax(140px, 1fr))`，
+ * 而每一行 `.gridRow` 自身又是一个网格 —— 行会变成外层网格的一个格子（≈150px 宽），
+ * 行内再分 8 列，卡片就只剩十几像素宽（封面缩成指甲盖大小）。
+ */
+.gridRows {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
 }
 

@@ -2,6 +2,18 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 修复小库封面缩成指甲盖大小
+
+- **根因**：M3-15 引入网格虚拟化时，非虚拟化路径（≤ 200 本）把每一行 `.gridRow` 放进了外层
+  `.grid`（`display: grid; repeat(auto-fill, minmax(140px, 1fr))`）。行因此只是**外层网格的一个格子**
+  （≈150 px 宽），行内再按 8 列切分 → 每张卡片只剩十几像素，封面、标题、评分全部挤成竖条。
+  大库（> 200 本）走虚拟化分支没有这层外层网格，所以一直正常——这个 bug 只在「小库」下暴露。
+- **实现**：非虚拟化时的行容器改为普通流（`styles.gridRows`：`display: flex; flex-direction: column; gap: 16px`），
+  行内列数仍由 `columnsForWidth(容器宽度)` 决定；`.grid` 这个 auto-fill 网格样式随之删除。
+- **验证**：新增回归用例「keeps grid rows full-width when not virtualized」断言行容器不是 auto-fill 网格
+  且行内是 `repeat(N, minmax(0, 1fr))`；用真实库（4 本）重建应用后截图确认封面恢复正常尺寸
+  （修复前同一窗口每张卡片 ≈20 px，修复后铺满整行）；library-app 91 条、`pnpm -r typecheck/lint/test` 全绿。
+
 ## 2026-09-27 — 外部 7z/unrar 后备后端（M8-3）
 
 - **实现**：`comic-archive::external` 在 PATH 与 `/opt/homebrew/bin`、`/usr/local/bin`、`/usr/bin`、`/bin`

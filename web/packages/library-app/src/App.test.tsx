@@ -351,6 +351,26 @@ describe("App (library)", () => {
     expect(screen.getByTestId("active-folder")).toHaveTextContent("连载/第一卷");
   });
 
+  it("keeps grid rows full-width when not virtualized (封面尺寸回归)", async () => {
+    const rows = [
+      row({ id: 1, fileName: "a.cbz" }),
+      row({ id: 2, fileName: "b.cbz" }),
+      row({ id: 3, fileName: "c.cbz" }),
+      row({ id: 4, fileName: "d.cbz" }),
+    ];
+    render(<App client={clientWithOverrides(rows, {})} />);
+    await screen.findAllByTestId("comic-card");
+
+    const grid = screen.getByTestId("comic-grid");
+    const rowContainer = grid.firstElementChild as HTMLElement;
+    // 行容器必须是普通流（不是 auto-fill 网格），否则每行只占外层网格的一列，
+    // 行内再分列会让卡片缩到十几像素（M3-15 的老 bug，2026-09-27 修）。
+    expect(rowContainer.className).toContain("gridRows");
+    expect(rowContainer.className).not.toContain("grid_");
+    const comicRow = screen.getAllByTestId("comic-row")[0] as HTMLElement;
+    expect(comicRow.style.gridTemplateColumns).toContain("1fr");
+  });
+
   it("shows list details and persists drag reordering", async () => {
     const reorders: Array<[number, number[]]> = [];
     const rows = [row({ id: 1, fileName: "a.cbz" }), row({ id: 2, fileName: "b.cbz" })];
