@@ -179,40 +179,11 @@ fn to_ipc(err: comic_library_core::LibraryError) -> IpcError {
 }
 
 fn info_dto(info: LibraryInfo) -> LibraryInfoDto {
-    LibraryInfoDto {
-        name: info.name,
-        root_path: info.root_path,
-        comic_count: info.comic_count,
-        folder_count: info.folder_count,
-    }
+    comic_desktop::dto::library_info_dto(info)
 }
 
 fn rows_dto(rows: Vec<comic_library_core::ComicRow>) -> Vec<ComicRowDto> {
-    rows.into_iter()
-        .map(|row| ComicRowDto {
-            id: row.id,
-            file_name: row.file_name,
-            path: row.path,
-            page_count: row.page_count,
-            has_cover: row.cover_file.is_some(),
-            title: row.title,
-            series: row.series,
-            number: row.number,
-            writer: row.writer,
-            publisher: row.publisher,
-            year: row.year,
-            read: row.read,
-            current_page: row.current_page,
-            rating: row.rating,
-            cover_page: row.cover_page,
-            cover_stamp: row.cover_stamp,
-            missing: row.missing,
-            favorite: row.favorite,
-            size_bytes: row.size_bytes,
-            added_at: row.added_at,
-            type_id: row.type_id,
-        })
-        .collect()
+    comic_desktop::dto::comic_rows_dto(rows)
 }
 
 fn folder_dto(node: FolderNode) -> FolderNodeDto {

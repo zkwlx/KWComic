@@ -2,6 +2,20 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 库服务器骨架（M7-1）
+
+- **实现**：新增 `rust/apps/server`（`comic-server`）：axum 服务，复用 `comic-library-core` 的查询路径。
+  现有端点 `GET /api/ping`（应用名 + 版本）、`GET /api/library`（库信息）、
+  `GET /api/comics?limit&offset&sort&direction`（默认 200、上限 1000，排序键与方向与桌面端同一套枚举）。
+  监听地址与端口来自应用设置 `serverBind`（默认 `127.0.0.1`）与 `serverPort`（默认 8737），
+  启动参数可给一个库目录，否则用注册表里最近打开的库；绑定失败给出中文提示。
+  顺带把「库领域对象 → IPC DTO」的映射收敛到 `comic-desktop::dto`（书库应用与服务器共用一份）。
+- **验证**：`cargo test -p comic-server` 3 条 —— `/api/ping` 返回应用名与版本、
+  `/api/library` 与 `/api/comics` 复用核心查询（tower `oneshot` 直连 Router，不占端口）、
+  监听地址解析（空绑定回落 `127.0.0.1`、`0.0.0.0` 可用于局域网、非法地址报错）；
+  `cargo test --workspace` 全绿（library-core 218 条 + server 3 条）；`cargo clippy -D warnings`、`cargo fmt --check` 通过。
+- **仍待补**：页面/封面 HTTP 端点（M7-2）、进度回写（M7-3）、配对与限流（M7-4）、WebUI（M7-5）、手势（M7-6）、设置面板（M7-7）。
+
 ## 2026-09-27 — 性能复测（M6-9，核心层全绿；GUI 两项待真机）
 
 - **实现**：无代码改动，做门槛复测与记录。新增 `bench-results/m6-perf-2026-09-27.json`

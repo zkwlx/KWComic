@@ -1,0 +1,25 @@
+[package]
+name = "comic-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Comic Suite 库服务器（M7：局域网 WebUI 的数据源）"
+
+[dependencies]
+axum.workspace = true
+comic-core = { path = "../../crates/core" }
+comic-desktop = { path = "../../crates/desktop" }
+comic-ipc = { path = "../../crates/ipc" }
+comic-library-core = { path = "../../crates/library" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tower = { version = "0.5.2", features = ["util"] }
+
+[lints]
+workspace = true

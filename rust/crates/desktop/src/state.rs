@@ -47,6 +47,10 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     /// 启动时不显示主窗口（LIB-35，默认关闭）。
     pub start_hidden: bool,
+    /// 库服务器监听地址（M7-1）。
+    pub server_bind: String,
+    /// 库服务器端口（M7-1；0 表示用默认端口）。
+    pub server_port: u16,
 }
 
 impl Default for AppSettings {
@@ -73,6 +77,8 @@ impl Default for AppSettings {
             third_party_reader_command: String::new(),
             close_to_tray: false,
             start_hidden: false,
+            server_bind: "127.0.0.1".to_string(),
+            server_port: 8737,
         }
     }
 }

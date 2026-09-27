@@ -82,6 +82,8 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         }
         SettingKey::CloseToTray => SettingValue::Boolean(settings.close_to_tray),
         SettingKey::StartHidden => SettingValue::Boolean(settings.start_hidden),
+        SettingKey::ServerBind => SettingValue::Text(settings.server_bind.clone()),
+        SettingKey::ServerPort => SettingValue::Number(f64::from(settings.server_port)),
     }
 }
 
@@ -140,6 +142,18 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::StartHidden, SettingValue::Boolean(value)) => {
             settings.start_hidden = value;
+        }
+        (SettingKey::ServerBind, SettingValue::Text(value)) => {
+            settings.server_bind = value.trim().to_string();
+        }
+        (SettingKey::ServerPort, SettingValue::Number(value)) => {
+            let port = value as i64;
+            if !(0..=65535).contains(&port) {
+                return Err(AppError::InvalidInput(format!(
+                    "端口必须在 0..=65535：{port}"
+                )));
+            }
+            settings.server_port = port as u16;
         }
         (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
             if !matches!(value.as_str(), "sidecar" | "skip") {

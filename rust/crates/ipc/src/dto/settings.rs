@@ -40,6 +40,10 @@ pub enum SettingKey {
     CloseToTray,
     /// 启动时不显示主窗口（LIB-35）。
     StartHidden,
+    /// 库服务器监听地址（M7-1；默认 `127.0.0.1`，局域网访问填 `0.0.0.0`）。
+    ServerBind,
+    /// 库服务器端口（M7-1；默认 8737）。
+    ServerPort,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。
