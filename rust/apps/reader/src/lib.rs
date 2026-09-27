@@ -780,6 +780,17 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .setup(|app| {
             start_open_listener(app.handle().clone());
+            // 初始窗口铺满显示器可用区域（不再每次手动双击标题栏放大）
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(err) = comic_desktop::window::apply_work_area(&window) {
+                    tracing::warn!(error = %err, "初始窗口布局失败，沿用配置尺寸");
+                }
+                let _ = window.show();
+                tracing::debug!(
+                    visible = window.is_visible().unwrap_or(false),
+                    "主窗口已显示"
+                );
+            }
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())

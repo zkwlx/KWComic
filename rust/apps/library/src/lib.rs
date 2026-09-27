@@ -2362,10 +2362,20 @@ pub fn run() {
             let state = app.state::<LibraryState>();
             let tray_ready = tray::setup(&app.handle().clone(), &state);
             let settings = state.app.load_settings().unwrap_or_default();
-            if settings.start_hidden {
-                if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
+                // 初始窗口铺满显示器可用区域（不再每次手动双击标题栏放大）
+                if let Err(err) = comic_desktop::window::apply_work_area(&window) {
+                    tracing::warn!(error = %err, "初始窗口布局失败，沿用配置尺寸");
+                }
+                if settings.start_hidden {
                     let _ = window.hide();
                     tracing::info!("按设置启动时不显示主窗口");
+                } else {
+                    let _ = window.show();
+                    tracing::debug!(
+                        visible = window.is_visible().unwrap_or(false),
+                        "主窗口已显示"
+                    );
                 }
             }
             if !tray_ready {

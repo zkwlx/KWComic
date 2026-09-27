@@ -11,3 +11,4 @@ pub mod page_service;
 pub mod platform;
 pub mod protocol;
 pub mod state;
+pub mod window;

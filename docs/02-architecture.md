@@ -28,7 +28,7 @@
 | `tauri-plugin-fs` | `2.5.2` | 前端少量文件访问（缩略图导出等） |
 | `tauri-plugin-clipboard-manager` | `2.3.3` | 复制路径/搜索语句 |
 | `tauri-plugin-single-instance` | `2.4.5` | 单实例与参数转发（阅读器"新实例"开关） |
-| `tauri-plugin-window-state` | `2.4.1` | 窗口位置/尺寸记忆 |
+| ~~`tauri-plugin-window-state`~~ | `2.4.1` | **不引入**：两个应用每次启动都铺满显示器可用区域（`comic_desktop::window::apply_work_area`），不需要恢复上次尺寸，见 `07` 第 2 节 |
 | `tauri-plugin-log` | `2.9.2` | 日志落盘 |
 
 ### 1.3 Rust 核心依赖
