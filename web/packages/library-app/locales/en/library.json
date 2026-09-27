@@ -50,6 +50,13 @@
     "highly_rated": "Highly rated",
     "recent": "Recently added"
   },
+  "card": {
+    "pages": "{{count}} pages",
+    "reading": "Page {{page}}",
+    "read": "Read",
+    "unread": "Unread",
+    "missing": "⚠ Missing"
+  },
   "background": {
     "section": "Background & tray",
     "close_to_tray": "Minimize to tray when closing the window",

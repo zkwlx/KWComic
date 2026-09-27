@@ -113,7 +113,8 @@ export function App({ client }: AppProps) {
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<RecentComicDto[]>([]);
   const [backendVersion, setBackendVersion] = useState<string>("");
-  const [viewport, setViewport] = useState({ width: 1600, height: 2400 });
+  /** 阅读区实际可用尺寸（由 ResizeObserver 测量，不再用 `innerHeight - 96` 估算）。 */
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [fit, setFit] = useState<FitMode>("contain");
   const [zoom, setZoom] = useState(1);
   const [theme, setTheme] = useState<ThemeMode>("dark");
@@ -320,7 +321,8 @@ export function App({ client }: AppProps) {
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const target = targetForFit(
     fit,
-    { width: viewport.width * dpr, height: viewport.height * dpr },
+    // 首帧还没测到尺寸时给一个保守值，避免请求 0 像素
+    { width: Math.max(320, viewport.width) * dpr, height: Math.max(240, viewport.height) * dpr },
     currentPageSize,
     zoom,
   );
@@ -1071,14 +1073,25 @@ export function App({ client }: AppProps) {
     enabled: session !== null && !shortcutEditorOpen && !settingsOpen,
   });
 
-  // 视口尺寸（用于请求"够用"的像素）
+  // 视口尺寸 = 页面容器实测尺寸（工具栏/状态栏在全屏与否下高度不同，
+  // 早前用 `innerHeight - 96` 估算：非全屏多减、全屏又白白少 96px，两种模式都填不满）
   useEffect(() => {
-    const update = () =>
-      setViewport({ width: window.innerWidth, height: Math.max(1, window.innerHeight - 96) });
+    const element = viewportRef.current;
+    if (!element) return;
+    const update = () => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+      setViewport({ width: Math.round(rect.width), height: Math.round(rect.height) });
+    };
     update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [session === null, fullscreen]);
 
   const onPageClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!session) return;
@@ -1400,10 +1413,14 @@ export function App({ client }: AppProps) {
           }
         }}
         style={{
-          // 关键布局用内联样式 + 视口推导出的像素尺寸：
-          // 不依赖 Tailwind 类名，也不依赖祖先的百分比高度是否解析成功
-          width: Math.max(320, viewport.width),
-          height: Math.max(240, viewport.height),
+          // 容器交给 flex 撑满可用高度（工具栏/状态栏高度变化时自动跟随），
+          // 实测尺寸只用于给图片请求"够用"的像素与 maxWidth/maxHeight
+          flex: "1 1 auto",
+          // AppShell 的 <main> 不是 flex 容器，`flex:1` 在这里不生效：
+          // 必须显式 height:100% 才能拿到整块可用高度（否则容器只有内容高度，
+         width: "100%",
+          height: "100%",
+          minHeight: 0,
           margin: "0 auto",
           display: "flex",
           alignItems: "center",

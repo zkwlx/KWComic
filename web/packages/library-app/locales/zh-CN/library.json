@@ -50,6 +50,13 @@
     "highly_rated": "高评分",
     "recent": "最近添加"
   },
+  "card": {
+    "pages": "{{count}} 页",
+    "reading": "读到 {{page}} 页",
+    "read": "已读",
+    "unread": "未读",
+    "missing": "⚠ 缺失"
+  },
   "background": {
     "section": "后台与托盘",
     "close_to_tray": "关闭窗口时最小化到托盘",

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ComicRowDto } from "@comic-suite/ipc";
+import { useI18n } from "@comic-suite/ui";
 
 import styles from "./library.module.css";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -14,6 +15,16 @@ import { COMIC_TYPES } from "./library-view";
 const GRID_CARD_MIN_WIDTH = 150;
 /** 固定行高（封面 2:3 + 文本两行 + 元信息），虚拟化按它计算偏移。 */
 export const GRID_ROW_HEIGHT = 264;
+
+/**
+ * 行高随卡片宽度变化：封面是 2:3，卡片再放标题与信息两行（约 48px）。
+ * 早前固定 264px——列宽变大时封面会高出这一行，相邻行会互相叠。
+ */
+export function gridRowHeight(containerWidth: number, columns: number): number {
+  if (columns <= 0 || containerWidth <= 0) return GRID_ROW_HEIGHT;
+  const cardWidth = (containerWidth - (columns - 1) * 16) / columns;
+  return Math.round(Math.max(120, cardWidth) * 1.5 + 48);
+}
 /** 悬停多久后弹出简要信息卡（docs/05 LIB-08）。 */
 const HOVER_DELAY_MS = 600;
 /** 超过该数量才虚拟化（docs/10 第 6 节：> 200 项必须虚拟化；按漫画数而不是行数判断）。 */
@@ -82,6 +93,7 @@ export function ComicGrid({
   restoreScroll,
   onScrollPosition,
 }: ComicGridProps) {
+  const { t } = useI18n();
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTargetId, setDropTargetId] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -99,7 +111,7 @@ export function ComicGrid({
       return;
     }
     if (scrollRef.current) {
-      scrollRef.current.scrollTop = Math.floor(targetIndex / columns) * GRID_ROW_HEIGHT;
+      scrollRef.current.scrollTop = Math.floor(targetIndex / columns) * gridRowHeight(viewportWidth, columns);
     }
   };
 
@@ -144,20 +156,21 @@ export function ComicGrid({
   };
 
   const columns = columnsForWidth(viewportWidth);
+  const rowHeight = gridRowHeight(viewportWidth, columns);
   const rowCount = Math.ceil(comics.length / columns);
   const virtualized = comics.length > VIRTUALIZE_THRESHOLD;
   // 超过 200 项才虚拟化（docs/10 第 6 节）；未超阈值时全量渲染，便于测试与小库
   const rowVirtualizer = useVirtualizer({
     count: virtualized ? rowCount : 0,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => GRID_ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 2,
   });
   const virtualRows = virtualized
     ? rowVirtualizer.getVirtualItems().map((item) => ({ index: item.index, start: item.start }))
     : Array.from({ length: rowCount }, (_value, index) => ({
         index,
-        start: index * GRID_ROW_HEIGHT,
+        start: index * rowHeight,
       }));
 
   const handleDrop = (targetId: number) => {
@@ -191,7 +204,7 @@ export function ComicGrid({
                   top: start,
                   left: 0,
                   right: 0,
-                  height: GRID_ROW_HEIGHT,
+                  height: rowHeight,
                   gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
                 }
               : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
@@ -280,107 +293,108 @@ export function ComicGrid({
           }}
           title={`${comic.fileName}${onReorder ? "（拖拽调整列表顺序）" : "（双击用阅读器打开）"}`}
         >
-          <label
-            className={styles.comicMeta}
-            onClick={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            <input
-              type="checkbox"
-              aria-label={`选择 ${comic.fileName}`}
-              checked={selected.includes(comic.id)}
-              onChange={() => onToggleSelected(comic.id)}
-            />
-            {onReorder ? ` #${index + 1} · ${comic.pageCount} 页` : ` ${comic.pageCount} 页`}
-          </label>
-          {comic.hasCover ? (
-            <img
-              className={styles.comicCover}
-              src={`cover://thumb/${comic.id}?v=${comic.coverStamp}`}
-              alt={comic.fileName}
-              loading="lazy"
-            />
-          ) : (
-            <div className={styles.gridCover} />
-          )}
+          {/*
+            卡片 = 封面 + 两行文字；其余控件（勾选/收藏/评分/类型）全部叠在封面上，
+            鼠标悬停或键盘聚焦时才浮现。这样卡片高度基本等于封面，网格行不再被控件撑高
+            （2026-09-27：原先勾选行、收藏/评分、类型下拉、阅读状态各占一行，页数还重复显示两次）。
+          */}
+          <div className={styles.coverWrap}>
+            {comic.hasCover ? (
+              <img
+                className={styles.comicCover}
+                src={`cover://thumb/${comic.id}?v=${comic.coverStamp}`}
+                alt={comic.fileName}
+                loading="lazy"
+              />
+            ) : (
+              <div className={styles.gridCover} />
+            )}
+            <label
+              className={styles.coverCheck}
+              onClick={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => event.stopPropagation()}
+              title={onReorder ? `列表序号 #${index + 1}` : "选择"}
+            >
+              <input
+                type="checkbox"
+                aria-label={`选择 ${comic.fileName}`}
+                checked={selected.includes(comic.id)}
+                onChange={() => onToggleSelected(comic.id)}
+              />
+              {onReorder ? <span className={styles.coverBadge}>{`#${index + 1}`}</span> : null}
+            </label>
+            <div
+              className={styles.coverActions}
+              onClick={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                aria-label={`${comic.favorite ? "取消收藏" : "收藏"} ${comic.fileName}`}
+                data-testid="favorite-toggle"
+                className={styles.favoriteToggle}
+                style={{ color: comic.favorite ? "var(--cs-danger)" : "var(--cs-border)" }}
+                onClick={() => onToggleFavorite(comic.id, !comic.favorite)}
+              >
+                {comic.favorite ? "♥" : "♡"}
+              </button>
+              {[1, 2, 3, 4, 5].map((star) => {
+                const current = comic.rating === star;
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    aria-label={`评 ${star} 星`}
+                    title={`评 ${star} 星（⌥ 点击 = ${star - 0.5} 星，再点一次清除）`}
+                    data-testid={`rate-${star}`}
+                    onClick={(event) => {
+                      if (event.altKey) {
+                        onRate(comic.id, star - 0.5);
+                        return;
+                      }
+                      onRate(comic.id, current ? 0 : star);
+                    }}
+                    className={styles.ratingStar}
+                    style={{
+                      color: comic.rating >= star - 0.5 ? "var(--cs-warning)" : "var(--cs-border)",
+                    }}
+                  >
+                    {comic.rating >= star ? "★" : comic.rating >= star - 0.5 ? "⯪" : "☆"}
+                  </button>
+                );
+              })}
+              <select
+                aria-label={`类型 ${comic.fileName}`}
+                data-testid="type-select"
+                className={styles.typeSelect}
+                value={comic.typeId}
+                onChange={(event) => onSetType(comic.id, Number(event.target.value))}
+              >
+                {COMIC_TYPES.map((type) => (
+                  <option key={type.id} value={type.id}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
           <span className={styles.comicTitle}>
             {comic.series ? `${comic.series}${comic.number ? ` #${comic.number}` : ""}` : comic.fileName}
           </span>
           <span className={styles.comicMeta}>
-            {`${comic.pageCount} 页${comic.writer ? ` · ${comic.writer}` : ""}`}
-          </span>
-          <span
-            className={styles.comicMeta}
-            onClick={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              aria-label={`${comic.favorite ? "取消收藏" : "收藏"} ${comic.fileName}`}
-              data-testid="favorite-toggle"
-              className={styles.favoriteToggle}
-              style={{ color: comic.favorite ? "var(--cs-danger)" : "var(--cs-border)" }}
-              onClick={() => onToggleFavorite(comic.id, !comic.favorite)}
-            >
-              {comic.favorite ? "♥" : "♡"}
-            </button>
-            {[1, 2, 3, 4, 5].map((star) => {
-              const current = comic.rating === star;
-              return (
-                <button
-                  key={star}
-                  type="button"
-                  aria-label={`评 ${star} 星`}
-                  title={`评 ${star} 星（⌥ 点击 = ${star - 0.5} 星，再点一次清除）`}
-                  data-testid={`rate-${star}`}
-                  onClick={(event) => {
-                    if (event.altKey) {
-                      onRate(comic.id, star - 0.5);
-                      return;
-                    }
-                    onRate(comic.id, current ? 0 : star);
-                  }}
-                  className={styles.ratingStar}
-                  style={{
-                    color: comic.rating >= star - 0.5 ? "var(--cs-warning)" : "var(--cs-border)",
-                  }}
-                >
-                  {comic.rating >= star ? "★" : comic.rating >= star - 0.5 ? "⯪" : "☆"}
-                </button>
-              );
-            })}
-          </span>
-          {comic.missing ? (
-            <span className={styles.comicMeta} style={{ color: "var(--cs-danger)" }}>
-              ⚠ 文件缺失
-            </span>
-          ) : null}
-          <span
-            className={styles.comicMeta}
-            onClick={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            <select
-              aria-label={`类型 ${comic.fileName}`}
-              data-testid="type-select"
-              className={styles.typeSelect}
-              value={comic.typeId}
-              onChange={(event) => onSetType(comic.id, Number(event.target.value))}
-            >
-              {COMIC_TYPES.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.label}
-                </option>
-              ))}
-            </select>
-          </span>
-          <span className={styles.comicMeta}>
-            {comic.read
-              ? "☑ 已读"
-              : comic.currentPage > 1
-                ? `▶ 读到 ${comic.currentPage} 页`
-                : "○ 未读"}
-            {comic.rating > 0 ? ` · ★${comic.rating}` : ""}
+            {[
+              t("library.card.pages", { count: comic.pageCount }),
+              comic.writer,
+              comic.read
+                ? t("library.card.read")
+                : comic.currentPage > 1
+                  ? t("library.card.reading", { page: comic.currentPage })
+                  : t("library.card.unread"),
+              comic.rating > 0 ? `★${comic.rating}` : "",
+              comic.missing ? t("library.card.missing") : "",
+            ]
+              .filter((part) => part !== "")
+              .join(" · ")}
           </span>
         </div>
           );

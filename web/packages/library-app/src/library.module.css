@@ -269,6 +269,63 @@
   box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
 }
 
+/* 封面 + 悬浮控件层（2026-09-27 卡片瘦身：控件不再各占一行） */
+.coverWrap {
+  position: relative;
+  display: block;
+  line-height: 0;
+}
+
+.coverWrap .comicCover,
+.coverWrap .gridCover {
+  display: block;
+  width: 100%;
+}
+
+/* 左上角勾选（+ 列表序号角标） */
+.coverCheck {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 45%);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.coverBadge {
+  color: #fff;
+  font-size: 10px;
+}
+
+/* 底部动作条（收藏 / 评分 / 类型）：悬停或选中时才出现 */
+.coverActions {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 55%);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.comicCard:hover .coverCheck,
+.comicCard:focus-within .coverCheck,
+.comicCard:hover .coverActions,
+.comicCard:focus-within .coverActions {
+  opacity: 1;
+}
+
 .comicTitle {
   font-size: 12px;
   color: var(--cs-text);
