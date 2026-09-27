@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMockClient, type IpcClient } from "@comic-suite/ipc";
@@ -77,10 +77,11 @@ describe("Reader App", () => {
     expect(screen.getByTestId("page-image")).toBeInTheDocument();
   });
 
-  it("视口小幅变化不换 URL，跨档才重新渲染（2026-09-27 全屏/拖动卡顿回归）", async () => {
-    // 根因：w/h 直接进 comic:// URL（= 交付缓存键），ResizeObserver 在拖动窗口或
-    // 全屏动画期间每帧回调，差 1–2 px 就整屏重渲染（实测 640 ms/页）。
-    // 修复：视口防抖 120ms + 目标尺寸量化到 256 设备像素（jsdom 的 dpr=1）。
+  it("交付尺寸按显示框 1:1 计算，且视口变化防抖（2026-09-27 清晰度/卡顿回归）", async () => {
+    // 1) w/h 必须等于 <img> 的实际显示框（视口 − 24px 留白）：
+    //    交付图比显示框大时 WebKit 会二次重采样，网点与细线发虚（实测边缘能量低 40%）。
+    // 2) ResizeObserver 在拖动窗口/全屏动画期间每帧回调：防抖 120ms，只按稳定后的尺寸提交。
+    // jsdom 的 dpr=1。
     render(<App client={createMockClient({ pageCount: 6 })} />);
     await openFixture();
     const viewport = screen.getByTestId("reader-viewport");
@@ -100,30 +101,28 @@ describe("Reader App", () => {
 
     const srcOf = () => screen.getByTestId("page-image").getAttribute("src") ?? "";
     fireEvent(window, new Event("resize"));
-    await waitFor(() => expect(srcOf()).toContain("w=1280&h=768"));
+    await waitFor(() => expect(srcOf()).toContain("w=1256&h=676"));
     const settled = srcOf();
 
-    // 同一量化档（700 → 702 都落在 768）：URL 不应变化，才不会打掉交付缓存
+    // 只有 2px 的变化同样会走一次新尺寸（1:1 交付优先于缓存命中率），但不卡 UI
     box.height = 702;
     fireEvent(window, new Event("resize"));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-    expect(srcOf()).toBe(settled);
+    await waitFor(() => expect(srcOf()).toContain("w=1256&h=678"));
+    expect(srcOf()).not.toBe(settled);
 
     // 防抖：全屏动画式的连续变化（900 → 750）只按最后一个尺寸提交，
-    // 中间跨档的 1024 不应出现（否则每次动画都要重渲染一轮）
+    // 中间的 900 不应出现（否则每次动画都要重渲染一轮）
     box.height = 900;
     fireEvent(window, new Event("resize"));
     box.height = 750;
     fireEvent(window, new Event("resize"));
-    await waitFor(() => expect(srcOf()).toContain("h=768"));
-    expect(srcOf()).not.toContain("h=1024");
+    await waitFor(() => expect(srcOf()).toContain("h=726"));
+    expect(srcOf()).not.toContain("h=876");
 
-    // 尺寸稳定在新的档位后（750 → 1024）才允许换 URL
+    // 尺寸稳定后（750 → 1024）才换 URL
     box.height = 1024;
     fireEvent(window, new Event("resize"));
-    await waitFor(() => expect(srcOf()).toContain("h=1024"));
+    await waitFor(() => expect(srcOf()).toContain("h=1000"));
   });
 
   it("turns to the next spread with the right arrow key", async () => {

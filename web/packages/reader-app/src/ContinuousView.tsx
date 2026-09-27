@@ -7,7 +7,7 @@ import type { ReaderStateDto } from "@comic-suite/ipc";
 
 import {
   continuousPageUrl,
-  quantizeTarget,
+  MAX_TARGET_PIXELS,
   rotationForPage,
   scrollPercent,
   webtoonSlicePlan,
@@ -183,8 +183,8 @@ export function ContinuousView({
         continuousPageUrl(
           state,
           page,
-          // 交付宽度量化（见 TARGET_SIZE_STEP）：全屏/改窗口宽度时复用同一份交付缓存
-          quantizeTarget({ width: Math.min(2048, Math.round(columnWidth * 2)), height: 1 }).width,
+          // 交付宽度 = 显示宽度 × dpr：1:1 交付，浏览器不再二次缩放（见 targetForFit 注释）
+          Math.min(MAX_TARGET_PIXELS, Math.round(columnWidth * dpr)),
           filters,
           rotation,
         ),

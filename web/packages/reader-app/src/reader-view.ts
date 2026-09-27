@@ -27,21 +27,19 @@ export const MAX_TARGET_PIXELS = 8192;
 export const RANGE_HINT = "页码范围非法（示例：5-12 或 1,3,5-9）";
 /** 单张交付图的最大输出像素边长（与 `docs/02` 第 5.1 节的 8192 上限一致）。 */
 export const MAX_DELIVER_PIXELS = 8192;
-/**
- * 交付尺寸量化步长（设备像素）。
- *
- * `comic://` 的交付缓存以完整 URL（含 `w`/`h`）为键，尺寸差 1–2 px 就会全部失效：
- * 拖动窗口或全屏切换时每个中间尺寸都会触发新一轮渲染（实测 640 ms/页 × 3 页）。
- * 把目标尺寸向上取整到 256 设备像素（dpr=2 时约 128 CSS px）后，
- * 小幅变化与动画中间帧都复用同一条缓存，代价是交付图最多大约一档（~12%）。
- */
-export const TARGET_SIZE_STEP = 256;
 /** 条漫切片高度（READ-28：每片 2048 px）。 */
 export const WEBTOON_SLICE_HEIGHT = 2048;
 /** 源图高于此值时强制切片（READ-28）。 */
 export const WEBTOON_FORCE_SLICE_SOURCE_HEIGHT = 30000;
 
-/** 计算一屏请求的目标像素尺寸。 */
+/**
+ * 计算一屏请求的目标像素尺寸。
+ *
+ * **必须与 `<img>` 的实际显示框一致**（App 传 `viewport - 24px` 的 CSS 尺寸 × dpr）：
+ * 服务端按 `fit` 把页面适配进这个框后交付的像素正好等于显示框的设备像素（1:1），
+ * WebKit 直接贴图、不二次重采样。早前传的是整个视口并向上量化到 256 px，
+ * 交付图比显示框大 9–12%，浏览器缩放时把网点/细线糊掉（实测边缘能量低 40%）。
+ */
 export function targetForFit(
   fit: FitMode,
   viewport: TargetSize,
@@ -77,16 +75,6 @@ export function targetForFit(
     width: Math.min(MAX_TARGET_PIXELS, Math.round(width)),
     height: Math.min(MAX_TARGET_PIXELS, Math.round(height)),
   };
-}
-
-/** 把目标像素尺寸向上量化到 [`TARGET_SIZE_STEP`] 的整数倍（见该常量的注释）。 */
-export function quantizeTarget(size: TargetSize, step = TARGET_SIZE_STEP): TargetSize {
-  const safeStep = Math.max(1, Math.floor(step));
-  const round = (value: number): number => {
-    const safe = Math.max(1, Math.min(MAX_TARGET_PIXELS, Math.round(value)));
-    return Math.min(MAX_TARGET_PIXELS, Math.ceil(safe / safeStep) * safeStep);
-  };
-  return { width: round(size.width), height: round(size.height) };
 }
 
 /** 缩放后的倍率应用（键盘/滑杆共用）。 */

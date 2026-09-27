@@ -74,7 +74,6 @@ import {
   magnifierPlacement,
   moveSpread,
   previewTarget,
-  quantizeTarget,
   rotationForPage,
   nextFit,
   resizeMagnifier,
@@ -97,6 +96,9 @@ export function createDefaultClient(): IpcClient {
 
 /** 视口尺寸防抖（ms）：全屏动画/拖动窗口时只在尺寸稳定后换目标像素。 */
 const VIEWPORT_DEBOUNCE_MS = 120;
+
+/** 阅读区四周留白（CSS px）：页图的实际显示框 = 视口 − 这个值（须与 target 计算一致）。 */
+const READER_PAGE_INSET = 24;
 
 export interface AppProps {
   /** 允许测试注入客户端；默认按运行环境选择真实或 mock 后端。 */
@@ -325,12 +327,13 @@ export function App({ client }: AppProps) {
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const target = targetForFit(
     fit,
-    // 首帧还没测到尺寸时给一个保守值，避免请求 0 像素；
-    // 量化到 TARGET_SIZE_STEP：窗口尺寸小幅变化不换 URL、不丢交付缓存（见该常量注释）
-    quantizeTarget({
-      width: Math.max(320, viewport.width) * dpr,
-      height: Math.max(240, viewport.height) * dpr,
-    }),
+    // 传 <img> 的**实际显示框**（视口减四周留白）而不是整个视口：
+    // 服务端 contain 适配后交付的像素与显示框 1:1，浏览器不再二次缩放（否则网点发虚）。
+    // 首帧还没测到尺寸时给一个保守值，避免请求 0 像素。
+    {
+      width: Math.max(300, viewport.width - READER_PAGE_INSET) * dpr,
+      height: Math.max(200, viewport.height - READER_PAGE_INSET) * dpr,
+    },
     currentPageSize,
     zoom,
   );
@@ -1669,8 +1672,8 @@ export function App({ client }: AppProps) {
               void ipc.log("error", `页面图片加载失败 · ${imageUrl ?? ""}`);
             }}
             style={{
-              maxWidth: Math.max(300, viewport.width - 24),
-              maxHeight: Math.max(200, viewport.height - 24),
+              maxWidth: Math.max(300, viewport.width - READER_PAGE_INSET),
+              maxHeight: Math.max(200, viewport.height - READER_PAGE_INSET),
               width: "auto",
               height: "auto",
               objectFit: "contain",
