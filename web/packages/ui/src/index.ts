@@ -1,5 +1,18 @@
 export { AppShell, type AppShellProps } from "./AppShell";
 export {
+  I18nProvider,
+  LANGUAGES,
+  changeLanguage,
+  createI18n,
+  i18next,
+  resolveLanguage,
+  useI18n,
+  type I18nInstance,
+  type I18nProviderProps,
+  type Language,
+  type LanguageSetting,
+} from "./i18n";
+export {
   ToolbarButton,
   ToolbarField,
   ToolbarGroup,

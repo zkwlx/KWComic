@@ -2,6 +2,23 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — i18n 基础设施与错误文案（M6-4 / INF-06，部分）
+
+- **实现**：`i18next` + `react-i18next` 落在 `@comic-suite/ui`；`createI18n` 返回**同步初始化**的实例
+  （`initAsync: false`，避免首帧渲染出 key），`nsSeparator` 取 `.` 以保持 docs/07 规定的
+  `<模块>.<区域>.<语义>` key 形式；共享命名空间 `common` / `errors` 放 ui 的 locales，应用命名空间放各 app；
+  `resolveLanguage` 把 `system` 映射到系统语言（非中文回落英文），语言设置走 `SettingKey::Language`，
+  书库信息面板「外观 → 语言」可切换并持久化。
+  错误文案：Rust 的 13 个 `messageKey` 现在由前端 `describeError` 经 `setErrorMessageTranslator` 翻译
+  （未接入 i18n 时用内置中文兜底），书库外壳（工具栏、状态栏、空态、侧栏默认列表）已迁入 `library.json`。
+- **验证**：新增 3 条前端用例 —— zh-CN/en 三个命名空间 key 集合完全一致、Rust 13 个错误 key 在两套文案里都存在
+  且非空、`describeError` 在英文实例下给英文并保留 detail（移除翻译器后回落中文）。
+  `pnpm -r test` 全绿（ipc 8 / ui 18 / reader 75 / library 85 = 186）；`pnpm -r typecheck/lint` 全绿。
+- **基线守卫**：新增 `scripts/check-i18n.sh`（`pnpm i18n:check`）统计尚未迁移的硬编码中文行并与
+  `scripts/i18n-baseline.json` 比对，**只降不升**；当前基线 40 个文件 / 718 行，迁移后 `--update` 下调。
+- **仍待补**：剩余界面文案（书库各对话框、阅读器全部界面）继续按基线迁移；文案长度检查（英文最长）
+  与 `Intl` 日期/数字格式化尚未接入。
+
 ## 2026-09-27 — 第三方阅读器集成（M5-13 / LIB-34）
 
 - **实现**：核心 `third_party` 模块把命令模板切成**参数数组**再 `Command::spawn`（不经 shell，

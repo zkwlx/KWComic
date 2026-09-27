@@ -2,6 +2,8 @@
 // 数据来源：`App` 持有的库信息、扫描结果、选中项与标签/列表归属。
 import { useEffect, useState } from "react";
 
+import { useI18n, type LanguageSetting } from "@comic-suite/ui";
+
 import { comicTypeLabel } from "./library-view";
 import { formatAddedAt, formatBytes } from "./ComicHoverCard";
 import { validateThirdPartyTemplate } from "./thirdParty";
@@ -52,6 +54,9 @@ export interface InspectorProps {
   /** 第三方阅读器（LIB-34）：命令模板与保存结果。 */
   thirdParty: { command: string; message: string | null };
   onSaveThirdPartyCommand: (command: string) => void;
+  /** 界面语言（INF-06）。 */
+  languageSetting: LanguageSetting;
+  onSetLanguageSetting: (setting: LanguageSetting) => void;
 }
 
 export function Inspector({
@@ -79,7 +84,10 @@ export function Inspector({
   onSetBackgroundBlur,
   thirdParty,
   onSaveThirdPartyCommand,
+  languageSetting,
+  onSetLanguageSetting,
 }: InspectorProps) {
+  const { t } = useI18n();
   /** 命令模板的本地输入（保存前允许不合法，保存时给提示）。 */
   const [thirdPartyDraft, setThirdPartyDraft] = useState(thirdParty.command);
   useEffect(() => {
@@ -287,6 +295,19 @@ export function Inspector({
       {/* 背景图（LIB-37）：模糊/不透明度可调；帧率不足时本次会话自动关闭 */}
       <div className={styles.inspectorBlock}>
         <div className={styles.inspectorLabel}>外观</div>
+        <label className={styles.inspectorValue}>
+          <span>{t("common.language.label")}</span>
+          <select
+            aria-label={t("common.language.label")}
+            className={styles.sortSelect}
+            value={languageSetting}
+            onChange={(event) => onSetLanguageSetting(event.target.value as LanguageSetting)}
+          >
+            <option value="system">{t("common.language.system")}</option>
+            <option value="zh-CN">{t("common.language.zh-CN")}</option>
+            <option value="en">{t("common.language.en")}</option>
+          </select>
+        </label>
         <label className={styles.inspectorValue}>
           <input
             type="checkbox"

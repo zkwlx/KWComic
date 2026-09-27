@@ -1,0 +1,27 @@
+{
+  "common": {
+    "not_found": "找不到文件或打开会话已失效",
+    "permission_denied": "没有权限读取这个文件（检查文件权限或所在磁盘）",
+    "invalid_input": "输入不合法"
+  },
+  "archive": {
+    "corrupt": "压缩包损坏或无法解析",
+    "encrypted": "压缩包已加密（暂不支持输入密码）",
+    "unsupported_format": "暂不支持这种格式；当前支持 CBZ / ZIP / CBR / CB7 / 图片目录"
+  },
+  "database": {
+    "busy": "数据库忙，请稍后重试",
+    "corrupt": "阅读记录数据库损坏"
+  },
+  "job": {
+    "conflict": "已有任务在运行，请稍后重试",
+    "cancelled": "任务已取消"
+  },
+  "system": {
+    "out_of_memory": "内存不足，请先关闭其它应用",
+    "internal": "内部错误"
+  },
+  "network": {
+    "failed": "网络请求失败"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "toolbar": {
+    "switch_library": "切换库",
+    "choose_library": "选择库…",
+    "new_library": "新建库",
+    "open_library": "打开库",
+    "rename_library": "重命名库",
+    "relocate_library": "重新定位",
+    "remove_library": "从库列表移除",
+    "update": "更新库",
+    "cancel_scan": "取消扫描（{{scanned}}/{{total}}）",
+    "sync_progress": "同步进度",
+    "duplicates": "查找重复项",
+    "maintenance": "库维护",
+    "export_ydb": "导出漫画信息…",
+    "import_ydb": "导入漫画信息…",
+    "back": "← 后退",
+    "forward": "前进 →",
+    "back_title": "后退（⌘[）",
+    "forward_title": "前进（⌘]）",
+    "sort": "排序",
+    "sort_asc": "↑ 升序",
+    "sort_desc": "↓ 降序",
+    "sort_asc_title": "升序（点击切换为降序）",
+    "sort_desc_title": "降序（点击切换为升序）",
+    "scanning": "正在扫描库并生成封面，请稍候…",
+    "scanning_progress": "正在扫描 {{scanned}}/{{total}}（新增 {{added}}）"
+  },
+  "status": {
+    "found": "找到 {{count}} 部漫画 / {{folders}} 个目录",
+    "comics": "{{count}} 部漫画",
+    "double_click_hint": "双击封面用阅读器打开",
+    "selected": "已选 {{count}} 部",
+    "busy": "正在扫描…"
+  },
+  "empty": {
+    "no_comics_title": "这里还没有漫画",
+    "no_comics_hint": "换个目录、清空搜索词，或点“更新库”扫描新增文件。",
+    "no_library_title": "还没有库",
+    "no_library_hint": "选一个漫画根目录建立库，Comic Library 会扫描它的全部子目录与压缩包，生成封面网格与页数信息（不会移动或改名你的文件）。",
+    "back_to_all": "返回全部漫画"
+  },
+  "sidebar": {
+    "all": "全部漫画",
+    "favorites": "收藏",
+    "unread": "未读",
+    "in_progress": "在读",
+    "highly_rated": "高评分",
+    "recent": "最近添加"
+  }
+}

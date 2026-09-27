@@ -328,7 +328,7 @@
 | M6-1 | DMG 打包 + 图标 + 启动画面 | `tauri build` + `bundle.targets = ["dmg"]` |
 | M6-2 | 代码签名与公证（Developer ID + `notarytool`） | 见 `09` 第 5 节 |
 | M6-3 | 自动更新通道（可选，签名校验） | INF-09 |
-| M6-4 | i18n 完善（zh-CN/en，含所有错误文案） | INF-06 |
+| M6-4 | i18n 完善（zh-CN/en，含所有错误文案）🔸 部分：框架 + 13 个错误 key + 书库外壳已迁移；其余 40 文件 / 718 行由 `scripts/i18n-baseline.json` 基线守卫（只降不升） | INF-06 |
 | M6-5 | 托盘图标（书库） | LIB-35 |
 | M6-6 | 统计面板 | LIB-43 |
 | M6-7 | 系统词典 / PDF 目录与文本选择 | READ-23, READ-27 |

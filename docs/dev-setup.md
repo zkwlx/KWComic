@@ -129,6 +129,7 @@ cargo test --workspace
 pnpm -r lint
 pnpm -r typecheck
 pnpm -r test
+pnpm i18n:check   # 硬编码中文基线只降不升（见 docs/07 第 7 节）
 
 ./scripts/gen-ipc.sh && git diff --exit-code -- web/packages/ipc/generated
 ```

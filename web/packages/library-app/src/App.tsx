@@ -13,9 +13,11 @@ import {
 import type { LibrarySortKey } from "@comic-suite/ipc";
 import {
   AppShell,
+  I18nProvider,
   ToolbarButton,
   ToolbarGroup,
   ToolbarLabel,
+  useI18n,
 } from "@comic-suite/ui";
 
 import { BatchBar } from "./BatchBar";
@@ -42,6 +44,8 @@ import { startPerfProbe } from "./perf-probe";
 import { distinctFolderCount } from "./library-view";
 import { useLibraryCommands } from "./useLibraryCommands";
 import { useLibraryData } from "./useLibraryData";
+import { useAppI18n } from "./useAppI18n";
+import type { LanguageSetting } from "@comic-suite/ui";
 import styles from "./library.module.css";
 
 export function createDefaultClient(): IpcClient {
@@ -60,9 +64,32 @@ export interface AppProps {
   client?: IpcClient;
 }
 
-/** 书库应用：建库 → 扫描 → 网格（见 docs/05 L1/L2/L7）。 */
+/** 书库应用入口：装 i18n（语言来自设置）后交给 `LibraryApp`。 */
 export function App({ client }: AppProps) {
   const [ipc] = useState(() => client ?? createDefaultClient());
+  const { i18n, languageSetting, setLanguageSetting } = useAppI18n(ipc);
+  return (
+    <I18nProvider i18n={i18n}>
+      <LibraryApp
+        ipc={ipc}
+        languageSetting={languageSetting}
+        onSetLanguageSetting={setLanguageSetting}
+      />
+    </I18nProvider>
+  );
+}
+
+/** 书库应用主体：建库 → 扫描 → 网格（见 docs/05 L1/L2/L7）。 */
+function LibraryApp({
+  ipc,
+  languageSetting,
+  onSetLanguageSetting,
+}: {
+  ipc: IpcClient;
+  languageSetting: LanguageSetting;
+  onSetLanguageSetting: (setting: LanguageSetting) => void;
+}) {
+  const { t } = useI18n();
   const data = useLibraryData(ipc);
   const commands = useLibraryCommands(data);
   const [hover, setHover] = useState<{
@@ -245,25 +272,28 @@ export function App({ client }: AppProps) {
             {data.library ? (
               <>
                 <ToolbarButton disabled={data.busy} onClick={commands.renameCurrentLibrary}>
-                  重命名库
+                  {t("library.toolbar.rename_library")}
                 </ToolbarButton>
                 <ToolbarButton disabled={data.busy} onClick={commands.relocateCurrentLibrary}>
-                  重新定位
+                  {t("library.toolbar.relocate_library")}
                 </ToolbarButton>
                 <ToolbarButton disabled={data.busy} onClick={commands.removeCurrentLibrary}>
-                  从库列表移除
+                  {t("library.toolbar.remove_library")}
                 </ToolbarButton>
               </>
             ) : null}
             <ToolbarButton disabled={data.busy} onClick={() => void data.createLibrary()}>
-              新建库
+              {t("library.toolbar.new_library")}
             </ToolbarButton>
             <ToolbarButton disabled={data.busy} onClick={() => void data.openExistingLibrary()}>
-              打开库
+              {t("library.toolbar.open_library")}
             </ToolbarButton>
             {data.scanProgress ? (
               <ToolbarButton onClick={commands.cancelScan}>
-                {`取消扫描（${data.scanProgress.scanned}/${data.scanProgress.total}）`}
+                {t("library.toolbar.cancel_scan", {
+                  scanned: data.scanProgress.scanned,
+                  total: data.scanProgress.total,
+                })}
               </ToolbarButton>
             ) : (
               <ToolbarButton
@@ -271,52 +301,52 @@ export function App({ client }: AppProps) {
                 shortcut="⌘R"
                 onClick={commands.startScan}
               >
-                更新库
+                {t("library.toolbar.update")}
               </ToolbarButton>
             )}
             <ToolbarButton
               disabled={data.busy || !data.library}
               onClick={commands.syncReaderProgress}
             >
-              同步进度
+              {t("library.toolbar.sync_progress")}
             </ToolbarButton>
             <ToolbarButton
               disabled={data.busy || !data.library}
               onClick={() => setDuplicatesOpen(true)}
             >
-              查找重复项
+              {t("library.toolbar.duplicates")}
             </ToolbarButton>
             <ToolbarButton
               disabled={!data.canGoBack}
               title="后退（⌘[）"
               onClick={data.goBack}
             >
-              ← 后退
+              {t("library.toolbar.back")}
             </ToolbarButton>
             <ToolbarButton
               disabled={!data.canGoForward}
               title="前进（⌘]）"
               onClick={data.goForward}
             >
-              前进 →
+              {t("library.toolbar.forward")}
             </ToolbarButton>
             <ToolbarButton
               disabled={data.busy || !data.library}
               onClick={() => setMaintenanceOpen(true)}
             >
-              库维护
+              {t("library.toolbar.maintenance")}
             </ToolbarButton>
             <ToolbarButton
               disabled={data.busy || !data.library}
               onClick={() => void exportYdb()}
             >
-              导出漫画信息…
+              {t("library.toolbar.export_ydb")}
             </ToolbarButton>
             <ToolbarButton
               disabled={data.busy || !data.library}
               onClick={() => void importYdb()}
             >
-              导入漫画信息…
+              {t("library.toolbar.import_ydb")}
             </ToolbarButton>
           </ToolbarGroup>
           <SearchBar
@@ -358,18 +388,24 @@ export function App({ client }: AppProps) {
             <ToolbarButton
               disabled={!data.library}
               onClick={commands.toggleSortDirection}
-              title={data.view.direction === "asc" ? "升序（点击切换为降序）" : "降序（点击切换为升序）"}
+              title={
+                data.view.direction === "asc"
+                  ? t("library.toolbar.sort_asc_title")
+                  : t("library.toolbar.sort_desc_title")
+              }
             >
-              {data.view.direction === "asc" ? "↑ 升序" : "↓ 降序"}
+              {data.view.direction === "asc"
+                ? t("library.toolbar.sort_asc")
+                : t("library.toolbar.sort_desc")}
             </ToolbarButton>
           </ToolbarGroup>
           <ToolbarLabel>
             <span data-testid="backend-status">
               {data.ping
-                ? `后端就绪 v${data.ping.version}`
+                ? t("common.status.ready", { version: data.ping.version })
                 : data.error
-                  ? `错误：${data.error}`
-                  : "连接中…"}
+                  ? t("common.status.error", { message: data.error })
+                  : t("common.status.connecting")}
             </span>
           </ToolbarLabel>
         </>
@@ -379,14 +415,14 @@ export function App({ client }: AppProps) {
           views={[
             {
               key: "全部漫画",
-              label: "全部漫画",
+              label: t("library.sidebar.all"),
               count: data.viewCounts?.all ?? data.comics.length,
             },
-            { key: "收藏", label: "收藏", count: data.viewCounts?.favorites ?? 0 },
-            { key: "未读", label: "未读", count: data.viewCounts?.unread ?? 0 },
-            { key: "在读", label: "在读", count: data.viewCounts?.inProgress ?? 0 },
-            { key: "高评分", label: "高评分", count: data.viewCounts?.highlyRated ?? 0 },
-            { key: "最近添加", label: "最近添加", count: data.viewCounts?.recent ?? 0 },
+            { key: "收藏", label: t("library.sidebar.favorites"), count: data.viewCounts?.favorites ?? 0 },
+            { key: "未读", label: t("library.sidebar.unread"), count: data.viewCounts?.unread ?? 0 },
+            { key: "在读", label: t("library.sidebar.in_progress"), count: data.viewCounts?.inProgress ?? 0 },
+            { key: "高评分", label: t("library.sidebar.highly_rated"), count: data.viewCounts?.highlyRated ?? 0 },
+            { key: "最近添加", label: t("library.sidebar.recent"), count: data.viewCounts?.recent ?? 0 },
           ]}
           activeView={data.activeView}
           onSelectView={data.selectDefaultView}
@@ -439,6 +475,8 @@ export function App({ client }: AppProps) {
           onSetBackgroundBlur={background.setBlur}
           thirdParty={thirdParty}
           onSaveThirdPartyCommand={(command) => void saveThirdParty(command)}
+          languageSetting={languageSetting}
+          onSetLanguageSetting={onSetLanguageSetting}
         />
       }
       statusBar={
@@ -448,20 +486,25 @@ export function App({ client }: AppProps) {
               ? notice
               : data.navigationNotice
                 ? data.navigationNotice
-              : data.view.query
-              ? `找到 ${data.resultCount ?? data.comics.length} 部漫画 / ${distinctFolderCount(
-                  data.comics.map((comic) => comic.path),
-                )} 个目录`
-              : `${data.comics.length} 部漫画`}
+                : data.view.query
+                  ? t("library.status.found", {
+                      count: data.resultCount ?? data.comics.length,
+                      folders: distinctFolderCount(data.comics.map((comic) => comic.path)),
+                    })
+                  : t("library.status.comics", { count: data.comics.length })}
           </span>
           <span>
             {data.scanProgress
-              ? `正在扫描 ${data.scanProgress.scanned}/${data.scanProgress.total}（新增 ${data.scanProgress.added}）`
+              ? t("library.toolbar.scanning_progress", {
+                  scanned: data.scanProgress.scanned,
+                  total: data.scanProgress.total,
+                  added: data.scanProgress.added,
+                })
               : data.busy
-                ? "正在扫描…"
+                ? t("library.status.busy")
                 : data.selected.length > 0
-                ? `已选 ${data.selected.length} 部`
-                  : "双击封面用阅读器打开"}
+                  ? t("library.status.selected", { count: data.selected.length })
+                  : t("library.status.double_click_hint")}
           </span>
         </>
       }
@@ -807,7 +850,7 @@ export function App({ client }: AppProps) {
         ) : null}
 
         {data.busy ? (
-          <div className={styles.scanningBar}>正在扫描库并生成封面，请稍候…</div>
+          <div className={styles.scanningBar}>{t("library.toolbar.scanning")}</div>
         ) : null}
         {data.error ? <div className={styles.scanningBar}>{data.error}</div> : null}
 
@@ -816,12 +859,14 @@ export function App({ client }: AppProps) {
             <div className={styles.emptyWrap}>
               <div className={styles.emptyCard}>
                 <p className={styles.emptyTitle}>
-                  {data.library ? "这里还没有漫画" : "还没有库"}
+                  {data.library
+                    ? t("library.empty.no_comics_title")
+                    : t("library.empty.no_library_title")}
                 </p>
                 <p className={styles.emptyHint}>
                   {data.library
-                    ? "换个目录、清空搜索词，或点“更新库”扫描新增文件。"
-                    : "选一个漫画根目录建立库，Comic Library 会扫描它的全部子目录与压缩包，生成封面网格与页数信息（不会移动或改名你的文件）。"}
+                    ? t("library.empty.no_comics_hint")
+                    : t("library.empty.no_library_hint")}
                 </p>
                 {data.library ? (
                   <button
@@ -829,7 +874,7 @@ export function App({ client }: AppProps) {
                     className={styles.secondaryAction}
                     onClick={() => data.selectDefaultView("全部漫画")}
                   >
-                    返回全部漫画
+                    {t("library.empty.back_to_all")}
                   </button>
                 ) : (
                   <>
