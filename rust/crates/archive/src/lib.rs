@@ -17,6 +17,7 @@ pub mod open;
 pub mod rar;
 pub mod sevenz;
 pub mod source;
+pub mod tar;
 pub mod zip;
 
 pub use epub::EpubPageSource;

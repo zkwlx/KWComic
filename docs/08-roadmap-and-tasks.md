@@ -360,8 +360,8 @@
 
 | ID | 任务 |
 |---|---|
-| M8-1 | TAR/CBT 后端 |
-| M8-2 | EPUB（固定版式）后端 |
+| M8-1 | TAR/CBT 后端 ✅（`TarPageSource`：扫条目表只记偏移，`read_page` 按需 seek 读取；自然序 + 过滤 `__MACOSX`/非图片；单页上限与 zip 共用；`.tar.gz` 按扩展名仍走不支持提示） |
+| M8-2 | EPUB（固定版式）后端 ✅（`EpubPageSource` 早已实现：container.xml → OPF → spine，固定版式与图片型按 spine 读图，可重排文本给出明确原因；本次补测确认 4 条用例通过） |
 | M8-3 | 外部 7z/unrar 后备后端（可选开启） |
 | M8-4 | 从 YACReader 库导入（LIB-42） |
 | M8-5 | 封面包 `.clc` 打包/解包（LIB-32） |

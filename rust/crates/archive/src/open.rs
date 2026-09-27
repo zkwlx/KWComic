@@ -30,6 +30,7 @@ pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveE
         Some(ArchiveFormat::SevenZip) => Ok(Box::new(SevenZipPageSource::open(path)?)),
         Some(ArchiveFormat::Rar) => Ok(Box::new(RarPageSource::open(path)?)),
         Some(ArchiveFormat::Epub) => Ok(Box::new(EpubPageSource::open(path)?)),
+        Some(ArchiveFormat::Tar) => Ok(Box::new(crate::tar::TarPageSource::open(path)?)),
         Some(other) => Err(ArchiveError::Unsupported(format!(
             "{} 暂不支持（M1 范围：zip/rar/7z/目录）",
             format_name(other)
