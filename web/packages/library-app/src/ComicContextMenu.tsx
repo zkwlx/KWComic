@@ -36,6 +36,8 @@ export interface ComicContextMenuProps {
   onOrganizeFolder: () => void;
   /** 按当前顺序分配期号（LIB-28）。 */
   onAssignNumbers: () => void;
+  /** 在访达中显示（macOS `open -R`：打开 Finder 并选中该文件）。 */
+  onRevealInFinder: () => void;
   /** 用第三方阅读器打开（LIB-34）：仅在配置了命令模板时传入。 */
   onOpenThirdParty?: () => void;
   onRescan: () => void;
@@ -71,6 +73,7 @@ export function ComicContextMenu({
   onRenameFiles,
   onOrganizeFolder,
   onAssignNumbers,
+  onRevealInFinder,
   onOpenThirdParty,
   onRescan,
   onRemove,
@@ -138,6 +141,7 @@ export function ComicContextMenu({
       <MenuButton label="按当前顺序分配期号…" onClick={onAssignNumbers} />
 
       <div className={styles.menuGroupTitle}>文件</div>
+      <MenuButton label="在访达中显示" onClick={onRevealInFinder} />
       <MenuButton label="移入废纸篓…" onClick={() => onRemove(true)} />
       <MenuButton label="从库中移除…" onClick={() => onRemove(false)} />
     </div>

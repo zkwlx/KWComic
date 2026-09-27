@@ -8,8 +8,8 @@ use comic_desktop::protocol::url::{
 use comic_desktop::protocol::{PLACEHOLDER_PNG, PageRenderer, RenderError, RenderedBytes};
 use comic_imaging::{Filters, FitMode, OutputFormat, Rotation};
 use comic_reader_core::{
-    DecodedPage, PageRenderRequest, ReaderSession, SessionManager, decode_page_image, error_page,
-    render_page, render_spread, render_tile_from_image,
+    DecodedPage, PageRenderRequest, ReaderSession, RenderTarget, SessionManager, decode_page_image,
+    error_page, render_page_on, render_spread_on, render_tile_from_image,
 };
 
 /// 交付缓存的内存占用快照（供 M2-15 的内存压力提示使用）。
@@ -330,6 +330,32 @@ impl ReaderRenderer {
         RenderError::Failed(error.to_string())
     }
 
+    /// 取会话的页来源与页数（只在锁内做这两件事，随即释放）。
+    fn session_source_and_count(
+        &self,
+        key: &str,
+    ) -> Result<
+        (
+            std::sync::Arc<dyn comic_archive::PageSource>,
+            u32,
+            comic_reader_core::layout::ReadingDirection,
+        ),
+        RenderError,
+    > {
+        let session = self
+            .manager
+            .session_by_key(key)
+            .map_err(|err| RenderError::NotFound(err.to_string()))?;
+        let guard = session
+            .lock()
+            .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
+        Ok((
+            std::sync::Arc::clone(&guard.source),
+            guard.page_count,
+            guard.state.layout.direction,
+        ))
+    }
+
     fn render_uncached(&self, url: &ComicUrl) -> Result<RenderedBytes, RenderError> {
         match url {
             ComicUrl::Ping => Ok(RenderedBytes {
@@ -340,28 +366,30 @@ impl ReaderRenderer {
                 if let Some(placeholder) = self.skipped_placeholder(page.key.as_str(), page.page) {
                     return Ok(placeholder);
                 }
-                // 渲染期间持有会话锁；失败记账要等锁释放后再做（否则自锁死）
-                let outcome = {
-                    let session = self
-                        .manager
-                        .session_by_key(page.key.as_str())
-                        .map_err(|err| RenderError::NotFound(err.to_string()))?;
-                    let guard = session
-                        .lock()
-                        .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
-                    let request = PageRenderRequest {
-                        target: (page.size.width, page.size.height),
-                        fit: convert_fit(page.fit),
-                        zoom: 1.0,
-                        filters: convert_filters(page.filters),
-                        rotation: convert_rotation(page.rotation),
-                        quality: page.quality,
-                        format: convert_format(page.format),
-                        gap: 8,
-                        algorithm: convert_scaling(page.scaling),
-                    };
-                    render_page(&guard, page.page, &request)
+                // 只在取"页来源 + 页数"时短暂持锁；解码/缩放/编码都在锁外，
+                // 否则快速翻页会排队等前面的预取渲染（2026-09-27 性能修复）。
+                let (source, page_count, direction) =
+                    self.session_source_and_count(page.key.as_str())?;
+                let request = PageRenderRequest {
+                    target: (page.size.width, page.size.height),
+                    fit: convert_fit(page.fit),
+                    zoom: 1.0,
+                    filters: convert_filters(page.filters),
+                    rotation: convert_rotation(page.rotation),
+                    quality: page.quality,
+                    format: convert_format(page.format),
+                    gap: 8,
+                    algorithm: convert_scaling(page.scaling),
                 };
+                let outcome = render_page_on(
+                    &RenderTarget {
+                        source: source.as_ref(),
+                        page_count,
+                        direction,
+                    },
+                    page.page,
+                    &request,
+                );
                 let rendered =
                     outcome.map_err(|err| self.problem(page.key.as_str(), page.page, err))?;
                 Ok(RenderedBytes {
@@ -375,27 +403,28 @@ impl ReaderRenderer {
                         return Ok(placeholder);
                     }
                 }
-                let outcome = {
-                    let session = self
-                        .manager
-                        .session_by_key(spread.key.as_str())
-                        .map_err(|err| RenderError::NotFound(err.to_string()))?;
-                    let guard = session
-                        .lock()
-                        .map_err(|_| RenderError::Failed("会话锁失效".to_string()))?;
-                    let request = PageRenderRequest {
-                        target: (spread.size.width, spread.size.height),
-                        fit: FitMode::Contain,
-                        zoom: 1.0,
-                        filters: convert_filters(spread.filters),
-                        rotation: convert_rotation(spread.rotation),
-                        quality: spread.quality,
-                        format: OutputFormat::Auto,
-                        gap: 8,
-                        algorithm: convert_scaling(spread.scaling),
-                    };
-                    render_spread(&guard, &[spread.left, spread.right], &request)
+                let (source, page_count, direction) =
+                    self.session_source_and_count(spread.key.as_str())?;
+                let request = PageRenderRequest {
+                    target: (spread.size.width, spread.size.height),
+                    fit: FitMode::Contain,
+                    zoom: 1.0,
+                    filters: convert_filters(spread.filters),
+                    rotation: convert_rotation(spread.rotation),
+                    quality: spread.quality,
+                    format: OutputFormat::Auto,
+                    gap: 8,
+                    algorithm: convert_scaling(spread.scaling),
                 };
+                let outcome = render_spread_on(
+                    &RenderTarget {
+                        source: source.as_ref(),
+                        page_count,
+                        direction,
+                    },
+                    &[spread.left, spread.right],
+                    &request,
+                );
                 let rendered =
                     outcome.map_err(|err| self.problem(spread.key.as_str(), spread.left, err))?;
                 Ok(RenderedBytes {

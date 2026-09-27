@@ -28,8 +28,8 @@ pub use layout::{LayoutOptions, ReadingDirection, ViewMode, spread_index, spread
 pub use problems::{PageProblem, ProblemKind, error_page, problem_kind};
 pub use queue::{QueueDirection, ReadingQueue, queue_title};
 pub use render::{
-    DecodedPage, PageRenderRequest, Rendered, decode_page_image, render_page, render_spread,
-    render_tile, render_tile_from_image,
+    DecodedPage, PageRenderRequest, RenderTarget, Rendered, decode_page_image, render_page,
+    render_page_on, render_spread, render_spread_on, render_tile, render_tile_from_image,
 };
 pub use session::{
     OpenedComic, ReaderSession, SessionManager, SessionState, hash_from_key, session_key,

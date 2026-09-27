@@ -82,3 +82,14 @@ opt-level = 2
 
 [profile.dev.package.comic-reader-core]
 opt-level = 2
+
+# 归档与阅读器这几层也在逐页热路径上（解压在依赖里已优化，但我们的分页/过滤/编排代码不是）：
+# 开发构建（用户日常跑的就是 debug 版）下给它们开优化，打开大文件与翻页明显更快。
+[profile.dev.package.comic-archive]
+opt-level = 2
+
+[profile.dev.package.comic-reader]
+opt-level = 2
+
+[profile.dev.package.comic-desktop]
+opt-level = 2

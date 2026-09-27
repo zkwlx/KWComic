@@ -942,6 +942,11 @@ function LibraryApp({
               commands.closeMenu();
               if (comicId !== undefined) commands.openAssignNumbers(comicId);
             }}
+            onRevealInFinder={() => {
+              const comicId = data.menu?.comicId;
+              commands.closeMenu();
+              if (comicId !== undefined) commands.revealInFinder(comicId);
+            }}
             {...(thirdParty.command.trim() !== ""
               ? {
                   onOpenThirdParty: () => {

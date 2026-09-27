@@ -51,7 +51,9 @@ pub struct ReaderSession {
     pub hash: String,
     pub title: String,
     pub page_count: u32,
-    pub source: Box<dyn PageSource>,
+    /// 页来源用 `Arc` 持有：渲染可以在**不持有会话锁**的情况下进行，
+    /// 否则快速翻页要排队等预取渲染完（2026-09-27 性能修复）。
+    pub source: Arc<dyn PageSource>,
     pub state: SessionState,
     /// 逐页尺寸缓存（连续滚动占位用；惰性填充）。
     pub page_sizes: Vec<Option<(u32, u32)>>,
@@ -227,11 +229,11 @@ impl SessionManager {
     ) -> Result<OpenedComic, ReaderError> {
         let path = path.as_ref().to_path_buf();
         let hash = hash_for(&path)?;
-        let source = open_source(
+        let source: Arc<dyn PageSource> = Arc::from(open_source(
             &path,
             self.external_archive_fallback
                 .load(std::sync::atomic::Ordering::SeqCst),
-        )?;
+        )?);
         let page_count = source.page_count() as u32;
         let raw_only = source.is_raw_only();
 

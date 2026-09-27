@@ -17,6 +17,7 @@ tauri-build.workspace = true
 
 [dependencies]
 comic-core = { path = "../../crates/core" }
+comic-archive = { path = "../../crates/archive" }
 comic-desktop = { path = "../../crates/desktop" }
 comic-imaging = { path = "../../crates/imaging" }
 comic-ipc = { path = "../../crates/ipc" }

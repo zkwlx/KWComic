@@ -648,6 +648,7 @@ dependencies = [
 name = "comic-reader"
 version = "0.1.0"
 dependencies = [
+ "comic-archive",
  "comic-core",
  "comic-desktop",
  "comic-imaging",

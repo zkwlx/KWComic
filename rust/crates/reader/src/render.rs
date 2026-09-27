@@ -8,6 +8,7 @@ use comic_imaging::{
 use crate::error::ReaderError;
 use crate::layout::ReadingDirection;
 use crate::session::ReaderSession;
+use comic_archive::PageSource;
 
 /// 解码后的页面位图（RGBA8）：条漫切片在调用方缓存后复用（READ-28）。
 pub type DecodedPage = image::RgbaImage;
@@ -54,19 +55,51 @@ pub struct Rendered {
     pub mode: DeliveryMode,
 }
 
+/// 渲染需要的最小会话视图：只带页来源与页数。
+///
+/// 有了它，渲染方可以先克隆出页来源、释放会话锁，再解码与编码
+/// （`apps/reader` 的 `comic://` 处理器就是这么做的——早前整个渲染都持有会话锁，
+/// 快速翻页要排队等前面的预取渲染完成）。
+pub struct RenderTarget<'a> {
+    pub source: &'a dyn PageSource,
+    pub page_count: u32,
+    /// 阅读方向：跨页时决定第一页在左还是右。
+    pub direction: ReadingDirection,
+}
+
+impl ReaderSession {
+    /// 会话 → 渲染视图（不复制像素数据，只借用页来源）。
+    pub fn render_target(&self) -> RenderTarget<'_> {
+        RenderTarget {
+            source: self.source.as_ref(),
+            page_count: self.page_count,
+            direction: self.state.layout.direction,
+        }
+    }
+}
+
 /// 渲染单页（页码 1 起）。
 pub fn render_page(
     session: &ReaderSession,
     page: u32,
     request: &PageRenderRequest,
 ) -> Result<Rendered, ReaderError> {
-    if page == 0 || page > session.page_count {
+    render_page_on(&session.render_target(), page, request)
+}
+
+/// 渲染单页（不依赖整个会话：调用方先把页来源取出来，渲染期间不持锁）。
+pub fn render_page_on(
+    target: &RenderTarget<'_>,
+    page: u32,
+    request: &PageRenderRequest,
+) -> Result<Rendered, ReaderError> {
+    if page == 0 || page > target.page_count {
         return Err(ReaderError::PageOutOfRange {
             page,
-            page_count: session.page_count,
+            page_count: target.page_count,
         });
     }
-    let bytes = session.source.read_page((page - 1) as usize)?;
+    let bytes = target.source.read_page((page - 1) as usize)?;
     let outcome = comic_imaging::render(&bytes, &options_from(request))?;
     Ok(Rendered {
         bytes: outcome.bytes,
@@ -174,17 +207,26 @@ pub fn render_spread(
     pages: &[u32],
     request: &PageRenderRequest,
 ) -> Result<Rendered, ReaderError> {
+    render_spread_on(&session.render_target(), pages, request)
+}
+
+/// 渲染一个展开页（同样不依赖整个会话，渲染期间不持锁）。
+pub fn render_spread_on(
+    target: &RenderTarget<'_>,
+    pages: &[u32],
+    request: &PageRenderRequest,
+) -> Result<Rendered, ReaderError> {
     if pages.is_empty() || pages.len() > 2 {
         return Err(ReaderError::PageOutOfRange {
             page: pages.first().copied().unwrap_or(0),
-            page_count: session.page_count,
+            page_count: target.page_count,
         });
     }
     for page in pages {
-        if *page == 0 || *page > session.page_count {
+        if *page == 0 || *page > target.page_count {
             return Err(ReaderError::PageOutOfRange {
                 page: *page,
-                page_count: session.page_count,
+                page_count: target.page_count,
             });
         }
     }
@@ -192,7 +234,7 @@ pub fn render_spread(
     let mut decoded = Vec::with_capacity(pages.len());
     let decode_started = std::time::Instant::now();
     for page in pages {
-        let bytes = session.source.read_page((*page - 1) as usize)?;
+        let bytes = target.source.read_page((*page - 1) as usize)?;
         decoded.push(decode_image(&bytes)?.image);
     }
     let decode_ms = decode_started.elapsed().as_millis();
@@ -205,7 +247,7 @@ pub fn render_spread(
             decoded.pop().unwrap_or_default(),
             decoded.pop().unwrap_or_default(),
         );
-        match session.state.layout.direction {
+        match target.direction {
             // LTR：第一页在左；RTL：第一页在右
             ReadingDirection::LeftToRight => {
                 compose_horizontal(&first, Some(&second), request.gap, [0, 0, 0])
