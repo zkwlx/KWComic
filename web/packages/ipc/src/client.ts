@@ -184,6 +184,10 @@ export interface IpcClient {
   sortPreference(): Promise<LibraryPreferenceDto>;
   /** 保存库级排序偏好。 */
   setSortPreference(preference: LibraryPreferenceDto): Promise<void>;
+  /** 读取导航栈（LIB-38；内容由前端定义，后端按键存库）。 */
+  navigationState(): Promise<string | null>;
+  /** 保存导航栈（上限 64 KB）。 */
+  setNavigationState(state: string): Promise<void>;
   /** 多库注册表（libraries.json）。 */
   registry(): Promise<LibraryEntryDto[]>;
   /** 重命名库（只改显示名）。 */
@@ -451,6 +455,9 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     sortPreference: () => call<LibraryPreferenceDto>("library_sort_preference"),
     setSortPreference: (preference) =>
       call<void>("library_set_sort_preference", { request: preference }),
+    navigationState: () => call<string | null>("library_navigation_state"),
+    setNavigationState: (state) =>
+      call<void>("library_set_navigation_state", { request: { state } }),
     registry: () => call<LibraryEntryDto[]>("library_registry"),
     renameRegistryEntry: (path, name) =>
       call<void>("library_registry_rename", { request: { path, name } }),

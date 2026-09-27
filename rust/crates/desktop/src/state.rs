@@ -35,6 +35,12 @@ pub struct AppSettings {
     pub metadata_writeback_mode: String,
     /// Comic Vine API Key（LIB-24；空串 = 未配置）。
     pub comic_vine_api_key: String,
+    /// 书库背景图用当前选中封面（LIB-37，默认关闭）。
+    pub library_background_from_cover: bool,
+    /// 背景图不透明度（0.05–0.8；太低看不清、太高影响前景可读性）。
+    pub library_background_opacity: f64,
+    /// 背景图模糊半径（px，0–40）。
+    pub library_background_blur: f64,
 }
 
 impl Default for AppSettings {
@@ -55,6 +61,9 @@ impl Default for AppSettings {
             low_performance_mode: false,
             metadata_writeback_mode: "sidecar".to_string(),
             comic_vine_api_key: String::new(),
+            library_background_from_cover: false,
+            library_background_opacity: 0.35,
+            library_background_blur: 24.0,
         }
     }
 }
@@ -89,6 +98,12 @@ impl SettingsSpec for AppSettings {
         }
         if !matches!(self.metadata_writeback_mode.as_str(), "sidecar" | "skip") {
             return Err(format!("未知写回模式: {}", self.metadata_writeback_mode));
+        }
+        if !(0.05..=0.8).contains(&self.library_background_opacity) {
+            return Err("libraryBackgroundOpacity 必须在 0.05..=0.8".into());
+        }
+        if !(0.0..=40.0).contains(&self.library_background_blur) {
+            return Err("libraryBackgroundBlur 必须在 0..=40".into());
         }
         Ok(())
     }
@@ -173,6 +188,24 @@ pub fn validate_shortcuts(raw: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use comic_core::paths;
+
+    #[test]
+    fn background_settings_are_validated() {
+        let defaults = AppSettings::default();
+        assert!(!defaults.library_background_from_cover, "背景图默认关闭");
+        assert!(defaults.validate().is_ok(), "默认值应通过校验");
+
+        let too_high = AppSettings {
+            library_background_opacity: 0.95,
+            ..AppSettings::default()
+        };
+        assert!(too_high.validate().is_err(), "不透明度超上限应被拒绝");
+        let too_blurry = AppSettings {
+            library_background_blur: 120.0,
+            ..AppSettings::default()
+        };
+        assert!(too_blurry.validate().is_err(), "模糊半径超上限应被拒绝");
+    }
 
     #[test]
     fn image_filters_default_is_validated() {

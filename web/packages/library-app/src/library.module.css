@@ -47,6 +47,46 @@
   flex-direction: column;
   height: 100%;
   overflow: hidden;
+  /* 背景图（LIB-37）在主区下层；内容需要自己的层，才不会被盖住 */
+  position: relative;
+  z-index: 1;
+}
+
+/* 背景图（LIB-37）：两层交叉淡入淡出 + 可读性遮罩 */
+.coverBackgroundWrap {
+  position: absolute;
+  inset: 0;
+  /* 负 z-index：在 .content（自带 stacking context）内部最先绘制，
+     仍在 .main 背景之上、正常内容之下，因此内容无需逐个加 z-index */
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.coverBackgroundLayer {
+  position: absolute;
+  /* 外扩一圈，模糊后边缘不会露出底色 */
+  inset: -64px;
+  background-position: center;
+  background-size: cover;
+  transition-property: opacity;
+  transition-timing-function: ease;
+}
+
+.coverBackgroundScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cs-bg) 78%, transparent),
+    color-mix(in srgb, var(--cs-bg) 62%, transparent)
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coverBackgroundLayer {
+    transition-duration: 0ms !important;
+  }
 }
 
 .breadcrumb {

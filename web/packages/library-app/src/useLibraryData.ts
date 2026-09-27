@@ -32,6 +32,23 @@ import {
 
 import { folderAncestors } from "./folder-tree";
 import {
+  canGoBack,
+  canGoForward,
+  currentEntry,
+  emptyNavigation,
+  goBack,
+  goForward,
+  parseNavigation,
+  pushEntry,
+  replaceEntry,
+  resolveFolderFallback,
+  sameScope,
+  sameView,
+  serializeNavigation,
+  type NavigationSnapshot,
+  type NavigationState,
+} from "./navigation";
+import {
   DEFAULT_VIEW,
   searchRequestFor,
   withDefaultView,
@@ -134,6 +151,18 @@ export interface LibraryData {
   closeDamagedLibrary: () => void;
   /** 修复/恢复后重试打开同一个库。 */
   retryDamagedLibrary: () => Promise<void>;
+  /** 导航栈（LIB-38）：前进/后退与滚动恢复。 */
+  canGoBack: boolean;
+  canGoForward: boolean;
+  goBack: () => void;
+  goForward: () => void;
+  /** 目录被删/改名后的回退提示（读一次后清空）。 */
+  navigationNotice: string | null;
+  clearNavigationNotice: () => void;
+  /** 网格滚动位置恢复令牌（变化即滚到对应位置）。 */
+  restoreScroll: { top: number; token: number } | null;
+  /** 网格滚动位置上报（写入当前导航层）。 */
+  reportScrollPosition: (top: number) => void;
   rescan: () => Promise<void>;
 }
 
@@ -167,6 +196,15 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     path: string;
     diagnosis: LibraryDiagnosisDto;
   } | null>(null);
+  /** 导航栈与滚动恢复（LIB-38）：null = 还没有库。 */
+  const [navigation, setNavigation] = useState<NavigationState | null>(null);
+  const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
+  const [restoreScroll, setRestoreScroll] = useState<{ top: number; token: number } | null>(null);
+  const navigationRef = useRef<NavigationState | null>(null);
+  /** 刚刚由导航层应用的视图：视图变化 effect 用它区分「导航」与「用户操作」。 */
+  const pendingRestoreRef = useRef<ViewState | null>(null);
+  const restoreTokenRef = useRef(0);
+  const foldersRef = useRef<FolderNodeDto[]>([]);
   const [activeComicId, setActiveComicId] = useState<number | null>(null);
   /** 搜索框即时值（去抖 180ms 后提交为 `view.query`，见 LIB-10）。 */
   const [searchText, setSearchText] = useState("");
@@ -284,6 +322,139 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     }, 180);
     return () => clearTimeout(timer);
   }, [searchText, view.query]);
+
+  // 导航（LIB-38）：目录 id → 相对路径（目录被删/改名后按路径回退）
+  useEffect(() => {
+    foldersRef.current = folders;
+  }, [folders]);
+
+  /** 全新的导航层（默认视图）。 */
+  const freshSnapshot = useCallback(
+    (): NavigationSnapshot => ({
+      view: DEFAULT_VIEW,
+      selected: [],
+      activeComicId: null,
+      scrollTop: 0,
+      folderPath: null,
+    }),
+    [],
+  );
+
+  /** 应用一层导航：目录不存在时回退到最近可用父目录并提示。 */
+  const applySnapshot = useCallback((entry: NavigationSnapshot) => {
+    const fallback = resolveFolderFallback(foldersRef.current, entry.folderPath);
+    if (fallback.missing) {
+      setNavigationNotice(
+        fallback.folderPath === null
+          ? "原目录已不存在，已回到「全部漫画」"
+          : `原目录已不存在，已回到 ${fallback.folderPath}`,
+      );
+    }
+    const nextView: ViewState = { ...entry.view, folderId: fallback.folderId };
+    pendingRestoreRef.current = nextView;
+    setView(nextView);
+    setSelected(entry.selected);
+    setActiveComicId(entry.activeComicId);
+    restoreTokenRef.current += 1;
+    setRestoreScroll({ top: entry.scrollTop, token: restoreTokenRef.current });
+  }, []);
+
+  useEffect(() => {
+    navigationRef.current = navigation;
+  }, [navigation]);
+
+  /** 目录 id → 相对路径（导航层的目录回退依据）。 */
+  const folderPathOf = useCallback((folderId: number | null): string | null => {
+    if (folderId === null) return null;
+    return foldersRef.current.find((folder) => folder.id === folderId)?.path ?? null;
+  }, []);
+
+  // 打开库（或切换库）时恢复上次的导航位置；没有记录就从默认视图开始
+  const libraryPath = library?.rootPath ?? null;
+  useEffect(() => {
+    if (libraryPath === null) {
+      navigationRef.current = null;
+      setNavigation(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (foldersRef.current.length === 0) {
+          // 目录树还没加载时先补齐，否则目录回退会误判成「目录已不存在」
+          await refreshSidebar();
+        }
+        const stored = parseNavigation(await ipc.navigationState());
+        if (cancelled) return;
+        if (stored !== null) {
+          navigationRef.current = stored;
+          setNavigation(stored);
+          applySnapshot(currentEntry(stored));
+          return;
+        }
+      } catch {
+        // 读不到/解析失败都回落到默认视图
+      }
+      if (cancelled) return;
+      const fresh = emptyNavigation(freshSnapshot());
+      navigationRef.current = fresh;
+      setNavigation(fresh);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applySnapshot, freshSnapshot, ipc, libraryPath, refreshSidebar]);
+
+  // 视图变化 → 范围变化压栈、搜索/排序就地替换（浏览器语义）
+  useEffect(() => {
+    if (library === null) return;
+    const pending = pendingRestoreRef.current;
+    const fromRestore = pending !== null && sameView(pending, view);
+    pendingRestoreRef.current = null;
+    setNavigation((current) => {
+      if (current === null || fromRestore) return current;
+      const entry = currentEntry(current);
+      if (sameScope(entry.view, view)) {
+        return replaceEntry(current, { ...entry, view });
+      }
+      return pushEntry(current, {
+        view,
+        selected: [],
+        activeComicId: null,
+        scrollTop: 0,
+        folderPath: folderPathOf(view.folderId),
+      });
+    });
+  }, [folderPathOf, library, view]);
+
+  // 选中项 / 活动漫画写入当前层（不产生新层）
+  useEffect(() => {
+    setNavigation((current) => {
+      if (current === null) return current;
+      const entry = currentEntry(current);
+      const sameSelection =
+        entry.selected.length === selected.length &&
+        entry.selected.every((id, index) => id === selected[index]);
+      if (sameSelection && entry.activeComicId === activeComicId) return current;
+      return replaceEntry(current, { ...entry, selected, activeComicId });
+    });
+  }, [activeComicId, selected]);
+
+  // 导航栈持久化（去抖 500 ms；滚动也会触发，所以不能每次滚动都写盘）
+  useEffect(() => {
+    if (library === null || navigation === null) return;
+    const timer = setTimeout(() => {
+      void ipc.setNavigationState(serializeNavigation(navigation)).catch(() => undefined);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [ipc, library, navigation]);
+
+  // 目录回退提示 6 秒后自动消失（信息性提示，不用用户手动关）
+  useEffect(() => {
+    if (navigationNotice === null) return;
+    const timer = setTimeout(() => setNavigationNotice(null), 6_000);
+    return () => clearTimeout(timer);
+  }, [navigationNotice]);
 
   useEffect(() => {
     if (!library) return;
@@ -572,6 +743,35 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     damagedLibrary,
     closeDamagedLibrary: () => setDamagedLibrary(null),
     retryDamagedLibrary,
+    canGoBack: navigation !== null && canGoBack(navigation),
+    canGoForward: navigation !== null && canGoForward(navigation),
+    goBack: () => {
+      const current = navigationRef.current;
+      if (current === null || !canGoBack(current)) return;
+      const next = goBack(current);
+      navigationRef.current = next;
+      setNavigation(next);
+      applySnapshot(currentEntry(next));
+    },
+    goForward: () => {
+      const current = navigationRef.current;
+      if (current === null || !canGoForward(current)) return;
+      const next = goForward(current);
+      navigationRef.current = next;
+      setNavigation(next);
+      applySnapshot(currentEntry(next));
+    },
+    navigationNotice,
+    clearNavigationNotice: () => setNavigationNotice(null),
+    restoreScroll,
+    reportScrollPosition: (top) => {
+      setNavigation((current) => {
+        if (current === null) return current;
+        const entry = currentEntry(current);
+        if (entry.scrollTop === top) return current;
+        return replaceEntry(current, { ...entry, scrollTop: top });
+      });
+    },
     rescan,
   };
 }

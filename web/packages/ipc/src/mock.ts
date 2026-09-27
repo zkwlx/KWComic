@@ -43,6 +43,9 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   lowPerformanceMode: false,
   metadataWritebackMode: "sidecar",
   comicVineApiKey: "",
+  libraryBackgroundFromCover: false,
+  libraryBackgroundOpacity: 0.35,
+  libraryBackgroundBlur: 24,
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {
@@ -292,6 +295,8 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     }),
     sortPreference: async () => ({ sort: "fileName", direction: "asc" }),
     setSortPreference: async () => undefined,
+    navigationState: async () => null,
+    setNavigationState: async () => undefined,
     registry: async () => [],
     renameRegistryEntry: async () => undefined,
     removeRegistryEntry: async () => undefined,

@@ -70,6 +70,13 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
             SettingValue::Text(settings.metadata_writeback_mode.clone())
         }
         SettingKey::ComicVineApiKey => SettingValue::Text(settings.comic_vine_api_key.clone()),
+        SettingKey::LibraryBackgroundFromCover => {
+            SettingValue::Boolean(settings.library_background_from_cover)
+        }
+        SettingKey::LibraryBackgroundOpacity => {
+            SettingValue::Number(settings.library_background_opacity)
+        }
+        SettingKey::LibraryBackgroundBlur => SettingValue::Number(settings.library_background_blur),
     }
 }
 
@@ -110,6 +117,15 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::ComicVineApiKey, SettingValue::Text(value)) => {
             settings.comic_vine_api_key = value.trim().to_string();
+        }
+        (SettingKey::LibraryBackgroundFromCover, SettingValue::Boolean(value)) => {
+            settings.library_background_from_cover = value;
+        }
+        (SettingKey::LibraryBackgroundOpacity, SettingValue::Number(value)) => {
+            settings.library_background_opacity = value;
+        }
+        (SettingKey::LibraryBackgroundBlur, SettingValue::Number(value)) => {
+            settings.library_background_blur = value;
         }
         (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
             if !matches!(value.as_str(), "sidecar" | "skip") {

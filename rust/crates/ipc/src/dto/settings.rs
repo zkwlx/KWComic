@@ -28,6 +28,12 @@ pub enum SettingKey {
     MetadataWritebackMode,
     /// Comic Vine API Key（LIB-24；空串 = 未配置）。
     ComicVineApiKey,
+    /// 书库背景图用当前选中封面（LIB-37）。
+    LibraryBackgroundFromCover,
+    /// 背景图不透明度（0–1，LIB-37）。
+    LibraryBackgroundOpacity,
+    /// 背景图模糊半径（px，0–40，LIB-37）。
+    LibraryBackgroundBlur,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

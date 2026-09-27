@@ -24,17 +24,18 @@ use comic_ipc::{
     DuplicateIgnoreRequest, DuplicatesDeleteRequest, DuplicatesDeleteResultDto,
     DuplicatesExportRequest, DuplicatesReportDto, DuplicatesRequest, FolderNodeDto, LabelDto,
     LibraryCreateRequest, LibraryDiagnosisDto, LibraryEntryDto, LibraryFilter,
-    LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto, LibraryPreferenceDto,
-    LibraryProgressRequest, LibraryRatingRequest, LibraryRegistryRenameRequest,
-    LibraryRelocateRequest, LibrarySearchRequest, LibrarySetTypeRequest, LibrarySortDirection,
-    LibrarySortKey, MaintenanceBackupRequest, MaintenanceRepairRequest, MaintenanceRestoreRequest,
-    MetadataExportRequest, MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest,
-    OrganizeApplyResultDto, OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest,
-    OrganizeUndoResultDto, PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto,
-    RenameRequest, RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto,
-    SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest,
-    UnfinishedOrganizeDto, ViewCountsDto, YdbExportRequest, YdbExportResultDto, YdbImportRequest,
-    YdbImportResultDto, YdbPreviewDto, YdbPreviewEntryDto,
+    LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto, LibraryNavigationStateDto,
+    LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
+    LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
+    LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, MaintenanceBackupRequest,
+    MaintenanceRepairRequest, MaintenanceRestoreRequest, MetadataExportRequest,
+    MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest, OrganizeApplyResultDto,
+    OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
+    PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto, RenameRequest,
+    RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto, SearchFieldDto,
+    SettingKey, SettingValue, SettingsSetRequest, TaxonomyAssignRequest, UnfinishedOrganizeDto,
+    ViewCountsDto, YdbExportRequest, YdbExportResultDto, YdbImportRequest, YdbImportResultDto,
+    YdbPreviewDto, YdbPreviewEntryDto,
 };
 use comic_library_core::{
     AssignNumberRow, AssignNumberStatus, AssignNumbersOptions, ComicVineClient, CoverExportFormat,
@@ -160,6 +161,12 @@ fn internal(message: &str) -> IpcError {
 
 fn not_found(message: &str) -> IpcError {
     IpcError::from(comic_core::error::AppError::NotFound(message.to_string()))
+}
+
+fn invalid(message: &str) -> IpcError {
+    IpcError::from(comic_core::error::AppError::InvalidInput(
+        message.to_string(),
+    ))
 }
 
 fn to_ipc(err: comic_library_core::LibraryError) -> IpcError {
@@ -871,6 +878,32 @@ fn library_reveal_folder(
         .spawn()
         .map_err(|err| internal(&format!("打开目录失败: {err}")))?;
     Ok(())
+}
+
+/// 读取导航栈（LIB-38；前端定义 JSON 结构，这里只按键存取）。
+#[tauri::command]
+fn library_navigation_state(
+    state: tauri::State<'_, LibraryState>,
+) -> Result<Option<String>, IpcError> {
+    state
+        .store()?
+        .setting("lastNavigationState")
+        .map_err(to_ipc)
+}
+
+/// 保存导航栈（上限 64 KB，防止异常前端把设置文件撑坏）。
+#[tauri::command]
+fn library_set_navigation_state(
+    state: tauri::State<'_, LibraryState>,
+    request: LibraryNavigationStateDto,
+) -> Result<(), IpcError> {
+    if request.state.len() > 64 * 1024 {
+        return Err(invalid("导航状态过大（> 64 KB）"));
+    }
+    state
+        .store()?
+        .set_setting("lastNavigationState", &request.state)
+        .map_err(to_ipc)
 }
 
 /// 读取库级排序偏好（LIB-11；没有记录时返回默认「文件名升序」）。
@@ -2215,6 +2248,8 @@ pub fn run() {
             library_info,
             library_registry,
             library_sort_preference,
+            library_navigation_state,
+            library_set_navigation_state,
             library_search_count,
             library_continue_reading,
             library_reveal_folder,

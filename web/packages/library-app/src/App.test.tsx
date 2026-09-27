@@ -379,6 +379,102 @@ describe("App (library)", () => {
     });
   });
 
+  it("navigates back and forward between views (LIB-38)", async () => {
+    const requests: LibrarySearchRequest[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      labels: async () => [{ id: 4, name: "待重读", color: "#2F6FEB", comicCount: 1 }],
+      librarySearch: async (request) => {
+        requests.push(request);
+        return rows;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+    const lastLabelId = () => requests[requests.length - 1]?.labelId;
+
+    const back = screen.getByRole("button", { name: "← 后退" });
+    const forward = screen.getByRole("button", { name: "前进 →" });
+    expect(back).toBeDisabled();
+    expect(forward).toBeDisabled();
+
+    // 进入标签视图 → 产生新的一层
+    fireEvent.click(await screen.findByTestId("label-item"));
+    await waitFor(() => expect(lastLabelId()).toBe(4));
+    await waitFor(() => expect(back).toBeEnabled());
+
+    fireEvent.click(back);
+    await waitFor(() => expect(lastLabelId()).toBeUndefined());
+    expect(forward).toBeEnabled();
+
+    fireEvent.click(forward);
+    await waitFor(() => expect(lastLabelId()).toBe(4));
+    expect(forward).toBeDisabled();
+  });
+
+  it("restores the stored navigation state on open (LIB-38)", async () => {
+    const requests: LibrarySearchRequest[] = [];
+    const stored = JSON.stringify({
+      entries: [
+        {
+          view: {
+            query: "",
+            sort: "fileName",
+            direction: "asc",
+            filter: "all",
+            scope: { kind: "label", id: 4 },
+            folderId: null,
+            favoritesOnly: false,
+          },
+          selected: [1],
+          activeComicId: 1,
+          scrollTop: 120,
+          folderPath: null,
+        },
+      ],
+      index: 0,
+    });
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      labels: async () => [{ id: 4, name: "待重读", color: "#2F6FEB", comicCount: 1 }],
+      navigationState: async () => stored,
+      librarySearch: async (request) => {
+        requests.push(request);
+        return rows;
+      },
+    });
+    render(<App client={client} />);
+
+    await waitFor(() => expect(requests[requests.length - 1]?.labelId).toBe(4));
+    await waitFor(() =>
+      expect(screen.getByTestId("comic-grid").scrollTop).toBe(120),
+    );
+    // 选中项与活动漫画也随导航层恢复（信息面板显示该漫画）
+    expect(screen.getByTestId("active-comic")).toHaveTextContent("a.cbz");
+  });
+
+  it("turns the cover background on and off from the inspector (LIB-37)", async () => {
+    const saved: Array<[string, unknown]> = [];
+    const rows = [row({ id: 1, fileName: "a.cbz", hasCover: true, coverStamp: 2 })];
+    const client = clientWithOverrides(rows, {
+      settingsGet: async (key) =>
+        key === "libraryBackgroundOpacity" ? 0.5 : key === "libraryBackgroundBlur" ? 12 : false,
+      settingsSet: async (key, value) => {
+        saved.push([key, value]);
+      },
+    });
+    render(<App client={client} />);
+    const card = await screen.findByTestId("comic-card");
+    fireEvent.click(card);
+
+    fireEvent.click(await screen.findByLabelText("背景图用当前封面"));
+    await waitFor(() =>
+      expect(saved).toContainEqual(["libraryBackgroundFromCover", true]),
+    );
+    const layer = await screen.findByTestId("cover-background-layer");
+    expect(layer).toHaveStyle({ backgroundImage: 'url("cover://thumb/1?v=2")' });
+  });
+
   it("opens the assign-numbers dialog from the card context menu (LIB-28)", async () => {
     const previews: number[][] = [];
     const rows = [row({ id: 1, fileName: "a.cbz" }), row({ id: 2, fileName: "b.cbz" })];

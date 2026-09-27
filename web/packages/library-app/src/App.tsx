@@ -24,6 +24,8 @@ import { ComicHoverCard } from "./ComicHoverCard";
 import { DuplicatesDialog } from "./DuplicatesDialog";
 import { DamagedLibraryDialog } from "./DamagedLibraryDialog";
 import { MaintenanceDialog } from "./MaintenanceDialog";
+import { CoverBackground } from "./CoverBackground";
+import { useCoverBackground } from "./useCoverBackground";
 import { YdbImportDialog } from "./YdbImportDialog";
 import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
@@ -88,6 +90,14 @@ export function App({ client }: AppProps) {
     path: string;
     preview: YdbPreviewDto;
   } | null>(null);
+  /** 背景图（LIB-37）：用当前选中漫画的封面。 */
+  const backgroundComic =
+    data.comics.find((comic) => comic.id === data.activeComicId) ??
+    data.comics.find((comic) => data.selected.includes(comic.id)) ??
+    null;
+  const background = useCoverBackground(ipc, backgroundComic, () =>
+    setNotice("帧率不足，已在本次会话关闭背景图（设置保持不变）"),
+  );
 
   // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
   /** 导出漫画信息包（LIB-31）：有选中时只导选中，否则导出当前视图。 */
@@ -142,6 +152,15 @@ export function App({ client }: AppProps) {
       if (event.key === "Escape" && !typing) {
         data.setSelected([]);
         setHover(null);
+      }
+      // 导航前进/后退（LIB-38：⌘[ / ⌘]）
+      if ((event.metaKey || event.ctrlKey) && event.key === "[") {
+        event.preventDefault();
+        data.goBack();
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === "]") {
+        event.preventDefault();
+        data.goForward();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -219,6 +238,20 @@ export function App({ client }: AppProps) {
               onClick={() => setDuplicatesOpen(true)}
             >
               查找重复项
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!data.canGoBack}
+              title="后退（⌘[）"
+              onClick={data.goBack}
+            >
+              ← 后退
+            </ToolbarButton>
+            <ToolbarButton
+              disabled={!data.canGoForward}
+              title="前进（⌘]）"
+              onClick={data.goForward}
+            >
+              前进 →
             </ToolbarButton>
             <ToolbarButton
               disabled={data.busy || !data.library}
@@ -348,6 +381,15 @@ export function App({ client }: AppProps) {
           selectedComics={data.comics.filter((comic) => data.selected.includes(comic.id))}
           onRevealInFinder={commands.revealInFinder}
           onEditMetadata={commands.openMetadataEditor}
+          background={{
+            enabled: background.settings.enabled && !background.autoDisabled,
+            opacity: background.settings.opacity,
+            blur: background.settings.blur,
+            autoDisabled: background.autoDisabled,
+          }}
+          onSetBackgroundEnabled={background.setEnabled}
+          onSetBackgroundOpacity={background.setOpacity}
+          onSetBackgroundBlur={background.setBlur}
         />
       }
       statusBar={
@@ -355,6 +397,8 @@ export function App({ client }: AppProps) {
           <span>
             {notice
               ? notice
+              : data.navigationNotice
+                ? data.navigationNotice
               : data.view.query
               ? `找到 ${data.resultCount ?? data.comics.length} 部漫画 / ${distinctFolderCount(
                   data.comics.map((comic) => comic.path),
@@ -380,6 +424,7 @@ export function App({ client }: AppProps) {
           setFolderMenu(null);
         }}
       >
+        <CoverBackground layers={background.layers} settings={background.settings} />
         {commands.helpOpen ? (
           <SearchHelpDialog fields={commands.searchFields} onClose={commands.closeHelp} />
         ) : null}
@@ -783,6 +828,8 @@ export function App({ client }: AppProps) {
               onRate={commands.rateComic}
               onToggleFavorite={commands.setFavorite}
               onSetType={commands.setType}
+              {...(data.restoreScroll !== null ? { restoreScroll: data.restoreScroll } : {})}
+              onScrollPosition={data.reportScrollPosition}
             />
           )}
         </div>

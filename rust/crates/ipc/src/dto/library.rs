@@ -1051,3 +1051,11 @@ pub struct YdbImportResultDto {
     pub labels_added: u32,
     pub lists_added: u32,
 }
+
+/// 导航栈持久化（LIB-38）：内容由前端定义（JSON 字符串），后端只管按键存库。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryNavigationStateDto {
+    pub state: String,
+}

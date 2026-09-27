@@ -36,6 +36,16 @@ export interface InspectorProps {
   onRevealInFinder: (comicId: number) => void;
   /** 编辑信息（LIB-20 / M5-1：⌘E 的入口）。 */
   onEditMetadata: () => void;
+  /** 背景图（LIB-37）：用当前选中封面作为窗口背景。 */
+  background: {
+    enabled: boolean;
+    opacity: number;
+    blur: number;
+    autoDisabled: boolean;
+  };
+  onSetBackgroundEnabled: (enabled: boolean) => void;
+  onSetBackgroundOpacity: (opacity: number) => void;
+  onSetBackgroundBlur: (blur: number) => void;
 }
 
 export function Inspector({
@@ -57,6 +67,10 @@ export function Inspector({
   selectedComics,
   onRevealInFinder,
   onEditMetadata,
+  background,
+  onSetBackgroundEnabled,
+  onSetBackgroundOpacity,
+  onSetBackgroundBlur,
 }: InspectorProps) {
   const labelNames = labels
     .filter((label) => activeTaxonomy?.labelIds.includes(label.id))
@@ -255,6 +269,48 @@ export function Inspector({
         <button type="button" className={styles.sidebarItem} onClick={onClearCache}>
           清理封面缓存
         </button>
+      </div>
+      {/* 背景图（LIB-37）：模糊/不透明度可调；帧率不足时本次会话自动关闭 */}
+      <div className={styles.inspectorBlock}>
+        <div className={styles.inspectorLabel}>外观</div>
+        <label className={styles.inspectorValue}>
+          <input
+            type="checkbox"
+            aria-label="背景图用当前封面"
+            checked={background.enabled}
+            onChange={(event) => onSetBackgroundEnabled(event.target.checked)}
+          />
+          <span> 背景图用当前封面</span>
+        </label>
+        <label className={styles.inspectorValue}>
+          <span>{`不透明度 ${Math.round(background.opacity * 100)}%`}</span>
+          <input
+            type="range"
+            aria-label="背景不透明度"
+            min={5}
+            max={80}
+            value={Math.round(background.opacity * 100)}
+            disabled={!background.enabled}
+            onChange={(event) => onSetBackgroundOpacity(Number(event.target.value) / 100)}
+          />
+        </label>
+        <label className={styles.inspectorValue}>
+          <span>{`模糊 ${Math.round(background.blur)} px`}</span>
+          <input
+            type="range"
+            aria-label="背景模糊"
+            min={0}
+            max={40}
+            value={Math.round(background.blur)}
+            disabled={!background.enabled}
+            onChange={(event) => onSetBackgroundBlur(Number(event.target.value))}
+          />
+        </label>
+        {background.autoDisabled ? (
+          <div className={styles.inspectorValue} data-testid="background-auto-disabled">
+            帧率不足，已在本次会话关闭背景
+          </div>
+        ) : null}
       </div>
       <div className={styles.inspectorBlock}>
         <div className={styles.inspectorLabel}>应用</div>

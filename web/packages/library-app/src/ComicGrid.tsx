@@ -46,6 +46,10 @@ export interface ComicGridProps {
   /** 批量设置类型（0–4）。 */
   onSetType: (comicId: number, typeId: number) => void;
   onToggleFavorite: (comicId: number, favorite: boolean) => void;
+  /** 导航恢复（LIB-38）：token 变化时把滚动位置设回 top。 */
+  restoreScroll?: { top: number; token: number };
+  /** 滚动位置上报（写入导航层；rAF 节流，避免频繁 setState）。 */
+  onScrollPosition?: (top: number) => void;
 }
 
 /** 把被拖动项移动到目标位置，返回新顺序的 id 列表。 */
@@ -75,6 +79,8 @@ export function ComicGrid({
   onRate,
   onToggleFavorite,
   onSetType,
+  restoreScroll,
+  onScrollPosition,
 }: ComicGridProps) {
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTargetId, setDropTargetId] = useState<number | null>(null);
@@ -109,6 +115,34 @@ export function ComicGrid({
     return () => observer.disconnect();
   }, []);
 
+  // 导航恢复（LIB-38）：token 变化表示「这次是新应用的一层」，把滚动位置设回去。
+  // 目标视图的数据可能还没到（列表先渲染上一批），所以挂起后等 comics 变化再试一次。
+  const pendingRestore = useRef<{ top: number; token: number } | null>(null);
+  useEffect(() => {
+    if (restoreScroll !== undefined) pendingRestore.current = restoreScroll;
+  }, [restoreScroll]);
+  useEffect(() => {
+    const pending = pendingRestore.current;
+    const element = scrollRef.current;
+    if (pending === null || element === null) return;
+    element.scrollTop = pending.top;
+    // 内容高度不够时浏览器会把 scrollTop 夹小，等数据到位后再应用一次
+    if (pending.top === 0 || element.scrollTop === pending.top) {
+      pendingRestore.current = null;
+    }
+  }, [comics, restoreScroll]);
+
+  /** 滚动上报（rAF 节流；虚拟化列表滚动很密集）。 */
+  const scrollReportPending = useRef(false);
+  const handleScroll = () => {
+    if (onScrollPosition === undefined || scrollReportPending.current) return;
+    scrollReportPending.current = true;
+    requestAnimationFrame(() => {
+      scrollReportPending.current = false;
+      onScrollPosition(scrollRef.current?.scrollTop ?? 0);
+    });
+  };
+
   const columns = columnsForWidth(viewportWidth);
   const rowCount = Math.ceil(comics.length / columns);
   const virtualized = comics.length > VIRTUALIZE_THRESHOLD;
@@ -135,7 +169,12 @@ export function ComicGrid({
   };
 
   return (
-    <div ref={scrollRef} className={styles.gridScroll} data-testid="comic-grid">
+    <div
+      ref={scrollRef}
+      className={styles.gridScroll}
+      data-testid="comic-grid"
+      onScroll={onScrollPosition === undefined ? undefined : handleScroll}
+    >
       <div
         className={virtualized ? undefined : styles.grid}
         style={virtualized ? { height: rowVirtualizer.getTotalSize(), position: "relative" } : undefined}
