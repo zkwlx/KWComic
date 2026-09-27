@@ -193,6 +193,10 @@ export interface IpcClient {
   checkThirdParty(template?: string): Promise<ThirdPartyStatusDto>;
   /** 用第三方阅读器打开（参数数组 spawn，不经 shell）。 */
   openThirdParty(comicId: number): Promise<void>;
+  /** 自动更新是否暂停（LIB-35：托盘与界面共用）。 */
+  scanPaused(): Promise<boolean>;
+  /** 切换暂停状态（会广播 `library-scan-paused` 事件）。 */
+  setScanPaused(paused: boolean): Promise<boolean>;
   /** 多库注册表（libraries.json）。 */
   registry(): Promise<LibraryEntryDto[]>;
   /** 重命名库（只改显示名）。 */
@@ -467,6 +471,8 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
       call<ThirdPartyStatusDto>("library_check_third_party", template === undefined ? {} : { template }),
     openThirdParty: (comicId) =>
       call<void>("library_open_third_party", { comicId }),
+    scanPaused: () => call<boolean>("library_scan_paused"),
+    setScanPaused: (paused) => call<boolean>("library_set_scan_paused", { paused }),
     registry: () => call<LibraryEntryDto[]>("library_registry"),
     renameRegistryEntry: (path, name) =>
       call<void>("library_registry_rename", { request: { path, name } }),

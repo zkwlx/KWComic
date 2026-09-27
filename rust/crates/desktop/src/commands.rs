@@ -80,6 +80,8 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::ThirdPartyReaderCommand => {
             SettingValue::Text(settings.third_party_reader_command.clone())
         }
+        SettingKey::CloseToTray => SettingValue::Boolean(settings.close_to_tray),
+        SettingKey::StartHidden => SettingValue::Boolean(settings.start_hidden),
     }
 }
 
@@ -132,6 +134,12 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::ThirdPartyReaderCommand, SettingValue::Text(value)) => {
             settings.third_party_reader_command = value.trim().to_string();
+        }
+        (SettingKey::CloseToTray, SettingValue::Boolean(value)) => {
+            settings.close_to_tray = value;
+        }
+        (SettingKey::StartHidden, SettingValue::Boolean(value)) => {
+            settings.start_hidden = value;
         }
         (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
             if !matches!(value.as_str(), "sidecar" | "skip") {

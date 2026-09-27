@@ -1065,6 +1065,21 @@ POST /api/comic/{hash}/progress         # 回写进度/书签
 
 **验收标准**：关闭窗口后进程仍在、托盘菜单可用；退出后无残留进程与锁文件。
 
+**已实现（2026-09-27，核心 + IPC + UI）**：`rust/apps/library/src/tray.rs` 用 Tauri `TrayIconBuilder`
+（`tauri` 打开 `tray-icon` feature）建托盘，macOS 用模板图标（`icon_as_template`，自动适配深浅色）。
+菜单：打开书库（显示并聚焦主窗口）、继续阅读（在读且最近打开的前 5 部，点击交给阅读器——复用 socket → 同目录
+`comic-reader` → `open -a` 的回退链）、暂停/恢复自动更新、退出。
+菜单在建立时、扫描结束后、进度写入/阅读器进度同步后重建，点托盘图标也会顺手刷新，因此「继续阅读」保持最新。
+两个设置：`closeToTray`（关闭窗口 → 隐藏窗口，进程留在托盘）与 `startHidden`（启动即隐藏主窗口），
+信息面板「后台与托盘」可切换；关闭窗口事件仅在**托盘可用**时拦截，托盘建不起来（无托盘宿主）时降级为 Dock 模式，
+关闭窗口即正常退出并记日志。
+暂停开关存 `LibraryState.scan_paused`：`library_scan` / `library_scan_start` 会直接拒绝（提示「自动更新已暂停」），
+前端 10 分钟定时扫描也先查该状态；切换会广播 `library-scan-paused` 事件，托盘与信息面板双向同步
+（IPC：`library_scan_paused` / `library_set_scan_paused`）。
+退出走自定义菜单项：先给正在进行的扫描置取消标志并最多等 2 s 收尾，再 `app.exit(0)`（库连接随进程释放，
+维护锁与 WAL 由 SQLite/OS 正常回收）。
+**仍待补**：验收里的「关闭窗口后进程仍在 / 退出后无残留进程与锁文件」需要在真机手动跑一遍（本次只做了构建与逻辑验证）。
+
 ### LIB-43 统计面板（P2）
 
 **目标**：了解收藏结构与阅读习惯。

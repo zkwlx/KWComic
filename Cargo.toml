@@ -43,7 +43,8 @@ rusqlite = { version = "0.40.2", features = ["bundled", "functions", "backup"] }
 encoding_rs = "0.8"
 
 # Tauri
-tauri = { version = "2.11.6", features = [] }
+# tray-icon：书库的托盘图标与菜单（LIB-35）
+tauri = { version = "2.11.6", features = ["tray-icon"] }
 tauri-build = "2.6.3"
 tauri-plugin-dialog = "2.7.3"
 

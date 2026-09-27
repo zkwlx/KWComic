@@ -453,6 +453,37 @@ describe("App (library)", () => {
     expect(screen.getByTestId("active-comic")).toHaveTextContent("a.cbz");
   });
 
+  it("toggles tray background settings and pauses automatic updates (LIB-35)", async () => {
+    const saved: Array<[string, unknown]> = [];
+    const pausedCalls: boolean[] = [];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
+    const client = clientWithOverrides(rows, {
+      settingsSet: async (key, value) => {
+        saved.push([key, value]);
+      },
+      scanPaused: async () => false,
+      setScanPaused: async (paused) => {
+        pausedCalls.push(paused);
+        return paused;
+      },
+    });
+    render(<App client={client} />);
+    await screen.findAllByTestId("comic-card");
+
+    const trayBlock = await screen.findByTestId("tray-settings");
+    expect(within(trayBlock).getByLabelText("关闭窗口时最小化到托盘")).not.toBeChecked();
+
+    fireEvent.click(within(trayBlock).getByLabelText("关闭窗口时最小化到托盘"));
+    await waitFor(() => expect(saved).toContainEqual(["closeToTray", true]));
+
+    fireEvent.click(within(trayBlock).getByLabelText("启动时不显示主窗口"));
+    await waitFor(() => expect(saved).toContainEqual(["startHidden", true]));
+
+    fireEvent.click(within(trayBlock).getByLabelText("暂停自动更新"));
+    await waitFor(() => expect(pausedCalls).toEqual([true]));
+    expect(await screen.findByTestId("scan-paused-hint")).toHaveTextContent("已暂停");
+  });
+
   it("saves the third-party command and opens with it from the menu (LIB-34)", async () => {
     const saved: Array<[string, unknown]> = [];
     const opened: number[] = [];

@@ -2,6 +2,20 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 托盘图标与后台常驻（M6-5 / LIB-35）
+
+- **实现**：书库新增托盘（Tauri `TrayIconBuilder` + `tray-icon` feature，macOS 模板图标自动适配深浅色）。
+  菜单：打开书库、继续阅读（在读且最近打开的前 5 部，点击用阅读器打开）、暂停/恢复自动更新、退出；
+  菜单在建立时、扫描结束、进度变化后重建，点图标也会刷新，因此「继续阅读」跟随最新进度。
+  新增两个设置 `closeToTray`（关闭窗口 → 留在托盘）与 `startHidden`（启动即隐藏主窗口），信息面板「后台与托盘」可切换；
+  托盘不可用时降级为 Dock 模式（关闭窗口即退出）。
+  「暂停自动更新」是托盘与界面共用的开关：`library_scan` / `library_scan_start` 直接拒绝，前端定时扫描也跳过，
+  切换广播 `library-scan-paused` 事件双向同步；退出前先取消正在进行的扫描并最多等 2 s 收尾。
+- **验证**：`cargo test -p comic-library` 2 条（新增「继续阅读」菜单文案拼装）；`cargo test --workspace` 全绿
+  （library-core 215 条）；`cargo clippy -D warnings`、`cargo fmt --check`、`pnpm -r lint/typecheck/test` 全绿
+  （ipc 8 / ui 18 / reader 75 / library 86 = 187）；`pnpm i18n:check` 通过；`tauri build --debug --no-bundle` 构建成功。
+- **仍待补**：真机手动验收「关闭窗口后进程仍在、托盘菜单可用、退出后无残留进程与锁文件」。
+
 ## 2026-09-27 — i18n 基础设施与错误文案（M6-4 / INF-06，部分）
 
 - **实现**：`i18next` + `react-i18next` 落在 `@comic-suite/ui`；`createI18n` 返回**同步初始化**的实例

@@ -5,6 +5,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod tray;
 pub mod watch;
 
 use std::sync::{Arc, Mutex};
@@ -70,6 +71,8 @@ pub struct LibraryState {
     pub scan_cancel: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     /// 启动参数里的目录（拖放/命令行打开库或建库时由前端取走）。
     pub cli_path: Option<String>,
+    /// 自动更新是否暂停（LIB-35：托盘菜单与界面开关共用）。
+    pub scan_paused: std::sync::atomic::AtomicBool,
 }
 
 impl LibraryState {
@@ -111,6 +114,7 @@ impl LibraryState {
             watcher: Mutex::new(None),
             scan_cancel: Mutex::new(None),
             cli_path,
+            scan_paused: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -386,6 +390,9 @@ fn library_scan_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, LibraryState>,
 ) -> Result<bool, IpcError> {
+    if state.scan_paused.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(invalid("自动更新已暂停（可在托盘菜单或信息面板恢复）"));
+    }
     let mut slot = state
         .scan_cancel
         .lock()
@@ -449,6 +456,8 @@ fn library_scan_start(
         if let Ok(mut slot) = state.scan_cancel.lock() {
             *slot = None;
         }
+        // 托盘菜单里的「继续阅读」跟着最新扫描结果刷新
+        tray::refresh(&handle, &state);
     });
     Ok(true)
 }
@@ -471,9 +480,16 @@ fn library_scan_cancel(state: tauri::State<'_, LibraryState>) -> Result<bool, Ip
 
 /// 扫描当前库（同步执行；封面在首次扫描时生成）。
 #[tauri::command]
-fn library_scan(state: tauri::State<'_, LibraryState>) -> Result<ScanSummaryDto, IpcError> {
+fn library_scan(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LibraryState>,
+) -> Result<ScanSummaryDto, IpcError> {
+    if state.scan_paused.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(invalid("自动更新已暂停（可在托盘菜单或信息面板恢复）"));
+    }
     let store = state.store()?;
     let summary: ScanSummary = scan_library(&store, ScanOptions::default()).map_err(to_ipc)?;
+    tray::refresh(&app, &state);
     tracing::info!(
         added = summary.added,
         updated = summary.updated,
@@ -634,13 +650,17 @@ fn filter_from_dto(filter: LibraryFilter) -> CoreFilter {
 /// 记录阅读进度（阅读器侧或手动标记）。
 #[tauri::command]
 fn library_set_progress(
+    app: tauri::AppHandle,
     state: tauri::State<'_, LibraryState>,
     request: LibraryProgressRequest,
 ) -> Result<(), IpcError> {
     let store = state.store()?;
     store
         .set_progress(request.comic_id, request.page, request.read)
-        .map_err(to_ipc)
+        .map_err(to_ipc)?;
+    // 进度变化会影响托盘「继续阅读」列表
+    tray::refresh(&app, &state);
+    Ok(())
 }
 
 /// 标记已读 / 未读（标记未读不清空进度）。
@@ -667,13 +687,19 @@ fn library_set_rating(
 
 /// 把阅读器独立状态库的进度合并进当前库（返回更新条数）。
 #[tauri::command]
-fn library_sync_reader_state(state: tauri::State<'_, LibraryState>) -> Result<u32, IpcError> {
+fn library_sync_reader_state(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LibraryState>,
+) -> Result<u32, IpcError> {
     let store = state.store()?;
     let reader_db = comic_core::paths::default_app_data_root()
         .map(|root| comic_core::paths::reader_state_db_path(&root))
         .unwrap_or_default();
     let updated = store.sync_from_reader_state(&reader_db).map_err(to_ipc)?;
     tracing::info!(updated, path = %reader_db.display(), "已同步阅读器进度");
+    if updated > 0 {
+        tray::refresh(&app, &state);
+    }
     Ok(updated)
 }
 
@@ -2165,11 +2191,19 @@ fn library_open_in_reader(
     if !absolute.exists() {
         return Err(not_found(&format!("找不到漫画: {}", absolute.display())));
     }
+    request_reader_open(&state.app, &absolute);
+    Ok(())
+}
+
+/// 请求阅读器打开一个绝对路径（socket 优先，其次同目录二进制，最后 `open -a`）。
+///
+/// 托盘菜单与 `library_open_in_reader` 共用；失败只记日志（调用方无法展示对话框）。
+fn request_reader_open(app: &AppState, absolute: &std::path::Path) {
     // socket 优先：交给正在运行的阅读器实例（避免多开窗口，见 M3-14）
-    let socket_path = comic_core::open_channel::reader_open_socket_path(&state.app.data_root);
-    if comic_core::open_channel::send_open_request(&socket_path, &absolute).is_ok() {
+    let socket_path = comic_core::open_channel::reader_open_socket_path(&app.data_root);
+    if comic_core::open_channel::send_open_request(&socket_path, absolute).is_ok() {
         tracing::info!(path = %absolute.display(), "已通过 socket 交给运行中的阅读器");
-        return Ok(());
+        return;
     }
     tracing::debug!(path = %socket_path.display(), "打开通道不可用，回退到参数拉起");
 
@@ -2179,19 +2213,30 @@ fn library_open_in_reader(
         .filter(|path| path.exists());
 
     let result = match reader {
-        Some(reader) => std::process::Command::new(reader).arg(&absolute).spawn(),
+        Some(reader) => std::process::Command::new(reader).arg(absolute).spawn(),
         None => std::process::Command::new("open")
             .args(["-a", "Comic Reader"])
-            .arg(&absolute)
+            .arg(absolute)
             .spawn(),
     };
     match result {
-        Ok(_) => {
-            tracing::info!(path = %absolute.display(), "已请求阅读器打开");
-            Ok(())
-        }
-        Err(err) => Err(internal(&format!("启动阅读器失败: {err}"))),
+        Ok(_) => tracing::info!(path = %absolute.display(), "已请求阅读器打开"),
+        Err(error) => tracing::warn!(path = %absolute.display(), %error, "启动阅读器失败"),
     }
+}
+
+/// 托盘菜单用：按**库内相对路径**打开漫画（路径不存在时只记日志）。
+pub(crate) fn open_path_in_reader<R: tauri::Runtime>(app: &tauri::AppHandle<R>, comic_path: &str) {
+    let state = app.state::<LibraryState>();
+    let Ok(store) = state.store() else {
+        return;
+    };
+    let absolute = store.root().join(comic_path);
+    if !absolute.exists() {
+        tracing::warn!(path = %absolute.display(), "托盘菜单要打开的漫画已不存在");
+        return;
+    }
+    request_reader_open(&state.app, &absolute);
 }
 
 /// `cover://thumb/<comicId>`：返回该漫画的封面缩略图。
@@ -2290,6 +2335,27 @@ fn library_cli_path(state: tauri::State<'_, LibraryState>) -> Option<String> {
     state.cli_path.clone()
 }
 
+/// 自动更新是否暂停（LIB-35：托盘菜单与信息面板共用同一开关）。
+#[tauri::command]
+fn library_scan_paused(state: tauri::State<'_, LibraryState>) -> bool {
+    state.scan_paused.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 切换「暂停自动更新」；变化会通过 `library-scan-paused` 事件广播（托盘与界面同步）。
+#[tauri::command]
+fn library_set_scan_paused(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LibraryState>,
+    paused: bool,
+) -> Result<bool, IpcError> {
+    state
+        .scan_paused
+        .store(paused, std::sync::atomic::Ordering::SeqCst);
+    let _ = app.emit("library-scan-paused", paused);
+    tray::refresh(&app, &state);
+    Ok(paused)
+}
+
 pub fn run() {
     let state = LibraryState::new();
 
@@ -2314,7 +2380,37 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .setup(|app| {
             start_progress_listener(app.handle().clone());
+            // 托盘（LIB-35）：建不起来时降级为「无托盘」，关闭窗口即退出
+            let state = app.state::<LibraryState>();
+            let tray_ready = tray::setup(&app.handle().clone(), &state);
+            let settings = state.app.load_settings().unwrap_or_default();
+            if settings.start_hidden {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                    tracing::info!("按设置启动时不显示主窗口");
+                }
+            }
+            if !tray_ready {
+                tracing::warn!("托盘不可用：降级为 Dock 模式，关闭窗口将退出应用");
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 关闭窗口时最小化到托盘（LIB-35）
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let state = app.state::<LibraryState>();
+                let close_to_tray = state
+                    .app
+                    .load_settings()
+                    .map(|settings| settings.close_to_tray)
+                    .unwrap_or(false);
+                if close_to_tray && app.tray_by_id("library-tray").is_some() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    tracing::info!("已最小化到托盘（关闭窗口不退出）");
+                }
+            }
         })
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
@@ -2419,6 +2515,8 @@ pub fn run() {
             library_reveal_in_finder,
             library_open_in_reader,
             library_cli_path,
+            library_scan_paused,
+            library_set_scan_paused,
             frontend_log
         ])
         .register_asynchronous_uri_scheme_protocol("cover", move |ctx, request, responder| {

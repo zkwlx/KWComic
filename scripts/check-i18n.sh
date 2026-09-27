@@ -28,7 +28,7 @@ SOURCE_GLOBS = [
     "web/packages/ui/src",
 ]
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff]")
-COMMENT_PREFIXES = ("//", "/*", "*", "<!--")
+COMMENT_PREFIXES = ("//", "/*", "*", "<!--", "{/*")
 
 
 def count_hardcoded(path: pathlib.Path) -> int:

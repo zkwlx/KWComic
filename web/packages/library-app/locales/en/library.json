@@ -47,5 +47,13 @@
     "in_progress": "In progress",
     "highly_rated": "Highly rated",
     "recent": "Recently added"
+  },
+  "background": {
+    "section": "Background & tray",
+    "close_to_tray": "Minimize to tray when closing the window",
+    "start_hidden": "Start without showing the main window",
+    "pause_updates": "Pause automatic updates",
+    "paused_hint": "Paused: scheduled scans and “Update library” are skipped; resume from the tray menu",
+    "tray_unavailable": "No tray host on this system; closing the window quits the app"
   }
 }

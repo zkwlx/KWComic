@@ -47,5 +47,13 @@
     "in_progress": "在读",
     "highly_rated": "高评分",
     "recent": "最近添加"
+  },
+  "background": {
+    "section": "后台与托盘",
+    "close_to_tray": "关闭窗口时最小化到托盘",
+    "start_hidden": "启动时不显示主窗口",
+    "pause_updates": "暂停自动更新",
+    "paused_hint": "已暂停：定时扫描与「更新库」都会跳过，托盘菜单可恢复",
+    "tray_unavailable": "当前系统没有托盘宿主，关闭窗口会直接退出"
   }
 }

@@ -47,6 +47,8 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   libraryBackgroundOpacity: 0.35,
   libraryBackgroundBlur: 24,
   thirdPartyReaderCommand: "",
+  closeToTray: false,
+  startHidden: false,
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {
@@ -304,6 +306,8 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       ...((template ?? "").trim() !== "" ? { program: "/usr/bin/true" } : {}),
     }),
     openThirdParty: async () => undefined,
+    scanPaused: async () => false,
+    setScanPaused: async (paused) => paused,
     registry: async () => [],
     renameRegistryEntry: async () => undefined,
     removeRegistryEntry: async () => undefined,

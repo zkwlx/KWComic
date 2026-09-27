@@ -486,6 +486,8 @@ export function useLibraryData(ipc: IpcClient): LibraryData {
     const timer = setInterval(() => {
       void (async () => {
         try {
+          // 暂停自动更新时不扫描（LIB-35：托盘与界面共用同一开关）
+          if (await ipc.scanPaused()) return;
           setScanSummary(await ipc.libraryScan());
           await refreshSidebar();
           await loadComics(view);

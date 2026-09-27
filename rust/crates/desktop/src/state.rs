@@ -43,6 +43,10 @@ pub struct AppSettings {
     pub library_background_blur: f64,
     /// 第三方阅读器命令模板（LIB-34；必须含 `{comic_file_path}`，空串 = 未配置）。
     pub third_party_reader_command: String,
+    /// 关闭窗口时最小化到托盘（LIB-35，默认关闭）。
+    pub close_to_tray: bool,
+    /// 启动时不显示主窗口（LIB-35，默认关闭）。
+    pub start_hidden: bool,
 }
 
 impl Default for AppSettings {
@@ -67,6 +71,8 @@ impl Default for AppSettings {
             library_background_opacity: 0.35,
             library_background_blur: 24.0,
             third_party_reader_command: String::new(),
+            close_to_tray: false,
+            start_hidden: false,
         }
     }
 }

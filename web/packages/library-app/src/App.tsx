@@ -7,6 +7,7 @@ import {
   createMockClient,
   describeError,
   shouldUseMock,
+  subscribe,
   type IpcClient,
   type YdbPreviewDto,
 } from "@comic-suite/ipc";
@@ -149,6 +150,81 @@ function LibraryApp({
       cancelled = true;
     };
   }, [ipc]);
+
+  /** 后台行为（LIB-35）：关闭到托盘 / 启动隐藏 / 暂停自动更新。 */
+  const [traySettings, setTraySettings] = useState({
+    closeToTray: false,
+    startHidden: false,
+    scanPaused: false,
+  });
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [closeToTray, startHidden, scanPaused] = await Promise.all([
+          ipc.settingsGet("closeToTray"),
+          ipc.settingsGet("startHidden"),
+          ipc.scanPaused(),
+        ]);
+        if (cancelled) return;
+        setTraySettings({
+          closeToTray: closeToTray === true,
+          startHidden: startHidden === true,
+          scanPaused,
+        });
+      } catch {
+        // 读不到时保持默认（不关闭到托盘、不暂停）
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ipc]);
+
+  // 托盘里切换「暂停自动更新」后同步界面开关
+  useEffect(() => {
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    void (async () => {
+      try {
+        const unsubscribe = await subscribe<boolean>("library-scan-paused", (paused) => {
+          setTraySettings((current) => ({ ...current, scanPaused: paused }));
+        });
+        if (cancelled) unsubscribe();
+        else stop = unsubscribe;
+      } catch {
+        // 浏览器/单测没有事件总线：忽略
+      }
+    })();
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, []);
+
+  const setTraySetting = useCallback(
+    async (key: "closeToTray" | "startHidden", value: boolean) => {
+      setTraySettings((current) => ({ ...current, [key]: value }));
+      try {
+        await ipc.settingsSet(key, value);
+      } catch (cause) {
+        setNotice(describeError(cause));
+      }
+    },
+    [ipc],
+  );
+
+  const setScanPaused = useCallback(
+    async (paused: boolean) => {
+      setTraySettings((current) => ({ ...current, scanPaused: paused }));
+      try {
+        await ipc.setScanPaused(paused);
+      } catch (cause) {
+        setNotice(describeError(cause));
+      }
+    },
+    [ipc],
+  );
 
   /** 保存模板：本地先校验，再问后端程序是否存在（不存在也保存，只提示）。 */
   const saveThirdParty = useCallback(
@@ -477,6 +553,9 @@ function LibraryApp({
           onSaveThirdPartyCommand={(command) => void saveThirdParty(command)}
           languageSetting={languageSetting}
           onSetLanguageSetting={onSetLanguageSetting}
+          tray={traySettings}
+          onSetTraySetting={(key, value) => void setTraySetting(key, value)}
+          onSetScanPaused={(paused) => void setScanPaused(paused)}
         />
       }
       statusBar={

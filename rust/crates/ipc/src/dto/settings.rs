@@ -36,6 +36,10 @@ pub enum SettingKey {
     LibraryBackgroundBlur,
     /// 第三方阅读器命令模板（LIB-34；空串 = 未配置）。
     ThirdPartyReaderCommand,
+    /// 关闭窗口时最小化到托盘（LIB-35）。
+    CloseToTray,
+    /// 启动时不显示主窗口（LIB-35）。
+    StartHidden,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

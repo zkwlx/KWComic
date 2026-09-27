@@ -57,6 +57,10 @@ export interface InspectorProps {
   /** 界面语言（INF-06）。 */
   languageSetting: LanguageSetting;
   onSetLanguageSetting: (setting: LanguageSetting) => void;
+  /** 后台与托盘（LIB-35）。 */
+  tray: { closeToTray: boolean; startHidden: boolean; scanPaused: boolean };
+  onSetTraySetting: (key: "closeToTray" | "startHidden", value: boolean) => void;
+  onSetScanPaused: (paused: boolean) => void;
 }
 
 export function Inspector({
@@ -86,6 +90,9 @@ export function Inspector({
   onSaveThirdPartyCommand,
   languageSetting,
   onSetLanguageSetting,
+  tray,
+  onSetTraySetting,
+  onSetScanPaused,
 }: InspectorProps) {
   const { t } = useI18n();
   /** 命令模板的本地输入（保存前允许不合法，保存时给提示）。 */
@@ -352,6 +359,42 @@ export function Inspector({
         <div className={styles.inspectorValue} data-testid="app-name">
           {info?.name ?? "加载中…"}
         </div>
+      </div>
+      {/* 后台与托盘（LIB-35）：两个开关写设置，暂停开关与托盘菜单共用同一状态 */}
+      <div className={styles.inspectorBlock} data-testid="tray-settings">
+        <div className={styles.inspectorLabel}>{t("library.background.section")}</div>
+        <label className={styles.inspectorValue}>
+          <input
+            type="checkbox"
+            aria-label={t("library.background.close_to_tray")}
+            checked={tray.closeToTray}
+            onChange={(event) => onSetTraySetting("closeToTray", event.target.checked)}
+          />
+          <span> {t("library.background.close_to_tray")}</span>
+        </label>
+        <label className={styles.inspectorValue}>
+          <input
+            type="checkbox"
+            aria-label={t("library.background.start_hidden")}
+            checked={tray.startHidden}
+            onChange={(event) => onSetTraySetting("startHidden", event.target.checked)}
+          />
+          <span> {t("library.background.start_hidden")}</span>
+        </label>
+        <label className={styles.inspectorValue}>
+          <input
+            type="checkbox"
+            aria-label={t("library.background.pause_updates")}
+            checked={tray.scanPaused}
+            onChange={(event) => onSetScanPaused(event.target.checked)}
+          />
+          <span> {t("library.background.pause_updates")}</span>
+        </label>
+        {tray.scanPaused ? (
+          <div className={styles.inspectorValue} data-testid="scan-paused-hint">
+            {t("library.background.paused_hint")}
+          </div>
+        ) : null}
       </div>
       {/* 第三方阅读器（LIB-34）：模板里有 {comic_file_path} 才会出现在右键菜单 */}
       <div className={styles.inspectorBlock}>
