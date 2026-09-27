@@ -2,9 +2,15 @@
 //
 // 数据来源：`settings_get` / `settings_set`（Rust 侧 AppSettings 校验并持久化）。
 // 消费方：`App`（⌘, 打开）；改动立即生效，缩放算法切换会清空交付缓存。
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { describeError, type IpcClient, type SettingKey, type SettingValue } from "@comic-suite/ipc";
+import {
+  describeError,
+  type IpcClient,
+  type ReaderPageCacheStatsDto,
+  type SettingKey,
+  type SettingValue,
+} from "@comic-suite/ipc";
 import { useI18n } from "@comic-suite/ui";
 
 import styles from "./reader.module.css";
@@ -15,6 +21,8 @@ export interface ReaderSettingsValues {
   backgroundColor: string;
   prefetchPages: number;
   memoryBudgetMb: number;
+  /** 磁盘交付缓存上限（MB，0 = 关闭；READ-31）。 */
+  pageCacheMb: number;
   imageFiltersDefault: string;
   imageScaling: ScalingAlgorithmKey;
   imageVsync: boolean;
@@ -42,6 +50,13 @@ const SCALING_OPTIONS: readonly { value: ScalingAlgorithmKey; label: string }[] 
   { value: "lanczos3", label: "Lanczos3（默认，最佳）" },
 ];
 
+/** 字节数 → 「12.3 MB」这样的展示串（设置面板只用到 MB/KB 两档）。 */
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
 export function SettingsPanel({
   ipc,
   values,
@@ -52,6 +67,51 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
+  const [pageCache, setPageCache] = useState<ReaderPageCacheStatsDto | null>(null);
+
+  // 打开面板时读一次磁盘缓存占用；改动大小/清空后再刷新
+  useEffect(() => {
+    let cancelled = false;
+    void ipc
+      .pageCacheStats()
+      .then((stats) => {
+        if (!cancelled) setPageCache(stats);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [ipc]);
+
+  /** 改磁盘缓存上限：走专用命令（会把新预算应用到正在运行的缓存上并落盘）。 */
+  const applyPageCacheMb = useCallback(
+    (mb: number) => {
+      onChange("pageCacheMb", mb);
+      void ipc
+        .setPageCacheMb(mb)
+        .then((stats) => {
+          setPageCache(stats);
+          onStatus(
+            mb === 0
+              ? t("reader.settings.page_cache_status_off")
+              : t("reader.settings.page_cache_status_set", { mb }),
+          );
+        })
+        .catch((cause) => setError(describeError(cause)));
+    },
+    [ipc, onChange, onStatus, t],
+  );
+
+  const clearPageCache = useCallback(() => {
+    void ipc
+      .clearPageCache()
+      .then((freed) => {
+        onStatus(t("reader.settings.page_cache_status_cleared", { size: formatBytes(freed) }));
+        return ipc.pageCacheStats();
+      })
+      .then(setPageCache)
+      .catch((cause) => setError(describeError(cause)));
+  }, [ipc, onStatus, t]);
 
   /** 写入一个设置：失败提示并保留原值（READ-19 的边界：坏值不生效）。 */
   const write = useCallback(
@@ -199,6 +259,44 @@ export function SettingsPanel({
             />
             <span className={styles.exportValue}>{`${values.memoryBudgetMb} MB`}</span>
           </label>
+          <label className={styles.exportRow}>
+            <span className={styles.exportLabel}>{t("reader.settings.page_cache_label")}</span>
+            <input
+              aria-label={t("reader.settings.page_cache_aria")}
+              type="range"
+              min={0}
+              max={8192}
+              step={256}
+              value={values.pageCacheMb}
+              onChange={(event) => applyPageCacheMb(Number(event.target.value))}
+            />
+            <span className={styles.exportValue}>
+              {values.pageCacheMb === 0
+                ? t("reader.settings.page_cache_off")
+                : `${values.pageCacheMb} MB`}
+            </span>
+          </label>
+          <div className={styles.exportRow} data-testid="page-cache-usage">
+            <span className={styles.exportLabel}>{t("reader.settings.page_cache_used")}</span>
+            <span className={styles.dialogHint}>
+              {pageCache
+                ? t("reader.settings.page_cache_usage", {
+                    used: formatBytes(pageCache.bytes),
+                    capacity: formatBytes(pageCache.capacityBytes),
+                    entries: pageCache.entries,
+                  })
+                : t("reader.settings.page_cache_loading")}
+            </span>
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              data-testid="page-cache-clear"
+              onClick={clearPageCache}
+            >
+              {t("reader.settings.page_cache_clear")}
+            </button>
+          </div>
+          <p className={styles.dialogHint}>{t("reader.settings.page_cache_hint")}</p>
           <label className={styles.exportRow}>
             <input
               type="checkbox"

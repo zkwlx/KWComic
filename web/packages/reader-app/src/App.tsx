@@ -184,6 +184,8 @@ export function App({ client }: AppProps) {
   const [backgroundColor, setBackgroundColor] = useState("#202020");
   const [prefetchPages, setPrefetchPages] = useState(2);
   const [memoryBudgetMb, setMemoryBudgetMb] = useState(768);
+  /** 磁盘交付缓存上限（MB，0 = 关闭；READ-31）。 */
+  const [pageCacheMb, setPageCacheMb] = useState(1024);
   const [filtersDefault, setFiltersDefault] = useState("");
 
   /** 设置面板改动：只改本地状态，持久化由面板自己负责（M4-12）。 */
@@ -203,6 +205,9 @@ export function App({ client }: AppProps) {
           break;
         case "memoryBudgetMb":
           if (typeof value === "number") setMemoryBudgetMb(value);
+          break;
+        case "pageCacheMb":
+          if (typeof value === "number") setPageCacheMb(value);
           break;
         case "imageFiltersDefault":
           if (typeof value === "string") setFiltersDefault(value);
@@ -590,6 +595,8 @@ export function App({ client }: AppProps) {
         if (typeof prefetch === "number") setPrefetchPages(prefetch);
         const budget = await ipc.settingsGet("memoryBudgetMb");
         if (typeof budget === "number") setMemoryBudgetMb(budget);
+        const pageCache = await ipc.settingsGet("pageCacheMb");
+        if (typeof pageCache === "number") setPageCacheMb(pageCache);
         const defaultFilters = await ipc.settingsGet("imageFiltersDefault");
         if (typeof defaultFilters === "string") setFiltersDefault(defaultFilters);
       } catch {
@@ -1827,6 +1834,7 @@ export function App({ client }: AppProps) {
               backgroundColor,
               prefetchPages,
               memoryBudgetMb,
+              pageCacheMb,
               imageFiltersDefault: filtersDefault,
               imageScaling,
               imageVsync,

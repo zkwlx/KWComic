@@ -48,6 +48,7 @@ export type { LibrarySortDirection } from "../generated/LibrarySortDirection";
 export type { LibraryPreferenceDto } from "../generated/LibraryPreferenceDto";
 export type { ScanProgressDto } from "../generated/ScanProgressDto";
 export type { ReaderMemoryDto } from "../generated/ReaderMemoryDto";
+export type { ReaderPageCacheStatsDto } from "../generated/ReaderPageCacheStatsDto";
 export type { ReaderExportNaming } from "../generated/ReaderExportNaming";
 export type { ReaderExportRequest } from "../generated/ReaderExportRequest";
 export type { ReaderExportSummaryDto } from "../generated/ReaderExportSummaryDto";

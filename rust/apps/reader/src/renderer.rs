@@ -35,6 +35,9 @@ pub struct ReaderRenderer {
     cache: std::sync::Mutex<CacheState>,
     /// 已解码源图缓存（READ-28）：条漫长页逐片请求时复用同一张源图。
     decoded: std::sync::Mutex<DecodedCache>,
+    /// 磁盘交付缓存（READ-31）：把交付过的页面落盘，第二次打开/回看直接命中。
+    /// `None` = 用户在设置里关掉了（`pageCacheMb = 0`）。
+    disk: Option<Arc<crate::page_cache::PageDiskCache>>,
 }
 
 /// 已解码源图缓存：按字节预算 LRU（键 = `comicKey:page`）。
@@ -222,7 +225,11 @@ pub fn decoded_cache_capacity_bytes(memory_budget_mb: u64) -> usize {
 }
 
 impl ReaderRenderer {
-    pub fn new(manager: Arc<SessionManager>, memory_budget_mb: u64) -> Self {
+    pub fn new(
+        manager: Arc<SessionManager>,
+        memory_budget_mb: u64,
+        disk: Option<Arc<crate::page_cache::PageDiskCache>>,
+    ) -> Self {
         Self {
             manager,
             cache: std::sync::Mutex::new(CacheState::new(delivery_cache_capacity_bytes(
@@ -231,7 +238,13 @@ impl ReaderRenderer {
             decoded: std::sync::Mutex::new(DecodedCache::new(decoded_cache_capacity_bytes(
                 memory_budget_mb,
             ))),
+            disk,
         }
+    }
+
+    /// 磁盘交付缓存句柄（统计与清空命令用）。
+    pub fn disk_cache(&self) -> Option<&Arc<crate::page_cache::PageDiskCache>> {
+        self.disk.as_ref()
     }
 
     /// 取一页的已解码源图：单页/跨页/切片三条路径共用同一份 LRU（READ-28）。
@@ -333,11 +346,25 @@ impl PageRenderer for ReaderRenderer {
     fn render(&self, url: &ComicUrl) -> Result<RenderedBytes, RenderError> {
         let key = url.to_cache_key();
         if let Some(hit) = self.cache_get(&key) {
-            tracing::debug!(url = %key, "comic:// 命中缓存");
+            tracing::debug!("comic:// 命中交付缓存");
             return Ok(hit);
+        }
+        // 磁盘交付缓存：第二次打开同一本书、回看旧页时直接命中，不用再解码/缩放/编码。
+        // 只缓存图片交付（`comic://raw` 是 PDF 原始字节，交给 pdf.js 自己按段取）。
+        if let Some(disk) = &self.disk {
+            if let Some(hit) = disk.get(&key) {
+                tracing::debug!("comic:// 命中磁盘缓存");
+                self.cache_put(&key, &hit);
+                return Ok(hit);
+            }
         }
         let rendered = self.render_uncached(url)?;
         self.cache_put(&key, &rendered);
+        if let Some(disk) = &self.disk {
+            if rendered.content_type.starts_with("image/") {
+                disk.put(&key, &rendered);
+            }
+        }
         Ok(rendered)
     }
 }
@@ -600,7 +627,7 @@ mod tests {
     fn renders_page_request_through_core_pipeline() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
 
         let url = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120")).expect("解析");
         let rendered = renderer.render(&url).expect("渲染");
@@ -614,7 +641,7 @@ mod tests {
         // 解码缓存与尺寸无关，单页/跨页渲染必须复用它，否则每次换尺寸都要重解码。
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
 
         let page = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120")).expect("解析");
         renderer.render(&page).expect("渲染");
@@ -637,10 +664,53 @@ mod tests {
     }
 
     #[test]
+    fn disk_cache_serves_pages_without_decoding() {
+        // READ-31 回归：渲染成功后应落盘；清掉内存交付缓存后再请求同一 URL，
+        // 必须从磁盘直接拿到字节（解码缓存保持为空 = 没有重新解码）。
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (manager, key) = manager_with_session(dir.path());
+        let cache_dir = dir.path().join("page-cache");
+        let disk = crate::page_cache::PageDiskCache::open(
+            &cache_dir.join("page-cache.db"),
+            &cache_dir.join("pages"),
+            8 * 1024 * 1024,
+        )
+        .expect("打开磁盘缓存")
+        .expect("容量 > 0 应启用");
+        let disk = Arc::new(disk);
+        let renderer = ReaderRenderer::new(manager, 768, Some(Arc::clone(&disk)));
+
+        let url = ComicUrl::parse(&format!("comic://spread/{key}/2/3?w=320&h=240")).expect("解析");
+        let first = renderer.render(&url).expect("渲染");
+        // 落盘是异步的：等到磁盘缓存里出现条目
+        let mut cached = false;
+        for _ in 0..400 {
+            if disk.stats().entries == 1 {
+                cached = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(cached, "渲染完成后应写入磁盘缓存：{:?}", disk.stats());
+
+        // 清掉内存交付缓存与解码缓存，再请求同一 URL
+        renderer.clear_cache();
+        assert_eq!(renderer.decoded_cache_stats().2, 0);
+        let second = renderer.render(&url).expect("第二次渲染");
+        assert_eq!(first.bytes, second.bytes, "同一 URL 的字节应一致");
+        assert_eq!(first.content_type, second.content_type);
+        assert_eq!(
+            renderer.decoded_cache_stats().2,
+            0,
+            "命中磁盘缓存时不应重新解码"
+        );
+    }
+
+    #[test]
     fn renders_spread_request() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
 
         let url = ComicUrl::parse(&format!("comic://spread/{key}/2/3?w=320&h=240")).expect("解析");
         let rendered = renderer.render(&url).expect("渲染");
@@ -652,7 +722,7 @@ mod tests {
     fn unknown_session_maps_to_not_found() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, _key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
         let url = ComicUrl::parse("comic://page/f:missing/1?w=80&h=120").expect("解析");
         assert!(matches!(
             renderer.render(&url),
@@ -665,7 +735,7 @@ mod tests {
         // 模拟前端真实调用链：打开漫画 → 构造 comic:// URL → 协议路由 → 可解码图片
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
         let url = format!("comic://spread/{key}/2/3?w=320&h=240&fit=contain&q=88");
 
         let (status, content_type, body) = comic_desktop::protocol::respond(&url, &renderer);
@@ -689,7 +759,7 @@ mod tests {
     fn protocol_reports_missing_session_as_404() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, _key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
         let (status, _content_type, body) =
             comic_desktop::protocol::respond("comic://page/f:deadbeef:12/1?w=64&h=96", &renderer);
         assert_eq!(status, 404);
@@ -700,7 +770,7 @@ mod tests {
     fn renders_webtoon_slice_at_requested_size() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
         // 条漫切片（READ-28）：1600×2048 输出 = 源图 800 px 宽 × scale 2
         let slice = ComicUrl::parse(&format!(
             "comic://tile/{key}/1?x=0&y=0&w=1600&h=2048&scale=2&q=80"
@@ -732,7 +802,7 @@ mod tests {
         let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
         let manager = Arc::new(SessionManager::new(store));
         let opened = manager.open(&path, None).expect("打开长图");
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
 
         // 首/中/末切片都要按请求尺寸交付（末片 25 片中的最后一片 2096 px 高）
         for (y, height) in [(0_u32, 2048_u32), (10240, 2048), (47904, 2096)] {
@@ -761,7 +831,7 @@ mod tests {
     fn renders_tile_region_with_clamping() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
         let tile =
             ComicUrl::parse(&format!("comic://tile/{key}/1?x=0&y=0&w=64&h=64")).expect("解析");
         let rendered = renderer.render(&tile).expect("瓦片应能渲染");
@@ -778,7 +848,7 @@ mod tests {
     fn thumb_reports_not_implemented() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
         let thumb = ComicUrl::parse(&format!("comic://thumb/{key}?w=64&h=96")).expect("解析");
         assert!(
             matches!(renderer.render(&thumb), Err(RenderError::Failed(message)) if message.contains("缩略图"))
@@ -790,7 +860,7 @@ mod tests {
         // M4-12：`algo=` 切换缩放算法后同一页的字节不同（缓存键也随之不同）
         let dir = tempfile::tempdir().expect("tempdir");
         let (manager, key) = manager_with_session(dir.path());
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
         let lanczos = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120&algo=lanczos3"))
             .expect("解析");
         let nearest = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120&algo=nearest"))
@@ -816,6 +886,7 @@ mod memory_tests {
         ReaderRenderer::new(
             std::sync::Arc::new(SessionManager::new(store)),
             memory_budget_mb,
+            None,
         )
     }
 
@@ -894,7 +965,7 @@ mod memory_tests {
         let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
         let manager = Arc::new(SessionManager::new(store));
         let opened = manager.open(&path, None).expect("打开损坏样本");
-        let renderer = ReaderRenderer::new(Arc::clone(&manager), 768);
+        let renderer = ReaderRenderer::new(Arc::clone(&manager), 768, None);
 
         let good =
             ComicUrl::parse(&format!("comic://page/{}/1?w=60&h=80", opened.key)).expect("解析");
@@ -935,7 +1006,7 @@ mod memory_tests {
         let opened = manager
             .open(std::path::Path::new(&path), None)
             .expect("打开样本");
-        let renderer = ReaderRenderer::new(Arc::clone(&manager), 768);
+        let renderer = ReaderRenderer::new(Arc::clone(&manager), 768, None);
 
         let render_ms = |url: &str| -> (u128, usize) {
             let parsed = ComicUrl::parse(url).expect("解析 URL");
@@ -1013,7 +1084,7 @@ mod memory_tests {
         let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
         let manager = Arc::new(SessionManager::new(store));
         let opened = manager.open(&path, None).expect("打开 4K 页");
-        let renderer = ReaderRenderer::new(manager, 768);
+        let renderer = ReaderRenderer::new(manager, 768, None);
 
         let normal =
             ComicUrl::parse(&format!("comic://page/{}/1?w=1600&h=2400", opened.key)).expect("解析");

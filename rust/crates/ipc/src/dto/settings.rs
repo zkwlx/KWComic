@@ -11,6 +11,8 @@ pub enum SettingKey {
     BackgroundColor,
     PrefetchPages,
     MemoryBudgetMb,
+    /// 磁盘交付缓存上限（MB，0 = 关闭并清空；READ-31）。
+    PageCacheMb,
     ImageFiltersDefault,
     ThumbnailFlowSoftware,
     ThumbnailFlowPreset,

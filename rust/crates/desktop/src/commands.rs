@@ -52,6 +52,7 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::BackgroundColor => SettingValue::Text(settings.background_color.clone()),
         SettingKey::PrefetchPages => SettingValue::Number(f64::from(settings.prefetch_pages)),
         SettingKey::MemoryBudgetMb => SettingValue::Number(f64::from(settings.memory_budget_mb)),
+        SettingKey::PageCacheMb => SettingValue::Number(f64::from(settings.page_cache_mb)),
         SettingKey::ImageFiltersDefault => {
             SettingValue::Text(settings.image_filters_default.clone())
         }
@@ -185,6 +186,9 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::MemoryBudgetMb, SettingValue::Number(value)) => {
             settings.memory_budget_mb = as_u32(value, "memoryBudgetMb")?;
+        }
+        (SettingKey::PageCacheMb, SettingValue::Number(value)) => {
+            settings.page_cache_mb = as_u32(value, "pageCacheMb")?;
         }
         (key, _) => {
             return Err(AppError::InvalidInput(format!(

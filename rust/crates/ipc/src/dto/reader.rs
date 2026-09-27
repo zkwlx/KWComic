@@ -264,6 +264,21 @@ pub struct ReaderMemoryDto {
     pub degraded: bool,
 }
 
+/// 磁盘交付缓存快照（READ-31）：设置面板显示占用与是否启用。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReaderPageCacheStatsDto {
+    /// 已占用的字节数。
+    pub bytes: u64,
+    /// 当前预算（`pageCacheMb × 1MB`；0 = 已关闭）。
+    pub capacity_bytes: u64,
+    /// 缓存条目数（一页一个条目）。
+    pub entries: u64,
+    /// 缓存目录绝对路径（界面提示用）。
+    pub directory: String,
+}
+
 /// 设置旋转（READ-10）：`page = null` 应用到全部页，否则只覆盖该页。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

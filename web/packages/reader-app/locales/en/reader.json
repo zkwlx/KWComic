@@ -3,7 +3,18 @@
     "external_fallback": "External extractor fallback (use system 7z / unrar when the built-in backend fails)",
     "external_fallback_on": "External extractor fallback enabled: system 7z / unrar will be used when the built-in backend fails",
     "external_fallback_off": "External extractor fallback disabled",
-    "external_fallback_label": "External extractor fallback"
+    "external_fallback_label": "External extractor fallback",
+    "page_cache_label": "Page cache",
+    "page_cache_aria": "Page cache limit",
+    "page_cache_off": "Off",
+    "page_cache_used": "Used",
+    "page_cache_loading": "Loading…",
+    "page_cache_clear": "Clear cache",
+    "page_cache_usage": "{{used}} / {{capacity}} · {{entries}} entries",
+    "page_cache_hint": "Delivered pages are cached on disk, so reopening a book or flipping back is instant. 0 = off and clear; over the limit the least-recently-used entries are evicted.",
+    "page_cache_status_off": "Page cache disabled and cleared",
+    "page_cache_status_set": "Page cache limit set to {{mb}} MB",
+    "page_cache_status_cleared": "Page cache cleared ({{size}} freed)"
   },
   "fullscreen": {
     "unavailable": "Full screen unavailable: this window has no desktop full-screen permission (browser preview mode)",

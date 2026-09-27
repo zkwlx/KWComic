@@ -57,6 +57,7 @@ import type {
   PageInfoDto,
   PingResult,
   ReaderMemoryDto,
+  ReaderPageCacheStatsDto,
   ReaderExportRequest,
   ReaderQueueDto,
   ReaderSkipProblemRequest,
@@ -174,6 +175,12 @@ export interface IpcClient {
   memoryInfo(): Promise<ReaderMemoryDto>;
   /** 释放交付缓存（内存压力降级），返回释放条目数。 */
   clearReaderCache(): Promise<number>;
+  /** 磁盘交付缓存占用（READ-31）：设置面板显示与清空用。 */
+  pageCacheStats(): Promise<ReaderPageCacheStatsDto>;
+  /** 清空磁盘交付缓存，返回释放的字节数。 */
+  clearPageCache(): Promise<number>;
+  /** 设置磁盘交付缓存上限（MB，0 = 关闭并清空）。 */
+  setPageCacheMb(mb: number): Promise<ReaderPageCacheStatsDto>;
   /** 把前端日志写进同一份日志文件（排查 WebView 侧问题用）。 */
   log(level: "info" | "warn" | "error", message: string): Promise<void>;
   /** 建库（在选定目录创建 .comiclibrarian/ 并设为当前库）。 */
@@ -458,6 +465,10 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     skipProblem: (request) => call<number | null>("reader_skip_problem", { request }),
     memoryInfo: () => call<ReaderMemoryDto>("reader_memory_info"),
     clearReaderCache: () => call<number>("reader_clear_cache"),
+    pageCacheStats: () => call<ReaderPageCacheStatsDto>("reader_page_cache_stats"),
+    clearPageCache: () => call<number>("reader_clear_page_cache"),
+    setPageCacheMb: (mb) =>
+      call<ReaderPageCacheStatsDto>("reader_set_page_cache_mb", { mb }),
     log: (level, message) => call<void>("frontend_log", { level, message }),
     libraryCreate: (request) => call<LibraryInfoDto>("library_create", { request }),
     libraryOpen: (path) => call<LibraryInfoDto>("library_open", { path }),

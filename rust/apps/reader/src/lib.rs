@@ -2,6 +2,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod page_cache;
 pub mod renderer;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -16,9 +17,10 @@ use comic_desktop::state::AppState;
 use comic_ipc::{
     AppInfo, LayoutDto, OpenComicRequest, OpenComicResult, PageInfoDto, PageProblemDto, PageSize,
     PingResult, ReaderExportNaming, ReaderExportRequest, ReaderExportSummaryDto,
-    ReaderFiltersRequest, ReaderMemoryDto, ReaderProblemKind, ReaderQueueDto,
-    ReaderRotationRequest, ReaderSkipProblemRequest, ReaderStateDto, ReadingDirection,
-    RecentComicDto, SetLayoutRequest, SettingKey, SettingValue, SettingsSetRequest, ViewMode,
+    ReaderFiltersRequest, ReaderMemoryDto, ReaderPageCacheStatsDto, ReaderProblemKind,
+    ReaderQueueDto, ReaderRotationRequest, ReaderSkipProblemRequest, ReaderStateDto,
+    ReadingDirection, RecentComicDto, SetLayoutRequest, SettingKey, SettingValue,
+    SettingsSetRequest, ViewMode,
 };
 use comic_reader_core::{
     ExportFormat, ExportJob, ExportNaming, ExportProgress, ExportRequest, ExportSummary,
@@ -79,11 +81,14 @@ impl ReaderState {
             .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).exists());
 
         let manager = Arc::new(SessionManager::new(store));
-        let memory_budget_mb = app
-            .load_settings()
-            .map(|settings| settings.memory_budget_mb as u64)
-            .unwrap_or(768);
-        let renderer = Arc::new(ReaderRenderer::new(Arc::clone(&manager), memory_budget_mb));
+        let settings = app.load_settings().unwrap_or_default();
+        let memory_budget_mb = settings.memory_budget_mb as u64;
+        let disk = open_page_cache(settings.page_cache_mb);
+        let renderer = Arc::new(ReaderRenderer::new(
+            Arc::clone(&manager),
+            memory_budget_mb,
+            disk,
+        ));
         Self {
             app,
             manager,
@@ -91,6 +96,33 @@ impl ReaderState {
             cli_path,
             pending_open: Mutex::new(None),
             export_cancel: Mutex::new(None),
+        }
+    }
+}
+
+/// 按设置打开磁盘交付缓存（见 READ-31）。
+///
+/// 缓存目录取系统缓存目录（`~/Library/Caches/ComicSuite/reader/…`）：系统在磁盘紧张时可以清理，
+/// 丢了就重新生成。目录解析失败或索引打不开时降级为「没有磁盘缓存」，不影响阅读。
+fn open_page_cache(page_cache_mb: u32) -> Option<Arc<page_cache::PageDiskCache>> {
+    if page_cache_mb == 0 {
+        return None;
+    }
+    let Some(cache_root) = paths::default_app_cache_root() else {
+        tracing::warn!("取不到系统缓存目录，磁盘交付缓存停用");
+        return None;
+    };
+    let capacity_bytes = u64::from(page_cache_mb) * 1024 * 1024;
+    match page_cache::PageDiskCache::open(
+        &paths::reader_page_cache_db_path(&cache_root),
+        &paths::reader_page_cache_dir(&cache_root),
+        capacity_bytes,
+    ) {
+        // 就绪日志在 `run()` 里补记（本函数早于日志初始化执行）
+        Ok(cache) => cache.map(Arc::new),
+        Err(err) => {
+            tracing::warn!(error = %err, "磁盘交付缓存打不开，本次不启用");
+            None
         }
     }
 }
@@ -397,6 +429,71 @@ fn reader_clear_cache(state: tauri::State<'_, ReaderState>) -> u32 {
     let released = state.renderer.clear_cache() as u32;
     tracing::info!(released, "已释放交付缓存");
     released
+}
+
+/// 磁盘交付缓存快照（READ-31）：设置面板显示占用。
+#[tauri::command]
+fn reader_page_cache_stats(state: tauri::State<'_, ReaderState>) -> ReaderPageCacheStatsDto {
+    let directory = paths::default_app_cache_root()
+        .map(|root| {
+            paths::reader_page_cache_dir(&root)
+                .to_string_lossy()
+                .to_string()
+        })
+        .unwrap_or_default();
+    match state.renderer.disk_cache() {
+        Some(cache) => {
+            let stats = cache.stats();
+            ReaderPageCacheStatsDto {
+                bytes: stats.bytes,
+                capacity_bytes: stats.capacity_bytes,
+                entries: stats.entries,
+                directory,
+            }
+        }
+        None => ReaderPageCacheStatsDto {
+            bytes: 0,
+            capacity_bytes: 0,
+            entries: 0,
+            directory,
+        },
+    }
+}
+
+/// 清空磁盘交付缓存，返回释放的字节数。
+#[tauri::command]
+fn reader_clear_page_cache(state: tauri::State<'_, ReaderState>) -> u64 {
+    let freed = state
+        .renderer
+        .disk_cache()
+        .map(|cache| cache.clear())
+        .unwrap_or(0);
+    tracing::info!(freed, "已清空磁盘交付缓存");
+    freed
+}
+
+/// 设置磁盘交付缓存上限（MB；0 = 关闭并清空）。
+///
+/// 独立命令（而不是通用 `settings_set`）：改设置的同时要把新预算应用到正在运行的缓存上，
+/// 并落盘保存，保证下次启动一致。
+#[tauri::command]
+fn reader_set_page_cache_mb(
+    state: tauri::State<'_, ReaderState>,
+    mb: u32,
+) -> Result<ReaderPageCacheStatsDto, IpcError> {
+    if mb > 8192 {
+        return Err(IpcError::from(comic_core::error::AppError::InvalidInput(
+            "pageCacheMb 必须在 0..=8192（0 = 关闭）".to_string(),
+        )));
+    }
+    let mut settings = state.app.load_settings().unwrap_or_default();
+    settings.page_cache_mb = mb;
+    state.app.save_settings(&settings).map_err(IpcError::from)?;
+    if let Some(cache) = state.renderer.disk_cache() {
+        cache.set_capacity(u64::from(mb) * 1024 * 1024);
+    }
+    tracing::info!(mb, "已更新磁盘交付缓存上限");
+    Ok(reader_page_cache_stats(state))
 }
 
 /// 启动参数中的漫画路径（前端挂载后调用一次；无则为 null）。
@@ -776,6 +873,17 @@ pub fn run() {
     );
     comic_desktop::prewarm_image_codecs();
 
+    // 缓存状态在日志初始化之后补记一次（`ReaderState::new()` 早于日志初始化，那里的日志会被丢掉）
+    if let Some(cache) = state.renderer.disk_cache() {
+        let stats = cache.stats();
+        tracing::info!(
+            entries = stats.entries,
+            bytes = stats.bytes,
+            capacity_bytes = stats.capacity_bytes,
+            "磁盘交付缓存已就绪"
+        );
+    }
+
     let renderer = Arc::clone(&state.renderer);
 
     let builder = tauri::Builder::default()
@@ -813,6 +921,9 @@ pub fn run() {
             reader_page_info,
             reader_cli_path,
             reader_memory_info,
+            reader_page_cache_stats,
+            reader_clear_page_cache,
+            reader_set_page_cache_mb,
             reader_set_filters,
             reader_set_rotation,
             reader_export_pages,

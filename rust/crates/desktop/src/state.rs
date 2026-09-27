@@ -15,6 +15,11 @@ pub struct AppSettings {
     pub background_color: String,
     pub prefetch_pages: u8,
     pub memory_budget_mb: u32,
+    /// 磁盘交付缓存上限（MB，0 = 关闭并清空；默认 1024）。
+    ///
+    /// 把交付过的页面落盘，第二次打开同一本书、回看旧页时直接命中（见 `docs/04` 第 7 节）。
+    /// 上限用来兜住缓存总量，避免无限增长吃满磁盘。
+    pub page_cache_mb: u32,
     /// 新漫画默认图像调整值（`b-10c0g20` 形式；空串 = 不调整，见 READ-19）。
     pub image_filters_default: String,
     /// 缩略图流使用软件渲染（READ-13 的降级开关，重启后保持）。
@@ -65,6 +70,7 @@ impl Default for AppSettings {
             background_color: "#202020".into(),
             prefetch_pages: 2,
             memory_budget_mb: 768,
+            page_cache_mb: 1024,
             image_filters_default: String::new(),
             thumbnail_flow_software: false,
             thumbnail_flow_preset: "stripe".to_string(),
@@ -96,6 +102,9 @@ impl SettingsSpec for AppSettings {
         }
         if !(128..=8192).contains(&self.memory_budget_mb) {
             return Err("memoryBudgetMb 必须在 128..=8192".into());
+        }
+        if self.page_cache_mb > 8192 {
+            return Err("pageCacheMb 必须在 0..=8192（0 = 关闭）".into());
         }
         if !matches!(
             self.theme_mode.as_str(),
@@ -226,6 +235,24 @@ mod tests {
             ..AppSettings::default()
         };
         assert!(too_blurry.validate().is_err(), "模糊半径超上限应被拒绝");
+    }
+
+    #[test]
+    fn page_cache_budget_is_validated() {
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.page_cache_mb, 1024, "磁盘缓存默认 1 GB");
+        assert!(defaults.validate().is_ok());
+
+        let disabled = AppSettings {
+            page_cache_mb: 0,
+            ..AppSettings::default()
+        };
+        assert!(disabled.validate().is_ok(), "0 = 关闭，必须允许");
+        let too_large = AppSettings {
+            page_cache_mb: 8193,
+            ..AppSettings::default()
+        };
+        assert!(too_large.validate().is_err(), "超过 8 GB 应被拒绝");
     }
 
     #[test]
