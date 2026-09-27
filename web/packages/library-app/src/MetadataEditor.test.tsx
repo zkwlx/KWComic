@@ -28,7 +28,6 @@ const DETAIL: ComicMetadataDto = {
   genre: "科幻",
   notes: "",
   summary: "",
-  typeId: 1,
   edited: false,
 };
 

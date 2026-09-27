@@ -28,16 +28,15 @@ use comic_ipc::{
     LibraryImportRequest, LibraryImportResultDto, LibraryInfoDto, LibraryNavigationStateDto,
     LibraryPreferenceDto, LibraryProgressRequest, LibraryRatingRequest,
     LibraryRegistryRenameRequest, LibraryRelocateRequest, LibrarySearchRequest,
-    LibrarySetTypeRequest, LibrarySortDirection, LibrarySortKey, LibraryStatsDto,
-    MaintenanceBackupRequest, MaintenanceRepairRequest, MaintenanceRestoreRequest,
-    MetadataExportRequest, MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest,
-    OrganizeApplyResultDto, OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest,
-    OrganizeUndoResultDto, PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto,
-    RenameRequest, RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto,
-    SearchFieldDto, SettingKey, SettingValue, SettingsSetRequest, StatsBucketDto,
-    TaxonomyAssignRequest, ThirdPartyStatusDto, UnfinishedOrganizeDto, ViewCountsDto,
-    YdbExportRequest, YdbExportResultDto, YdbImportRequest, YdbImportResultDto, YdbPreviewDto,
-    YdbPreviewEntryDto,
+    LibrarySortDirection, LibrarySortKey, LibraryStatsDto, MaintenanceBackupRequest,
+    MaintenanceRepairRequest, MaintenanceRestoreRequest, MetadataExportRequest,
+    MetadataWritebackResultDto, NameCreateRequest, OrganizeApplyRequest, OrganizeApplyResultDto,
+    OrganizePreviewRequest, OrganizeRenameRowDto, OrganizeUndoRequest, OrganizeUndoResultDto,
+    PingResult, ReadingListDto, ReadingListReorderRequest, RebuildReportDto, RenameRequest,
+    RepairReportDto, RestoreOutcomeDto, ScanProgressDto, ScanSummaryDto, SearchFieldDto,
+    SettingKey, SettingValue, SettingsSetRequest, StatsBucketDto, TaxonomyAssignRequest,
+    ThirdPartyStatusDto, UnfinishedOrganizeDto, ViewCountsDto, YdbExportRequest,
+    YdbExportResultDto, YdbImportRequest, YdbImportResultDto, YdbPreviewDto, YdbPreviewEntryDto,
 };
 use comic_library_core::{
     AssignNumberRow, AssignNumberStatus, AssignNumbersOptions, ComicVineClient, CoverExportFormat,
@@ -1139,18 +1138,6 @@ fn library_set_favorite(
         .map_err(to_ipc)
 }
 
-/// 设置漫画类型（LIB-12）。
-#[tauri::command]
-fn library_set_type(
-    state: tauri::State<'_, LibraryState>,
-    request: LibrarySetTypeRequest,
-) -> Result<(), IpcError> {
-    state
-        .store()?
-        .set_metadata_type(request.comic_id, request.type_id)
-        .map_err(to_ipc)
-}
-
 /// 删除漫画元数据（清空标题/系列/作者等，保留进度、评分、标签与封面）。
 #[tauri::command]
 fn library_delete_metadata(
@@ -1981,7 +1968,6 @@ fn patch_from_dto(dto: ComicMetadataPatchDto) -> MetadataPatch {
         genre: dto.genre,
         notes: dto.notes,
         summary: dto.summary,
-        type_id: dto.type_id,
     }
 }
 
@@ -2008,7 +1994,6 @@ fn metadata_to_dto(detail: MetadataDetail) -> ComicMetadataDto {
         genre: detail.genre,
         notes: detail.notes,
         summary: detail.summary,
-        type_id: detail.type_id,
         edited: detail.edited,
         last_time_metadata_set: detail.last_time_metadata_set,
     }
@@ -2310,7 +2295,6 @@ fn library_stats(state: tauri::State<'_, LibraryState>) -> Result<LibraryStatsDt
         in_progress: stats.in_progress,
         favorite: stats.favorite,
         by_rating: stats.by_rating.into_iter().map(bucket).collect(),
-        by_type: stats.by_type.into_iter().map(bucket).collect(),
         by_publisher: stats.by_publisher.into_iter().map(bucket).collect(),
         by_decade: stats.by_decade.into_iter().map(bucket).collect(),
         recent_days: stats.recent_days.into_iter().map(bucket).collect(),
@@ -2449,7 +2433,6 @@ pub fn run() {
             library_rescan_comic,
             library_set_favorite,
             library_delete_metadata,
-            library_set_type,
             library_comic_metadata,
             library_comic_update_metadata,
             library_comic_update_metadata_batch,

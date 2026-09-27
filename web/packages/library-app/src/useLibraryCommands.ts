@@ -80,10 +80,6 @@ export interface LibraryCommands {
   batchMarkRead: (read: boolean) => void;
   batchAssignLabel: (labelId: number) => void;
   batchAssignList: (listId: number) => void;
-  /** 设置类型（单条或批量）。 */
-  setType: (comicId: number, typeId: number) => void;
-  /** 批量设置类型。 */
-  batchAssignType: (typeId: number) => void;
   /** 元数据编辑器（LIB-20 / M5-1）：单条或批量的目标。 */
   metadataEditor: { comicId: number | null; batchIds: number[]; fileName: string } | null;
   openMetadataEditor: () => void;
@@ -806,12 +802,6 @@ export function useLibraryCommands(data: LibraryData): LibraryCommands {
     batchMarkRead: (read) => run(() => runBatch((id) => ipc.setRead(id, read))),
     batchAssignLabel: (labelId) => run(() => runBatch((id) => ipc.setLabel(id, labelId, true))),
     batchAssignList: (listId) => run(() => runBatch((id) => ipc.setList(id, listId, true))),
-    setType: (comicId, typeId) =>
-      run(async () => {
-        await ipc.setType(comicId, typeId);
-        await data.loadComics(data.view);
-      }),
-    batchAssignType: (typeId) => run(() => runBatch((id) => ipc.setType(id, typeId))),
     batchRate: (rating) => run(() => runBatch((id) => ipc.setRating(id, rating))),
     batchDelete: () => {
       if (!window.confirm(`将把 ${data.selected.length} 部漫画移入废纸篓（可恢复）。继续？`)) return;

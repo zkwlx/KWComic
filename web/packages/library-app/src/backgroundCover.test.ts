@@ -38,7 +38,6 @@ function comic(overrides: Partial<ComicRowDto> = {}): ComicRowDto {
     favorite: false,
     sizeBytes: 1024,
     addedAt: 1_800_000_000,
-    typeId: 0,
     ...overrides,
   };
 }

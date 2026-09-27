@@ -1,6 +1,7 @@
 // 卡片右键菜单（见 docs/05 LIB-15/LIB-16/LIB-17“添加到…”与 LIB-18 删除语义）。
 // 标签/阅读列表带勾选态；删除与移除分开，避免误删。
 import type { ComicRowDto, LabelDto, ReadingListDto } from "@comic-suite/ipc";
+import { useI18n } from "@comic-suite/ui";
 
 import styles from "./library.module.css";
 
@@ -78,6 +79,7 @@ export function ComicContextMenu({
   onRescan,
   onRemove,
 }: ComicContextMenuProps) {
+  const { t } = useI18n();
   return (
     <div
       data-testid="comic-menu"
@@ -141,7 +143,7 @@ export function ComicContextMenu({
       <MenuButton label="按当前顺序分配期号…" onClick={onAssignNumbers} />
 
       <div className={styles.menuGroupTitle}>文件</div>
-      <MenuButton label="在访达中显示" onClick={onRevealInFinder} />
+      <MenuButton label={t("library.context_menu.reveal_in_finder")} onClick={onRevealInFinder} />
       <MenuButton label="移入废纸篓…" onClick={() => onRemove(true)} />
       <MenuButton label="从库中移除…" onClick={() => onRemove(false)} />
     </div>

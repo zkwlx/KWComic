@@ -15,4 +15,4 @@ alternateCount?: number | null, writer?: string, penciller?: string, inker?: str
 /**
  * `null` = 清空该字段；缺省 = 不修改。
  */
-year?: number | null, genre?: string, notes?: string, summary?: string, typeId?: number, };
+year?: number | null, genre?: string, notes?: string, summary?: string, };

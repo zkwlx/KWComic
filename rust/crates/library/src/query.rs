@@ -35,8 +35,6 @@ pub struct ComicRow {
     pub size_bytes: i64,
     /// 入库时间（UTC 秒）。
     pub added_at: i64,
-    /// 类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。
-    pub type_id: i64,
 }
 
 /// 侧栏默认列表（见 `docs/05` LIB-12/LIB-17）。
@@ -168,7 +166,7 @@ const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 
      COALESCE(ci.title, ''), COALESCE(ci.series, ''), COALESCE(ci.number, ''),
      COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year,
      ci.read, ci.current_page, ci.rating, ci.cover_page, ci.cover_stamp, c.missing,
-     fav.comic_id IS NOT NULL, c.size_bytes, c.added, ci.type";
+     fav.comic_id IS NOT NULL, c.size_bytes, c.added";
 
 fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
     Ok(ComicRow {
@@ -192,7 +190,6 @@ fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
         favorite: row.get::<_, i64>(17)? != 0,
         size_bytes: row.get(18)?,
         added_at: row.get(19)?,
-        type_id: row.get(20)?,
     })
 }
 
@@ -832,24 +829,6 @@ mod tests {
             })
             .expect("按期数");
         assert_eq!(by_count.len(), 2);
-    }
-
-    #[test]
-    fn search_syntax_filters_by_type() {
-        let (_dir, store) = seeded_library();
-        let comics = store.list_comics(0).expect("列表");
-        store
-            .set_metadata_type(comics[0].id, 1)
-            .expect("设为 manga");
-        let manga = store
-            .search(&SearchQuery {
-                keyword: "type:manga".to_string(),
-                ..Default::default()
-            })
-            .expect("按类型");
-        assert_eq!(manga.len(), 1);
-        assert_eq!(manga[0].id, comics[0].id);
-        assert_eq!(manga[0].type_id, 1);
     }
 
     #[test]

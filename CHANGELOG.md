@@ -2,6 +2,20 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 删除漫画类型（LIB-12/13 的类型子项）
+
+- **根因**：`comic_info.type`（comic / manga / western manga / webcomic / 4koma）是照搬 YACReader
+  `FileType` 的产物，但我们的阅读方向本来就是独立设置，类型实际只承担标签、`type:` 搜索与一个统计图，
+  收益不足以维护一套枚举（含目录继承、别名归一与写回规则）。
+- **实现**：迁移 `0013` 删除 `comic_info.type` 列（新库按 0004 → 0013 走同一条链）；
+  删除 `library_set_type` 命令、`ComicRowDto/ComicMetadataDto/ComicMetadataPatchDto.typeId`、
+  `LibrarySetTypeRequest`、`set_metadata_type`、搜索字段 `type` / `foldertype`（白名单 49 → 47）、
+  统计的「按类型分布」、ComicInfo 的 `Manga` 解析与写回；前端删除卡片类型下拉、批量「设类型…」、
+  信息面板与编辑器的类型行、统计面板的类型区块；`.ydb` 导出不再含 `type` 列（导入仍忽略该列）。
+- **验证**：`cargo test --workspace` 全绿（library-core 215 条）、`cargo clippy -D warnings`、
+  `pnpm -r typecheck/lint/test`（5 包 199 条）、`./scripts/check-i18n.sh` 通过并下调基线
+  （BatchBar 15→13、ComicGrid 10→9、Inspector 63→61、MetadataEditor 34→33、library-view 16→10）。
+
 ## 2026-09-27 — 阅读器渲染不再持锁（翻页卡顿修复）+ 右键菜单加「在访达中显示」
 
 - **阅读器性能 · 根因**：`comic://` 处理器在**整个解码/缩放/编码期间持有会话锁**

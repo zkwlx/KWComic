@@ -177,9 +177,8 @@ PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交�
 
 ### 4.4 阅读方向
 
-- `comic_info.manga == "YesAndRightToLeft"` → 默认 RTL。
-- `type == manga`（1）默认 RTL；`western_manga`（2）默认 LTR；`webcomic`（3）默认连续滚动；`4koma`（4）默认单页竖排。
-- 用户在阅读器中的切换：本会话立即生效；若通过"设为默认"入口操作，则写回该漫画的 `type` / `manga` 字段。
+- 阅读方向是**用户设置**，不从文件元数据推导：库内不存漫画类型，ComicInfo 的 `Manga` 元素在读入时不解析、写回时也不生成（2026-09-27 决定，见 `docs/05` LIB-12）。
+- 默认 LTR 双页；用户可在阅读器中切换单本方向，切换结果按漫画记录在阅读器状态库（`reader` 的 `reading_direction`），下次打开同一本沿用。
 
 ---
 

@@ -32,7 +32,6 @@ function row(overrides: Partial<ComicRowDto> & { id: number; fileName: string })
     favorite: false,
     sizeBytes: 1_024_000,
     addedAt: 1_800_000_000,
-    typeId: 0,
     ...overrides,
   };
 }
@@ -1065,16 +1064,12 @@ describe("App (library)", () => {
     expect(screen.queryByTestId("hover-card")).not.toBeInTheDocument();
   });
 
-  it("sets half-star ratings and types from the card", async () => {
+  it("sets half-star ratings from the card", async () => {
     const ratings: Array<[number, number]> = [];
-    const types: Array<[number, number]> = [];
-    const rows = [row({ id: 1, fileName: "a.cbz", typeId: 0 })];
+    const rows = [row({ id: 1, fileName: "a.cbz" })];
     const client = clientWithOverrides(rows, {
       setRating: async (comicId, rating) => {
         ratings.push([comicId, rating]);
-      },
-      setType: async (comicId, typeId) => {
-        types.push([comicId, typeId]);
       },
     });
     render(<App client={client} />);
@@ -1083,11 +1078,6 @@ describe("App (library)", () => {
     fireEvent.click(screen.getByTestId("rate-4"), { altKey: true });
     await waitFor(() => {
       expect(ratings).toEqual([[1, 3.5]]);
-    });
-
-    fireEvent.change(screen.getByTestId("type-select"), { target: { value: "1" } });
-    await waitFor(() => {
-      expect(types).toEqual([[1, 1]]);
     });
   });
 
@@ -1346,7 +1336,6 @@ describe("App (library)", () => {
         genre: "",
         notes: "",
         summary: "",
-        typeId: 0,
         edited: false,
       }),
       updateMetadata: async (request) => {

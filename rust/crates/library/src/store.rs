@@ -197,7 +197,7 @@ impl LibraryStore {
     ///
     /// 0001 是 `migrate` 里的建表基线（对已有库是 no-op），0002 起在这里按序补齐。
     fn migrate_versioned(&self) -> Result<(), LibraryError> {
-        const MIGRATIONS: [(i64, &str); 11] = [
+        const MIGRATIONS: [(i64, &str); 12] = [
             (2, include_str!("../migrations/0002_metadata_fields.sql")),
             (3, include_str!("../migrations/0003_cover_stamp.sql")),
             (4, include_str!("../migrations/0004_comic_type.sql")),
@@ -212,6 +212,7 @@ impl LibraryStore {
             (10, include_str!("../migrations/0010_organize_run.sql")),
             (11, include_str!("../migrations/0011_assign_numbers.sql")),
             (12, include_str!("../migrations/0012_backup_history.sql")),
+            (13, include_str!("../migrations/0013_drop_comic_type.sql")),
         ];
         let connection = self.connection()?;
         let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -437,7 +438,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 12, "0002~0012 迁移应已应用");
+        assert_eq!(version, 13, "0002~0013 迁移应已应用");
 
         let columns: Vec<String> = {
             let connection = store.connection().expect("连接");
@@ -457,13 +458,17 @@ mod tests {
             "notes",
             "cover_stamp",
             "cover_attempts",
-            "type",
             "edited",
             "last_time_metadata_set",
             "cover_is_custom",
         ] {
             assert!(columns.iter().any(|name| name == column), "缺少列 {column}");
         }
+        // 0013：漫画类型列已删除（LIB-12/13 的类型特征整体移除，2026-09-27）
+        assert!(
+            !columns.iter().any(|name| name == "type"),
+            "comic_info.type 应在 0013 里被删除"
+        );
 
         // 0008：整理/写回审计表
         let journal_tables: i64 = store
@@ -510,7 +515,7 @@ mod tests {
             .expect("连接")
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("版本");
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
     }
 
     #[test]

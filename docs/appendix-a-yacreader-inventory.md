@@ -59,9 +59,9 @@
 - 用户状态：`edited, read, hasBeenOpened, rating, currentPage, bookmark1..3, brightness, contrast, gamma, lastTimeOpened, lastTimeRead(未列)`
 - 封面：`coverSizeRatio, originalCoverSize, usesExternalCover, lastTimeCoverSet, lastTimeMetadataSet`
 - 滤镜：`imageFiltersJson, lastTimeImageFiltersSet`
-- 类型：`manga(废弃), type, added`
+- 类型/时间：`manga(废弃), type, added` —— YACReader 的 `FileType`（含目录继承与 `type:manga` 搜索）。**我们不实现（2026-09-27 决定）**：阅读方向是用户设置，类型只承担标签/搜索/统计，见 `docs/05` LIB-12。
 
-> 我们的 schema（`03`）与上述字段一一对应，仅做规范化（snake_case、把 brightness/contrast/gamma 与 imageFiltersJson 合并为 `image_filters`、增加相对路径与 `size/mtime` 字段）。
+> 我们的 schema（`03`）与上述字段一一对应，仅做规范化（snake_case、把 brightness/contrast/gamma 与 imageFiltersJson 合并为 `image_filters`、增加相对路径与 `size/mtime` 字段）。例外：`manga(废弃)` 与 `type` 不落地（导入 `.ydb` 时忽略这两列）。
 
 ---
 

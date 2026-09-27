@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 
 import { useI18n, type LanguageSetting } from "@comic-suite/ui";
 
-import { comicTypeLabel } from "./library-view";
 import { formatAddedAt, formatBytes } from "./ComicHoverCard";
 import { ServerPanel } from "./ServerPanel";
 import { validateThirdPartyTemplate } from "./thirdParty";
@@ -174,9 +173,6 @@ export function Inspector({
               selectedComics.reduce((sum, comic) => sum + comic.rating, 0) / selectedComics.length
             ).toFixed(1)}`}
           </div>
-          <div className={styles.inspectorValue}>
-            {`类型：${Array.from(new Set(selectedComics.map((comic) => comicTypeLabel(comic.typeId)))).join("、")}`}
-          </div>
         </div>
       ) : null}
 
@@ -209,7 +205,6 @@ export function Inspector({
               ],
               ["评分", activeComic.rating > 0 ? `${activeComic.rating} 星` : "未评分"],
               ["收藏", activeTaxonomy?.favorite ? "已收藏" : ""],
-              ["类型", comicTypeLabel(activeComic.typeId)],
               ["体积", formatBytes(activeComic.sizeBytes)],
               ["添加时间", formatAddedAt(activeComic.addedAt)],
               [

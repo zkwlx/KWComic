@@ -102,8 +102,6 @@ export function StatsDialog({ ipc, onClose }: StatsDialogProps) {
               </p>
             ) : null}
 
-            <div className={styles.dialogSectionTitle}>{t("library.stats.by_type")}</div>
-            <BucketRows buckets={stats.byType} />
             <div className={styles.dialogSectionTitle}>{t("library.stats.by_publisher")}</div>
             <BucketRows buckets={stats.byPublisher} />
             <div className={styles.dialogSectionTitle}>{t("library.stats.by_decade")}</div>

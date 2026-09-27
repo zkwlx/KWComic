@@ -5,4 +5,4 @@ import type { StatsBucketDto } from "./StatsBucketDto";
 /**
  * 库统计（LIB-43：`sampled` 为真时界面标注「近似统计」）。
  */
-export type LibraryStatsDto = { comics: number, folders: number, sizeBytes: number, pages: number, read: number, unread: number, inProgress: number, favorite: number, byRating: Array<StatsBucketDto>, byType: Array<StatsBucketDto>, byPublisher: Array<StatsBucketDto>, byDecade: Array<StatsBucketDto>, recentDays: Array<StatsBucketDto>, largest: Array<LargestComicDto>, sampled: boolean, sampleStep: number, };
+export type LibraryStatsDto = { comics: number, folders: number, sizeBytes: number, pages: number, read: number, unread: number, inProgress: number, favorite: number, byRating: Array<StatsBucketDto>, byPublisher: Array<StatsBucketDto>, byDecade: Array<StatsBucketDto>, recentDays: Array<StatsBucketDto>, largest: Array<LargestComicDto>, sampled: boolean, sampleStep: number, };

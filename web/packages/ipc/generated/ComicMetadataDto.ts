@@ -3,7 +3,7 @@
 /**
  * 编辑器读取结果（LIB-20）。
  */
-export type ComicMetadataDto = { title: string, series: string, number: string, count?: number, volume: string, alternateSeries: string, alternateNumber: string, alternateCount?: number, writer: string, penciller: string, inker: string, colorist: string, letterer: string, coverArtist: string, editor: string, publisher: string, year?: number, genre: string, notes: string, summary: string, typeId: number, 
+export type ComicMetadataDto = { title: string, series: string, number: string, count?: number, volume: string, alternateSeries: string, alternateNumber: string, alternateCount?: number, writer: string, penciller: string, inker: string, colorist: string, letterer: string, coverArtist: string, editor: string, publisher: string, year?: number, genre: string, notes: string, summary: string, 
 /**
  * 是否被用户手工编辑过（扫描不再覆盖）。
  */

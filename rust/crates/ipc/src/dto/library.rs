@@ -69,8 +69,6 @@ pub struct ComicRowDto {
     pub size_bytes: i64,
     /// 入库时间（UTC 秒）。
     pub added_at: i64,
-    /// 类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。
-    pub type_id: i64,
 }
 
 /// 侧栏默认列表筛选。
@@ -321,15 +319,6 @@ pub struct CoverCacheStatsDto {
     pub bytes: u64,
 }
 
-/// 设置漫画类型（LIB-12）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct LibrarySetTypeRequest {
-    pub comic_id: i64,
-    pub type_id: i64,
-}
-
 /// 库级设置（当前用于排序偏好，LIB-11）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -442,9 +431,6 @@ pub struct ComicMetadataPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub summary: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub type_id: Option<i64>,
 }
 
 /// 编辑器读取结果（LIB-20）。
@@ -478,7 +464,6 @@ pub struct ComicMetadataDto {
     pub genre: String,
     pub notes: String,
     pub summary: String,
-    pub type_id: i64,
     /// 是否被用户手工编辑过（扫描不再覆盖）。
     pub edited: bool,
     /// 乐观锁时间戳（UTC 秒；从未编辑过为缺省）。
@@ -1116,7 +1101,6 @@ pub struct LibraryStatsDto {
     pub in_progress: u32,
     pub favorite: u32,
     pub by_rating: Vec<StatsBucketDto>,
-    pub by_type: Vec<StatsBucketDto>,
     pub by_publisher: Vec<StatsBucketDto>,
     pub by_decade: Vec<StatsBucketDto>,
     pub recent_days: Vec<StatsBucketDto>,

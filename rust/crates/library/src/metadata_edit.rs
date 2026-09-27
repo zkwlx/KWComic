@@ -39,8 +39,6 @@ pub struct MetadataPatch {
     pub genre: Option<String>,
     pub notes: Option<String>,
     pub summary: Option<String>,
-    /// 类型（0..=4，见 `docs/03`）。
-    pub type_id: Option<i64>,
 }
 
 impl MetadataPatch {
@@ -49,7 +47,7 @@ impl MetadataPatch {
         *self == MetadataPatch::default()
     }
 
-    /// 校验（LIB-20：Year 1800–2100，Count 非负且不过大，类型 0..=4）。
+    /// 校验（LIB-20：Year 1800–2100，Count 非负且不过大）。
     pub fn validate(&self) -> Result<(), LibraryError> {
         if let Some(Some(year)) = self.year {
             if !(MIN_YEAR..=MAX_YEAR).contains(&year) {
@@ -65,11 +63,6 @@ impl MetadataPatch {
                         "{label}必须在 0–{MAX_COUNT} 之间（收到 {count}）"
                     )));
                 }
-            }
-        }
-        if let Some(type_id) = self.type_id {
-            if !(0..=4).contains(&type_id) {
-                return Err(LibraryError::Invalid(format!("未知类型: {type_id}")));
             }
         }
         Ok(())
@@ -109,9 +102,6 @@ impl MetadataPatch {
         if let Some(year) = self.year {
             pairs.push(("year", year.map_or(Value::Null, Value::Integer)));
         }
-        if let Some(type_id) = self.type_id {
-            pairs.push(("type", Value::Integer(type_id)));
-        }
         pairs
     }
 }
@@ -140,7 +130,6 @@ pub struct MetadataDetail {
     pub genre: String,
     pub notes: String,
     pub summary: String,
-    pub type_id: i64,
     /// 是否被用户手工编辑过（扫描不再覆盖）。
     pub edited: bool,
     /// 乐观锁时间戳（UTC 秒；从未编辑过为 None）。
@@ -157,7 +146,7 @@ impl LibraryStore {
                         info.alternate_series, info.alternate_number, info.alternate_count,
                         info.writer, info.penciller, info.inker, info.colorist, info.letterer,
                         info.cover_artist, info.editor, info.publisher, info.year, info.genre,
-                        info.notes, info.summary, info.type, info.edited, info.last_time_metadata_set
+                        info.notes, info.summary, info.edited, info.last_time_metadata_set
                  FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
                  WHERE c.id = ?1",
                 [comic_id],
@@ -183,9 +172,8 @@ impl LibraryStore {
                         genre: row.get(17)?,
                         notes: row.get(18)?,
                         summary: row.get(19)?,
-                        type_id: row.get(20)?,
-                        edited: row.get::<_, i64>(21)? != 0,
-                        last_time_metadata_set: row.get(22)?,
+                        edited: row.get::<_, i64>(20)? != 0,
+                        last_time_metadata_set: row.get(21)?,
                     })
                 },
             )
@@ -426,7 +414,6 @@ mod tests {
         let (_dir, store, ids) = seeded();
         let patch = MetadataPatch {
             publisher: Some("Comic Suite".to_string()),
-            type_id: Some(1),
             ..MetadataPatch::default()
         };
         let updated = store
@@ -435,16 +422,15 @@ mod tests {
         assert_eq!(updated, 2);
         for comic_id in &ids {
             let connection = store.connection().expect("连接");
-            let (publisher, type_id, edited): (String, i64, i64) = connection
+            let (publisher, edited): (String, i64) = connection
                 .query_row(
-                    "SELECT info.publisher, info.type, info.edited
+                    "SELECT info.publisher, info.edited
                      FROM comic c JOIN comic_info info ON info.id = c.comic_info_id WHERE c.id = ?1",
                     [comic_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .expect("查询");
             assert_eq!(publisher, "Comic Suite");
-            assert_eq!(type_id, 1);
             assert_eq!(edited, 1);
         }
         assert!(
@@ -470,13 +456,9 @@ mod tests {
                 count: Some(Some(-1)),
                 ..MetadataPatch::default()
             },
-            MetadataPatch {
-                type_id: Some(9),
-                ..MetadataPatch::default()
-            },
         ];
         for patch in cases {
-            // 越界值必须被拒绝（年份/册数给范围提示，类型给未知类型提示）
+            // 越界值必须被拒绝（年份/册数给范围提示）
             let _err = store
                 .update_metadata(ids[0], &patch, None, 1_700_000_400)
                 .expect_err("越界值应被拒绝");

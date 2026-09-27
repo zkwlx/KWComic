@@ -819,10 +819,10 @@ fn restore_rebuild_state(
                     alternate_series = ?7, alternate_number = ?8, alternate_count = ?9,
                     writer = ?10, penciller = ?11, inker = ?12, colorist = ?13, letterer = ?14,
                     cover_artist = ?15, editor = ?16, publisher = ?17, year = ?18, genre = ?19,
-                    notes = ?20, summary = ?21, type = ?22, edited = ?23, last_time_metadata_set = ?24,
-                    read = ?25, rating = ?26, current_page = ?27, has_been_opened = ?28,
-                    last_time_opened = ?29, added = ?30, num_pages = ?31, cover_page = ?32,
-                    cover_file = ?33, cover_stamp = ?34, cover_is_custom = ?35
+                    notes = ?20, summary = ?21, edited = ?22, last_time_metadata_set = ?23,
+                    read = ?24, rating = ?25, current_page = ?26, has_been_opened = ?27,
+                    last_time_opened = ?28, added = ?29, num_pages = ?30, cover_page = ?31,
+                    cover_file = ?32, cover_stamp = ?33, cover_is_custom = ?34
                  WHERE hash = ?1",
                 rusqlite::params![
                     comic.hash,
@@ -846,7 +846,6 @@ fn restore_rebuild_state(
                     detail.genre,
                     detail.notes,
                     detail.summary,
-                    detail.type_id,
                     if detail.edited { 1 } else { 0 },
                     detail.last_time_metadata_set,
                     if comic.read { 1 } else { 0 },
@@ -1008,7 +1007,7 @@ mod tests {
         assert_eq!(store.counts().expect("计数").comics, 1);
 
         let outcome = store.restore_backup(entry.id, 1_700_000_100).expect("恢复");
-        assert_eq!(outcome.version_after, 12);
+        assert_eq!(outcome.version_after, 13);
         assert!(outcome.recovery_copy.is_some(), "恢复前应隔离当前库");
         let recovery = PathBuf::from(outcome.recovery_copy.expect("隔离文件"));
         assert!(recovery.exists());

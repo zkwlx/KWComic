@@ -97,7 +97,6 @@ CREATE TABLE folder (
     num_children      INTEGER,                    -- 直接子项数（含子目录），缓存值
     first_child_hash  TEXT,                       -- 目录封面用（首个漫画的哈希）
     custom_image      TEXT,                       -- 自定义目录封面（相对 cache/folder-covers/）
-    type              INTEGER NOT NULL DEFAULT 0, -- 0 comic,1 manga,2 western_manga,3 webcomic,4 yonkoma
     added             INTEGER NOT NULL,
     updated           INTEGER NOT NULL
 );
@@ -163,7 +162,6 @@ CREATE TABLE comic_info (
     language_iso      TEXT,
     format            TEXT,
     black_and_white   INTEGER NOT NULL DEFAULT 0,
-    manga             TEXT,     -- "No" | "Yes" | "YesAndRightToLeft"
     characters        TEXT,
     teams             TEXT,
     locations         TEXT,
@@ -177,8 +175,6 @@ CREATE TABLE comic_info (
     main_character_or_team TEXT,
     review            TEXT,
     tags              TEXT,      -- 逗号分隔（Comic Vine 标签 / 用户标签）
-    type              INTEGER NOT NULL DEFAULT 0,  -- 与 folder.type 同枚举
-
     -- ── 用户状态（用户操作，扫描不得覆盖） ─────────────────────
     edited            INTEGER NOT NULL DEFAULT 0,  -- 元数据是否被用户改过
     read              INTEGER NOT NULL DEFAULT 0,
@@ -401,7 +397,7 @@ CREATE TABLE backup_history (
 | `LanguageISO` | `language_iso` | string | |
 | `Format` | `format` | string | |
 | `BlackAndWhite` | `black_and_white` | 0/1 | |
-| `Manga` | `manga` | `No` / `Yes` / `YesAndRightToLeft` | 映射为阅读方向默认值 |
+| `Manga` | — | — | **不解析（2026-09-27 决定）**：漫画类型已删除，阅读方向由阅读器独立设置 |
 | `Characters` / `Teams` / `Locations` | 同名列 | string | |
 | `ScanInformation` | `scan_information` | string | |
 | `StoryArc` | `story_arc` | string | |
@@ -623,11 +619,11 @@ CREATE TABLE recent_file (
 | YACReader | 本项目 | 说明 |
 |---|---|---|
 | `comic_info.hash` | `comic_info.hash` | 算法相同，可直接使用 |
-| `comic_info.*` 元数据列 | 同名列（snake_case） | `genere` → `genre`；`manga`(bool) → `manga`(text) 需推导 |
+| `comic_info.*` 元数据列 | 同名列（snake_case） | `genere` → `genre`；`type` 列忽略（2026-09-27 起不做漫画类型） |
 | `comic_info.bookmark1..3` | `comic_info.bookmark1..3` | 直接复制 |
 | `comic_info.brightness/contrast/gamma` | `image_filters`（JSON） | 三列合成 JSON |
 | `comic_info.imageFiltersJson` | `image_filters` | 优先使用该列 |
-| `folder.finished` / `completed` / `type` / `customImage` | 同名列 | `customImage` 需复制图片文件到我们的 cache |
+| `folder.finished` / `completed` / `customImage` | 同名列 | `customImage` 需复制图片文件到我们的 cache |
 | `label` / `comic_label` / `reading_list` / `comic_reading_list` | 同名表 | 直接复制，重建 ordering |
 | `default_reading_list` / `comic_default_reading_list` | `default_list` / `comic_default_list` | 按 `kind` 映射 |
 | `comic_info.comicVineID` | `comic_vine_id` | |

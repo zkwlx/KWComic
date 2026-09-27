@@ -57,20 +57,6 @@ export const LABEL_COLORS: readonly string[] = [
   "#6B6B70",
 ];
 
-/** 漫画类型（LIB-12）：与后端的 type 枚举一致。 */
-export const COMIC_TYPES: readonly { id: number; label: string }[] = [
-  { id: 0, label: "漫画书" },
-  { id: 1, label: "漫画" },
-  { id: 2, label: "美漫" },
-  { id: 3, label: "网络漫画" },
-  { id: 4, label: "四格" },
-];
-
-/** 类型 id → 展示名。 */
-export function comicTypeLabel(typeId: number): string {
-  return COMIC_TYPES.find((type) => type.id === typeId)?.label ?? "漫画书";
-}
-
 /** 搜索结果覆盖的目录数（按漫画相对路径的父目录去重；根目录记为空串）。 */
 export function distinctFolderCount(paths: readonly string[]): number {
   const folders = new Set<string>();

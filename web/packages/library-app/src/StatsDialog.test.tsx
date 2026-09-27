@@ -32,7 +32,6 @@ function stats(overrides: Partial<LibraryStatsDto> = {}): LibraryStatsDto {
       { label: "0.0", count: 2, sizeBytes: 2_000_000 },
       { label: "4.5", count: 1, sizeBytes: 1_000_000 },
     ],
-    byType: [{ label: "1", count: 3, sizeBytes: 3_000_000 }],
     byPublisher: [
       { label: "某某社", count: 2, sizeBytes: 2_000_000 },
       { label: "未知", count: 1, sizeBytes: 1_000_000 },

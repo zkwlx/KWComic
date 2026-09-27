@@ -12,14 +12,13 @@ import {
 } from "@comic-suite/ipc";
 
 import styles from "./library.module.css";
-import { comicTypeLabel } from "./library-view";
 
 /** 可编辑字段（与 `ComicMetadataDto` 对应；分组与 YACReader 信息分组一致）。 */
 interface FieldSpec {
   key: keyof ComicMetadataDto;
   label: string;
   group: string;
-  kind: "text" | "number" | "type";
+  kind: "text" | "number";
 }
 
 const FIELDS: readonly FieldSpec[] = [
@@ -28,7 +27,6 @@ const FIELDS: readonly FieldSpec[] = [
   { key: "number", label: "期号", group: "常规", kind: "text" },
   { key: "count", label: "总册数", group: "常规", kind: "number" },
   { key: "volume", label: "卷", group: "常规", kind: "text" },
-  { key: "typeId", label: "类型", group: "常规", kind: "type" },
   { key: "alternateSeries", label: "副刊系列", group: "常规", kind: "text" },
   { key: "alternateNumber", label: "副刊期号", group: "常规", kind: "text" },
   { key: "alternateCount", label: "副刊总册数", group: "常规", kind: "number" },
@@ -47,7 +45,6 @@ const FIELDS: readonly FieldSpec[] = [
 ];
 
 const GROUPS = ["常规", "创作", "出版", "剧情"] as const;
-const TYPES = [0, 1, 2, 3, 4] as const;
 
 export interface MetadataEditorProps {
   ipc: IpcClient;
@@ -117,10 +114,6 @@ export function MetadataEditor({
       if (key === "count" || key === "alternateCount" || key === "year") {
         const text = typeof value === "number" ? String(value) : (value ?? "");
         patch[key] = text === "" ? null : Number(text);
-        continue;
-      }
-      if (key === "typeId") {
-        patch.typeId = typeof value === "number" ? value : 0;
         continue;
       }
       const text = typeof value === "string" ? value : "";
@@ -210,30 +203,6 @@ export function MetadataEditor({
                 "data-testid": `metadata-field-${field.key}`,
                 className: touched[field.key] ? styles.metadataDirty : undefined,
               };
-              if (field.kind === "type") {
-                return (
-                  <label key={field.key} className={styles.metadataRow}>
-                    <span className={styles.inspectorLabel}>{field.label}</span>
-                    <select
-                      {...common}
-                      value={typeof raw === "number" ? raw : 0}
-                      onChange={(event) => {
-                        markTouched(field.key);
-                        setValues((current) => ({
-                          ...current,
-                          [field.key]: Number(event.target.value),
-                        }));
-                      }}
-                    >
-                      {TYPES.map((typeId) => (
-                        <option key={typeId} value={typeId}>
-                          {comicTypeLabel(typeId)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                );
-              }
               return (
                 <label key={field.key} className={styles.metadataRow}>
                   <span className={styles.inspectorLabel}>{field.label}</span>

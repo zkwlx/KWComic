@@ -83,42 +83,12 @@ impl Compiler {
         value: &str,
         position: usize,
     ) -> Result<String, SearchSyntaxError> {
-        if field.kind == FieldKind::Enum {
-            return self.enum_condition(field, op, value, position);
-        }
         match field.kind {
-            FieldKind::Text | FieldKind::Enum => self.text_condition(field, op, value, position),
+            FieldKind::Text => self.text_condition(field, op, value, position),
             FieldKind::Number => self.number_condition(field, op, value, position),
             FieldKind::Bool => self.bool_condition(field, op, value, position),
             FieldKind::Days => self.days_condition(field, op, value, position),
         }
-    }
-
-    /// 枚举字段：`:` 与 `=` 等价，取值按别名归一（见 LIB-10 语义规则 4）。
-    fn enum_condition(
-        &mut self,
-        field: &'static FieldSpec,
-        op: CompareOp,
-        value: &str,
-        position: usize,
-    ) -> Result<String, SearchSyntaxError> {
-        if !matches!(op, CompareOp::Contains | CompareOp::Equal) {
-            return Err(SearchSyntaxError::new(
-                position,
-                format!("{} 只支持 : 或 =", field.display),
-            ));
-        }
-        let Some(type_id) = type_id_of(value) else {
-            return Err(SearchSyntaxError::new(
-                position,
-                format!(
-                    "{} 取值无效：{}（可用 comic/manga/westernmanga/webcomic/yonkoma）",
-                    field.display, value
-                ),
-            ));
-        };
-        let placeholder = self.bind(Value::Integer(type_id));
-        Ok(format!("ci.type = {placeholder}"))
     }
 
     fn text_condition(
@@ -396,18 +366,6 @@ fn default_list_clause(value: &str) -> Option<String> {
         }
         "unread" => Some("(ci.has_been_opened = 0)".to_string()),
         "recent" => Some("(c.added >= strftime('%s','now') - 7*86400)".to_string()),
-        _ => None,
-    }
-}
-
-/// 类型别名 → 枚举值（与 docs/05 LIB-10 语义规则 4 一致）。
-fn type_id_of(value: &str) -> Option<i64> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "comic" | "comicbook" => Some(0),
-        "manga" => Some(1),
-        "westernmanga" | "western" => Some(2),
-        "webcomic" | "web" => Some(3),
-        "4koma" | "yonkoma" => Some(4),
         _ => None,
     }
 }

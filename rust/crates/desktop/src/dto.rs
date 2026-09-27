@@ -28,7 +28,6 @@ pub fn comic_row_dto(row: ComicRow) -> ComicRowDto {
         favorite: row.favorite,
         size_bytes: row.size_bytes,
         added_at: row.added_at,
-        type_id: row.type_id,
     }
 }
 

@@ -6,7 +6,7 @@
 //! 尚未接入的字段保留在白名单里并标 `supported = false`：查询它们会得到明确错误（而不是静默空结果），
 //! 帮助对话框也会标出“计划 M5”。
 
-/// 字段类型：决定比较语义（文本包含/相等、数值比较、布尔、距今天数、枚举）。
+/// 字段类型：决定比较语义（文本包含/相等、数值比较、布尔、距今天数）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
     Text,
@@ -14,7 +14,6 @@ pub enum FieldKind {
     Bool,
     /// 距今天数（`added<7` = 最近 7 天）。
     Days,
-    Enum,
 }
 
 impl FieldKind {
@@ -25,7 +24,6 @@ impl FieldKind {
             FieldKind::Number => "number",
             FieldKind::Bool => "bool",
             FieldKind::Days => "days",
-            FieldKind::Enum => "enum",
         }
     }
 }
@@ -45,7 +43,7 @@ pub struct FieldSpec {
 }
 
 /// 字段白名单（`docs/05` LIB-10 字段表的闭集 + `label` / `list` 特殊字段）。
-pub const FIELDS: [FieldSpec; 49] = [
+pub const FIELDS: [FieldSpec; 47] = [
     // 常规
     spec(
         "title",
@@ -79,7 +77,6 @@ pub const FIELDS: [FieldSpec; 49] = [
         true,
         "volume:=2",
     ),
-    spec("type", "type", FieldKind::Enum, "常规", true, "type:manga"),
     spec(
         "rating",
         "rating",
@@ -390,14 +387,6 @@ pub const FIELDS: [FieldSpec; 49] = [
         "目录",
         false,
         "finished:false",
-    ),
-    spec(
-        "foldertype",
-        "foldertype",
-        FieldKind::Enum,
-        "目录",
-        false,
-        "foldertype:comic",
     ),
     spec(
         "updated",

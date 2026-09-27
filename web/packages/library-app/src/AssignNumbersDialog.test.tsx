@@ -33,7 +33,6 @@ function comic(id: number, fileName: string, number: string): ComicRowDto {
     favorite: false,
     sizeBytes: 1024,
     addedAt: 1_800_000_000,
-    typeId: 0,
   };
 }
 

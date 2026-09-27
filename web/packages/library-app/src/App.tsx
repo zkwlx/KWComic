@@ -983,7 +983,6 @@ function LibraryApp({
             onMarkRead={commands.batchMarkRead}
             onAssignLabel={commands.batchAssignLabel}
             onAssignList={commands.batchAssignList}
-            onAssignType={commands.batchAssignType}
             onRateSelected={commands.batchRate}
             onDelete={commands.batchDelete}
             onClear={commands.clearSelection}
@@ -1083,7 +1082,6 @@ function LibraryApp({
               onContextMenu={commands.openMenu}
               onRate={commands.rateComic}
               onToggleFavorite={commands.setFavorite}
-              onSetType={commands.setType}
               {...(data.restoreScroll !== null ? { restoreScroll: data.restoreScroll } : {})}
               onScrollPosition={data.reportScrollPosition}
             />

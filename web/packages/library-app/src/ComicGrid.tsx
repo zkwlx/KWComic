@@ -9,8 +9,6 @@ import { useI18n } from "@comic-suite/ui";
 import styles from "./library.module.css";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
-import { COMIC_TYPES } from "./library-view";
-
 /** 卡片最小宽度（决定每行几列，见 docs/05 LIB-08：3–10 列自适应）。 */
 const GRID_CARD_MIN_WIDTH = 150;
 /** 固定行高（封面 2:3 + 文本两行 + 元信息），虚拟化按它计算偏移。 */
@@ -54,8 +52,6 @@ export interface ComicGridProps {
   onOpen: (comic: ComicRowDto) => void;
   onContextMenu: (comicId: number, x: number, y: number) => void;
   onRate: (comicId: number, rating: number) => void;
-  /** 批量设置类型（0–4）。 */
-  onSetType: (comicId: number, typeId: number) => void;
   onToggleFavorite: (comicId: number, favorite: boolean) => void;
   /** 导航恢复（LIB-38）：token 变化时把滚动位置设回 top。 */
   restoreScroll?: { top: number; token: number };
@@ -89,7 +85,6 @@ export function ComicGrid({
   onContextMenu,
   onRate,
   onToggleFavorite,
-  onSetType,
   restoreScroll,
   onScrollPosition,
 }: ComicGridProps) {
@@ -363,19 +358,6 @@ export function ComicGrid({
                   </button>
                 );
               })}
-              <select
-                aria-label={`类型 ${comic.fileName}`}
-                data-testid="type-select"
-                className={styles.typeSelect}
-                value={comic.typeId}
-                onChange={(event) => onSetType(comic.id, Number(event.target.value))}
-              >
-                {COMIC_TYPES.map((type) => (
-                  <option key={type.id} value={type.id}>
-                    {type.label}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
           <span className={styles.comicTitle}>

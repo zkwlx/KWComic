@@ -32,7 +32,6 @@ function comic(id: number, fileName: string, series: string, number: string): Co
     favorite: false,
     sizeBytes: 1024,
     addedAt: 1_800_000_000,
-    typeId: 0,
   };
 }
 

@@ -122,9 +122,9 @@ pub(crate) fn ingest_comic(
              (hash, num_pages, cover_page, cover_file, title, series, number, volume,
               writer, publisher, year, genre, summary, count, alternate_series,
               alternate_number, alternate_count, notes, penciller, inker, colorist,
-              letterer, cover_artist, editor, cover_attempts, type, added)
+              letterer, cover_artist, editor, cover_attempts, added)
          VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                 ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)
+                 ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
          ON CONFLICT(hash) DO UPDATE SET
              num_pages = excluded.num_pages,
              title = excluded.title,
@@ -146,9 +146,7 @@ pub(crate) fn ingest_comic(
              colorist = excluded.colorist,
              letterer = excluded.letterer,
              cover_artist = excluded.cover_artist,
-             editor = excluded.editor,
-             -- 只有用户没改过类型（仍为默认值）时才跟随文件里的 <Manga>
-             type = CASE WHEN comic_info.type = 0 THEN excluded.type ELSE comic_info.type END",
+             editor = excluded.editor",
         rusqlite::params![
             hash,
             i64::from(page_count),
@@ -174,7 +172,6 @@ pub(crate) fn ingest_comic(
             metadata.cover_artist,
             metadata.editor,
             cover_attempts,
-            crate::metadata::comic_type_from_manga(&metadata.manga),
             now
         ],
     )?;
@@ -367,7 +364,6 @@ fn refresh_comic(
              alternate_count = ?13, notes = ?14, penciller = ?15, inker = ?16,
              colorist = ?17, letterer = ?18, cover_artist = ?19, editor = ?20,
              summary = ?21, cover_file = COALESCE(?22, cover_file),
-             type = CASE WHEN ?25 THEN ?26 ELSE type END,
              cover_stamp = CASE WHEN ?22 IS NULL THEN cover_stamp ELSE ?24 END,
              cover_attempts = CASE WHEN ?22 IS NULL THEN cover_attempts + 1 ELSE 0 END
          WHERE id = ?23",
@@ -395,9 +391,7 @@ fn refresh_comic(
             metadata.summary,
             cover_file,
             comic_info_id,
-            cover_stamp + 1,
-            !metadata.manga.trim().is_empty(),
-            crate::metadata::comic_type_from_manga(&metadata.manga)
+            cover_stamp + 1
         ],
     )?;
     connection.execute(

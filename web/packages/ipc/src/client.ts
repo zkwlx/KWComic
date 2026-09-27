@@ -240,8 +240,6 @@ export interface IpcClient {
   setRead(comicId: number, read: boolean): Promise<void>;
   /** 设置评分（0–5，允许半星）。 */
   setRating(comicId: number, rating: number): Promise<void>;
-  /** 设置漫画类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。 */
-  setType(comicId: number, typeId: number): Promise<void>;
   /** 编辑用的完整元数据（LIB-20 / M5-1）。 */
   comicMetadata(comicId: number): Promise<ComicMetadataDto>;
   /** 单条元数据编辑（只提交改动过的字段；带乐观锁时间戳）。 */
@@ -502,8 +500,6 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
     setRead: (comicId, read) => call<void>("library_set_read", { comicId, read }),
     setRating: (comicId, rating) =>
       call<void>("library_set_rating", { request: { comicId, rating } }),
-    setType: (comicId, typeId) =>
-      call<void>("library_set_type", { request: { comicId, typeId } }),
     comicMetadata: (comicId) => call<ComicMetadataDto>("library_comic_metadata", { comicId }),
     updateMetadata: (request) => call<void>("library_comic_update_metadata", { request }),
     updateMetadataBatch: (request) =>

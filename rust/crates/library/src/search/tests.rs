@@ -434,21 +434,6 @@ fn compiles_system_default_lists() {
 }
 
 #[test]
-fn compiles_enum_type_field_with_aliases() {
-    let (sql, params) = compiled("type:manga");
-    assert!(sql.contains("ci.type = ?1"), "{sql}");
-    assert_eq!(params, vec![Value::Integer(1)]);
-    assert_eq!(compiled("type:yonkoma").1, vec![Value::Integer(4)]);
-    assert_eq!(compiled("type:western").1, vec![Value::Integer(2)]);
-}
-
-#[test]
-fn rejects_unknown_type_value() {
-    let error = compile_query("type:novel", 1, NOW).expect_err("应报错");
-    assert!(error.message.contains("取值无效"), "{error:?}");
-}
-
-#[test]
 fn compiles_label_and_list_exist_subqueries() {
     let (sql, params) = compiled("label:\"待重读\"");
     assert!(sql.contains("FROM comic_label"), "{sql}");
@@ -554,7 +539,6 @@ fn field_registry_covers_the_spec_table() {
         "series",
         "number",
         "volume",
-        "type",
         "rating",
         "tags",
         "writer",
@@ -595,7 +579,6 @@ fn field_registry_covers_the_spec_table() {
         "lasttimeopened",
         "completed",
         "finished",
-        "foldertype",
         "updated",
         "label",
         "list",

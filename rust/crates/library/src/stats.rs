@@ -50,7 +50,6 @@ pub struct LibraryStats {
     pub favorite: u32,
     /// 0 / 0.5 / … / 5 分档（`rating` 取整到 0.5）。
     pub by_rating: Vec<StatsBucket>,
-    pub by_type: Vec<StatsBucket>,
     pub by_publisher: Vec<StatsBucket>,
     /// 按年代（`year / 10 * 10`；无年份归「未知」）。
     pub by_decade: Vec<StatsBucket>,
@@ -115,15 +114,6 @@ impl LibraryStore {
             String::new()
         };
 
-        stats.by_type = aggregate(
-            &connection,
-            &format!(
-                "SELECT CAST(info.type AS TEXT), COUNT(*), COALESCE(SUM(c.size_bytes), 0)
-                 FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
-                 WHERE 1 = 1{sample_clause}
-                 GROUP BY info.type ORDER BY COUNT(*) DESC"
-            ),
-        )?;
         stats.by_rating = aggregate(
             &connection,
             &format!(
@@ -358,7 +348,7 @@ mod tests {
         write_book(
             dir.path(),
             "a.cbz",
-            "<ComicInfo><Series>星落</Series><Number>1</Number><Publisher>某某社</Publisher><Year>1994</Year><Manga>Yes</Manga></ComicInfo>",
+            "<ComicInfo><Series>星落</Series><Number>1</Number><Publisher>某某社</Publisher><Year>1994</Year></ComicInfo>",
             1,
         );
         write_book(
@@ -438,13 +428,6 @@ mod tests {
             .collect();
         assert!(decades.contains(&"1990"));
         assert!(decades.contains(&"2000"));
-        // 类型：一本 Manga（type=1）其余默认 0
-        let manga = stats
-            .by_type
-            .iter()
-            .find(|bucket| bucket.label == "1")
-            .expect("manga 分桶");
-        assert_eq!(manga.count, 1);
     }
 
     #[test]
@@ -516,8 +499,8 @@ mod tests {
                     .execute(
                         "INSERT INTO comic_info (id, hash, num_pages, title, series, number,
                             publisher, year, rating, read, current_page, has_been_opened,
-                            last_time_opened, added, type)
-                         VALUES (?1, ?2, 100, ?3, ?4, ?5, ?6, ?7, ?8, 0, 1, ?9, ?10, 0, ?11)",
+                            last_time_opened, added)
+                         VALUES (?1, ?2, 100, ?3, ?4, ?5, ?6, ?7, ?8, 0, 1, ?9, ?10, 0)",
                         rusqlite::params![
                             index + 1,
                             format!("hash-{index}"),
@@ -541,7 +524,6 @@ mod tests {
                             } else {
                                 None
                             },
-                            index % 5,
                         ],
                     )
                     .expect("插入元数据");

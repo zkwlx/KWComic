@@ -500,17 +500,6 @@
   cursor: pointer;
 }
 
-.typeSelect {
-  max-width: 100%;
-  height: 20px;
-  padding: 0 2px;
-  border: 1px solid var(--cs-border);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--cs-text-2);
-  font-size: 10px;
-}
-
 .ratingStar {
   border: none;
   background: transparent;

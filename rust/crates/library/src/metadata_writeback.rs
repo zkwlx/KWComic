@@ -215,7 +215,7 @@ pub fn comicinfo_xml(detail: &MetadataDetail) -> String {
     push("Genre", &detail.genre);
     push("Summary", &detail.summary);
     push("Notes", &detail.notes);
-    // 数字字段：只在有值时写入；Manga 由类型推导（0 = No，1 = Yes）
+    // 数字字段：只在有值时写入
     if let Some(count) = detail.count {
         xml.push_str(&format!("  <Count>{count}</Count>\n"));
     }
@@ -225,14 +225,6 @@ pub fn comicinfo_xml(detail: &MetadataDetail) -> String {
     if let Some(year) = detail.year {
         xml.push_str(&format!("  <Year>{year}</Year>\n"));
     }
-    xml.push_str(&format!(
-        "  <Manga>{}</Manga>\n",
-        if detail.type_id == 1 {
-            "YesAndRightToLeft"
-        } else {
-            "No"
-        }
-    ));
     xml.push_str("</ComicInfo>\n");
     xml
 }
@@ -478,14 +470,13 @@ mod tests {
     }
 
     #[test]
-    fn builds_comicinfo_xml_with_escaping_and_manga() {
+    fn builds_comicinfo_xml_with_escaping() {
         let detail = MetadataDetail {
             series: "星落 & <伙伴>".to_string(),
             number: "7".to_string(),
             count: Some(12),
             year: Some(2024),
             writer: "Smith".to_string(),
-            type_id: 1,
             ..MetadataDetail::default()
         };
         let xml = comicinfo_xml(&detail);
@@ -494,7 +485,6 @@ mod tests {
         assert!(xml.contains("<Number>7</Number>"));
         assert!(xml.contains("<Count>12</Count>"));
         assert!(xml.contains("<Year>2024</Year>"));
-        assert!(xml.contains("<Manga>YesAndRightToLeft</Manga>"));
         assert!(!xml.contains("<Title></Title>"), "空字段应省略");
         // 幂等：同样输入生成同样输出（LIB-21 验收）
         assert_eq!(xml, comicinfo_xml(&detail));

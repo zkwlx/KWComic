@@ -207,7 +207,7 @@ scan_*       scan_start / scan_cancel / scan_status / scan_resume
 query_*      query_comics / query_folders / query_labels / query_reading_lists
              query_search / query_facets / query_continue_reading
 comic_*      comic_update_metadata / comic_update_batch / comic_set_read / comic_set_rating
-             comic_set_type / comic_delete / comic_remove / comic_duplicates
+             comic_delete / comic_remove / comic_duplicates
 cover_*      cover_set_custom / cover_clear / cover_export / cover_import
 organize_*   organize_preview / organize_apply / organize_undo / organize_presets
 maintenance_* maintenance_backup / maintenance_restore / maintenance_repair

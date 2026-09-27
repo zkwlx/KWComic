@@ -52,7 +52,7 @@
 
 **目标**：让用户了解库的规模与状态，并为维护提供入口。
 
-**交互**：菜单"库 → 库信息"或侧栏右键；面板显示：目录数、漫画数、已读/在读/未读数、总大小、按类型分布（漫画/日漫/条漫/4koma）、最近更新时间、数据库大小、缓存占用；提供按钮：更新库、备份、修复、清理缓存、打开库目录。
+**交互**：菜单"库 → 库信息"或侧栏右键；面板显示：目录数、漫画数、已读/在读/未读数、总大小、最近更新时间、数据库大小、缓存占用；提供按钮：更新库、备份、修复、清理缓存、打开库目录。
 
 **数据与接口**：聚合查询 `query_facets`；`library_info` 的计数列（增量维护，扫描时更新）。
 
@@ -185,7 +185,7 @@
 
 1. 网格或列表选中一部漫画 → 信息面板 → "编辑信息"（`⌘E`）打开编辑器；选中多部 → 批量编辑器（仅显示可批量设置的字段）。
 2. 字段分组（与 YACReader 一致的信息分组，便于用户迁移）：
-   - **常规**：Series、Title、Number、Count、Volume、Alternate Series/Number/Count、Series Group、Type（comic/manga/western manga/webcomic/4koma）、Language、Age Rating
+   - **常规**：Series、Title、Number、Count、Volume、Alternate Series/Number/Count、Series Group、Language、Age Rating
    - **创作**：Writer、Penciller、Inker、Colorist、Letterer、Cover Artist、Editor
    - **出版**：Publisher、Imprint、Format、Color/BW、Year、Month、Day、Genre
    - **剧情**：Story Arc、Arc Number/Count、Characters、Teams、Locations、Main Character or Team、Synopsis、Review、Notes、Tags
@@ -299,7 +299,7 @@ characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）�
 - 虚拟化网格（`@tanstack/react-virtual`）：行虚拟化 + 固定列数（按容器宽度自适应 3–10 列）；单元格显示封面 + 标题 + 系列/期号 + 阅读状态角标 + 评分星标。
 - 悬停：显示简要信息卡（标题、系列、页数、体积、添加时间、标签），鼠标停留 600 ms 后出现。
 - 选择：单击选中、`⌘`/`Shift` 多选、`⌘A` 全选；选中项显示在底部状态条（"已选 N 部"）。
-- 右键菜单：打开、在访达中显示、设为已读/未读、设置评分、设置类型、设为封面、编辑信息、添加到…、删除…。
+- 右键菜单：打开、在访达中显示、设为已读/未读、设置评分、设为封面、编辑信息、添加到…、删除…。
 - 拖放：拖入文件/文件夹 → 导入到当前目录；拖入图片到单元格 → 设为该漫画封面；拖动单元格到目录 → 移动文件（LIB-27）。
 - 键盘：方向键移动，回车打开，空格预览（P2）。
 - 阅读状态可视化：未读（无角标）、在读（进度条角标）、已读（对勾）；"最近"（蓝点）；缺失文件（红色感叹号）。
@@ -335,7 +335,7 @@ characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）�
 **交互**：右侧面板；内容随选择变化：
 
 - 单个漫画：封面（可拖放替换）、标题/系列/期号、页数、体积、添加时间、最近阅读、阅读进度（x/y + 百分比）、评分（可点击星级）、标签、列表归属、Comic Vine 链接（若有）、文件路径（可复制）、"在该目录中显示"。
-- 多个漫画：数量、总体积、总页数、类型分布、平均评分；批量操作按钮。
+- 多个漫画：数量、总体积、总页数、平均评分；批量操作按钮。
 - 目录：目录名、子目录数、漫画数、阅读/收藏状态（可切换）、目录封面（可设置）、更新时间。
 - 阅读列表/标签：名称、包含数量、"重命名"、"删除"。
 - 空态（无选择）：显示库概览（LIB-19 的简版）+ 快捷入口。
@@ -414,18 +414,17 @@ characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）�
 
 ## L4b 阅读状态与阅读器联动
 
-### LIB-12 阅读状态、评分与类型（P0）
+### LIB-12 阅读状态与评分（P0）
 
-**目标**：把"读到哪、好不好看、是什么类型"沉淀成可筛选的数据。
+**目标**：把"读到哪、好不好看"沉淀成可筛选的数据。
 
 **交互**
 
 - **阅读状态**：未读 / 在读 / 已读。来源有三：用户手动设置（右键菜单/信息面板/快捷键）、阅读器自动回写（打开即"在读"，读到最后一页自动"已读"）、批量操作（多选设置）。
 - **评分**：0–5 星，支持半星（0.5 步进）；网格与信息面板可直接点星；右键"重置评分"。
-- **类型**：comic / manga（右开）/ western manga（左开）/ webcomic（连续滚动）/ 4koma；右键"设置类型"或信息面板下拉；类型会影响阅读器的默认阅读方向与模式。
 - **目录状态**：目录的"已读完（finished）"与"已收藏完整（completed）"可切换，作用于该目录下所有漫画的聚合状态显示。
 
-**数据与接口**：`comic_set_read`、`comic_set_rating`、`comic_set_type`、`folder_set_status`；字段 `read` / `has_been_opened` / `current_page` / `rating` / `type`（见 `03`）。
+**数据与接口**：`comic_set_read`、`comic_set_rating`、`folder_set_status`；字段 `read` / `has_been_opened` / `current_page` / `rating`（见 `03`）。
 
 **状态推导规则（必须实现为一处共享逻辑）**
 
@@ -439,9 +438,10 @@ characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）�
 
 - 阅读器把最后一页读完 → `read = 1`；用户把页面翻回前面 → 不自动取消已读（需手动）。
 - 评分支持 0（未评分）与 0.5 起的最小值之间的区别：`rating = 0` 表示未评分，UI 显示空心星。
-- 类型变更只影响默认值，不覆盖用户在阅读器中的临时选择。
 
 **验收标准**：三种状态在网格角标、筛选、搜索（`read:`/`hasBeenOpened:`）中一致；半星评分可保存与显示。
+
+> **变更（2026-09-27）**：原「漫画类型」（comic / manga / western manga / webcomic / 4koma）整项删除——它照搬了 YACReader 的 `FileType`，但我们的阅读方向是独立设置，类型只用于标签、搜索与统计，收益不足以维护一套枚举。`comic_info.type` 由迁移 `0013` 删除；`comic_set_type` 命令、卡片/信息面板/编辑器中的类型控件与 `type:` / `foldertype:` 搜索字段一并移除，ComicInfo 的 `Manga` 元素不再解析/写回。
 
 ### LIB-13 在阅读器中打开（P0）
 
@@ -502,23 +502,24 @@ value      := quoted_string | bare_token
 
 | 类别 | 字段 | 类型 | 示例 |
 |---|---|---|---|
-| 常规 | `title` `series` `number` `volume` `type` `rating` `tags` | 文本/枚举/数值 | `series:"Starfall"`, `rating>=4`, `type:manga` |
+| 常规 | `title` `series` `number` `volume` `rating` `tags` | 文本/数值 | `series:"Starfall"`, `rating>=4` |
 | 创作 | `writer` `penciller` `inker` `colorist` `letterer` `coverartist` `editor` | 文本 | `writer:Smith` |
 | 剧情 | `storyarc` `arcnumber` `arccount` `characters` `teams` `locations` `maincharacter` `synopsis` | 文本/数值 | `characters:Solara` |
 | 出版 | `publisher` `imprint` `format` `agerating` `genre` `languageiso` `date` `seriesgroup` `alternateseries` `alternatenumber` `alternatecount` `count` | 文本/数值 | `publisher:Image` |
 | 阅读与文件 | `read` `hasBeenOpened` `edited` `color` `numpages` `filename` `folder` `added` `lastTimeOpened` | 布尔/数值/日期 | `read:false`, `added<7` |
-| 目录 | `completed` `finished` `foldertype` `added` `updated` | 布尔/枚举/日期 | `finished:false` |
+| 目录 | `completed` `finished` `added` `updated` | 布尔/日期 | `finished:false` |
 
 **语义规则**
 
 1. `:` 为"包含"（大小写不敏感子串，等价于 `LIKE %value%`）；`=` 为"完全相等"。
 2. 数值字段支持 `>` `>=` `<` `<=` `=`；布尔字段接受 `true/false/yes/no/1/0`。
 3. 日期字段（`added`、`lastTimeOpened`、`updated`）语义为"距今天数"：`added<7` = 最近 7 天内添加；`added>30` = 30 天前及更早。
-4. 枚举字段：`type` 接受 `comic|manga|westernmanga|western|webcomic|web|4koma|yonkoma`（大小写不敏感，多别名归一）。
-5. `"引号"` 保护空格与特殊字符；`(` `)` 控制优先级；`NOT`/`-` 取反。
-6. 无字段名的裸文本 → **全字段搜索**（title/series/writer/characters/tags/summary/notes/synopsis 等的 OR 组合；CJK 查询走 `LIKE`，见 `03` 第 2.5 节）。
-7. 空查询 = 无过滤。
-8. 语法错误 → 输入框下方显示错误位置与期望值（例如 `rating>=abc` → "rating 需要数字"），并保留上一次有效结果，不清空网格。
+4. `"引号"` 保护空格与特殊字符；`(` `)` 控制优先级；`NOT`/`-` 取反。
+5. 无字段名的裸文本 → **全字段搜索**（title/series/writer/characters/tags/summary/notes/synopsis 等的 OR 组合；CJK 查询走 `LIKE`，见 `03` 第 2.5 节）。
+6. 空查询 = 无过滤。
+7. 语法错误 → 输入框下方显示错误位置与期望值（例如 `rating>=abc` → "rating 需要数字"），并保留上一次有效结果，不清空网格。
+
+> **已删除（2026-09-27）**：`type` 与 `foldertype` 字段随漫画类型功能一起移除（LIB-12 的类型子项取消），字段白名单 49 → 47。
 
 **快捷预设**（内置查询，下拉即可用）
 
@@ -555,7 +556,7 @@ value      := quoted_string | bare_token
 
 **目标**：按用户关心的维度排列。
 
-**排序键（全部实现，含升降序）**：文件名、标题、系列、系列+期号（自然序，默认）、期号、卷、出版社、年份/日期、添加时间、最近打开、评分、页数、体积、阅读状态、类型、标签数。
+**排序键（全部实现，含升降序）**：文件名、标题、系列、系列+期号（自然序，默认）、期号、卷、出版社、年份/日期、添加时间、最近打开、评分、页数、体积、阅读状态、标签数。
 
 **交互**：工具栏排序下拉 + "升序/降序"切换；网格按行分组显示（可选按首字母/系列分组，P2）；用户选择持久化到 `library_settings.sortDefault/sortDirection`（按目录分别记忆，P1）。
 
@@ -1089,7 +1090,7 @@ POST /api/comic/{hash}/progress         # 回写进度/书签
 
 **目标**：了解收藏结构与阅读习惯。
 
-**交互**：侧栏"统计"或菜单打开：漫画总数/总体积、按类型分布（饼图）、按出版社/年代分布（柱状）、阅读状态分布、评分分布、最近 30 天阅读量（按 `last_time_read` 统计）、最大的 10 部漫画。
+**交互**：侧栏"统计"或菜单打开：漫画总数/总体积、按出版社/年代分布（柱状）、阅读状态分布、评分分布、最近 30 天阅读量（按 `last_time_read` 统计）、最大的 10 部漫画。
 
 **数据与接口**：SQL 聚合；大数据量下使用近似统计（采样）并标注。
 
@@ -1098,7 +1099,7 @@ POST /api/comic/{hash}/progress         # 回写进度/书签
 **验收标准**：统计值与 SQL 直接查询一致（允许采样误差标注）；20,000 项库统计 ≤ 500 ms。
 
 **已实现（2026-09-27，核心 + IPC + UI）**：核心 `stats` 模块一次查询给出总量（漫画/目录数、总体积、总页数，
-走索引精确聚合）、阅读状态（未打开 / 在读 / 已读 / 收藏）、类型分布、评分分档（0.5 步长）、
+走索引精确聚合）、阅读状态（未打开 / 在读 / 已读 / 收藏）、评分分档（0.5 步长）、
 出版社分布（Top 10 + 「其它」+「未知」）、年代分布（`year/10*10`，无年份归「未知」）、
 最近 30 天每天的阅读量（按 `last_time_opened` 归 UTC 日并补齐空日期）、体积最大的 10 部。
 **未知/其它分桶不丢数据**（缺出版社、缺年份的行分别落进「未知」）。

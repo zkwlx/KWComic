@@ -87,7 +87,6 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       missing: false,
       favorite: index % 7 === 0,
       sizeBytes: 1_000_000 + index * 1_000,
-      typeId: index % 5,
       addedAt: 1_800_000_000 - (index % 365) * 86_400,
     }),
   );
@@ -148,7 +147,6 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     if (patch.writer !== undefined) row.writer = patch.writer;
     if (patch.publisher !== undefined) row.publisher = patch.publisher;
     if (patch.year !== undefined) row.year = patch.year ?? null;
-    if (patch.typeId !== undefined) row.typeId = patch.typeId;
   };
 
   const client: IpcClient = {
@@ -322,7 +320,6 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
       inProgress: 0,
       favorite: 0,
       byRating: [],
-      byType: [],
       byPublisher: [],
       byDecade: [],
       recentDays: [],
@@ -378,7 +375,6 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
     setProgressForComic: async () => undefined,
     setRead: async () => undefined,
     setRating: async () => undefined,
-    setType: async () => undefined,
     comicMetadata: async (comicId): Promise<ComicMetadataDto> => {
       const row = mockComics.find((comic) => comic.id === comicId);
       return {
@@ -399,7 +395,6 @@ export function createMockClient(options: MockOptions = {}): IpcClient {
         genre: "",
         notes: "",
         summary: "",
-        typeId: row?.typeId ?? 0,
         edited: false,
         ...(row?.year === null || row?.year === undefined ? {} : { year: row.year }),
       };

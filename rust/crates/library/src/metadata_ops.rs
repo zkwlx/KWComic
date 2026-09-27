@@ -10,24 +10,7 @@ use crate::error::LibraryError;
 use crate::store::LibraryStore;
 
 impl LibraryStore {
-    /// 设置漫画类型（0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）。
-    pub fn set_metadata_type(&self, comic_id: i64, type_id: i64) -> Result<(), LibraryError> {
-        if !(0..=4).contains(&type_id) {
-            return Err(LibraryError::Invalid(format!("未知类型: {type_id}")));
-        }
-        let connection = self.connection()?;
-        let affected = connection.execute(
-            "UPDATE comic_info SET type = ?1
-             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
-            rusqlite::params![type_id, comic_id],
-        )?;
-        if affected == 0 {
-            return Err(LibraryError::NotFound(format!("漫画 {comic_id}")));
-        }
-        Ok(())
-    }
-
-    /// 清空元数据字段（标题/系列/期号/卷/作者/出版社/年份/类型/摘要）。
+    /// 清空元数据字段（标题/系列/期号/卷/作者/出版社/年份/摘要）。
     ///
     /// **保留**阅读进度、评分、阅读状态、标签/列表关系与封面设置（票面语义见 LIB-18）。
     pub fn delete_metadata(&self, comic_id: i64) -> Result<(), LibraryError> {
@@ -38,7 +21,7 @@ impl LibraryStore {
                  writer = '', publisher = '', year = NULL, genre = '', summary = '',
                  count = NULL, alternate_series = '', alternate_number = '',
                  alternate_count = NULL, notes = '', penciller = '', inker = '',
-                 colorist = '', letterer = '', cover_artist = '', editor = '', type = 0
+                 colorist = '', letterer = '', cover_artist = '', editor = ''
              WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?1)",
             [comic_id],
         )?;
@@ -109,23 +92,6 @@ mod tests {
             store.labels_of_comic(comic_id).expect("标签"),
             vec![label.id],
             "标签关系应保留"
-        );
-    }
-
-    #[test]
-    fn sets_and_validates_type() {
-        let (_dir, store, comic_id) = seeded();
-        store.set_metadata_type(comic_id, 1).expect("设为漫画");
-        assert_eq!(store.list_comics(1).expect("列表")[0].type_id, 1);
-        assert!(
-            store.set_metadata_type(comic_id, 9).is_err(),
-            "未知类型应被拒绝"
-        );
-        store.delete_metadata(comic_id).expect("清空元数据");
-        assert_eq!(
-            store.list_comics(1).expect("列表")[0].type_id,
-            0,
-            "清空后回到默认类型"
         );
     }
 
