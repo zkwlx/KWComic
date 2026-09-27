@@ -6,6 +6,7 @@ import { useI18n, type LanguageSetting } from "@comic-suite/ui";
 
 import { comicTypeLabel } from "./library-view";
 import { formatAddedAt, formatBytes } from "./ComicHoverCard";
+import { ServerPanel } from "./ServerPanel";
 import { validateThirdPartyTemplate } from "./thirdParty";
 import type {
   AppInfo,
@@ -61,6 +62,16 @@ export interface InspectorProps {
   tray: { closeToTray: boolean; startHidden: boolean; scanPaused: boolean };
   onSetTraySetting: (key: "closeToTray" | "startHidden", value: boolean) => void;
   onSetScanPaused: (paused: boolean) => void;
+  /** 服务器设置（M7-7）：绑定/端口/配对开关 + 手机访问二维码。 */
+  server: {
+    bind: string;
+    port: number;
+    pairingRequired: boolean;
+    lanAddress: string;
+    onSetBind: (bind: string) => void;
+    onSetPort: (port: number) => void;
+    onSetPairingRequired: (required: boolean) => void;
+  };
 }
 
 export function Inspector({
@@ -93,6 +104,7 @@ export function Inspector({
   tray,
   onSetTraySetting,
   onSetScanPaused,
+  server,
 }: InspectorProps) {
   const { t } = useI18n();
   /** 命令模板的本地输入（保存前允许不合法，保存时给提示）。 */
@@ -397,6 +409,15 @@ export function Inspector({
         ) : null}
       </div>
       {/* 第三方阅读器（LIB-34）：模板里有 {comic_file_path} 才会出现在右键菜单 */}
+      <ServerPanel
+        bind={server.bind}
+        port={server.port}
+        pairingRequired={server.pairingRequired}
+        lanAddress={server.lanAddress}
+        onSetBind={server.onSetBind}
+        onSetPort={server.onSetPort}
+        onSetPairingRequired={server.onSetPairingRequired}
+      />
       <div className={styles.inspectorBlock}>
         <div className={styles.inspectorLabel}>第三方阅读器</div>
         <input

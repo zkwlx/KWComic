@@ -72,5 +72,15 @@
     "no_data": "没有数据",
     "pages_unknown": "页数未知",
     "pages": "{{count}} 页"
+  },
+  "server": {
+    "section": "服务器（手机阅读）",
+    "bind": "监听地址",
+    "port": "端口",
+    "pairing": "要求配对码",
+    "url": "手机访问：{{url}}",
+    "hint": "先在终端运行 comic-server（或在打包版本里启动），再用手机扫码打开；配对码显示在服务器终端。",
+    "copy": "复制地址",
+    "copied": "已复制地址"
   }
 }

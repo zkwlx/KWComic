@@ -66,6 +66,37 @@ export interface AppProps {
   client?: IpcClient;
 }
 
+/**
+ * 推断本机局域网地址（M7-7：二维码要给手机扫，`127.0.0.1` 扫了没用）。
+ * WebView 没有网卡信息接口，这里用 WebRTC 的 ICE 候选取一个私网地址；
+ * 拿不到时回落到 `127.0.0.1`（只需要本机浏览器访问时也够用）。
+ */
+export function guessLanAddress(): string {
+  const RTC = (window as unknown as { RTCPeerConnection?: typeof RTCPeerConnection })
+    .RTCPeerConnection;
+  if (RTC === undefined) return "127.0.0.1";
+  // 同步取不到：先给回环，异步结果通过自定义事件回填（见 ServerPanel 的兜底）
+  return privateAddressCache ?? "127.0.0.1";
+}
+
+let privateAddressCache: string | null = null;
+if (typeof window !== "undefined" && "RTCPeerConnection" in window) {
+  try {
+    const connection = new RTCPeerConnection({ iceServers: [] });
+    connection.createDataChannel("probe");
+    connection.onicecandidate = (event) => {
+      const candidate = event.candidate?.candidate ?? "";
+      const match = /([0-9]{1,3}(?:\.[0-9]{1,3}){3})/.exec(candidate);
+      if (match?.[1] !== undefined && /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(match[1])) {
+        privateAddressCache = match[1];
+      }
+    };
+    void connection.createOffer().then((offer) => connection.setLocalDescription(offer));
+  } catch {
+    // 取不到就用回环
+  }
+}
+
 /** 书库应用入口：装 i18n（语言来自设置）后交给 `LibraryApp`。 */
 export function App({ client }: AppProps) {
   const [ipc] = useState(() => client ?? createDefaultClient());
@@ -160,6 +191,54 @@ function LibraryApp({
     startHidden: false,
     scanPaused: false,
   });
+  /** 服务器设置（M7-7）：绑定 / 端口 / 配对开关。 */
+  const [serverSettings, setServerSettings] = useState({
+    bind: "127.0.0.1",
+    port: 8737,
+    pairingRequired: true,
+  });
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [bind, port, pairingRequired] = await Promise.all([
+          ipc.settingsGet("serverBind"),
+          ipc.settingsGet("serverPort"),
+          ipc.settingsGet("serverPairingRequired"),
+        ]);
+        if (cancelled) return;
+        setServerSettings({
+          bind: typeof bind === "string" && bind.trim() !== "" ? bind : "127.0.0.1",
+          port: typeof port === "number" ? port : 8737,
+          pairingRequired: pairingRequired !== false,
+        });
+      } catch {
+        // 读不到就用默认值
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ipc]);
+
+  const setServerSetting = useCallback(
+    async (
+      key: "serverBind" | "serverPort" | "serverPairingRequired",
+      value: string | number | boolean,
+    ) => {
+      setServerSettings((current) => ({
+        ...current,
+        [key === "serverBind" ? "bind" : key === "serverPort" ? "port" : "pairingRequired"]:
+          value,
+      }) as typeof serverSettings);
+      try {
+        await ipc.settingsSet(key, value);
+      } catch (cause) {
+        setNotice(describeError(cause));
+      }
+    },
+    [ipc],
+  );
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -565,6 +644,16 @@ function LibraryApp({
           tray={traySettings}
           onSetTraySetting={(key, value) => void setTraySetting(key, value)}
           onSetScanPaused={(paused) => void setScanPaused(paused)}
+          server={{
+            bind: serverSettings.bind,
+            port: serverSettings.port,
+            pairingRequired: serverSettings.pairingRequired,
+            lanAddress: guessLanAddress(),
+            onSetBind: (bind) => void setServerSetting("serverBind", bind),
+            onSetPort: (port) => void setServerSetting("serverPort", port),
+            onSetPairingRequired: (required) =>
+              void setServerSetting("serverPairingRequired", required),
+          }}
         />
       }
       statusBar={

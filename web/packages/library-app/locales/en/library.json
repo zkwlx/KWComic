@@ -72,5 +72,15 @@
     "no_data": "No data",
     "pages_unknown": "Page count unknown",
     "pages": "{{count}} pages"
+  },
+  "server": {
+    "section": "Server (read on your phone)",
+    "bind": "Bind address",
+    "port": "Port",
+    "pairing": "Require pairing code",
+    "url": "Open on your phone: {{url}}",
+    "hint": "Start comic-server in a terminal (or from the packaged app), then scan the code with your phone; the pairing code is printed in the server terminal.",
+    "copy": "Copy address",
+    "copied": "Address copied"
   }
 }

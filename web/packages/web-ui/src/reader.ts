@@ -29,3 +29,27 @@ export function swipeDirection(
   // 向左滑（dx<0）= 看下一页
   return dx < 0 ? "next" : "prev";
 }
+
+/** 缩放范围（M7-6：捏合与双击）。 */
+export const MIN_SCALE = 1;
+export const MAX_SCALE = 5;
+
+/** 捏合：按两指距离比例缩放，并钳到 [1,5]；距离为 0 时保持原值。 */
+export function pinchScale(
+  startDistance: number,
+  currentDistance: number,
+  startScale: number,
+): number {
+  if (startDistance <= 0 || currentDistance <= 0) return clampScale(startScale);
+  return clampScale((currentDistance / startDistance) * startScale);
+}
+
+export function clampScale(scale: number): number {
+  if (!Number.isFinite(scale)) return MIN_SCALE;
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+}
+
+/** 双击：1 倍与 2 倍之间切换。 */
+export function toggleScale(scale: number): number {
+  return scale > 1 ? MIN_SCALE : 2;
+}

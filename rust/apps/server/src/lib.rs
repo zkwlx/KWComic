@@ -79,6 +79,7 @@ pub fn build_router_with_auth(store: Arc<LibraryStore>, auth: Arc<AuthState>) ->
         .route("/api/page/{comic_id}/{index}", get(page))
         .route("/api/progress/{comic_id}", get(progress))
         .route("/api/progress", post(update_progress))
+        .route("/api/server", get(server_info))
         .route_layer(axum::middleware::from_fn_with_state(
             Arc::clone(&auth),
             require_token,
@@ -235,6 +236,27 @@ fn client_ip(
         .and_then(|value| value.split(',').next())
         .and_then(|value| value.trim().parse().ok())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+}
+
+/// `GET /api/server`：服务器自述（M7-7 的设置面板与调试用；不含配对码）。
+async fn server_info(State(state): State<ServerState>) -> Json<ServerInfoDto> {
+    Json(ServerInfoDto {
+        app: "Comic Library Server",
+        version: VERSION,
+        pairing_required: state.auth.pairing_required(),
+        sessions: state.auth.active_sessions(),
+    })
+}
+
+/// 服务器自述。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerInfoDto {
+    pub app: &'static str,
+    pub version: &'static str,
+    pub pairing_required: bool,
+    /// 当前有效会话数（设置面板轮询它看连接数）。
+    pub sessions: usize,
 }
 
 /// `GET /api/progress/<comicId>`：当前进度（手机打开一本时先拉它）。
@@ -678,6 +700,7 @@ mod tests {
 
         // GET 读回当前进度
         let response = router
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri(format!("/api/progress/{comic_id}"))
@@ -689,6 +712,21 @@ mod tests {
         let json = body_json(response).await;
         assert_eq!(json["page"], 15);
         assert_eq!(json["pageCount"], 20);
+
+        // M7-7：服务器自述端点（设置面板用它显示版本/配对开关/连接数）
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .uri("/api/server")
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        let json = body_json(response).await;
+        assert_eq!(json["app"], "Comic Library Server");
+        assert_eq!(json["pairingRequired"], false);
+        assert_eq!(json["sessions"], 0);
     }
 
     /// M7-2：封面与页面端点交付真实图片字节（不占用端口，直接打 Router）。

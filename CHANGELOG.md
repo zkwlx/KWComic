@@ -2,6 +2,19 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 移动端手势与服务器设置面板（M7-6 / M7-7）
+
+- **手势（M7-6）**：WebUI 阅读器支持滑动翻页（横向位移 > 屏宽 1/5 且横向占优）、点击左/中/右分区
+  （上一页 / 唤出工具栏 / 下一页）、双击在 1× 与 2× 之间切换、双指捏合缩放到 5×（`pinchScale` / `clampScale` / `toggleScale` 纯函数 + 单测）。
+- **服务器面板（M7-7）**：信息面板新增「服务器（手机阅读）」区块 —— 监听地址、端口、是否要求配对码三个设置，
+  局域网地址推断（WebRTC ICE 候选里的私网地址，拿不到回落 `127.0.0.1`），本地生成访问二维码（`qrcode`，不联网），
+  以及「配对码在服务器终端」的提示。服务器新增 `GET /api/server` 自述端点（版本 / 配对开关 / 当前会话数）。
+- **验证**：`pnpm --dir web/packages/web-ui test` 4 条（新增捏合与双击）、
+  `pnpm --dir web/packages/library-app test` 90 条（新增服务器面板 2 条：地址推断与二维码渲染）、
+  `cargo test -p comic-server` 11 条（`/api/server` 断言）、`pnpm -r typecheck/lint`（5 个包）、
+  `pnpm i18n:check`、`tauri build --debug` 全部通过。
+- **仍待补**：桌面面板尚未轮询 `/api/server` 显示实时连接数（当前由 WebUI/调试使用）；手势真机手感需人工确认。
+
 ## 2026-09-27 — WebUI 与 HTTP 适配层（M7-5）
 
 - **实现**：`@comic-suite/ipc` 新增 `createHttpAdapter`（HTTP 适配层）：配对换 token、ping、库信息、

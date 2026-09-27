@@ -893,6 +893,15 @@
   background: var(--cs-accent);
 }
 
+/* 服务器面板的二维码（M7-7） */
+.serverQr {
+  width: 160px;
+  height: 160px;
+  margin: 6px 0;
+  border-radius: 8px;
+  background: #fff;
+}
+
 .organizeCurrent {
   color: var(--cs-text-2);
   overflow: hidden;

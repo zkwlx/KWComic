@@ -82,6 +82,16 @@ impl AuthState {
         self.config.pairing_required
     }
 
+    /// 当前有效会话数（M7-7 的设置面板/调试端点展示）。
+    pub fn active_sessions(&self) -> usize {
+        let Ok(mut sessions) = self.sessions.lock() else {
+            return 0;
+        };
+        let now = Instant::now();
+        sessions.retain(|_, issued| now.duration_since(*issued) < self.config.session_ttl);
+        sessions.len()
+    }
+
     /// 用配对码换会话 token（码不对返回 None）。
     pub fn pair(&self, code: &str) -> Option<String> {
         if !self.config.pairing_required {
