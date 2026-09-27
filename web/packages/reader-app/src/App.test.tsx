@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMockClient, type IpcClient } from "@comic-suite/ipc";
@@ -75,6 +75,55 @@ describe("Reader App", () => {
     expect(await screen.findByTestId("reader-error")).toHaveTextContent("全屏不可用");
     // 关键：阅读区还在（早前错误分支会把 page-image 整个换掉）
     expect(screen.getByTestId("page-image")).toBeInTheDocument();
+  });
+
+  it("视口小幅变化不换 URL，跨档才重新渲染（2026-09-27 全屏/拖动卡顿回归）", async () => {
+    // 根因：w/h 直接进 comic:// URL（= 交付缓存键），ResizeObserver 在拖动窗口或
+    // 全屏动画期间每帧回调，差 1–2 px 就整屏重渲染（实测 640 ms/页）。
+    // 修复：视口防抖 120ms + 目标尺寸量化到 256 设备像素（jsdom 的 dpr=1）。
+    render(<App client={createMockClient({ pageCount: 6 })} />);
+    await openFixture();
+    const viewport = screen.getByTestId("reader-viewport");
+    const box = { width: 1280, height: 700 };
+    viewport.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: box.width,
+        bottom: box.height,
+        width: box.width,
+        height: box.height,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const srcOf = () => screen.getByTestId("page-image").getAttribute("src") ?? "";
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(srcOf()).toContain("w=1280&h=768"));
+    const settled = srcOf();
+
+    // 同一量化档（700 → 702 都落在 768）：URL 不应变化，才不会打掉交付缓存
+    box.height = 702;
+    fireEvent(window, new Event("resize"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(srcOf()).toBe(settled);
+
+    // 防抖：全屏动画式的连续变化（900 → 750）只按最后一个尺寸提交，
+    // 中间跨档的 1024 不应出现（否则每次动画都要重渲染一轮）
+    box.height = 900;
+    fireEvent(window, new Event("resize"));
+    box.height = 750;
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(srcOf()).toContain("h=768"));
+    expect(srcOf()).not.toContain("h=1024");
+
+    // 尺寸稳定在新的档位后（750 → 1024）才允许换 URL
+    box.height = 1024;
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(srcOf()).toContain("h=1024"));
   });
 
   it("turns to the next spread with the right arrow key", async () => {

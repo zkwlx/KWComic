@@ -74,6 +74,7 @@ import {
   magnifierPlacement,
   moveSpread,
   previewTarget,
+  quantizeTarget,
   rotationForPage,
   nextFit,
   resizeMagnifier,
@@ -93,6 +94,9 @@ import {
 export function createDefaultClient(): IpcClient {
   return shouldUseMock() ? createMockClient({ appName: "Comic Reader (mock)" }) : createIpcClient();
 }
+
+/** 视口尺寸防抖（ms）：全屏动画/拖动窗口时只在尺寸稳定后换目标像素。 */
+const VIEWPORT_DEBOUNCE_MS = 120;
 
 export interface AppProps {
   /** 允许测试注入客户端；默认按运行环境选择真实或 mock 后端。 */
@@ -321,8 +325,12 @@ export function App({ client }: AppProps) {
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const target = targetForFit(
     fit,
-    // 首帧还没测到尺寸时给一个保守值，避免请求 0 像素
-    { width: Math.max(320, viewport.width) * dpr, height: Math.max(240, viewport.height) * dpr },
+    // 首帧还没测到尺寸时给一个保守值，避免请求 0 像素；
+    // 量化到 TARGET_SIZE_STEP：窗口尺寸小幅变化不换 URL、不丢交付缓存（见该常量注释）
+    quantizeTarget({
+      width: Math.max(320, viewport.width) * dpr,
+      height: Math.max(240, viewport.height) * dpr,
+    }),
     currentPageSize,
     zoom,
   );
@@ -1078,19 +1086,35 @@ export function App({ client }: AppProps) {
   useEffect(() => {
     const element = viewportRef.current;
     if (!element) return;
-    const update = () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const commit = () => {
       const rect = element.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) return;
       setViewport({ width: Math.round(rect.width), height: Math.round(rect.height) });
     };
-    update();
+    // 全屏切换/拖动窗口时 ResizeObserver 每帧回调：防抖到尺寸稳定后再换目标像素，
+    // 否则每个动画中间尺寸都会换一次 comic:// URL（缓存全失效 + 一轮 600ms/页 的渲染）
+    const update = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        commit();
+      }, VIEWPORT_DEBOUNCE_MS);
+    };
+    commit();
     if (typeof ResizeObserver === "undefined") {
       window.addEventListener("resize", update);
-      return () => window.removeEventListener("resize", update);
+      return () => {
+        if (timer !== null) clearTimeout(timer);
+        window.removeEventListener("resize", update);
+      };
     }
     const observer = new ResizeObserver(update);
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      observer.disconnect();
+    };
   }, [session === null, fullscreen]);
 
   const onPageClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -1431,6 +1455,7 @@ export function App({ client }: AppProps) {
         }}
         onClick={onPageClick}
         role="presentation"
+        data-testid="reader-viewport"
         data-low-performance={lowPerformanceMode ? "true" : undefined}
         onMouseMove={(event) => {
           if (!magnifier || !session || session.rawOnly) return;

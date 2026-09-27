@@ -15,6 +15,7 @@ import {
   exportFormatFromPath,
   fileNameOf,
   previewTarget,
+  quantizeTarget,
   RANGE_HINT,
   scrollPercent,
   rotationForPage,
@@ -123,6 +124,18 @@ describe("zoom and fit", () => {
     expect(applyZoomDelta(1, 0.25)).toBe(1.25);
     expect(applyZoomDelta(0.5, -1)).toBe(0.5);
     expect(applyZoomDelta(8, 5)).toBe(8);
+  });
+
+  it("quantizes target sizes so small viewport changes share one cache entry", () => {
+    // 回归（2026-09-27）：w/h 直接进 comic:// URL 与交付缓存键，
+    // 差 1–2 px 就会整屏重新渲染（实测 640 ms/页）；量化后同一档只渲染一次。
+    expect(quantizeTarget({ width: 3700, height: 1894 })).toEqual({ width: 3840, height: 2048 });
+    expect(quantizeTarget({ width: 3700, height: 1896 })).toEqual({ width: 3840, height: 2048 });
+    expect(quantizeTarget({ width: 3840, height: 2048 })).toEqual({ width: 3840, height: 2048 });
+    // 只向上取整：交付分辨率不会低于显示尺寸
+    expect(quantizeTarget({ width: 257, height: 1 })).toEqual({ width: 512, height: 256 });
+    // 上限与 targetForFit 一致
+    expect(quantizeTarget({ width: 9000, height: 100 }).width).toBe(8192);
   });
 
   it("cycles fit modes in order", () => {

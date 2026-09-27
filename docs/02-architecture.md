@@ -295,7 +295,12 @@ cover://full/<libraryId>/<comicId>?w=1200
 
 ### 5.2 行为约定
 
-- 处理器是**异步**的（`register_asynchronous_uri_scheme_protocol`），内部 await worker 结果。
+- 处理器是**异步**的（`register_asynchronous_uri_scheme_protocol`），但 WebKit 是在**主线程**上回调它的
+  （wry 的 `startURLSchemeTask`），因此回调里只做 URL/请求头搬运，渲染提交给 2 个渲染工作线程
+  （`protocol::RenderPool`）。**渲染绝不能在主线程做**：实测一页 2560×3560 的 WebP 冷交付
+  550–690 ms，同步渲染会让全屏动画、输入、滚动全部停摆，且 WebKit 无法并发发起下一张图。
+- 前端把目标尺寸量化到 256 设备像素（`TARGET_SIZE_STEP`）并对视口变化防抖 120 ms
+  （`VIEWPORT_DEBOUNCE_MS`）：`w`/`h` 是交付缓存键的一部分，差 1–2 px 就会整屏重渲染。
 - 成功返回 `200` + `Content-Type`；未知 key 返回 `404`；解码失败返回 `422` + 结构化错误体（前端 `<img onerror>` 显示占位图）。
 - **缓存头**：响应带 `Cache-Control: private, max-age=31536000, immutable`（配合 `v` 参数），让 WKWebView 自行缓存；同时 Rust 侧维护 LRU 以加速再次命中。
 - 请求去重：同一 URL 的并发请求合并为一个任务（`in-flight map`）。

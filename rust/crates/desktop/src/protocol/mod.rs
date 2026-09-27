@@ -9,6 +9,56 @@ pub use url::{ComicUrl, ComicUrlError};
 use tauri::http::{Response, StatusCode};
 use tauri::{Builder, Runtime, UriSchemeContext};
 
+/// 渲染线程数。
+///
+/// 渲染是重 CPU/内存操作（本项目实测：2560×3560 的 WebP 单页解码 190–245 ms，
+/// 双页合成 + 缩放 + JPEG 编码再 170–225 ms），并发上限既决定同一屏的页能否并行交付，
+/// 也决定同时驻留的解码位图数量（一张 2560×3560 RGBA 约 36 MB）。
+const RENDER_WORKERS: usize = 2;
+
+/// 协议渲染线程池。
+///
+/// 为什么必须有：WebKit 在**主线程**回调 `startURLSchemeTask`（wry 的 `start_task`），
+/// Tauri 的异步协议处理器就在这个回调里执行；处理器里同步渲染会把主线程卡住整整一页的时间
+/// （实测 550–690 ms/页），全屏切换动画、翻页、滚动、输入全部停摆，
+/// 而且 WebKit 无法在上一张交付前发起下一张请求（日志里表现为严格串行）。
+#[derive(Clone)]
+struct RenderPool {
+    sender: std::sync::mpsc::Sender<Box<dyn FnOnce() + Send + 'static>>,
+}
+
+impl RenderPool {
+    fn new(workers: usize) -> Self {
+        let (sender, receiver) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send + 'static>>();
+        let receiver = std::sync::Arc::new(std::sync::Mutex::new(receiver));
+        for index in 0..workers.max(1) {
+            let receiver = std::sync::Arc::clone(&receiver);
+            let _ = std::thread::Builder::new()
+                .name(format!("comic-render-{index}"))
+                .spawn(move || {
+                    loop {
+                        // 只在取任务时持锁：任务在锁外执行，worker 才能真正并行
+                        let job = match receiver.lock() {
+                            Ok(receiver) => receiver.recv(),
+                            Err(_) => break,
+                        };
+                        match job {
+                            Ok(job) => job(),
+                            Err(_) => break,
+                        }
+                    }
+                });
+        }
+        Self { sender }
+    }
+
+    fn submit(&self, job: impl FnOnce() + Send + 'static) {
+        if self.sender.send(Box::new(job)).is_err() {
+            tracing::warn!("渲染线程池已退出，协议请求被丢弃");
+        }
+    }
+}
+
 /// 2×2 深灰占位图（PNG）。
 pub const PLACEHOLDER_PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -107,59 +157,78 @@ pub fn register_with_renderer<R: Runtime>(
     builder: Builder<R>,
     renderer: std::sync::Arc<dyn PageRenderer>,
 ) -> Builder<R> {
+    let pool = RenderPool::new(RENDER_WORKERS);
     builder.register_asynchronous_uri_scheme_protocol(
         "comic",
         move |_ctx: UriSchemeContext<'_, R>, request, responder| {
             let raw = request.uri().to_string();
-            tracing::debug!(url = %raw, "comic:// 请求");
-            let started = std::time::Instant::now();
             let range = request
                 .headers()
                 .get("range")
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_string);
-            let (status, content_type, body) = respond(&raw, renderer.as_ref());
-            // PDF 等原始字节支持 Range：pdf.js 会按段拉取，避免整文件重复下载
-            let (status, body, content_range) =
-                if content_type == "application/pdf" || raw.contains("/raw/") {
-                    apply_range(status, body, range.as_deref())
-                } else {
-                    (status, body, None)
-                };
-            let elapsed_ms = started.elapsed().as_millis();
-            if status == StatusCode::OK {
-                tracing::debug!(url = %raw, bytes = body.len(), elapsed_ms, "comic:// 交付");
-            } else if status == StatusCode::PARTIAL_CONTENT {
-                tracing::debug!(url = %raw, bytes = body.len(), elapsed_ms, "comic:// 交付（分段）");
-            } else {
-                tracing::warn!(url = %raw, status = status.as_u16(), elapsed_ms, "comic:// 失败");
-            }
-
-            let is_image = content_type.starts_with("image/");
-            let mut builder = Response::builder()
-                .status(status)
-                .header("Content-Type", content_type);
-            if let Some(content_range) = content_range {
-                builder = builder
-                    .header("Content-Range", content_range)
-                    .header("Accept-Ranges", "bytes");
-            } else if raw.contains("/raw/") {
-                builder = builder.header("Accept-Ranges", "bytes");
-            }
-            if is_image {
-                builder = builder.header("Cache-Control", "private, max-age=31536000, immutable");
-            }
-            let response = builder.body(body);
-            let response = response.unwrap_or_else(|_| {
-                Response::builder()
-                    .status(StatusCode::INTERNAL_SERVER_ERROR)
-                    .body(Vec::new())
-                    .unwrap_or_else(|_| Response::new(Vec::new()))
+            // 渲染放到工作线程：主线程（WebKit 的回调线程）只做 URL/头的搬运
+            let renderer = std::sync::Arc::clone(&renderer);
+            pool.submit(move || {
+                // 渲染 panic 也必须回包：否则 WebKit 的请求永远悬着（图片转圈到超时）
+                let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    render_response(&raw, range.as_deref(), renderer.as_ref())
+                }))
+                .unwrap_or_else(|_| {
+                    tracing::error!(url = %raw, "comic:// 渲染任务 panic");
+                    Response::new(Vec::new())
+                });
+                responder.respond(response);
             });
-            responder.respond(response);
-            let _ = &request; // 请求体在 M0 未使用
         },
     )
+}
+
+/// 在工作线程上渲染并组装响应（`raw` 为完整 `comic://` URL）。
+fn render_response(
+    raw: &str,
+    range: Option<&str>,
+    renderer: &dyn PageRenderer,
+) -> Response<Vec<u8>> {
+    tracing::debug!(url = %raw, "comic:// 请求");
+    let started = std::time::Instant::now();
+    let (status, content_type, body) = respond(raw, renderer);
+    // PDF 等原始字节支持 Range：pdf.js 会按段拉取，避免整文件重复下载
+    let (status, body, content_range) =
+        if content_type == "application/pdf" || raw.contains("/raw/") {
+            apply_range(status, body, range)
+        } else {
+            (status, body, None)
+        };
+    let elapsed_ms = started.elapsed().as_millis();
+    if status == StatusCode::OK {
+        tracing::debug!(url = %raw, bytes = body.len(), elapsed_ms, "comic:// 交付");
+    } else if status == StatusCode::PARTIAL_CONTENT {
+        tracing::debug!(url = %raw, bytes = body.len(), elapsed_ms, "comic:// 交付（分段）");
+    } else {
+        tracing::warn!(url = %raw, status = status.as_u16(), elapsed_ms, "comic:// 失败");
+    }
+
+    let is_image = content_type.starts_with("image/");
+    let mut builder = Response::builder()
+        .status(status)
+        .header("Content-Type", content_type);
+    if let Some(content_range) = content_range {
+        builder = builder
+            .header("Content-Range", content_range)
+            .header("Accept-Ranges", "bytes");
+    } else if raw.contains("/raw/") {
+        builder = builder.header("Accept-Ranges", "bytes");
+    }
+    if is_image {
+        builder = builder.header("Cache-Control", "private, max-age=31536000, immutable");
+    }
+    builder.body(body).unwrap_or_else(|_| {
+        Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .body(Vec::new())
+            .unwrap_or_else(|_| Response::new(Vec::new()))
+    })
 }
 
 /// 解析单段 Range（`bytes=start-end`）并切片；不支持时原样返回 200。
@@ -251,6 +320,55 @@ mod tests {
                 content_type: "image/jpeg".to_string(),
             })
         }
+    }
+
+    #[test]
+    fn render_pool_runs_jobs_off_the_calling_thread_with_bounded_concurrency() {
+        // 回归（2026-09-27）：协议回调在 WebKit 主线程上执行，渲染必须交给工作线程，
+        // 否则每次渲染都会把主线程卡住整页时长，全屏切换/翻页/输入全部停摆。
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let pool = RenderPool::new(2);
+        let calling_thread = std::thread::current().id();
+        let concurrent = std::sync::Arc::new(AtomicUsize::new(0));
+        let peak = std::sync::Arc::new(AtomicUsize::new(0));
+        let off_thread = std::sync::Arc::new(AtomicUsize::new(0));
+        let (done_sender, done_receiver) = std::sync::mpsc::channel::<()>();
+
+        for _ in 0..4 {
+            let concurrent = std::sync::Arc::clone(&concurrent);
+            let peak = std::sync::Arc::clone(&peak);
+            let off_thread = std::sync::Arc::clone(&off_thread);
+            let done_sender = done_sender.clone();
+            pool.submit(move || {
+                if std::thread::current().id() != calling_thread {
+                    off_thread.fetch_add(1, Ordering::SeqCst);
+                }
+                let running = concurrent.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(running, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                concurrent.fetch_sub(1, Ordering::SeqCst);
+                let _ = done_sender.send(());
+            });
+        }
+        drop(done_sender);
+        for _ in 0..4 {
+            done_receiver
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("任务应在超时前完成");
+        }
+
+        assert_eq!(
+            off_thread.load(Ordering::SeqCst),
+            4,
+            "任务必须在工作线程执行"
+        );
+        assert!(
+            peak.load(Ordering::SeqCst) <= 2,
+            "并发不得超过 worker 数（实测 {}）",
+            peak.load(Ordering::SeqCst)
+        );
+        assert_eq!(peak.load(Ordering::SeqCst), 2, "两个 worker 应能真正并行");
     }
 
     #[test]

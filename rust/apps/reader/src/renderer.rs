@@ -8,8 +8,9 @@ use comic_desktop::protocol::url::{
 use comic_desktop::protocol::{PLACEHOLDER_PNG, PageRenderer, RenderError, RenderedBytes};
 use comic_imaging::{Filters, FitMode, OutputFormat, Rotation};
 use comic_reader_core::{
-    DecodedPage, PageRenderRequest, ReaderSession, RenderTarget, SessionManager, decode_page_image,
-    error_page, render_page_on, render_spread_on, render_tile_from_image,
+    DecodedPage, DecodedPageCache, PageRenderRequest, RenderTarget, SessionManager,
+    decode_page_bytes, error_page, render_page_cached, render_spread_cached,
+    render_tile_from_image,
 };
 
 /// 交付缓存的内存占用快照（供 M2-15 的内存压力提示使用）。
@@ -20,6 +21,9 @@ pub struct RendererMemory {
     pub capacity_bytes: usize,
     pub entries: usize,
     /// 占用 ≥ 80% 预算（或预算被调小）时为 true：界面提示并暂停预取。
+    ///
+    /// 只看交付缓存：解码 LRU 是自淘汰的固定容量池，被大页填满属于常态
+    /// （2560×3560 的 RGBA 一页 36 MB），据此暂停预取反而会让翻页重新变冷。
     pub degraded: bool,
 }
 
@@ -105,6 +109,34 @@ fn image_bytes(image: &DecodedPage) -> usize {
     (image.width() as usize)
         .saturating_mul(image.height() as usize)
         .saturating_mul(4)
+}
+
+/// 把共享的解码 LRU 适配成「指定的某一部漫画」的缓存视图（键 = `comicKey:page`）。
+///
+/// 会话键只在这一层的适配器里拼接：核心层只认页码，缓存实现只认字符串键，
+/// 两者都不需要知道对方的编码方式。
+struct SessionDecodedCache<'a> {
+    key: &'a str,
+    cache: &'a std::sync::Mutex<DecodedCache>,
+}
+
+impl SessionDecodedCache<'_> {
+    fn cache_key(&self, page: u32) -> String {
+        format!("{}:{page}", self.key)
+    }
+}
+
+impl DecodedPageCache for SessionDecodedCache<'_> {
+    fn get(&self, page: u32) -> Option<Arc<DecodedPage>> {
+        let mut cache = self.cache.lock().ok()?;
+        cache.get(&self.cache_key(page))
+    }
+
+    fn put(&self, page: u32, image: Arc<DecodedPage>) {
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.put(self.cache_key(page), image);
+        }
+    }
 }
 
 /// 交付缓存：字节预算 + LRU 淘汰（键 = 完整 `comic://` URL）。
@@ -202,24 +234,27 @@ impl ReaderRenderer {
         }
     }
 
-    /// 取一页的已解码源图（命中缓存则复用，见 READ-28）。
+    /// 取一页的已解码源图：单页/跨页/切片三条路径共用同一份 LRU（READ-28）。
+    ///
+    /// 解码在缓存锁外执行（`decoded_page_cached`），否则多个渲染线程会排队等锁。
     fn decoded_source(
         &self,
-        session: &ReaderSession,
+        source: &dyn comic_archive::PageSource,
         key: &str,
         page: u32,
     ) -> Result<Arc<DecodedPage>, comic_reader_core::ReaderError> {
-        let cache_key = format!("{key}:{page}");
-        let mut cache = self
-            .decoded
-            .lock()
-            .map_err(|_| comic_reader_core::ReaderError::State("解码缓存锁失效".to_string()))?;
-        if let Some(hit) = cache.get(&cache_key) {
-            return Ok(hit);
-        }
-        let image = Arc::new(decode_page_image(session, page)?);
-        cache.put(cache_key, Arc::clone(&image));
-        Ok(image)
+        let cache = SessionDecodedCache {
+            key,
+            cache: &self.decoded,
+        };
+        comic_reader_core::decoded_page_cached(
+            page,
+            || {
+                let bytes = source.read_page((page - 1) as usize)?;
+                decode_page_bytes(&bytes)
+            },
+            &cache,
+        )
     }
 
     /// 已解码源图缓存统计（内存快照与日志用）。
@@ -261,21 +296,22 @@ impl ReaderRenderer {
             };
         };
         let (used_bytes, capacity_bytes, entries) = cache.stats();
-        // 解码缓存（READ-28）也占内存：一起纳入降级判断，日志里保留两类占用
+        // 解码缓存（READ-28）的占用只记日志：它是自淘汰的，不代表需要降级
         let (decoded_bytes, decoded_capacity, decoded_entries) = self.decoded_cache_stats();
         tracing::debug!(
             cache_bytes = used_bytes,
+            capacity_bytes,
             decoded_bytes,
+            decoded_capacity,
             decoded_entries,
             "渲染缓存占用"
         );
         let delivery_pressure = capacity_bytes > 0 && used_bytes * 5 >= capacity_bytes * 4;
-        let decoded_pressure = decoded_capacity > 0 && decoded_bytes * 5 >= decoded_capacity * 4;
         RendererMemory {
             cache_bytes: used_bytes,
             capacity_bytes,
             entries,
-            degraded: delivery_pressure || decoded_pressure,
+            degraded: delivery_pressure,
         }
     }
 
@@ -381,7 +417,8 @@ impl ReaderRenderer {
                     gap: 8,
                     algorithm: convert_scaling(page.scaling),
                 };
-                let outcome = render_page_on(
+                // 解码走共享 LRU：窗口尺寸变化时只重做缩放/编码（READ-28）
+                let outcome = render_page_cached(
                     &RenderTarget {
                         source: source.as_ref(),
                         page_count,
@@ -389,6 +426,10 @@ impl ReaderRenderer {
                     },
                     page.page,
                     &request,
+                    &SessionDecodedCache {
+                        key: page.key.as_str(),
+                        cache: &self.decoded,
+                    },
                 );
                 let rendered =
                     outcome.map_err(|err| self.problem(page.key.as_str(), page.page, err))?;
@@ -416,7 +457,8 @@ impl ReaderRenderer {
                     gap: 8,
                     algorithm: convert_scaling(spread.scaling),
                 };
-                let outcome = render_spread_on(
+                // 解码走共享 LRU（READ-28）：换尺寸/翻回上一屏不再重解码两页
+                let outcome = render_spread_cached(
                     &RenderTarget {
                         source: source.as_ref(),
                         page_count,
@@ -424,6 +466,10 @@ impl ReaderRenderer {
                     },
                     &[spread.left, spread.right],
                     &request,
+                    &SessionDecodedCache {
+                        key: spread.key.as_str(),
+                        cache: &self.decoded,
+                    },
                 );
                 let rendered =
                     outcome.map_err(|err| self.problem(spread.key.as_str(), spread.left, err))?;
@@ -458,7 +504,8 @@ impl ReaderRenderer {
                         gap: 8,
                         algorithm: convert_scaling(tile.scaling),
                     };
-                    let source = self.decoded_source(&guard, tile.key.as_str(), tile.page);
+                    let source =
+                        self.decoded_source(guard.source.as_ref(), tile.key.as_str(), tile.page);
                     source.and_then(|source| {
                         render_tile_from_image(
                             &source,
@@ -559,6 +606,34 @@ mod tests {
         let rendered = renderer.render(&url).expect("渲染");
         assert_eq!(rendered.content_type, "image/jpeg");
         assert_eq!(&rendered.bytes[..3], &[0xff, 0xd8, 0xff], "应为 JPEG");
+    }
+
+    #[test]
+    fn page_and_spread_renders_reuse_the_decoded_cache() {
+        // READ-28 回归：交付缓存以完整 URL（含目标像素）为键，窗口一变就全部失效；
+        // 解码缓存与尺寸无关，单页/跨页渲染必须复用它，否则每次换尺寸都要重解码。
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (manager, key) = manager_with_session(dir.path());
+        let renderer = ReaderRenderer::new(manager, 768);
+
+        let page = ComicUrl::parse(&format!("comic://page/{key}/2?w=80&h=120")).expect("解析");
+        renderer.render(&page).expect("渲染");
+        let (decoded_bytes, capacity, entries) = renderer.decoded_cache_stats();
+        assert_eq!(entries, 1, "单页渲染应把解码后的源图放进缓存");
+        assert!(decoded_bytes > 0 && decoded_bytes <= capacity);
+
+        // 换目标尺寸：交付缓存未命中，但源图复用（条目数不变）
+        let bigger = ComicUrl::parse(&format!("comic://page/{key}/2?w=120&h=180")).expect("解析");
+        renderer.render(&bigger).expect("渲染");
+        let (_, _, entries) = renderer.decoded_cache_stats();
+        assert_eq!(entries, 1, "换尺寸重渲染不应重复解码");
+
+        // 跨页：页 3 是新解码，页 2 复用
+        let spread =
+            ComicUrl::parse(&format!("comic://spread/{key}/2/3?w=320&h=240")).expect("解析");
+        renderer.render(&spread).expect("渲染");
+        let (_, _, entries) = renderer.decoded_cache_stats();
+        assert_eq!(entries, 2, "跨页两页各一份，页 2 复用已有源图");
     }
 
     #[test]
@@ -733,8 +808,15 @@ mod memory_tests {
     use comic_reader_core::ReaderStateStore;
 
     fn renderer() -> ReaderRenderer {
+        renderer_with_budget(768)
+    }
+
+    fn renderer_with_budget(memory_budget_mb: u64) -> ReaderRenderer {
         let store = std::sync::Arc::new(ReaderStateStore::in_memory().expect("状态库"));
-        ReaderRenderer::new(std::sync::Arc::new(SessionManager::new(store)), 768)
+        ReaderRenderer::new(
+            std::sync::Arc::new(SessionManager::new(store)),
+            memory_budget_mb,
+        )
     }
 
     #[test]
@@ -783,6 +865,28 @@ mod memory_tests {
     }
 
     #[test]
+    fn decoded_cache_filling_up_does_not_pause_prefetch() {
+        // 回归（2026-09-27）：大页漫画（单页 RGBA 36 MB）一开就填满解码 LRU，
+        // 但它自淘汰；若据此暂停预取，翻页会重新变成冷启动。
+        // 小内存预算 → 解码缓存下限 64 MB：一张 3900×3900 的 RGBA（约 58 MB）就能顶到 90%
+        let renderer = renderer_with_budget(128);
+        let cache = SessionDecodedCache {
+            key: "k",
+            cache: &renderer.decoded,
+        };
+        cache.put(1, std::sync::Arc::new(DecodedPage::new(3900, 3900)));
+        let (decoded_bytes, decoded_capacity, _) = renderer.decoded_cache_stats();
+        assert!(
+            decoded_bytes * 5 >= decoded_capacity * 4,
+            "样本应把解码缓存顶到 ≥80%：{decoded_bytes}/{decoded_capacity}"
+        );
+        assert!(
+            !renderer.memory_info().degraded,
+            "解码缓存占满不是降级信号（不应暂停预取）"
+        );
+    }
+
+    #[test]
     fn corrupt_page_is_reported_and_can_be_skipped() {
         // READ-30 验收：损坏页不崩溃、登记问题、跳过后交付占位图并继续读下一页
         let dir = tempfile::tempdir().expect("tempdir");
@@ -815,6 +919,59 @@ mod memory_tests {
         let next =
             ComicUrl::parse(&format!("comic://page/{}/3?w=60&h=80", opened.key)).expect("解析");
         assert!(renderer.render(&next).is_ok(), "跳过后应能继续读下一页");
+    }
+
+    #[test]
+    #[ignore = "需要真实样本：COMIC_PERF_ARCHIVE=<zip 路径> cargo test -p comic-reader --release -- --ignored --nocapture heavy_archive"]
+    fn heavy_archive_render_timings() {
+        // 真实大文件性能探针（2026-09-27 翻页/全屏卡顿排查用）：
+        // 冷启动 = 解码 + 合成 + 缩放 + 编码；同 URL = 交付缓存；换尺寸 = 只重做合成 + 缩放 + 编码。
+        let path =
+            std::env::var("COMIC_PERF_ARCHIVE").expect("需要 COMIC_PERF_ARCHIVE 指向真实漫画文件");
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = Arc::new(SessionManager::new(store));
+        let opened = manager
+            .open(std::path::Path::new(&path), None)
+            .expect("打开样本");
+        let renderer = ReaderRenderer::new(Arc::clone(&manager), 768);
+
+        let render_ms = |url: &str| -> (u128, usize) {
+            let parsed = ComicUrl::parse(url).expect("解析 URL");
+            let started = std::time::Instant::now();
+            let rendered = renderer.render(&parsed).expect("渲染");
+            (started.elapsed().as_millis(), rendered.bytes.len())
+        };
+
+        let key = &opened.key;
+        let (cold, cold_bytes) = render_ms(&format!(
+            "comic://page/{key}/2?w=3840&h=2048&fit=contain&q=88"
+        ));
+        let (warm, _) = render_ms(&format!(
+            "comic://page/{key}/2?w=3840&h=2048&fit=contain&q=88"
+        ));
+        let (resized, resized_bytes) = render_ms(&format!(
+            "comic://page/{key}/2?w=3840&h=2304&fit=contain&q=88"
+        ));
+        let (spread_cold, spread_bytes) = render_ms(&format!(
+            "comic://spread/{key}/2/3?w=3840&h=2048&fit=contain&q=88"
+        ));
+        let (spread_warm, _) = render_ms(&format!(
+            "comic://spread/{key}/2/3?w=3840&h=2048&fit=contain&q=88"
+        ));
+        let (spread_resized, spread_resized_bytes) = render_ms(&format!(
+            "comic://spread/{key}/2/3?w=3840&h=2304&fit=contain&q=88"
+        ));
+        let (decoded_bytes, _, decoded_entries) = renderer.decoded_cache_stats();
+
+        println!(
+            "单页 冷={cold}ms（{}KB） 同URL={warm}ms 换尺寸={resized}ms（{}KB）\n\
+             跨页 冷={spread_cold}ms（{}KB） 同URL={spread_warm}ms 换尺寸={spread_resized}ms（{}KB）\n\
+             解码缓存 {decoded_entries} 项 / {decoded_bytes} B",
+            cold_bytes / 1024,
+            resized_bytes / 1024,
+            spread_bytes / 1024,
+            spread_resized_bytes / 1024,
+        );
     }
 
     #[test]

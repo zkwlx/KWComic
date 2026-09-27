@@ -2,6 +2,31 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 修大文件打开/翻页/全屏切换的卡顿（主线程渲染 + 缓存抖动 + 重复解码）
+
+- **根因（三条，均有实测日志）**：
+  1. **渲染跑在 WebKit 主线程上**：WKWebView 在**主线程**回调 `startURLSchemeTask`（wry `start_task`），
+     Tauri 的异步协议处理器就在该回调里同步完成整页渲染。实测一页 550–690 ms，期间全屏动画、输入、
+     滚动、布局全部停摆；上一张没交付完 WebKit 也无法发起下一张（日志里请求严格串行）。
+  2. **缓存键抖动**：`comic://` 交付缓存以完整 URL（含 `w`/`h`）为键，窗口尺寸差 1–2 px 就整屏重渲染。
+     真实日志里同一屏在 14 秒内被 `h=2010/2160/2100/2044/1896/1894` 重渲染了 6 轮（每轮 3 页 ≈ 1.9 s）。
+  3. **解码没有复用**：解码 LRU（READ-28）只接在瓦片路径上，单页/跨页每次重新解码
+     （日志 `decoded_bytes=0 decoded_entries=0`；样本页 2560×3560，一页解码约 200 ms）。
+- **实现**：
+  - `protocol::RenderPool`：2 个渲染工作线程，主线程只搬运 URL/请求头；渲染 panic 也回 500，
+    不会让 WebView 的请求悬着。
+  - 单页/跨页接入解码 LRU（`DecodedPageCache` + `render_page_cached` / `render_spread_cached`），
+    解码在缓存锁外执行（多个渲染线程不再排队等锁），EXIF 方向在解码时一次性烘焙。
+  - 前端 `quantizeTarget`（256 设备像素）把目标尺寸向上取整，视口变化防抖 120 ms
+    （`VIEWPORT_DEBOUNCE_MS`）：全屏动画/拖动窗口只在尺寸稳定后换目标像素；连续滚动模式的交付宽度同样量化。
+  - 交付缓存 ≥80% 才提示"内存接近上限"并停预取；解码 LRU 自淘汰，被大页填满不再触发降级
+    （否则大页漫画一打开就停预取，翻页反而变冷）。
+- **验证**：真实样本（2560×3560 WebP × 50 页）探针 `heavy_archive_render_timings`——
+  debug 构建单页冷 292 ms / 换尺寸 102 ms，跨页冷 411 ms / 换尺寸 220 ms
+  （修复前日志：每屏 550–690 ms 且每次都重解码）；真机日志首次出现两个请求并行交付、
+  解码缓存 6 项 218 MB（此前恒为 0）；`cargo test --workspace`、`clippy -D warnings`、
+  `pnpm -r typecheck/lint/test` 全绿。
+
 ## 2026-09-27 — 删除漫画类型（LIB-12/13 的类型子项）
 
 - **根因**：`comic_info.type`（comic / manga / western manga / webcomic / 4koma）是照搬 YACReader
