@@ -52,6 +52,7 @@ const DEFAULTS: Record<SettingKey, SettingValue> = {
   serverBind: "127.0.0.1",
   serverPort: 8737,
   serverPairingRequired: true,
+  externalArchiveFallback: false,
 };
 
 export function createMockClient(options: MockOptions = {}): IpcClient {

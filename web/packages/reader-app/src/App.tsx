@@ -147,6 +147,8 @@ export function App({ client }: AppProps) {
   const [imageScaling, setImageScaling] = useState<ScalingAlgorithmKey>("lanczos3");
   const [imageVsync, setImageVsync] = useState(true);
   const [lowPerformanceMode, setLowPerformanceMode] = useState(false);
+  /** M8-3：内置解压失败时退到系统 7z/unrar。 */
+  const [externalArchiveFallback, setExternalArchiveFallback] = useState(false);
   const [backgroundColor, setBackgroundColor] = useState("#202020");
   const [prefetchPages, setPrefetchPages] = useState(2);
   const [memoryBudgetMb, setMemoryBudgetMb] = useState(768);
@@ -185,6 +187,9 @@ export function App({ client }: AppProps) {
           break;
         case "lowPerformanceMode":
           if (typeof value === "boolean") setLowPerformanceMode(value);
+          break;
+        case "externalArchiveFallback":
+          if (typeof value === "boolean") setExternalArchiveFallback(value);
           break;
         case "continuousMode":
           if (value === "normal" || value === "webtoon") setContinuousMode(value);
@@ -480,6 +485,8 @@ export function App({ client }: AppProps) {
         if (typeof vsync === "boolean") setImageVsync(vsync);
         const lowPerformance = await ipc.settingsGet("lowPerformanceMode");
         if (typeof lowPerformance === "boolean") setLowPerformanceMode(lowPerformance);
+        const externalFallback = await ipc.settingsGet("externalArchiveFallback");
+        if (typeof externalFallback === "boolean") setExternalArchiveFallback(externalFallback);
         const background = await ipc.settingsGet("backgroundColor");
         if (typeof background === "string") setBackgroundColor(background);
         const prefetch = await ipc.settingsGet("prefetchPages");
@@ -1625,6 +1632,7 @@ export function App({ client }: AppProps) {
               imageScaling,
               imageVsync,
               lowPerformanceMode,
+              externalArchiveFallback,
               continuousMode,
               thumbnailFlowSoftware: thumbnailSoftware,
               thumbnailFlowPreset: thumbnailPreset,

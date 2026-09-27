@@ -53,6 +53,8 @@ pub struct AppSettings {
     pub server_port: u16,
     /// 库服务器是否要求配对码（M7-4，默认开启）。
     pub server_pairing_required: bool,
+    /// 内置后端失败时退到系统 `7z`/`unrar`（M8-3，默认关闭）。
+    pub external_archive_fallback: bool,
 }
 
 impl Default for AppSettings {
@@ -82,6 +84,7 @@ impl Default for AppSettings {
             server_bind: "127.0.0.1".to_string(),
             server_port: 8737,
             server_pairing_required: true,
+            external_archive_fallback: false,
         }
     }
 }

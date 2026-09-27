@@ -87,6 +87,9 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::ServerPairingRequired => {
             SettingValue::Boolean(settings.server_pairing_required)
         }
+        SettingKey::ExternalArchiveFallback => {
+            SettingValue::Boolean(settings.external_archive_fallback)
+        }
     }
 }
 
@@ -160,6 +163,9 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::ServerPairingRequired, SettingValue::Boolean(value)) => {
             settings.server_pairing_required = value;
+        }
+        (SettingKey::ExternalArchiveFallback, SettingValue::Boolean(value)) => {
+            settings.external_archive_fallback = value;
         }
         (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
             if !matches!(value.as_str(), "sidecar" | "skip") {

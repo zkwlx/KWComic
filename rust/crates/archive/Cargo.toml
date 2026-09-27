@@ -16,6 +16,8 @@ unrar.workspace = true
 image.workspace = true
 sha1.workspace = true
 encoding_rs.workspace = true
+# 外部 7z/unrar 后备（M8-3）需要临时解压目录
+tempfile.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

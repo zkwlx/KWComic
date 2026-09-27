@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use comic_archive::{PageSource, content_hash, open_path};
+use comic_archive::{PageSource, content_hash};
 use comic_core::clock::{Clock, SystemClock};
 use comic_imaging::{Filters, Rotation};
 use serde::{Deserialize, Serialize};
@@ -116,6 +116,8 @@ pub struct SessionManager {
     sessions: Mutex<HashMap<String, Arc<Mutex<ReaderSession>>>>,
     /// 阅读队列（READ-03）：多选顺序或同目录邻居，索引由 `retarget` 维护。
     queue: Mutex<ReadingQueue>,
+    /// 内置后端失败时是否退到系统 `7z`/`unrar`（M8-3；默认关闭，由设置开启）。
+    external_archive_fallback: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for SessionManager {
@@ -130,7 +132,14 @@ impl SessionManager {
             store,
             sessions: Mutex::new(HashMap::new()),
             queue: Mutex::new(ReadingQueue::default()),
+            external_archive_fallback: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// 设置「外部 7z/unrar 后备」开关（阅读器启动与设置变更时调用）。
+    pub fn set_external_archive_fallback(&self, enabled: bool) {
+        self.external_archive_fallback
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// 打开漫画（使用系统时钟）。
@@ -218,7 +227,11 @@ impl SessionManager {
     ) -> Result<OpenedComic, ReaderError> {
         let path = path.as_ref().to_path_buf();
         let hash = hash_for(&path)?;
-        let source = open_source(&path)?;
+        let source = open_source(
+            &path,
+            self.external_archive_fallback
+                .load(std::sync::atomic::Ordering::SeqCst),
+        )?;
         let page_count = source.page_count() as u32;
         let raw_only = source.is_raw_only();
 
@@ -753,13 +766,20 @@ pub(crate) fn hash_for(path: &Path) -> Result<String, ReaderError> {
 }
 
 /// 打开底层页面来源。
-pub(crate) fn open_source(path: &Path) -> Result<Box<dyn PageSource>, ReaderError> {
+pub(crate) fn open_source(
+    path: &Path,
+    external_fallback: bool,
+) -> Result<Box<dyn PageSource>, ReaderError> {
     // PDF 等“前端自渲染”格式：用 raw-only 源占位（页数未知，页面流不可用），
     // 字节通过 `comic://raw/<key>` 交给 WebView 的原生 PDF 查看器（pdf.js 依赖待网络可用后接入）。
     if is_raw_only_path(path) {
         return Ok(Box::new(RawOnlySource::new()));
     }
-    Ok(open_path(path)?)
+    // M8-3：设置开启时，内置后端失败会退到系统 7z/unrar（解到临时目录后按目录读）
+    Ok(comic_archive::open_path_with_fallback(
+        path,
+        external_fallback,
+    )?)
 }
 
 /// 是否为 raw-only 格式（PDF）。

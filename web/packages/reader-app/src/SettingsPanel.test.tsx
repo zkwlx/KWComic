@@ -17,6 +17,7 @@ const VALUES: ReaderSettingsValues = {
   continuousMode: "normal",
   thumbnailFlowSoftware: false,
   thumbnailFlowPreset: "stripe",
+  externalArchiveFallback: false,
 };
 
 describe("SettingsPanel", () => {

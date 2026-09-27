@@ -9,6 +9,7 @@
 
 pub mod epub;
 pub mod error;
+pub mod external;
 pub mod filter;
 pub mod folder;
 pub mod hash;
@@ -22,11 +23,12 @@ pub mod zip;
 
 pub use epub::EpubPageSource;
 pub use error::ArchiveError;
+pub use external::{ExternalKind, ExternalPageSource, ExternalTool};
 pub use filter::{ArchiveFormat, decode_entry_name, sniff_format, supported_file_extensions};
 pub use folder::FolderPageSource;
 pub use hash::{HASH_PREFIX_BYTES, content_hash};
 pub use natural_sort::{natural_cmp, natural_sort_by};
-pub use open::open_path;
+pub use open::{open_path, open_path_with_fallback};
 pub use rar::RarPageSource;
 pub use sevenz::SevenZipPageSource;
 pub use source::{PageMeta, PageSource};

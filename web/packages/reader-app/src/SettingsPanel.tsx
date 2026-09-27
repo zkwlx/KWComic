@@ -21,6 +21,8 @@ export interface ReaderSettingsValues {
   continuousMode: "normal" | "webtoon";
   thumbnailFlowSoftware: boolean;
   thumbnailFlowPreset: "stripe" | "overlapped";
+  /** M8-3：内置后端失败时退到系统 7z/unrar。 */
+  externalArchiveFallback: boolean;
 }
 
 export interface SettingsPanelProps {
@@ -135,6 +137,23 @@ export function SettingsPanel({
               }
             />
             <span>低性能模式（降低交付分辨率 30%、关闭动画）</span>
+          </label>
+          <label className={styles.exportRow}>
+            <input
+              type="checkbox"
+              aria-label="外部解压后备"
+              checked={values.externalArchiveFallback}
+              onChange={(event) =>
+                write(
+                  "externalArchiveFallback",
+                  event.target.checked,
+                  event.target.checked
+                    ? "已开启外部解压后备：内置后端失败时调用系统 7z / unrar"
+                    : "已关闭外部解压后备",
+                )
+              }
+            />
+            <span>外部解压后备（内置失败时调用系统 7z / unrar）</span>
           </label>
           <label className={styles.exportRow}>
             <span className={styles.exportLabel}>默认图像调整</span>

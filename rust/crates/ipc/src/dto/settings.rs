@@ -46,6 +46,8 @@ pub enum SettingKey {
     ServerPort,
     /// 库服务器是否要求配对码（M7-4；默认开启，仅本机调试可关）。
     ServerPairingRequired,
+    /// 内置后端失败时退到系统 `7z`/`unrar`（M8-3；默认关闭）。
+    ExternalArchiveFallback,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

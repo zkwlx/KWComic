@@ -149,6 +149,12 @@ fn open_comic_inner(
     page: Option<u32>,
     queue: Option<&[std::path::PathBuf]>,
 ) -> Result<OpenComicResult, IpcError> {
+    // M8-3：每次打开前同步一次「外部 7z/unrar 后备」开关（设置随时可改）
+    if let Ok(settings) = state.app.load_settings() {
+        state
+            .manager
+            .set_external_archive_fallback(settings.external_archive_fallback);
+    }
     let opened = state
         .manager
         .open_with_queue(path, page, queue)

@@ -2,6 +2,17 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 外部 7z/unrar 后备后端（M8-3）
+
+- **实现**：`comic-archive::external` 在 PATH 与 `/opt/homebrew/bin`、`/usr/local/bin`、`/usr/bin`、`/bin`
+  里找 `7z`/`7zz`/`7za`（7z/CB7）与 `unrar`/`unar`（RAR/CBR），解压到临时目录后按「目录即漫画」读取；
+  临时目录所有权挂在页来源上，来源释放即清理。`open_path_with_fallback(path, true)` 在内置后端失败时改用外部工具，
+  两者都失败时报外部工具的 stderr 摘要（≤300 字符）；只会对 7z/RAR 尝试外部工具，ZIP/目录不走这条路。
+  设置 `externalArchiveFallback`（默认关闭）→ 阅读器每次打开漫画前同步给会话管理器，设置面板新增开关。
+- **验证**：`cargo test -p comic-archive external` 3 条 —— 用脚本冒充外部工具（校验 `-o` 参数解析、解出两页并读回）、
+  失败时带出 stderr 摘要、ZIP/目录格式不参与外部回落；`cargo test --workspace` 25 个测试目标全绿；
+  `clippy -D warnings`、`fmt`、`pnpm -r typecheck/lint/test`（5 包 197 条）全绿。
+
 ## 2026-09-27 — TAR/CBT 后端（M8-1）与 EPUB 收尾确认（M8-2）
 
 - **实现**：新增 `comic-archive::tar::TarPageSource`：打开时扫一遍 tar 条目表（只记名字与偏移，不读内容），
