@@ -84,6 +84,9 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::StartHidden => SettingValue::Boolean(settings.start_hidden),
         SettingKey::ServerBind => SettingValue::Text(settings.server_bind.clone()),
         SettingKey::ServerPort => SettingValue::Number(f64::from(settings.server_port)),
+        SettingKey::ServerPairingRequired => {
+            SettingValue::Boolean(settings.server_pairing_required)
+        }
     }
 }
 
@@ -154,6 +157,9 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
                 )));
             }
             settings.server_port = port as u16;
+        }
+        (SettingKey::ServerPairingRequired, SettingValue::Boolean(value)) => {
+            settings.server_pairing_required = value;
         }
         (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
             if !matches!(value.as_str(), "sidecar" | "skip") {

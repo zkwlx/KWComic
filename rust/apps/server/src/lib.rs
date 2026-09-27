@@ -27,10 +27,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_BIND: &str = "127.0.0.1";
 pub const DEFAULT_PORT: u16 = 8737;
 
+pub mod auth;
+
+use auth::{AuthState, ServerConfig};
+
 /// 共享状态：一个已打开的库。
 #[derive(Clone)]
 pub struct ServerState {
     pub store: Arc<LibraryStore>,
+    pub auth: Arc<AuthState>,
 }
 
 impl ServerState {
@@ -56,15 +61,145 @@ pub struct ErrorDto {
 }
 
 pub fn build_router(store: Arc<LibraryStore>) -> Router {
-    Router::new()
-        .route("/api/ping", get(ping))
+    build_router_with_config(store, ServerConfig::default())
+}
+
+/// 带安全配置的路由（测试用它固定配对码与限流参数）。
+pub fn build_router_with_config(store: Arc<LibraryStore>, config: ServerConfig) -> Router {
+    let auth = Arc::new(AuthState::new(config));
+    build_router_with_auth(store, auth)
+}
+
+/// 组装路由：`/api/ping` 与 `/api/pair` 不要求 token，其余走「限流 → 鉴权」。
+pub fn build_router_with_auth(store: Arc<LibraryStore>, auth: Arc<AuthState>) -> Router {
+    let protected = Router::new()
         .route("/api/library", get(library_info))
         .route("/api/comics", get(list_comics))
         .route("/api/cover/{comic_id}", get(cover))
         .route("/api/page/{comic_id}/{index}", get(page))
         .route("/api/progress/{comic_id}", get(progress))
         .route("/api/progress", post(update_progress))
-        .with_state(ServerState { store })
+        .route_layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&auth),
+            require_token,
+        ));
+
+    Router::new()
+        .route("/api/ping", get(ping))
+        .route("/api/pair", post(pair))
+        .merge(protected)
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&auth),
+            rate_limit,
+        ))
+        .with_state(ServerState {
+            store,
+            auth: Arc::clone(&auth),
+        })
+        .layer(axum::Extension(AuthHandle(auth)))
+}
+
+/// 配对请求体。
+#[derive(Debug, serde::Deserialize)]
+pub struct PairRequest {
+    pub code: String,
+}
+
+/// 配对响应：拿到 token 后放进 `Authorization: Bearer`（图片端点也可用 `?token=`）。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairResponse {
+    pub token: String,
+}
+
+async fn pair(State(state): State<ServerState>, Json(body): Json<PairRequest>) -> Response {
+    match state.auth.pair(&body.code) {
+        Some(token) => Json(PairResponse { token }).into_response(),
+        None => (
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorDto {
+                error: "配对码不正确".to_string(),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+/// 限流中间件：普通 API 与配对尝试分别计数，超出返回 429 + `Retry-After`。
+async fn rate_limit(
+    State(auth): State<Arc<AuthState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let ip = client_ip(request.headers(), request.extensions());
+    let path = request.uri().path().to_string();
+    let allowed = if path == "/api/pair" {
+        auth.allow_pair(ip)
+    } else {
+        auth.allow_api(ip)
+    };
+    if !allowed {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, "10")],
+            Json(ErrorDto {
+                error: "请求过于频繁，请稍后重试".to_string(),
+            }),
+        )
+            .into_response();
+    }
+    next.run(request).await
+}
+
+/// 鉴权中间件：Bearer token 或 `?token=`（`<img>` 标签没法带 header）。
+async fn require_token(
+    State(auth): State<Arc<AuthState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if !auth.pairing_required() {
+        return next.run(request).await;
+    }
+    let token = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::to_string)
+        .or_else(|| {
+            request.uri().query().and_then(|query| {
+                query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("token=").map(str::to_string))
+            })
+        });
+    match token {
+        Some(token) if auth.authorize(&token) => next.run(request).await,
+        _ => (
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorDto {
+                error: "需要配对：请先在 /api/pair 用配对码换取 token".to_string(),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+/// 让 `build_router` 之外的调用方（如测试或 M7-7 的设置面板）拿到配对码。
+#[derive(Clone)]
+pub struct AuthHandle(pub Arc<AuthState>);
+
+fn client_ip(
+    headers: &axum::http::HeaderMap,
+    _extensions: &axum::http::Extensions,
+) -> std::net::IpAddr {
+    // 目前只服务局域网：拿不到就统一记成回环地址（避免限流桶被绕过）
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
 }
 
 /// `GET /api/progress/<comicId>`：当前进度（手机打开一本时先拉它）。
@@ -299,7 +434,19 @@ pub fn run() {
             std::process::exit(2);
         }
     };
-    let router = build_router(Arc::clone(&store));
+    let config = ServerConfig {
+        pairing_required: settings.server_pairing_required,
+        ..ServerConfig::default()
+    };
+    let auth = Arc::new(AuthState::new(config));
+    if auth.pairing_required() {
+        println!(
+            "配对码：{}（在浏览器里打开服务地址后输入）",
+            auth.pairing_code()
+        );
+        tracing::info!(code = auth.pairing_code(), "库服务器配对码");
+    }
+    let router = build_router_with_auth(Arc::clone(&store), auth);
     tracing::info!(%addr, "库服务器启动");
     println!(
         "Comic Library Server 正在监听 http://{addr}（库：{}）",
@@ -333,9 +480,21 @@ pub fn run() {
 mod tests {
     use axum::body::Body;
     use axum::http::Request;
+    use std::time::Duration;
     use tower::ServiceExt;
 
     use super::*;
+
+    /// 测试统一走「配对关闭」的配置：进度/页面/查询用例不必先换 token。
+    fn test_router(store: Arc<LibraryStore>) -> Router {
+        build_router_with_config(
+            store,
+            ServerConfig {
+                pairing_required: false,
+                ..ServerConfig::default()
+            },
+        )
+    }
 
     fn seeded() -> (tempfile::TempDir, Arc<LibraryStore>) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -353,7 +512,7 @@ mod tests {
     #[tokio::test]
     async fn ping_reports_app_and_version() {
         let (_dir, store) = seeded();
-        let response = build_router(store)
+        let response = test_router(store)
             .oneshot(
                 Request::builder()
                     .uri("/api/ping")
@@ -371,7 +530,7 @@ mod tests {
     #[tokio::test]
     async fn library_and_comics_endpoints_reuse_core_queries() {
         let (_dir, store) = seeded();
-        let router = build_router(store);
+        let router = test_router(store);
         let info = router
             .clone()
             .oneshot(
@@ -430,7 +589,7 @@ mod tests {
             .execute("UPDATE comic_info SET num_pages = 20", [])
             .expect("改页数");
         store.set_progress(comic_id, 12, false).expect("桌面进度");
-        let router = build_router(Arc::new(store));
+        let router = test_router(Arc::new(store));
 
         // 手机回写第 5 页 → 保留 12，accepted=false
         let response = router
@@ -510,7 +669,7 @@ mod tests {
         comic_library_core::scan_library(&store, comic_library_core::ScanOptions::default())
             .expect("扫描");
         let comic_id = store.list_comics(1).expect("列表")[0].id;
-        let router = build_router(Arc::new(store));
+        let router = test_router(Arc::new(store));
 
         let cover = router
             .clone()
@@ -574,5 +733,127 @@ mod tests {
             "0.0.0.0:8737"
         );
         assert!(resolve_addr("不是地址", 9000).is_err());
+    }
+
+    /// M7-4：未配对时 API 401；配对码换 token 后可用；图片端点支持 `?token=`。
+    #[tokio::test]
+    async fn pairing_gates_the_api_and_query_token_works_for_images() {
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let path = dir.path().join("book.cbz");
+        let file = std::fs::File::create(&path).expect("创建");
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("001.png", options).expect("条目");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(20, 30, image::Rgba([5, 5, 5, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码");
+        writer.write_all(&png).expect("图片");
+        writer.finish().expect("收尾");
+        comic_library_core::scan::scan_library(&store, comic_library_core::ScanOptions::default())
+            .expect("扫描");
+        let comic_id = store.list_comics(1).expect("列表")[0].id;
+        // 拿到配对码：直接构造 AuthState 并固定码，便于断言
+        let auth = Arc::new(
+            AuthState::new(ServerConfig {
+                pair_rate: auth::RateLimit {
+                    max_requests: 2,
+                    window: Duration::from_secs(60),
+                },
+                ..ServerConfig::default()
+            })
+            .with_code("246813"),
+        );
+        let router = build_router_with_auth(Arc::new(store), Arc::clone(&auth));
+
+        // 未带 token → 401
+        let unauthorized = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/library")
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+        // 错误配对码 → 401（并消耗一次尝试额度）
+        let wrong = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pair")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"code":"000000"}"#))
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+
+        // 正确配对码 → token
+        let paired = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pair")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"code":"246813"}"#))
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(paired.status(), StatusCode::OK);
+        let json = body_json(paired).await;
+        let token = json["token"].as_str().expect("token").to_string();
+        assert_eq!(token.len(), 32);
+
+        // 带 Bearer token → 200
+        let authorized = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/library")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(authorized.status(), StatusCode::OK);
+
+        // 图片端点用 ?token=（<img> 不能带 header）
+        let image = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/cover/{comic_id}?token={token}"))
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(image.status(), StatusCode::OK);
+
+        // 第三次配对尝试触发限流（配置上限 2）
+        let limited = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pair")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"code":"246813"}"#))
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 }

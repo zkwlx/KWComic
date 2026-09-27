@@ -51,6 +51,8 @@ pub struct AppSettings {
     pub server_bind: String,
     /// 库服务器端口（M7-1；0 表示用默认端口）。
     pub server_port: u16,
+    /// 库服务器是否要求配对码（M7-4，默认开启）。
+    pub server_pairing_required: bool,
 }
 
 impl Default for AppSettings {
@@ -79,6 +81,7 @@ impl Default for AppSettings {
             start_hidden: false,
             server_bind: "127.0.0.1".to_string(),
             server_port: 8737,
+            server_pairing_required: true,
         }
     }
 }

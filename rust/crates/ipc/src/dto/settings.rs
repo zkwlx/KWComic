@@ -44,6 +44,8 @@ pub enum SettingKey {
     ServerBind,
     /// 库服务器端口（M7-1；默认 8737）。
     ServerPort,
+    /// 库服务器是否要求配对码（M7-4；默认开启，仅本机调试可关）。
+    ServerPairingRequired,
 }
 
 /// 设置值（未打标签的联合类型，JSON 中就是原始值）。

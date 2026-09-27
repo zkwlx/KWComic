@@ -12,6 +12,7 @@ comic-core = { path = "../../crates/core" }
 comic-desktop = { path = "../../crates/desktop" }
 comic-ipc = { path = "../../crates/ipc" }
 comic-library-core = { path = "../../crates/library" }
+nanoid.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

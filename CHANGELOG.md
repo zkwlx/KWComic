@@ -2,6 +2,17 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 服务器配对码与限流（M7-4）
+
+- **实现**：服务器启动时生成 6 位配对码（打印到终端并记日志），`POST /api/pair` 用码换 32 字符 token；
+  除 `/api/ping` 与 `/api/pair` 外都要 `Authorization: Bearer <token>`，图片端点也支持 `?token=`（`<img>` 带不了 header）。
+  会话 TTL 12 小时、上限 8 个（超出丢最旧）；限流按 IP 滑动窗口：普通 API 240 次/10 s、配对尝试 5 次/60 s，
+  超限返回 429 + `Retry-After`。设置 `serverPairingRequired`（默认开）可关掉配对，仅建议绑定 127.0.0.1 时使用。
+- **验证**：`cargo test -p comic-server` 10 条 —— 新增配对码正确/错误、token 鉴权、`?token=` 图片访问、
+  配对限流 429、会话过期与上限淘汰、限流窗口滑过后恢复、关闭配对时直接放行；
+  `cargo clippy -D warnings` 与 `cargo fmt --check` 通过，`cargo test --workspace` 25 个测试目标全绿。
+- **仍待补**：WebUI（M7-5）、手势（M7-6）、设置面板与二维码（M7-7）。
+
 ## 2026-09-27 — 进度回写与冲突策略（M7-3）
 
 - **实现**：核心新增 `progress_of` 与 `merge_remote_progress`：远端回写时**页码取较大值、已读标记取或**，

@@ -693,6 +693,7 @@ dependencies = [
  "comic-ipc",
  "comic-library-core",
  "image",
+ "nanoid",
  "serde",
  "serde_json",
  "tempfile",
