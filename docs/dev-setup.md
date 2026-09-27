@@ -117,6 +117,31 @@ pnpm --dir rust/apps/reader build:debug   # 快速构建（debug、不打包）
 产物：`target/debug/comic-reader`、`target/debug/comic-library`（`build:debug`）
 或 `rust/apps/reader/target/release/bundle/…`（完整打包）。
 
+### 3.4 启动库服务器与手机 WebUI（M7）
+
+手机浏览器看书走「桌面端配置 → 服务器进程 → 手机配对」三步：
+
+```bash
+cd comic-suite
+pnpm --dir web/packages/web-ui build          # 先构建 WebUI（服务器会托管 dist/）
+cargo run -p comic-server -- /path/to/漫画库   # 不传路径时用注册表里最近打开的库
+```
+
+启动后终端会打印：
+
+```
+Comic Library Server 正在监听 http://127.0.0.1:8737（库：/path/to/漫画库）
+配对码：482913（在浏览器里打开服务地址后输入）
+```
+
+手机要访问时，先在书库应用的右侧信息面板「服务器（手机阅读）」里把**监听地址改成 `0.0.0.0`**
+（默认 `127.0.0.1` 只允许本机），保存后重启 `comic-server`，再扫面板里的二维码（或用面板显示
+`http://<局域网IP>:8737/` 打开），输入终端里的配对码即可。设置项：
+`serverBind` / `serverPort` / `serverPairingRequired`（仅本机调试可关掉配对）。
+
+WebUI 也可以单独开发调试：`pnpm --dir web/packages/web-ui dev`（端口 5275），
+在 URL 后面加 `?server=http://127.0.0.1:8737` 指向服务器。
+
 ---
 
 ## 4. 质量门禁（提交前必须全绿）
