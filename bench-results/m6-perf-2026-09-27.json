@@ -1,0 +1,41 @@
+{
+  "capturedAt": "2026-09-27",
+  "machine": {
+    "model": "Apple Silicon (macOS, arm64)",
+    "rust": "1.95.0",
+    "profile": "release（cargo bench，criterion；--measurement-time 2 --warm-up-time 1）"
+  },
+  "notes": [
+    "为缩短本轮测量时间，criterion 用 2 s 测量 / 1 s 预热（默认更长）；中位数与历史记录的差异主要来自这里与机器负载。",
+    "所有基准只覆盖核心层：WebView 渲染、IPC 序列化、网格虚拟化与真实解码不在其中（见 docs/08 的 GUI 验收清单）。",
+    "本次未改任何核心代码路径，只做复测与记录；发现的门槛余量见下方 thresholds。"
+  ],
+  "benches": {
+    "library_10k_list_all_ms": 12.59,
+    "library_10k_free_text_cjk_ms": 12.41,
+    "library_10k_free_text_ascii_ranked_ms": 3.72,
+    "library_10k_compound_syntax_ms": 1.34,
+    "library_10k_folder_scope_ms": 0.52,
+    "library_10k_list_folders_1k_ms": 1.39,
+    "library_10k_view_counts_ms": 2.31,
+    "open_and_first_list_10k_ms": 12.05,
+    "library_10k_tree_list_folders_ms": 9.31,
+    "library_10k_tree_folder_scope_leaf_ms": 2.38,
+    "scan_2000_files_ms": 416.95,
+    "extract_200_covers_ms": 1.14,
+    "render_1600x2400_to_1200x1800_ms": 31.7,
+    "render_4000x6000_to_1600x2400_ms": 134.45,
+    "passthrough_4000x6000_us": 37.4,
+    "stats_20k_ms": 22.75
+  },
+  "thresholds": [
+    { "metric": "20,000 项裸文本查询", "target": "≤ 150 ms", "measured": "12.41 ms（10k fixture）", "ok": true },
+    { "metric": "20,000 项复合查询", "target": "≤ 250 ms", "measured": "1.34 ms（10k fixture）", "ok": true },
+    { "metric": "10,000 项库打开到首个列表", "target": "≤ 2 s", "measured": "12.05 ms（不含 WebView 渲染）", "ok": true },
+    { "metric": "扫描封面吞吐", "target": "≥ 20 张/s", "measured": "200 张 / 1.14 ms（≈175k 张/s，fixture 为 320×480 纯色图）", "ok": true },
+    { "metric": "冷翻页（4000×6000 → 1600×2400）", "target": "≤ 400 ms", "measured": "134.45 ms", "ok": true },
+    { "metric": "20,000 项统计", "target": "≤ 500 ms", "measured": "22.75 ms", "ok": true },
+    { "metric": "网格滚动帧率（10,000 项库）", "target": "≥ 60 fps", "measured": "待真机（见 docs/08 的 GUI 验收清单）", "ok": null },
+    { "metric": "连续翻阅 5 分钟内存（300 MB / 200 页）", "target": "≤ 1.5 GB", "measured": "待真机（见 docs/08 的 GUI 验收清单）", "ok": null }
+  ]
+}
