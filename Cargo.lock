@@ -567,14 +567,18 @@ dependencies = [
 name = "comic-desktop"
 version = "0.1.0"
 dependencies = [
+ "comic-archive",
  "comic-core",
+ "comic-imaging",
  "comic-ipc",
  "comic-library-core",
+ "image",
  "serde",
  "serde_json",
  "tauri",
  "tempfile",
  "tracing",
+ "zip",
 ]
 
 [[package]]
@@ -688,12 +692,14 @@ dependencies = [
  "comic-desktop",
  "comic-ipc",
  "comic-library-core",
+ "image",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tower",
  "tracing",
+ "zip",
 ]
 
 [[package]]

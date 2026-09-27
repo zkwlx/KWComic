@@ -9,8 +9,10 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use axum::extract::Path as AxumPath;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -28,6 +30,13 @@ pub const DEFAULT_PORT: u16 = 8737;
 #[derive(Clone)]
 pub struct ServerState {
     pub store: Arc<LibraryStore>,
+}
+
+impl ServerState {
+    /// 页面/封面读取（M7-2：与 `cover://` 协议共用同一实现）。
+    pub fn pages(&self) -> comic_desktop::page_service::PageService {
+        comic_desktop::page_service::PageService::new(Arc::clone(&self.store))
+    }
 }
 
 /// `GET /api/ping`
@@ -50,7 +59,63 @@ pub fn build_router(store: Arc<LibraryStore>) -> Router {
         .route("/api/ping", get(ping))
         .route("/api/library", get(library_info))
         .route("/api/comics", get(list_comics))
+        .route("/api/cover/{comic_id}", get(cover))
+        .route("/api/page/{comic_id}/{index}", get(page))
         .with_state(ServerState { store })
+}
+
+/// `GET /api/cover/<comicId>`：封面缩略图（JPEG，扫描阶段已生成）。
+async fn cover(State(state): State<ServerState>, AxumPath(comic_id): AxumPath<i64>) -> Response {
+    match state.pages().cover(comic_id) {
+        Ok(image) => image_response(image),
+        Err(error) => image_error(error),
+    }
+}
+
+/// `GET /api/page/<comicId>/<index>?width=1600`：第 index 页（0 起）。
+///
+/// 不传 `width` 原样交付（不解码、不重编码）；传了按最长边上限缩放并重编码为 JPEG。
+async fn page(
+    State(state): State<ServerState>,
+    AxumPath((comic_id, index)): AxumPath<(i64, u32)>,
+    axum::extract::Query(query): axum::extract::Query<PageQuery>,
+) -> Response {
+    match state.pages().page(comic_id, index, query.width) {
+        Ok(image) => image_response(image),
+        Err(error) => image_error(error),
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PageQuery {
+    pub width: Option<u32>,
+}
+
+fn image_response(image: comic_desktop::page_service::RenderedImage) -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, image.content_type),
+            (header::CACHE_CONTROL, "private, max-age=3600"),
+        ],
+        image.bytes,
+    )
+        .into_response()
+}
+
+fn image_error(error: comic_library_core::LibraryError) -> Response {
+    let status = match error {
+        comic_library_core::LibraryError::NotFound(_) => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    tracing::debug!(%error, "页面/封面请求失败");
+    (
+        status,
+        Json(ErrorDto {
+            error: error.to_string(),
+        }),
+    )
+        .into_response()
 }
 
 async fn ping() -> Json<PingDto> {
@@ -257,6 +322,7 @@ mod tests {
         assert_eq!(json["comicCount"], 0);
 
         let comics = router
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/comics?limit=5")
@@ -268,6 +334,78 @@ mod tests {
         assert_eq!(comics.status(), StatusCode::OK);
         let json = body_json(comics).await;
         assert_eq!(json.as_array().expect("数组").len(), 0);
+    }
+
+    /// M7-2：封面与页面端点交付真实图片字节（不占用端口，直接打 Router）。
+    #[tokio::test]
+    async fn cover_and_page_endpoints_serve_images() {
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let path = dir.path().join("book.cbz");
+        let file = std::fs::File::create(&path).expect("创建");
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("001.png", options).expect("条目");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(80, 120, image::Rgba([9, 9, 9, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码");
+        writer.write_all(&png).expect("图片");
+        writer.finish().expect("收尾");
+        comic_library_core::scan_library(&store, comic_library_core::ScanOptions::default())
+            .expect("扫描");
+        let comic_id = store.list_comics(1).expect("列表")[0].id;
+        let router = build_router(Arc::new(store));
+
+        let cover = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/cover/{comic_id}"))
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(cover.status(), StatusCode::OK);
+        assert_eq!(
+            cover.headers().get(header::CONTENT_TYPE).expect("类型"),
+            "image/jpeg"
+        );
+
+        let page = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/page/{comic_id}/0?width=40"))
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(page.status(), StatusCode::OK);
+        assert_eq!(
+            page.headers().get(header::CONTENT_TYPE).expect("类型"),
+            "image/jpeg"
+        );
+        let bytes = axum::body::to_bytes(page.into_body(), 1 << 20)
+            .await
+            .expect("读取");
+        assert_eq!(&bytes[0..2], &[0xFF, 0xD8], "重编码后是 JPEG");
+
+        // 越界页 → 404
+        let missing = router
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/page/{comic_id}/9"))
+                    .body(Body::empty())
+                    .expect("请求"),
+            )
+            .await
+            .expect("响应");
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
     #[test]

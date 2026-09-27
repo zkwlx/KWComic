@@ -2229,37 +2229,18 @@ fn cover_response(state: &LibraryState, url: &str) -> (StatusCode, String, Vec<u
         }
     };
 
+    // 封面读取与 M7-2 的 HTTP 端点共用 PageService（同一份实现、同一份缓存口径）
     let Ok(store) = state.store() else {
         return (StatusCode::NOT_FOUND, content_type, b"no library".to_vec());
     };
-    let cover_file = {
-        let Ok(connection) = store.connection() else {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                content_type,
-                b"db lock".to_vec(),
-            );
-        };
-        connection
-            .query_row(
-                "SELECT ci.cover_file FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
-                [comic_id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .ok()
-            .flatten()
-    };
-
-    match cover_file {
-        Some(file) => match std::fs::read(store.cover_dir().join(file)) {
-            Ok(bytes) => (StatusCode::OK, "image/jpeg".to_string(), bytes),
-            Err(_) => (
-                StatusCode::NOT_FOUND,
-                content_type,
-                b"cover missing".to_vec(),
-            ),
-        },
-        None => (StatusCode::NOT_FOUND, content_type, b"no cover".to_vec()),
+    let service = comic_desktop::page_service::PageService::new(Arc::clone(&store));
+    match service.cover(comic_id) {
+        Ok(image) => (StatusCode::OK, image.content_type.to_string(), image.bytes),
+        Err(error) => (
+            StatusCode::NOT_FOUND,
+            content_type,
+            error.to_string().into_bytes(),
+        ),
     }
 }
 

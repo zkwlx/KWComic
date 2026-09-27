@@ -18,8 +18,10 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+image.workspace = true
 tempfile.workspace = true
 tower = { version = "0.5.2", features = ["util"] }
+zip.workspace = true
 
 [lints]
 workspace = true

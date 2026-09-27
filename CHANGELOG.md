@@ -2,6 +2,18 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-27 — 页面与封面 HTTP 端点（M7-2）
+
+- **实现**：新增 `comic-desktop::page_service::PageService`（封面缩略图、页数、按页取图），
+  把「一页图从哪来」从传输层剥离出来；书库应用的 `cover://` 协议改为复用它（同一份实现与缓存口径）。
+  HTTP 端点：`GET /api/cover/<comicId>`（JPEG 缩略图）与 `GET /api/page/<comicId>/<index>?width=1600`
+  ——不传 `width` 原样交付原始字节（不解码、不重编码），传了按最长边缩放并重编码为 JPEG（宽度钳在 64–4096）；
+  越界页与缺封面返回 404，响应带 `Cache-Control: private, max-age=3600`。
+- **验证**：`cargo test -p comic-desktop page_service` 2 条（封面/原样交付/按宽度重编码/越界与页数/魔数识别）、
+  `cargo test -p comic-server` 4 条（含新增的封面与页面端点交付真实 JPEG 字节 + 越界 404）；
+  `cargo test --workspace` 全绿（25 个测试目标全绿）、`cargo clippy -D warnings` 与 `cargo fmt --check` 通过。
+- **仍待补**：进度回写（M7-3）、配对与限流（M7-4）、WebUI（M7-5）、手势（M7-6）、设置面板（M7-7）。
+
 ## 2026-09-27 — 库服务器骨架（M7-1）
 
 - **实现**：新增 `rust/apps/server`（`comic-server`）：axum 服务，复用 `comic-library-core` 的查询路径。

@@ -7,8 +7,12 @@ rust-version.workspace = true
 
 [dependencies]
 comic-core = { path = "../core" }
+comic-archive = { path = "../archive" }
+comic-imaging = { path = "../imaging" }
 comic-ipc = { path = "../ipc" }
 comic-library-core = { path = "../library" }
+image.workspace = true
+zip.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
