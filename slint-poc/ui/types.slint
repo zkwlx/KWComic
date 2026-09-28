@@ -1,5 +1,51 @@
 // Slint 与 Rust 之间的数据契约（Rust 侧由 slint::include_modules! 生成同名结构体）。
 
+/// 维护对话框（LIB-30，GAP-P1-5）里的一行备份记录。
+export struct BackupRow {
+    id: int,
+    /// 「时间 · 类型 · 体积（· 文件已丢失）」
+    text: string,
+    exists: bool,
+}
+
+/// 「查找重复项」（LIB-29，GAP-P1-4）里的一行副本；组头行还带组摘要与组级操作。
+export struct DuplicateCopyRow {
+    hash: string,
+    comic-id: int,
+    /// 该组的第一行（组头：显示标题、摘要与组级按钮）
+    first: bool,
+    title: string,
+    summary: string,
+    ignored: bool,
+    file-name: string,
+    detail: string,
+    /// 当前选中的保留项（每组恰好一份）
+    keeper: bool,
+    /// 勾选「删除」的副本
+    remove: bool,
+}
+
+/// 整理对话框（LIB-26 / LIB-27）预览表的一行。
+export struct OrganizeRow {
+    id: int,
+    current-name: string,
+    target-name: string,
+    /// 六类状态的中文标签（`will_rename` / `unchanged` / `conflict` / `missing` / `no_metadata` / `manual_change`）
+    status: string,
+    detail: string,
+}
+
+/// 「按当前顺序分配期号」（LIB-28）预览表的一行。
+export struct NumberRow {
+    id: int,
+    file-name: string,
+    series: string,
+    old-number: string,
+    new-number: string,
+    status: string,
+    detail: string,
+}
+
 /// 网格里的一张封面卡（对应 core 的 ComicRow + 封面图）。
 export struct ComicCardData {
     id: int,
@@ -15,6 +61,8 @@ export struct ComicCardData {
     rating: float,
     size-text: string,
     missing: bool,
+    /// 多选：该卡是否在选中集合里（GAP-P1-2）
+    selected: bool,
 }
 
 /// 信息面板（Inspector）内容。
@@ -43,6 +91,64 @@ export struct ComicDetail {
     read: bool,
     favorite: bool,
     missing: bool,
+}
+
+/// 元数据编辑器表单（LIB-20）：数字字段用字符串承载，空串 = 清空，由 Rust 解析校验。
+export struct MetadataForm {
+    title: string,
+    series: string,
+    number: string,
+    count: string,
+    volume: string,
+    alternate-series: string,
+    alternate-number: string,
+    alternate-count: string,
+    writer: string,
+    penciller: string,
+    inker: string,
+    colorist: string,
+    letterer: string,
+    cover-artist: string,
+    editor: string,
+    publisher: string,
+    year: string,
+    genre: string,
+    notes: string,
+    summary: string,
+}
+
+/// 统计面板里的一个条形行（LIB-43）。
+export struct StatsBucketRow {
+    label: string,
+    count-text: string,
+    /// 相对最大值的占比（0–1），条形宽度用。
+    share: float,
+}
+
+/// 统计面板「最大的 N 部」一行。
+export struct StatsComicRow {
+    title: string,
+    detail: string,
+}
+
+/// 标签 / 阅读列表的一行（管理对话框与右键勾选菜单共用，LIB-15 / LIB-16，GAP-P1-7）。
+export struct TaxoItem {
+    /// 0 = 标签，1 = 阅读列表
+    kind: int,
+    id: int,
+    name: string,
+    count-text: string,
+    color: color,
+    /// 右键菜单：该漫画是否已属于这一项
+    checked: bool,
+}
+
+/// 库切换菜单的一行（LIB-01 / LIB-02，GAP-P1-9）。
+export struct LibraryEntryItem {
+    name: string,
+    path: string,
+    /// 是否为当前打开的库
+    current: bool,
 }
 
 /// 侧栏一行（默认列表 / 标签 / 目录树共用）。
@@ -81,4 +187,11 @@ export global Consts {
         "添加时间",
         "最近打开",
     ];
+    /// 标签调色板（与 core 的 LABEL_COLORS 一一对应，LIB-15）
+    out property <[color]> label-colors: [
+        #E4572E, #F3A712, #A8C256, #2E9E5B, #2F6FEB, #8E5BD9, #D94F8A, #6B6B70,
+    ];
+    out property <[int]> label-color-indexes: [0, 1, 2, 3, 4, 5, 6, 7];
+    /// 调色板的可读名称（AX 里能点到，也当图例）
+    out property <[string]> label-color-names: ["红", "橙", "黄绿", "绿", "蓝", "紫", "粉", "灰"];
 }

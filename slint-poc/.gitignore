@@ -3,3 +3,5 @@
 /target/
 # 演示用的合成漫画库（脚本见 demo/make-demo-library.py）
 /demo/comics/
+# PDF spike 用的 pdfium 预编译动态库（GAP-P0-6；不进仓库）
+/vendor/

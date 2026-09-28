@@ -12,10 +12,45 @@ use comic_imaging::{
     Filters, FitMode, ResizeAlgorithm, Rotation, apply_filters, apply_rotation, compose_horizontal,
     fit_size, resize_to,
 };
-use comic_reader_core::{ReaderSession, decode_page_bytes, layout::ReadingDirection};
+use comic_reader_core::{ProblemKind, ReaderSession, decode_page_bytes, layout::ReadingDirection};
 use image::RgbaImage;
 
 use crate::common::LruCache;
+use crate::reader::disk_cache::{DiskPageCache, digest};
+
+/// 该任务里是否有「已跳过」的问题页；有则交付占位图（返回首个命中页与原因）。
+fn skipped_page(job: &Job) -> Option<(u32, String)> {
+    let guard = job.session.lock().ok()?;
+    for page in &job.pages {
+        if let Some(problem) = guard
+            .problems()
+            .iter()
+            .find(|problem| problem.page == *page && problem.skipped)
+        {
+            return Some((problem.page, problem.reason.clone()));
+        }
+    }
+    None
+}
+
+/// 占位像素：深灰底 + 稍亮边框（跳过的问题页交付这个，不重试损坏页）。
+fn placeholder_pixels(viewport: (f32, f32), scale: f32) -> (Vec<u8>, u32, u32) {
+    let width = ((viewport.0.max(32.0) * scale).round() as u32).clamp(1, 4096);
+    let height = ((viewport.1.max(32.0) * scale).round() as u32).clamp(1, 4096);
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let edge = x < 2 || y < 2 || x + 2 >= width || y + 2 >= height;
+            let value = if edge { 96 } else { 38 };
+            let offset = (y as usize * width as usize + x as usize) * 4;
+            pixels[offset] = value;
+            pixels[offset + 1] = value;
+            pixels[offset + 2] = value;
+            pixels[offset + 3] = 255;
+        }
+    }
+    (pixels, width, height)
+}
 
 /// 键 =（会话 id, 页码），值 = 解码后的源图（多线程共享，锁粒度很短）。
 type DecodeCache = LruCache<(String, u32), Arc<RgbaImage>>;
@@ -49,11 +84,21 @@ pub struct RenderSpec {
     pub filters: Filters,
     pub rotation: Rotation,
     pub direction: ReadingDirection,
+    /// 缩放算法（设置 `image.scaling`，默认 Lanczos3）。
+    pub algorithm: ResizeAlgorithm,
+    /// 低性能模式：交付分辨率 -30%、不做 Retina 超采样（设置 `lowPerformanceMode`）。
+    pub low_performance: bool,
 }
 
 impl RenderSpec {
     fn scale_limited(&self) -> f32 {
-        self.scale.clamp(1.0, MAX_SCALE)
+        let limit = if self.low_performance { 1.0 } else { MAX_SCALE };
+        self.scale.clamp(1.0, limit)
+    }
+
+    /// 低性能模式把像素预算压到 70%（`docs/06` M4-12）。
+    fn budget_factor(&self) -> f32 {
+        if self.low_performance { 0.7 } else { 1.0 }
     }
 }
 
@@ -73,6 +118,9 @@ pub struct Job {
 pub struct RenderKey {
     pub generation: u64,
     pub session_id: String,
+    /// 内容哈希（`<sha1>:<size>`）——磁盘缓存键用它而不是 `session_id`：
+    /// 后者每次启动都是新的随机会话号（`sess-…`），拿它做键永远不可能跨重启命中。
+    pub content_hash: String,
     pub pages: Vec<u32>,
     pub viewport: (u32, u32),
     pub scale_milli: u32,
@@ -85,12 +133,48 @@ pub struct RenderKey {
     pub filters: (i16, i16, i16),
     pub rotation: u16,
     pub direction: u8,
+    /// 0 = nearest，1 = bilinear，2 = lanczos3。
+    pub algorithm: u8,
+    pub low_performance: u8,
 }
 
 impl RenderKey {
+    /// 磁盘缓存键：影响像素的字段按固定顺序拼成规范串再取 sha1。
+    ///
+    /// **不含 `generation`**（进程内的会话代数，重启就变）——磁盘缓存的意义正是跨重启命中；
+    /// `session_id` 本身就是内容哈希（`f:<sha1>:<size>`），内容变了自然换键。
+    pub fn cache_digest(&self) -> String {
+        digest(&self.cache_canonical())
+    }
+
+    /// 规范串本身（排障用：日志里能看到两次运行到底哪个字段不一样）。
+    pub fn cache_canonical(&self) -> String {
+        format!(
+            "content={}|pages={:?}|viewport={}x{}|scale={}|fit={}|original={}|continuous={}|purpose={}|zoom={}|filters={}-{}-{}|rotation={}|direction={}|algorithm={}|low_performance={}",
+            self.content_hash,
+            self.pages,
+            self.viewport.0,
+            self.viewport.1,
+            self.scale_milli,
+            self.fit,
+            self.original,
+            self.continuous,
+            self.purpose,
+            self.zoom_milli,
+            self.filters.0,
+            self.filters.1,
+            self.filters.2,
+            self.rotation,
+            self.direction,
+            self.algorithm,
+            self.low_performance,
+        )
+    }
+
     pub fn new(
         generation: u64,
         session_id: &str,
+        content_hash: &str,
         pages: &[u32],
         spec: &RenderSpec,
         continuous: bool,
@@ -99,6 +183,7 @@ impl RenderKey {
         Self {
             generation,
             session_id: session_id.to_string(),
+            content_hash: content_hash.to_string(),
             pages: pages.to_vec(),
             viewport: (spec.viewport.0 as u32, spec.viewport.1 as u32),
             scale_milli: (spec.scale_limited() * 1000.0) as u32,
@@ -117,6 +202,12 @@ impl RenderKey {
                 ReadingDirection::LeftToRight => 0,
                 ReadingDirection::RightToLeft => 1,
             },
+            algorithm: match spec.algorithm {
+                ResizeAlgorithm::Nearest => 0,
+                ResizeAlgorithm::Bilinear => 1,
+                ResizeAlgorithm::Lanczos3 => 2,
+            },
+            low_performance: u8::from(spec.low_performance),
         }
     }
 }
@@ -130,10 +221,48 @@ fn fit_code(fit: FitMode) -> u8 {
     }
 }
 
+/// 渲染失败：区分「某页自身的问题」（登记进问题面板 / READ-30）与「会话失效」等非文件问题。
+pub enum RenderFailure {
+    /// 页级失败（读取 / 解码 / 缩放），`page` 1 起。
+    Page { page: u32, message: String },
+    /// 会话已切换、页码越界、参数错误等——不是文件的问题，不登记。
+    Aborted(String),
+}
+
+impl RenderFailure {
+    pub fn message(&self) -> &str {
+        match self {
+            RenderFailure::Page { message, .. } => message,
+            RenderFailure::Aborted(message) => message,
+        }
+    }
+}
+
+/// 错误文案 → 问题类型（`docs/06` READ-30 的 encrypted / corrupt / truncated / unsupported / unknown）。
+///
+/// POC 的渲染层用字符串传错（core 的 `problem_kind` 收 `ReaderError`，POC 没有那层类型），
+/// 所以这里按文案归类；归错也只是面板分组不同，不影响「跳过继续读」。
+pub fn problem_kind_from_message(message: &str) -> ProblemKind {
+    let lower = message.to_lowercase();
+    let has = |needle: &str| lower.contains(needle);
+    if has("加密") || has("encrypted") || has("password") {
+        ProblemKind::Encrypted
+    } else if has("截断") || has("truncat") || has("eof") {
+        ProblemKind::Truncated
+    } else if has("不支持") || has("unsupported") {
+        ProblemKind::Unsupported
+    } else if has("解码") || has("读取") || has("corrupt") || has("invalid") || has("解析") {
+        ProblemKind::Corrupt
+    } else {
+        ProblemKind::Unknown
+    }
+}
+
 /// 渲染结果：RGBA8 像素 + 逻辑显示尺寸。
 pub struct RenderedPixels {
     pub key: RenderKey,
-    pub pixels: Vec<u8>,
+    /// 与磁盘缓存共享的像素缓冲（命中缓存时直接是刚从磁盘读到的字节，不再拷贝）。
+    pub pixels: Arc<Vec<u8>>,
     pub width: u32,
     pub height: u32,
     /// Slint 侧按这个逻辑尺寸摆放（物理像素 ÷ 设备像素比）。
@@ -149,7 +278,12 @@ pub struct PageService {
 }
 
 impl PageService {
-    pub fn new(workers: usize, on_ready: Arc<dyn Fn(RenderedPixels) + Send + Sync>) -> Self {
+    /// `disk_cache` 为 `None` 时只用内存缓存（`pageCacheMb = 0` 或索引打不开的降级路径）。
+    pub fn new(
+        workers: usize,
+        on_ready: Arc<dyn Fn(RenderedPixels) + Send + Sync>,
+        disk_cache: Option<Arc<DiskPageCache>>,
+    ) -> Self {
         let (sender, receiver) = std::sync::mpsc::channel::<Job>();
         let receiver: Arc<Mutex<Receiver<Job>>> = Arc::new(Mutex::new(receiver));
         let decode_cache: SharedDecodeCache = Arc::new(Mutex::new(LruCache::new(DECODE_CACHE)));
@@ -157,6 +291,7 @@ impl PageService {
             let receiver = Arc::clone(&receiver);
             let on_ready = Arc::clone(&on_ready);
             let decode_cache = Arc::clone(&decode_cache);
+            let disk_cache = disk_cache.clone();
             std::thread::spawn(move || {
                 loop {
                     let job = {
@@ -165,24 +300,91 @@ impl PageService {
                     };
                     let Ok(job) = job else { break };
                     let key = job.key.clone();
+                    let digest = key.cache_digest();
+                    // 磁盘命中：直接读文件交付，跳过解码 / 滤镜 / 缩放（docs/04 第 7.4 节）
+                    if let Some(cache) = disk_cache.as_ref()
+                        && let Some(hit) = cache.get(&digest)
+                    {
+                        let scale = key.scale_milli as f32 / 1000.0;
+                        tracing::debug!(
+                            pages = ?key.pages,
+                            digest = %digest,
+                            bytes = hit.pixels.len(),
+                            "命中磁盘交付缓存"
+                        );
+                        on_ready(RenderedPixels {
+                            key,
+                            display: (hit.width as f32 / scale, hit.height as f32 / scale),
+                            width: hit.width,
+                            height: hit.height,
+                            pixels: Arc::new(hit.pixels),
+                            error: None,
+                        });
+                        continue;
+                    }
+                    if disk_cache.is_some() {
+                        tracing::debug!(
+                            pages = ?key.pages,
+                            digest = %digest,
+                            viewport = ?key.viewport,
+                            scale_milli = key.scale_milli,
+                            "磁盘缓存未命中"
+                        );
+                    }
+                    // 已跳过的问题页：交付占位图，不再重试（READ-30）
+                    if let Some((page, reason)) = skipped_page(&job) {
+                        let scale = key.scale_milli as f32 / 1000.0;
+                        let (pixels, width, height) = placeholder_pixels(job.spec.viewport, scale);
+                        tracing::debug!(page, reason = %reason, "跳过的问题页交付占位");
+                        on_ready(RenderedPixels {
+                            key,
+                            display: (width as f32 / scale, height as f32 / scale),
+                            width,
+                            height,
+                            pixels: Arc::new(pixels),
+                            error: None,
+                        });
+                        continue;
+                    }
                     let rendered = render(&job, &decode_cache);
                     let result = match rendered {
-                        Ok((image, display)) => RenderedPixels {
-                            key,
-                            width: image.width(),
-                            height: image.height(),
-                            pixels: image.into_raw(),
-                            display,
-                            error: None,
-                        },
-                        Err(error) => RenderedPixels {
-                            key,
-                            width: 0,
-                            height: 0,
-                            pixels: Vec::new(),
-                            display: (0.0, 0.0),
-                            error: Some(error),
-                        },
+                        Ok((image, display)) => {
+                            let width = image.width();
+                            let height = image.height();
+                            let pixels = Arc::new(image.into_raw());
+                            if let Some(cache) = disk_cache.as_ref() {
+                                cache.store(digest, Arc::clone(&pixels), width, height);
+                            }
+                            RenderedPixels {
+                                key,
+                                width,
+                                height,
+                                pixels,
+                                display,
+                                error: None,
+                            }
+                        }
+                        Err(failure) => {
+                            if let RenderFailure::Page { page, message } = &failure {
+                                // 登记进会话的问题清单（内存态，与 Tauri 版一致）
+                                if let Ok(mut guard) = job.session.lock() {
+                                    guard.note_problem(
+                                        *page,
+                                        problem_kind_from_message(message),
+                                        message,
+                                    );
+                                }
+                                tracing::warn!(page, message = %message, "页面渲染失败，已登记问题");
+                            }
+                            RenderedPixels {
+                                key,
+                                width: 0,
+                                height: 0,
+                                pixels: Arc::new(Vec::new()),
+                                display: (0.0, 0.0),
+                                error: Some(failure.message().to_string()),
+                            }
+                        }
                     };
                     on_ready(result);
                 }
@@ -218,11 +420,17 @@ fn rotation_degrees(rotation: Rotation) -> u16 {
 }
 
 /// 渲染一屏：返回像素与逻辑显示尺寸。
-fn render(job: &Job, decode_cache: &SharedDecodeCache) -> Result<(RgbaImage, (f32, f32)), String> {
+fn render(
+    job: &Job,
+    decode_cache: &SharedDecodeCache,
+) -> Result<(RgbaImage, (f32, f32)), RenderFailure> {
     let (session_id, page_count, direction, source) = {
-        let guard = job.session.lock().map_err(|_| "会话锁失效".to_string())?;
+        let guard = job
+            .session
+            .lock()
+            .map_err(|_| RenderFailure::Aborted("会话锁失效".to_string()))?;
         if guard.id != job.key.session_id {
-            return Err("会话已切换".to_string());
+            return Err(RenderFailure::Aborted("会话已切换".to_string()));
         }
         (
             guard.id.clone(),
@@ -236,7 +444,9 @@ fn render(job: &Job, decode_cache: &SharedDecodeCache) -> Result<(RgbaImage, (f3
     let mut images: Vec<Arc<RgbaImage>> = Vec::with_capacity(job.pages.len());
     for page in &job.pages {
         if *page == 0 || *page > page_count {
-            return Err(format!("第 {page} 页不存在（共 {page_count} 页）"));
+            return Err(RenderFailure::Aborted(format!(
+                "第 {page} 页不存在（共 {page_count} 页）"
+            )));
         }
         let cached = decode_cache
             .lock()
@@ -246,11 +456,17 @@ fn render(job: &Job, decode_cache: &SharedDecodeCache) -> Result<(RgbaImage, (f3
             images.push(image);
             continue;
         }
-        let bytes = source
-            .read_page((*page - 1) as usize)
-            .map_err(|error| format!("读取第 {page} 页失败：{error}"))?;
-        let decoded =
-            decode_page_bytes(&bytes).map_err(|error| format!("解码第 {page} 页失败：{error}"))?;
+        let bytes =
+            source
+                .read_page((*page - 1) as usize)
+                .map_err(|error| RenderFailure::Page {
+                    page: *page,
+                    message: format!("读取第 {page} 页失败：{error}"),
+                })?;
+        let decoded = decode_page_bytes(&bytes).map_err(|error| RenderFailure::Page {
+            page: *page,
+            message: format!("解码第 {page} 页失败：{error}"),
+        })?;
         let image = Arc::new(decoded);
         if u64::from(image.width()) * u64::from(image.height()) <= DECODE_CACHE_MAX_PIXELS
             && let Ok(mut cache) = decode_cache.lock()
@@ -274,7 +490,7 @@ fn render(job: &Job, decode_cache: &SharedDecodeCache) -> Result<(RgbaImage, (f3
                 }
             }
         }
-        _ => return Err("一次最多渲染两页".to_string()),
+        _ => return Err(RenderFailure::Aborted("一次最多渲染两页".to_string())),
     };
 
     // 3. 滤镜 + 旋转
@@ -315,18 +531,28 @@ fn render(job: &Job, decode_cache: &SharedDecodeCache) -> Result<(RgbaImage, (f3
     let scale = job.spec.scale_limited();
     let mut width = (display.0 * scale).round().max(1.0) as u32;
     let mut height = (display.1 * scale).round().max(1.0) as u32;
+    let budget = job.spec.budget_factor();
     (width, height) = if job.continuous {
         clamp_pixels_with(
             width,
             height,
-            MAX_DIMENSION_CONTINUOUS,
-            MAX_PIXELS_CONTINUOUS,
+            (MAX_DIMENSION_CONTINUOUS as f32 * budget).round() as u32,
+            (MAX_PIXELS_CONTINUOUS as f64 * f64::from(budget)) as u64,
         )
     } else {
-        clamp_pixels_with(width, height, MAX_DIMENSION, MAX_PIXELS)
+        clamp_pixels_with(
+            width,
+            height,
+            (MAX_DIMENSION as f32 * budget).round() as u32,
+            (MAX_PIXELS as f64 * f64::from(budget)) as u64,
+        )
     };
-    let image = resize_to(&image, (width, height), ResizeAlgorithm::Lanczos3)
-        .map_err(|error| format!("缩放失败：{error}"))?;
+    let image = resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
+        RenderFailure::Page {
+            page: job.pages.first().copied().unwrap_or(1),
+            message: format!("缩放失败：{error}"),
+        }
+    })?;
     // 实际像素可能被 clamp 改小，回算逻辑尺寸，保证 Slint 侧等比
     let display = (image.width() as f32 / scale, image.height() as f32 / scale);
     Ok((image, display))
@@ -348,4 +574,47 @@ fn clamp_pixels_with(width: u32, height: u32, max_dimension: u32, max_pixels: u6
         height = ((height as f64 * ratio).round() as u32).max(1);
     }
     (width, height)
+}
+
+#[cfg(test)]
+mod problem_tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::{ProblemKind, placeholder_pixels, problem_kind_from_message};
+
+    #[test]
+    fn maps_messages_to_problem_kinds() {
+        assert_eq!(
+            problem_kind_from_message("读取第 3 页失败：archive is encrypted"),
+            ProblemKind::Encrypted
+        );
+        assert_eq!(
+            problem_kind_from_message("读取第 3 页失败：unexpected EOF（截断）"),
+            ProblemKind::Truncated
+        );
+        assert_eq!(
+            problem_kind_from_message("解码第 2 页失败：unsupported image format"),
+            ProblemKind::Unsupported
+        );
+        assert_eq!(
+            problem_kind_from_message("解码第 2 页失败：invalid JPEG data"),
+            ProblemKind::Corrupt
+        );
+        assert_eq!(
+            problem_kind_from_message("会话已切换"),
+            ProblemKind::Unknown
+        );
+    }
+
+    #[test]
+    fn placeholder_has_requested_size_and_is_opaque() {
+        let (pixels, width, height) = placeholder_pixels((300.0, 200.0), 2.0);
+        assert_eq!((width, height), (600, 400));
+        assert_eq!(pixels.len(), 600 * 400 * 4);
+        assert!(
+            pixels.chunks(4).all(|pixel| pixel[3] == 255),
+            "占位页应不透明"
+        );
+    }
 }

@@ -1,0 +1,35 @@
+// 底部轻提示（AGENTS.md 规模控制：由 ui/app.slint 拆出）：4 秒后自动消失，点一下也能关。
+// 文案与关闭回调由 AppWindow 双向绑定并转发。
+
+import { Theme } from "theme.slint";
+
+export component LibraryToast inherits Rectangle {
+    in-out property <string> toast-text: "";
+
+    callback dismiss-toast();
+
+    visible: root.toast-text != "";
+    width: toast_label.preferred-width + 28px;
+    height: 32px;
+    border-radius: 16px;
+    background: #000000cc;
+    border-width: 1px;
+    border-color: #ffffff22;
+    toast_label := Text {
+        text: root.toast-text;
+        color: #ffffff;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.dismiss-toast(); }
+    }
+    // 4 秒后自动消失（Timer 不能放在 if 里，用 running 控制）
+    Timer {
+        interval: 4s;
+        running: root.toast-text != "";
+        triggered => { root.dismiss-toast(); }
+    }
+}

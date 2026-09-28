@@ -1,0 +1,180 @@
+// 维护对话框（GAP-P1-5 / LIB-30）：立即备份 / 备份历史（恢复·删除）/ 快速与深度修复 /
+// 重建索引 / 体检（当前库或任意库目录）/ 对库目录做修复。
+//
+// 数据来源：comic-library-core 的 maintenance 系列；属性与回调由 AppWindow 双向绑定并转发。
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { BackupRow } from "types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryMaintenanceDialogs inherits Rectangle {
+    in-out property <bool> show-maintenance: false;
+    in-out property <string> maintenance-status: "";
+    in-out property <string> maintenance-backups-text: "";
+    in-out property <[BackupRow]> maintenance-backups;
+    /// 非空 = 正在确认危险操作（恢复 / 重建）
+    in-out property <string> maintenance-confirm: "";
+    /// 1 = 恢复备份，2 = 重建索引（0 = 无）
+    in-out property <int> maintenance-confirm-action: 0;
+    in-out property <int> maintenance-confirm-id: -1;
+
+    callback backup-now();
+    callback delete-backup(int);
+    callback request-restore-backup(int);
+    callback request-rebuild();
+    callback confirm-maintenance();
+    callback cancel-maintenance();
+    callback repair-current(bool);
+    callback diagnose-current();
+    callback diagnose-path();
+    callback repair-path();
+    callback close-maintenance();
+
+    if (root.show-maintenance): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.close-maintenance(); }
+        }
+        maintenance-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 48px, 720px);
+            height: min(parent.height - 48px, 600px);
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "库维护";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "备份是可恢复的数据库快照（<库>/.comiclibrarian/backups/）；修复只做无损动作，重建会按磁盘重新扫描并回放用户状态。";
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                if (root.maintenance-confirm != ""): Rectangle {
+                    height: 46px;
+                    background: Theme.danger.transparentize(0.85);
+                    border-radius: Theme.radius-s;
+                    VerticalLayout {
+                        padding: 4px;
+                        padding-left: 8px;
+                        padding-right: 6px;
+                        spacing: 2px;
+                        Text {
+                            text: root.maintenance-confirm;
+                            font-size: 10px;
+                            color: Theme.danger;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ToolButton {
+                                text: "确认执行";
+                                clicked => { root.confirm-maintenance(); }
+                            }
+                            ToolButton {
+                                text: "取消";
+                                clicked => { root.cancel-maintenance(); }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.maintenance-backups-text;
+                    font-size: 11px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for row in root.maintenance-backups: Rectangle {
+                            height: 28px;
+                            background: transparent;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: center;
+                                Text {
+                                    text: row.text;
+                                    horizontal-stretch: 1;
+                                    font-size: 10px;
+                                    color: row.exists ? Theme.text : Theme.text-2;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                ToolButton {
+                                    text: "恢复…";
+                                    enabled: row.exists;
+                                    clicked => { root.request-restore-backup(row.id); }
+                                }
+                                ToolButton {
+                                    text: "删除";
+                                    clicked => { root.delete-backup(row.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (root.maintenance-status != ""): Text {
+                    text: root.maintenance-status;
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "立即备份";
+                        primary: true;
+                        clicked => { root.backup-now(); }
+                    }
+                    ToolButton {
+                        text: "快速检查";
+                        clicked => { root.repair-current(false); }
+                    }
+                    ToolButton {
+                        text: "深度检查";
+                        clicked => { root.repair-current(true); }
+                    }
+                    ToolButton {
+                        text: "重建索引…";
+                        clicked => { root.request-rebuild(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "体检当前库";
+                        clicked => { root.diagnose-current(); }
+                    }
+                    ToolButton {
+                        text: "体检库目录…";
+                        clicked => { root.diagnose-path(); }
+                    }
+                    ToolButton {
+                        text: "修复库目录…";
+                        clicked => { root.repair-path(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    ToolButton {
+                        text: "关闭";
+                        clicked => { root.close-maintenance(); }
+                    }
+                }
+            }
+        }
+    }
+}

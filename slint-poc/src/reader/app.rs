@@ -7,27 +7,34 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use comic_imaging::{Filters, FitMode, Rotation};
+use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
 use comic_reader_core::{
-    LayoutOptions, QueueDirection, ReaderSession, ReadingDirection, SessionManager, ViewMode,
-    spread_index, spreads,
+    LayoutOptions, ProblemKind, QueueDirection, ReaderSession, ReadingDirection, SessionManager,
+    ViewMode, spread_index, spreads,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 
-use crate::common::{self as util, LruCache};
+use crate::common::{self as util, ByteLruCache};
+use crate::reader::disk_cache::DiskPageCache;
+use crate::reader::nav::{NavDirection, step_target};
 use crate::reader::pages::{Job, MAX_SCALE, PageService, RenderKey, RenderSpec, RenderedPixels};
-use crate::{ReaderPageItem, ReaderRecentItem, ReaderThumbItem, ReaderWindow};
+use crate::settings::{
+    SettingKey, SettingValue, Settings, format_filters, parse_filters, parse_hex_color,
+};
+use crate::{ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderThumbItem, ReaderWindow};
 
-/// 渲染好的页面缓存条数（一屏 1–2 页 + 预取）。
-const PAGE_CACHE: usize = 6;
+/// 页面缓存预算的缺省值（MB）；启动后按设置 `memoryBudgetMb` 覆盖。
+const DEFAULT_CACHE_BUDGET_MB: usize = 768;
 /// 缩略图目标宽度（逻辑像素）。
 const THUMB_WIDTH: f32 = 92.0;
+/// 缩略图流预设 `overlapped` 的目标宽度（比 stripe 大一圈，见 docs/06 READ-13）。
+const THUMB_WIDTH_OVERLAPPED: f32 = 140.0;
 /// 连续模式一页左右的留白（与 .slint 里的 12px×2 对齐）。
 const CONTINUOUS_PADDING: f32 = 24.0;
 /// 页与页之间的间距（与 .slint 的 8px 对齐）。
@@ -36,22 +43,39 @@ const CONTINUOUS_GAP: f32 = 8.0;
 const PAGE_WORKERS: usize = 3;
 /// 连续滚动的设备像素比上限（一屏多页，2× 的目标太大）。
 const CONTINUOUS_MAX_SCALE: f32 = 1.5;
+/// 工具栏 / 底栏自动隐藏的空闲门槛（GAP-P0-3；READ-14 的「延迟」设置两版都还没落地，先固定 2s）。
+const TOOLBAR_IDLE_MS: u64 = 2_000;
 
 thread_local! {
-    static IMAGE_CACHE: RefCell<LruCache<RenderKey, CachedPage>> =
-        RefCell::new(LruCache::new(PAGE_CACHE));
+    /// 渲染好的页面：按字节预算淘汰（预算 = 设置里的 `memoryBudgetMb`）。
+    static IMAGE_CACHE: RefCell<ByteLruCache<RenderKey, CachedPage>> =
+        RefCell::new(ByteLruCache::new(DEFAULT_CACHE_BUDGET_MB * 1024 * 1024));
     static THUMB_CACHE: RefCell<HashMap<(u64, u32), Image>> = RefCell::new(HashMap::new());
 }
 
-/// 缓存里的页面：图片 + 逻辑显示尺寸。
+/// 缓存里的页面：图片 + 逻辑显示尺寸（字节数由 `ByteLruCache` 单独记账）。
 type CachedPage = (Image, (f32, f32));
 
 fn cached_page(key: &RenderKey) -> Option<CachedPage> {
     IMAGE_CACHE.with(|cache| cache.borrow().get(key).cloned())
 }
 
-fn store_page(key: RenderKey, image: Image, display: (f32, f32)) {
-    IMAGE_CACHE.with(|cache| cache.borrow_mut().insert(key, (image, display)));
+fn store_page(key: RenderKey, image: Image, display: (f32, f32), bytes: usize) {
+    IMAGE_CACHE.with(|cache| cache.borrow_mut().insert(key, (image, display), bytes));
+    tracing::debug!(used_bytes = image_cache_bytes(), "页面缓存");
+}
+
+fn image_cache_bytes() -> usize {
+    IMAGE_CACHE.with(|cache| cache.borrow().used_bytes())
+}
+
+/// 设置里的内存预算（MB）→ 页面缓存字节预算。
+fn set_cache_budget_mb(megabytes: u32) {
+    IMAGE_CACHE.with(|cache| {
+        cache
+            .borrow_mut()
+            .set_budget(megabytes as usize * 1024 * 1024)
+    });
 }
 
 fn cached_thumb(generation: u64, page: u32) -> Option<Image> {
@@ -66,6 +90,10 @@ fn store_thumb(generation: u64, page: u32, image: Image) {
 
 fn clear_image_cache() {
     IMAGE_CACHE.with(|cache| cache.borrow_mut().clear());
+    clear_thumb_cache();
+}
+
+fn clear_thumb_cache() {
     THUMB_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 
@@ -81,6 +109,12 @@ struct SpecState {
     /// 原始尺寸（1 逻辑像素 = 1 源像素）。
     original: bool,
     zoom: f32,
+    /// 缩放算法（设置 `image.scaling`）。
+    algorithm: ResizeAlgorithm,
+    /// 低性能模式（设置 `lowPerformanceMode`）。
+    low_performance: bool,
+    /// 预取屏数（设置 `prefetchPages`，前后各取）。
+    prefetch_pages: u8,
 }
 
 impl Default for SpecState {
@@ -92,7 +126,37 @@ impl Default for SpecState {
             fit: FitMode::Contain,
             original: false,
             zoom: 1.0,
+            algorithm: ResizeAlgorithm::Lanczos3,
+            low_performance: false,
+            prefetch_pages: 2,
         }
+    }
+}
+
+/// 设置里的缩放算法名 → `ResizeAlgorithm`。
+fn scaling_from_setting(name: &str) -> ResizeAlgorithm {
+    match name {
+        "nearest" => ResizeAlgorithm::Nearest,
+        "bilinear" => ResizeAlgorithm::Bilinear,
+        _ => ResizeAlgorithm::Lanczos3,
+    }
+}
+
+/// `ResizeAlgorithm` → 设置里的名字（写回设置用）。
+fn scaling_name(algorithm: ResizeAlgorithm) -> &'static str {
+    match algorithm {
+        ResizeAlgorithm::Nearest => "nearest",
+        ResizeAlgorithm::Bilinear => "bilinear",
+        ResizeAlgorithm::Lanczos3 => "lanczos3",
+    }
+}
+
+/// 设置里的缩放算法名 → 设置面板的分段索引（0/1/2）。
+fn scaling_index(name: &str) -> i32 {
+    match name {
+        "nearest" => 0,
+        "bilinear" => 1,
+        _ => 2,
     }
 }
 
@@ -130,18 +194,6 @@ impl Current {
             .cloned()
             .unwrap_or_else(|| vec![page])
     }
-
-    /// 下一个展开页的第一个页码（用于预取）。
-    fn next_spread_page(&self, page: u32) -> Option<u32> {
-        let page = page.clamp(1, self.page_count.max(1));
-        if self.layout.mode == ViewMode::Continuous || self.spreads.is_empty() {
-            return (page < self.page_count).then_some(page + 1);
-        }
-        let index = spread_index(page, &self.spreads) + 1;
-        self.spreads
-            .get(index)
-            .and_then(|pages| pages.first().copied())
-    }
 }
 
 struct Inner {
@@ -153,27 +205,70 @@ struct Inner {
     progress_generation: AtomicU64,
     pending: Mutex<HashSet<RenderKey>>,
     pages: PageService,
+    /// 磁盘交付缓存（`None` = 关闭或降级）；预算与清空都由它在内部记账。
+    disk_cache: Option<Arc<DiskPageCache>>,
+    /// 最近一次用户活动（Unix 毫秒）：工具栏自动隐藏的倒计时基准（GAP-P0-3）。
+    last_activity_ms: AtomicU64,
 }
 
 /// 应用句柄（UI 线程持有）。
 pub struct App {
     ui: slint::Weak<ReaderWindow>,
     inner: Arc<Inner>,
+    /// 设置只在 UI 线程读写（`App` 是 `Rc`）。
+    settings: RefCell<Settings>,
 }
 
 impl App {
-    pub fn new(ui: &ReaderWindow, manager: Arc<SessionManager>, data_root: PathBuf) -> Rc<Self> {
+    pub fn new(
+        ui: &ReaderWindow,
+        manager: Arc<SessionManager>,
+        data_root: PathBuf,
+        settings: Settings,
+    ) -> Rc<Self> {
+        // 磁盘交付缓存（GAP-P0-4）：目录与 Tauri 版分开（POC 存未编码 RGBA，格式不同，见 disk_cache 模块头）
+        let disk_cache = {
+            let capacity_mb = settings.value().page_cache_mb;
+            let cache_root = comic_core::paths::default_app_cache_root()
+                .unwrap_or_else(|| data_root.join("cache"));
+            let poc_dir = cache_root.join("reader").join("poc");
+            match DiskPageCache::open(
+                &poc_dir.join("page-cache.db"),
+                &poc_dir.join("pages"),
+                u64::from(capacity_mb) * 1024 * 1024,
+            ) {
+                Ok(cache) => {
+                    let stats = cache.stats();
+                    tracing::info!(
+                        path = %poc_dir.display(),
+                        capacity_mb,
+                        entries = stats.entries,
+                        used_bytes = stats.bytes,
+                        "磁盘交付缓存已就绪"
+                    );
+                    Some(Arc::new(cache))
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "磁盘交付缓存不可用，降级为只用内存缓存");
+                    None
+                }
+            }
+        };
         // 页面回调需要 Arc<Inner>，用 OnceLock 打破环
         let inner_slot: Arc<std::sync::OnceLock<Arc<Inner>>> = Arc::new(std::sync::OnceLock::new());
-        let pages = PageService::new(PAGE_WORKERS, {
-            let weak = ui.as_weak();
-            let slot = Arc::clone(&inner_slot);
-            Arc::new(move |result: RenderedPixels| {
-                if let Some(inner) = slot.get() {
-                    apply_render(Arc::clone(inner), weak.clone(), result);
-                }
-            })
-        });
+        let pages = PageService::new(
+            PAGE_WORKERS,
+            {
+                let weak = ui.as_weak();
+                let slot = Arc::clone(&inner_slot);
+                Arc::new(move |result: RenderedPixels| {
+                    if let Some(inner) = slot.get() {
+                        apply_render(Arc::clone(inner), weak.clone(), result);
+                    }
+                })
+            },
+            disk_cache.clone(),
+        );
 
         let inner = Arc::new(Inner {
             manager,
@@ -184,15 +279,101 @@ impl App {
             progress_generation: AtomicU64::new(0),
             pending: Mutex::new(HashSet::new()),
             pages,
+            disk_cache,
+            last_activity_ms: AtomicU64::new(now_millis()),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
         let app = Rc::new(Self {
             ui: ui.as_weak(),
             inner,
+            settings: RefCell::new(settings),
         });
         app.wire(ui);
+        app.apply_settings();
+        app.start_toolbar_watchdog();
         app
+    }
+
+    /// 把设置应用到运行态：渲染参数、页面缓存预算、UI 属性（启动与每次改设置后调用）。
+    fn apply_settings(self: &Rc<Self>) {
+        let (
+            algorithm,
+            low_performance,
+            prefetch_pages,
+            budget_mb,
+            page_cache_mb,
+            background,
+            webtoon,
+            preset,
+            software,
+        ) = {
+            let settings = self.settings.borrow();
+            let value = settings.value();
+            (
+                scaling_from_setting(&value.image_scaling),
+                value.low_performance_mode,
+                value.prefetch_pages,
+                value.memory_budget_mb,
+                value.page_cache_mb,
+                value.background_color.clone(),
+                value.continuous_mode == "webtoon",
+                value.thumbnail_flow_preset == "overlapped",
+                value.thumbnail_flow_software,
+            )
+        };
+        if let Ok(mut spec) = self.inner.spec.lock() {
+            spec.algorithm = algorithm;
+            spec.low_performance = low_performance;
+            spec.prefetch_pages = prefetch_pages;
+        }
+        set_cache_budget_mb(budget_mb);
+        if let Some(cache) = self.inner.disk_cache.as_ref() {
+            cache.set_capacity_bytes(u64::from(page_cache_mb) * 1024 * 1024);
+        }
+        tracing::info!(
+            ?algorithm,
+            low_performance,
+            prefetch_pages,
+            cache_budget_mb = budget_mb,
+            page_cache_mb,
+            background = %background,
+            webtoon,
+            thumb_overlapped = preset,
+            thumb_software = software,
+            "设置已应用"
+        );
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_scaling_index(scaling_index(scaling_name(algorithm)));
+        ui.set_prefetch_pages(i32::from(prefetch_pages));
+        ui.set_memory_budget_mb(budget_mb as i32);
+        ui.set_low_performance(low_performance);
+        ui.set_webtoon_mode(webtoon);
+        ui.set_continuous_gap(if webtoon { 0.0 } else { CONTINUOUS_GAP });
+        ui.set_thumb_preset_index(if preset { 1 } else { 0 });
+        ui.set_thumb_software(software);
+        ui.set_page_cache_mb(page_cache_mb as i32);
+        if let Ok(rgb) = parse_hex_color(&background) {
+            ui.set_reader_background(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+        }
+        self.refresh_cache_stats();
+    }
+
+    /// 写一个设置项（校验 + 落盘）；成功后再把运行态与 UI 同步过来。
+    fn update_setting(self: &Rc<Self>, key: SettingKey, value: SettingValue) -> bool {
+        let result = self.settings.borrow_mut().set(key, value);
+        match result {
+            Ok(()) => {
+                self.apply_settings();
+                true
+            }
+            Err(error) => {
+                set_status_toast(&self.ui, format!("设置未保存：{error}"));
+                false
+            }
+        }
     }
 
     /// 启动：命令行给了路径就打开，否则显示最近打开列表。
@@ -264,7 +445,50 @@ impl App {
         ui.on_zoom_reset(move || this.set_zoom(1.0));
 
         let this = Rc::clone(self);
-        ui.on_rotate(move || this.rotate());
+        ui.on_rotate(move || this.rotate_by(1));
+
+        let this = Rc::clone(self);
+        ui.on_rotate_by(move |steps| this.rotate_by(steps));
+
+        let this = Rc::clone(self);
+        ui.on_open_folder(move || this.open_folder());
+
+        let this = Rc::clone(self);
+        ui.on_open_recent(move || this.open_recent());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_mode(move || this.toggle_mode());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_direction(move || this.toggle_direction());
+
+        let this = Rc::clone(self);
+        ui.on_fit_reset(move || this.set_fit(0));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_help(move || this.toggle_help());
+
+        let this = Rc::clone(self);
+        ui.on_escape_pressed(move || this.escape());
+
+        let this = Rc::clone(self);
+        ui.on_close_window(move || this.close_window());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_toolbar(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let show = !ui.get_show_toolbar();
+                ui.set_show_toolbar(show);
+                tracing::debug!(show, "手动切换工具栏");
+            }
+            this.mark_activity();
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_fullscreen(move || this.toggle_fullscreen());
+
+        let this = Rc::clone(self);
+        ui.on_ui_activity(move || this.mark_activity());
 
         let this = Rc::clone(self);
         ui.on_filters_changed(move || this.apply_filters());
@@ -273,17 +497,37 @@ impl App {
         ui.on_reset_filters(move || this.reset_filters());
 
         let this = Rc::clone(self);
-        ui.on_set_background(move |index| {
-            if let Some(ui) = this.ui.upgrade() {
-                let color = match index {
-                    1 => slint::Color::from_rgb_u8(0x00, 0x00, 0x00),
-                    2 => slint::Color::from_rgb_u8(0xf2, 0xf0, 0xeb),
-                    _ => slint::Color::from_rgb_u8(0x20, 0x20, 0x20),
-                };
-                ui.set_reader_background(color);
-            }
-            this.rerender();
-        });
+        ui.on_set_background(move |index| this.set_background(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_scaling(move |index| this.set_scaling(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_prefetch(move |pages| this.set_prefetch(pages));
+
+        let this = Rc::clone(self);
+        ui.on_set_memory_budget(move |megabytes| this.set_memory_budget(megabytes));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_low_performance(move || this.toggle_low_performance());
+
+        let this = Rc::clone(self);
+        ui.on_set_continuous_mode(move |index| this.set_continuous_mode(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_thumb_preset(move |index| this.set_thumb_preset(index));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_thumb_software(move || this.toggle_thumb_software());
+
+        let this = Rc::clone(self);
+        ui.on_set_page_cache(move |megabytes| this.set_page_cache(megabytes));
+
+        let this = Rc::clone(self);
+        ui.on_clear_page_cache(move || this.clear_page_cache());
+
+        let this = Rc::clone(self);
+        ui.on_save_filters_default(move || this.save_filters_default());
 
         let this = Rc::clone(self);
         ui.on_set_bookmark(move |slot| this.set_bookmark(slot));
@@ -296,12 +540,14 @@ impl App {
 
         let this = Rc::clone(self);
         ui.on_viewport_changed(move |width, height| {
-            this.update_viewport(false, width, height);
+            let scale = device_scale(&this.ui);
+            this.update_viewport(false, width, height, scale);
         });
 
         let this = Rc::clone(self);
         ui.on_continuous_viewport_changed(move |width, height| {
-            this.update_viewport(true, width, height);
+            let scale = device_scale(&this.ui);
+            this.update_viewport(true, width, height, scale);
         });
 
         let this = Rc::clone(self);
@@ -324,9 +570,35 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_settings(move || {
             if let Some(ui) = this.ui.upgrade() {
-                ui.set_show_settings(!ui.get_show_settings());
+                let show = !ui.get_show_settings();
+                ui.set_show_settings(show);
+                if show {
+                    ui.set_show_problems(false);
+                }
+                if show {
+                    // 面板里的「磁盘缓存」占用在打开时刷新一次（写入是后台线程，值会变）
+                    this.refresh_cache_stats();
+                }
             }
         });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_problems(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let show = !ui.get_show_problems();
+                ui.set_show_problems(show);
+                if show {
+                    ui.set_show_settings(false);
+                }
+            }
+            this.refresh_problems();
+        });
+
+        let this = Rc::clone(self);
+        ui.on_skip_problem(move |page| this.skip_problem(page));
+
+        let this = Rc::clone(self);
+        ui.on_goto_problem(move |page| this.goto_problem(page));
 
         let this = Rc::clone(self);
         ui.on_dismiss_toast(move || {
@@ -342,6 +614,87 @@ impl App {
 
     fn spec_state(&self) -> SpecState {
         self.inner.spec.lock().map(|spec| *spec).unwrap_or_default()
+    }
+
+    /// 连续滚动的页间距：条漫模式（`webtoon`）无间距（READ-28）。
+    fn continuous_gap(&self) -> f32 {
+        if self.settings.borrow().value().continuous_mode == "webtoon" {
+            0.0
+        } else {
+            CONTINUOUS_GAP
+        }
+    }
+
+    /// 记一次用户活动（按键 / 指针移动 / 滚动 / 拖拽）：工具栏自动隐藏的倒计时从此重算。
+    fn mark_activity(self: &Rc<Self>) {
+        self.inner
+            .last_activity_ms
+            .store(now_millis(), Ordering::Relaxed);
+    }
+
+    /// ⌃⌘F：进入 / 退出 macOS 原生全屏（READ-14）。
+    fn toggle_fullscreen(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let entering = !ui.window().is_fullscreen();
+        ui.window().set_fullscreen(entering);
+        ui.set_fullscreen(entering);
+        // 进全屏时先让工具栏露一下（2s 后由看门狗自动隐藏），退出全屏则保持显示
+        ui.set_show_toolbar(true);
+        self.mark_activity();
+        tracing::info!(fullscreen = entering, "切换全屏");
+    }
+
+    /// 工具栏自动隐藏看门狗：全屏或连续滚动时，空闲 `TOOLBAR_IDLE_MS` 后隐藏工具栏；
+    /// 同时把系统的全屏状态（绿灯按钮 / 系统 Esc）同步回 UI。
+    fn start_toolbar_watchdog(self: &Rc<Self>) {
+        let inner = Arc::clone(&self.inner);
+        let weak = self.ui.clone();
+        let spawned = std::thread::Builder::new()
+            .name("reader-toolbar-watch".to_string())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(250));
+                    let inner = Arc::clone(&inner);
+                    let weak = weak.clone();
+                    let sent = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = weak.upgrade() else {
+                            return;
+                        };
+                        let fullscreen = ui.window().is_fullscreen();
+                        if ui.get_fullscreen() != fullscreen {
+                            tracing::debug!(fullscreen, "全屏状态由系统改变");
+                            ui.set_fullscreen(fullscreen);
+                        }
+                        let continuous = inner
+                            .state
+                            .lock()
+                            .ok()
+                            .and_then(|state| {
+                                state
+                                    .as_ref()
+                                    .map(|current| current.layout.mode == ViewMode::Continuous)
+                            })
+                            .unwrap_or(false);
+                        if !(fullscreen || continuous) || !ui.get_show_toolbar() {
+                            return;
+                        }
+                        let idle = now_millis()
+                            .saturating_sub(inner.last_activity_ms.load(Ordering::Relaxed));
+                        if idle >= TOOLBAR_IDLE_MS {
+                            tracing::debug!(idle, fullscreen, continuous, "工具栏自动隐藏");
+                            ui.set_show_toolbar(false);
+                        }
+                    });
+                    if sent.is_err() {
+                        break;
+                    }
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "工具栏看门狗线程启动失败");
+        }
     }
 
     fn load_recents(self: &Rc<Self>) {
@@ -400,9 +753,17 @@ impl App {
 
     /// 打开一部漫画：后台线程做 IO，UI 线程应用结果。
     fn open_path(self: &Rc<Self>, path: PathBuf, start_page: Option<u32>, mode: Option<ViewMode>) {
+        // PDF：Slint 没有 WebView，内嵌渲染要走 pdfium（GAP-P0-6 spike 已验证可行）；
+        // 正式接入前先做能力探测，然后降级为「用系统程序打开」（docs/11 §3.6）。
+        if util::is_pdf(&path) {
+            self.open_pdf_fallback(path);
+            return;
+        }
         let path = path.canonicalize().unwrap_or(path);
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
+        // 新漫画的默认图像调整（设置 `imageFiltersDefault`，READ-19）
+        let default_filters = self.settings.borrow().value().image_filters_default.clone();
         set_status_toast(&weak, format!("正在打开 {}…", path.display()));
         std::thread::spawn(move || {
             let opened = match inner.manager.open_with_queue(&path, start_page, None) {
@@ -412,6 +773,15 @@ impl App {
                     return;
                 }
             };
+            // 库里没有这部漫画的调整记录时，套用设置里的默认值并落库
+            if opened.image_filters.is_empty() && !default_filters.is_empty() {
+                if let Err(error) = inner
+                    .manager
+                    .set_filters(&opened.session_id, &default_filters)
+                {
+                    tracing::warn!(%error, "默认图像调整写入失败");
+                }
+            }
             let handle = match inner.manager.session(&opened.session_id) {
                 Ok(handle) => handle,
                 Err(error) => {
@@ -458,7 +828,12 @@ impl App {
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_else(|| opened.title.clone());
-            let filters = parse_filters(&opened.image_filters);
+            let filters_text = if opened.image_filters.is_empty() {
+                default_filters.as_str()
+            } else {
+                opened.image_filters.as_str()
+            };
+            let filters = parse_filters(filters_text).unwrap_or(Filters::NONE);
             let rotation = rotation_from_degrees(opened.rotation);
             let hash =
                 comic_reader_core::hash_from_key(&opened.key).unwrap_or_else(|| opened.key.clone());
@@ -525,16 +900,60 @@ impl App {
                 if ui.get_show_thumbs() {
                     push_thumbs_for(&ui, &inner);
                 }
+                if ui.get_show_problems() {
+                    push_problems(&ui, &inner);
+                }
                 render_current(&ui, &inner);
             });
         });
     }
 
-    fn update_viewport(self: &Rc<Self>, continuous: bool, width: f32, height: f32) {
+    /// PDF 降级路径：探测 pdfium（有就直接渲染一页验能力并记录页数），然后交给系统程序打开。
+    fn open_pdf_fallback(self: &Rc<Self>, path: PathBuf) {
+        let weak = self.ui.clone();
+        std::thread::spawn(move || {
+            let probe = match crate::reader::pdf::locate_library() {
+                Some(library) => match crate::reader::pdf::PdfSpike::new(&library, &path) {
+                    Ok(spike) => match spike.page_count() {
+                        Ok(pages) => {
+                            tracing::info!(
+                                library = %library.display(),
+                                pages,
+                                "PDF spike：pdfium 可用，已读出页数（内嵌渲染尚未接入）"
+                            );
+                            format!("已读出 {pages} 页，但内嵌 PDF 渲染尚未接入")
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "PDF spike：打开失败");
+                            error
+                        }
+                    },
+                    Err(error) => {
+                        tracing::warn!(%error, "PDF spike：加载 pdfium 失败");
+                        error
+                    }
+                },
+                None => {
+                    tracing::warn!("PDF spike：没有找到 pdfium 动态库");
+                    "没有找到 pdfium 动态库".to_string()
+                }
+            };
+            let opened = util::open_externally(&path);
+            let message = match opened {
+                Ok(()) => format!("PDF：{probe}；已用系统程序打开"),
+                Err(error) => format!("PDF：{probe}；{error}"),
+            };
+            set_status_toast(&weak, message);
+        });
+    }
+
+    /// 视口变化：记录逻辑尺寸与设备像素比（Retina 上按 2× 交付，低性能模式会压到 1×）。
+    fn update_viewport(self: &Rc<Self>, continuous: bool, width: f32, height: f32, device: f32) {
         let changed = {
             let Ok(mut spec) = self.inner.spec.lock() else {
                 return;
             };
+            spec.scale = device.clamp(1.0, MAX_SCALE);
             if continuous {
                 // 小于 8px 的变化不重渲染（窗口拖动会连续产生 resize 事件）
                 let changed = (spec.continuous.0 - width).abs() > 8.0;
@@ -578,7 +997,8 @@ impl App {
         ui.set_at_end(page >= current.page_count);
         if current.layout.mode == ViewMode::Continuous {
             let width = page_width(self.spec_state());
-            ui.set_continuous_scroll_y(-scroll_offset(&ui, page, width));
+            let gap = self.continuous_gap();
+            ui.set_continuous_scroll_y(-scroll_offset(&ui, page, width, gap));
             request_continuous_page(&ui, &self.inner, &current, page, true);
             mark_active_thumb(&ui, page);
         } else {
@@ -593,6 +1013,7 @@ impl App {
         );
     }
 
+    /// 阅读方向上的翻屏（`delta` 正 = 往后翻；RTL 下页码方向反转，见 `reader::nav`）。
     fn step_page(self: &Rc<Self>, delta: i32) {
         let Some(current) = self.current() else {
             return;
@@ -601,19 +1022,17 @@ impl App {
             return;
         };
         let page = ui.get_page_index().max(1) as u32;
-        if current.layout.mode == ViewMode::Continuous {
-            let next = (page as i32 + delta).clamp(1, current.page_count.max(1) as i32);
-            self.goto_page(next as u32);
-            return;
+        let next = step_target(
+            &current.spreads,
+            page,
+            delta,
+            nav_direction(current.layout.direction),
+            current.layout.mode == ViewMode::Continuous,
+            current.page_count,
+        );
+        if next != page {
+            self.goto_page(next);
         }
-        let index = spread_index(page, &current.spreads) as i32 + delta;
-        let index = index.clamp(0, current.spreads.len().max(1) as i32 - 1) as usize;
-        let next = current
-            .spreads
-            .get(index)
-            .and_then(|pages| pages.first().copied())
-            .unwrap_or(page);
-        self.goto_page(next);
     }
 
     fn set_mode(self: &Rc<Self>, index: i32) {
@@ -759,16 +1178,22 @@ impl App {
         render_current(&ui, &self.inner);
     }
 
-    fn rotate(self: &Rc<Self>) {
+    /// R / ⇧R：顺时针 / 逆时针转 90°（逐页旋转覆盖仍是待办，这里整体旋转）。
+    fn rotate_by(self: &Rc<Self>, steps: i32) {
         let Some(mut current) = self.current() else {
             return;
         };
-        current.rotation = match current.rotation {
-            Rotation::None => Rotation::Cw90,
-            Rotation::Cw90 => Rotation::Cw180,
-            Rotation::Cw180 => Rotation::Cw270,
-            Rotation::Cw270 => Rotation::None,
-        };
+        const ORDER: [Rotation; 4] = [
+            Rotation::None,
+            Rotation::Cw90,
+            Rotation::Cw180,
+            Rotation::Cw270,
+        ];
+        let index = ORDER
+            .iter()
+            .position(|rotation| *rotation == current.rotation)
+            .unwrap_or(0) as i32;
+        current.rotation = ORDER[(index + steps).rem_euclid(4) as usize];
         if let Ok(mut slot) = self.inner.state.lock()
             && let Some(stored) = slot.as_mut()
         {
@@ -785,6 +1210,104 @@ impl App {
             current.rotation,
         );
         self.rerender();
+    }
+
+    /// ⇧⌘O：打开文件夹——取自然序第一部漫画；没有漫画文件就按图片目录打开。
+    fn open_folder(self: &Rc<Self>) {
+        let dialog = rfd::FileDialog::new().set_title("打开文件夹");
+        let Some(folder) = dialog.pick_folder() else {
+            return;
+        };
+        match first_comic_in_folder(&folder) {
+            Some(path) => self.open_path(path, None, None),
+            None => self.open_path(folder, None, None),
+        }
+    }
+
+    /// ⌃⌘O：打开最近一部（状态库里的最近记录）。
+    fn open_recent(self: &Rc<Self>) {
+        match self.inner.manager.recent(1).unwrap_or_default().first() {
+            Some(entry) => self.open_path(entry.path.clone(), None, None),
+            None => set_status_toast(&self.ui, "还没有打开过漫画".to_string()),
+        }
+    }
+
+    /// D：单页 ⇄ 双页；连续滚动时切回双页。
+    fn toggle_mode(self: &Rc<Self>) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let next = match current.layout.mode {
+            ViewMode::Single => 1,
+            ViewMode::Double => 0,
+            ViewMode::Continuous => 1,
+        };
+        self.set_mode(next);
+    }
+
+    /// M：漫画模式（右到左）⇄ 左到右。
+    fn toggle_direction(self: &Rc<Self>) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let next = if current.layout.direction == ReadingDirection::LeftToRight {
+            1
+        } else {
+            0
+        };
+        self.set_direction(next);
+    }
+
+    /// ⌘?：快捷键帮助浮层。
+    fn toggle_help(self: &Rc<Self>) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_show_help(!ui.get_show_help());
+        }
+    }
+
+    /// Esc：先关浮层，都没有打开时按设置 `escapeAction` 的默认值退出（docs/03 第 7.1 节）。
+    fn escape(self: &Rc<Self>) {
+        if let Some(ui) = self.ui.upgrade() {
+            if ui.get_show_help() {
+                ui.set_show_help(false);
+                return;
+            }
+            if ui.get_show_settings() {
+                ui.set_show_settings(false);
+                return;
+            }
+            if ui.get_show_thumbs() {
+                ui.set_show_thumbs(false);
+                return;
+            }
+        }
+        self.close_window();
+    }
+
+    /// ⌘W：关闭窗口（退出前把进度立刻落库，避免丢掉 350ms 防抖窗口里的最后一次翻页）。
+    fn close_window(self: &Rc<Self>) {
+        self.flush_progress();
+        if let Err(error) = slint::quit_event_loop() {
+            tracing::warn!(%error, "退出事件循环失败");
+        }
+    }
+
+    fn flush_progress(self: &Rc<Self>) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let page = self
+            .ui
+            .upgrade()
+            .map(|ui| ui.get_page_index().max(1) as u32)
+            .unwrap_or(1);
+        if let Err(error) = self.inner.manager.set_progress(&current.id, page, false) {
+            tracing::warn!(%error, "退出前写入进度失败");
+        }
+        let socket = comic_core::open_channel::library_progress_socket_path(&self.inner.data_root);
+        if let Err(error) = comic_core::open_channel::send_progress_notice(&socket, &current.hash) {
+            tracing::debug!(%error, "书库没在监听进度通知（正常）");
+        }
     }
 
     fn apply_filters(self: &Rc<Self>) {
@@ -822,6 +1345,192 @@ impl App {
         ui.set_contrast(0.0);
         ui.set_gamma(0.0);
         self.apply_filters();
+    }
+
+    /// 阅读背景（设置 `background.color`）：三档预设，写入设置后即时生效。
+    fn set_background(self: &Rc<Self>, index: i32) {
+        let hex = match index {
+            1 => "#000000",
+            2 => "#f2f0eb",
+            _ => "#202020",
+        };
+        if self.update_setting(SettingKey::BackgroundColor, SettingValue::Text(hex.into())) {
+            self.rerender();
+        }
+    }
+
+    /// 缩放算法（设置 `image.scaling`）：0 = 最近邻，1 = 双线性，2 = Lanczos3。
+    fn set_scaling(self: &Rc<Self>, index: i32) {
+        let name = match index {
+            0 => "nearest",
+            1 => "bilinear",
+            _ => "lanczos3",
+        };
+        if self.update_setting(SettingKey::ImageScaling, SettingValue::Text(name.into())) {
+            self.rerender();
+        }
+    }
+
+    /// 预取页数（设置 `prefetchPages`，前后各取 N 屏）。
+    fn set_prefetch(self: &Rc<Self>, pages: i32) {
+        let pages = pages.clamp(0, 8);
+        if self.update_setting(
+            SettingKey::PrefetchPages,
+            SettingValue::Number(f64::from(pages)),
+        ) {
+            self.rerender();
+        }
+    }
+
+    /// 图像内存预算（设置 `memoryBudgetMb`）：立即按新预算裁剪页面缓存。
+    fn set_memory_budget(self: &Rc<Self>, megabytes: i32) {
+        let megabytes = megabytes.clamp(128, 8192);
+        self.update_setting(
+            SettingKey::MemoryBudgetMb,
+            SettingValue::Number(f64::from(megabytes)),
+        );
+    }
+
+    /// 低性能模式（设置 `lowPerformanceMode`）：交付分辨率 -30%、不做 Retina 超采样。
+    fn toggle_low_performance(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().low_performance_mode;
+        if self.update_setting(SettingKey::LowPerformanceMode, SettingValue::Flag(next)) {
+            self.rerender();
+        }
+    }
+
+    /// 连续滚动呈现方式：0 = 普通（页间距 8px），1 = 条漫（无间距，READ-28）。
+    fn set_continuous_mode(self: &Rc<Self>, index: i32) {
+        let name = if index == 1 { "webtoon" } else { "normal" };
+        if self.update_setting(SettingKey::ContinuousMode, SettingValue::Text(name.into())) {
+            self.rerender();
+        }
+    }
+
+    /// 缩略图流预设：0 = stripe（默认），1 = overlapped（更大、带重叠）。
+    fn set_thumb_preset(self: &Rc<Self>, index: i32) {
+        let name = if index == 1 { "overlapped" } else { "stripe" };
+        if self.update_setting(
+            SettingKey::ThumbnailFlowPreset,
+            SettingValue::Text(name.into()),
+        ) {
+            clear_thumb_cache();
+            if let Some(ui) = self.ui.upgrade() {
+                push_thumbs_for(&ui, &self.inner);
+            }
+        }
+    }
+
+    /// 缩略图软件渲染开关（READ-13 的降级开关）：关掉 Retina 超采样。
+    fn toggle_thumb_software(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().thumbnail_flow_software;
+        if self.update_setting(SettingKey::ThumbnailFlowSoftware, SettingValue::Flag(next)) {
+            clear_thumb_cache();
+            if let Some(ui) = self.ui.upgrade() {
+                push_thumbs_for(&ui, &self.inner);
+            }
+        }
+    }
+
+    /// 磁盘交付缓存预算（设置 `pageCacheMb`；0 = 关闭并清空，docs/04 第 7.4 节）。
+    fn set_page_cache(self: &Rc<Self>, megabytes: i32) {
+        let megabytes = megabytes.clamp(0, 8192);
+        if self.update_setting(
+            SettingKey::PageCacheMb,
+            SettingValue::Number(f64::from(megabytes)),
+        ) {
+            self.refresh_cache_stats();
+        }
+    }
+
+    fn clear_page_cache(self: &Rc<Self>) {
+        if let Some(cache) = self.inner.disk_cache.as_ref() {
+            cache.clear();
+            tracing::info!("磁盘交付缓存已清空");
+        }
+        self.refresh_cache_stats();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_toast_text(SharedString::from("磁盘缓存已清空"));
+        }
+    }
+
+    /// 把磁盘缓存的「已用 / 上限 / 条数」刷到设置面板。
+    fn refresh_cache_stats(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(cache) = self.inner.disk_cache.as_ref() else {
+            ui.set_cache_stats(SharedString::from("磁盘缓存不可用（降级为只用内存）"));
+            return;
+        };
+        let stats = cache.stats();
+        ui.set_cache_stats(SharedString::from(format!(
+            "已用 {} / 上限 {} · {} 条",
+            util::format_bytes(stats.bytes as i64),
+            util::format_bytes(stats.capacity_bytes as i64),
+            stats.entries
+        )));
+    }
+
+    /// 把会话的问题清单刷到「文件问题」面板（READ-30）。
+    fn refresh_problems(self: &Rc<Self>) {
+        if let Some(ui) = self.ui.upgrade() {
+            push_problems(&ui, &self.inner);
+        }
+    }
+
+    /// 跳到问题页（面板里的「跳转」）。
+    fn goto_problem(self: &Rc<Self>, page: i32) {
+        self.goto_page(page.max(1) as u32);
+    }
+
+    /// 跳过问题页：登记 skipped（之后交付占位图、不再重试），并跳到下一可读页。
+    fn skip_problem(self: &Rc<Self>, page: i32) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let page = page.max(1) as u32;
+        match self.inner.manager.skip_problem(&current.id, page) {
+            Ok(next) => {
+                self.refresh_problems();
+                clear_image_cache();
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_toast_text(SharedString::from(format!("已跳过第 {page} 页")));
+                }
+                match next {
+                    Some(next) if current.layout.mode != ViewMode::Continuous => {
+                        self.goto_page(next);
+                    }
+                    _ => self.rerender(),
+                }
+            }
+            Err(error) => set_status_toast(&self.ui, format!("跳过失败：{error}")),
+        }
+    }
+
+    /// 把当前图像调整存成新漫画的默认值（设置 `imageFiltersDefault`）。
+    fn save_filters_default(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let filters = Filters {
+            brightness: ui.get_brightness().round() as i16,
+            contrast: ui.get_contrast().round() as i16,
+            gamma: ui.get_gamma().round() as i16,
+        };
+        let text = if filters.is_none() {
+            String::new()
+        } else {
+            format_filters(&filters)
+        };
+        let toast = if text.is_empty() {
+            "已清除默认图像调整".to_string()
+        } else {
+            format!("已存为默认图像调整：{text}")
+        };
+        if self.update_setting(SettingKey::ImageFiltersDefault, SettingValue::Text(text)) {
+            ui.set_toast_text(SharedString::from(toast));
+        }
     }
 
     fn set_bookmark(self: &Rc<Self>, slot: i32) {
@@ -917,17 +1626,44 @@ impl App {
         if cached_thumb(generation, page).is_some() {
             return;
         }
+        let (thumb_width, thumb_scale) = {
+            let settings = self.settings.borrow();
+            let value = settings.value();
+            let width = if value.thumbnail_flow_preset == "overlapped" {
+                THUMB_WIDTH_OVERLAPPED
+            } else {
+                THUMB_WIDTH
+            };
+            // 软件渲染开关（READ-13）：关掉 Retina 超采样，缩略图更快更省内存
+            let scale = if value.thumbnail_flow_software {
+                1.0
+            } else {
+                MAX_SCALE
+            };
+            (width, scale)
+        };
         let spec = RenderSpec {
-            viewport: (THUMB_WIDTH, THUMB_WIDTH * 1.5),
-            scale: MAX_SCALE,
+            viewport: (thumb_width, thumb_width * 1.5),
+            scale: thumb_scale,
             fit: FitMode::Width,
             zoom: 1.0,
             original: false,
             filters: current.filters,
             rotation: current.rotation,
             direction: current.layout.direction,
+            // 缩略图小、数量多，双线性足够且更快
+            algorithm: ResizeAlgorithm::Bilinear,
+            low_performance: false,
         };
-        let key = RenderKey::new(generation, &current.id, &[page], &spec, true, 1);
+        let key = RenderKey::new(
+            generation,
+            &current.id,
+            &current.hash,
+            &[page],
+            &spec,
+            true,
+            1,
+        );
         {
             let Ok(mut pending) = self.inner.pending.lock() else {
                 return;
@@ -1003,14 +1739,22 @@ fn render_current(ui: &ReaderWindow, inner: &Arc<Inner>) {
     let pages = current.spread_of(page);
     tracing::debug!(page, ?pages, mode = ?current.layout.mode, "render_current");
     submit_unit(ui, inner, &current, pages, false);
-    // 预取下一屏
-    if let Some(next) =
-        current.next_spread_page(current.spread_of(page).last().copied().unwrap_or(page))
-    {
-        let pages = current.spread_of(next);
-        submit_unit(ui, inner, &current, pages, true);
+    // 预取前后各 N 屏（设置 `prefetchPages`；0 = 不预取）
+    if current.spreads.is_empty() {
+        return;
     }
-    let _ = spec_state;
+    let index = spread_index(page, &current.spreads) as i32;
+    for offset in 1..=i32::from(spec_state.prefetch_pages) {
+        for candidate in [index - offset, index + offset] {
+            if candidate < 0 {
+                continue;
+            }
+            let Some(spread) = current.spreads.get(candidate as usize) else {
+                continue;
+            };
+            submit_unit(ui, inner, &current, spread.clone(), true);
+        }
+    }
 }
 
 /// 提交一个渲染单元（`prefetch=true` 时不改 UI 状态）。
@@ -1031,9 +1775,19 @@ fn submit_unit(
         filters: current.filters,
         rotation: current.rotation,
         direction: current.layout.direction,
+        algorithm: spec_state.algorithm,
+        low_performance: spec_state.low_performance,
     };
     let generation = inner.generation.load(Ordering::SeqCst);
-    let key = RenderKey::new(generation, &current.id, &pages, &spec, false, 0);
+    let key = RenderKey::new(
+        generation,
+        &current.id,
+        &current.hash,
+        &pages,
+        &spec,
+        false,
+        0,
+    );
     if let Some((image, display)) = cached_page(&key) {
         tracing::debug!(?pages, "命中页面缓存");
         if !prefetch {
@@ -1054,7 +1808,10 @@ fn submit_unit(
         ?pages,
         prefetch,
         viewport = ?spec.viewport,
+        scale = spec.scale,
         zoom = spec.zoom,
+        algorithm = ?spec.algorithm,
+        low_performance = spec.low_performance,
         "提交渲染任务"
     );
     if !prefetch {
@@ -1088,9 +1845,19 @@ fn request_continuous_page(
         filters: current.filters,
         rotation: current.rotation,
         direction: current.layout.direction,
+        algorithm: spec_state.algorithm,
+        low_performance: spec_state.low_performance,
     };
     let generation = inner.generation.load(Ordering::SeqCst);
-    let key = RenderKey::new(generation, &current.id, &[page], &spec, true, 0);
+    let key = RenderKey::new(
+        generation,
+        &current.id,
+        &current.hash,
+        &[page],
+        &spec,
+        true,
+        0,
+    );
     if cached_page(&key).is_some() {
         return;
     }
@@ -1147,6 +1914,8 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                     ui.set_page_error(SharedString::from(error));
                 }
             }
+            // 失败页登记进会话后，顺手刷新「文件问题」面板（面板没开也更新计数）
+            push_problems(&ui, &inner);
             return;
         }
         let image = Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
@@ -1163,7 +1932,8 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                 }
             }
             _ => {
-                store_page(result.key.clone(), image.clone(), result.display);
+                let bytes = result.width as usize * result.height as usize * 4;
+                store_page(result.key.clone(), image.clone(), result.display, bytes);
                 if result.key.continuous {
                     if let Some(page) = result.key.pages.first() {
                         let ratio = if result.display.0 > 1.0 {
@@ -1240,6 +2010,38 @@ fn update_thumb_item(ui: &ReaderWindow, page: u32, image: Image) {
     item.image = image;
     item.status = 1;
     model.set_row_data(index, item);
+}
+
+/// 会话的问题清单 → 「文件问题」面板模型（READ-30；原因已由 core 脱敏）。
+fn push_problems(ui: &ReaderWindow, inner: &Arc<Inner>) {
+    let problems = inner
+        .state
+        .lock()
+        .ok()
+        .and_then(|state| state.as_ref().map(|current| current.id.clone()))
+        .and_then(|session_id| inner.manager.problems(&session_id).ok())
+        .unwrap_or_default();
+    let items: Vec<ReaderProblemItem> = problems
+        .iter()
+        .map(|problem| ReaderProblemItem {
+            page: problem.page as i32,
+            kind: SharedString::from(problem_kind_label(problem.kind)),
+            reason: SharedString::from(problem.reason.clone()),
+            skipped: problem.skipped,
+        })
+        .collect();
+    ui.set_problem_count(items.len() as i32);
+    ui.set_problems(ModelRc::new(VecModel::from(items)));
+}
+
+fn problem_kind_label(kind: ProblemKind) -> &'static str {
+    match kind {
+        ProblemKind::Encrypted => "加密",
+        ProblemKind::Corrupt => "损坏",
+        ProblemKind::Truncated => "截断",
+        ProblemKind::Unsupported => "不支持",
+        ProblemKind::Unknown => "未知",
+    }
 }
 
 fn mark_thumb_failed(ui: &ReaderWindow, page: u32) {
@@ -1333,7 +2135,7 @@ fn page_width(spec: SpecState) -> f32 {
 }
 
 /// 连续模式下滚到第 `page` 页需要的偏移（正值，写进 content-y 时取负）。
-fn scroll_offset(ui: &ReaderWindow, page: u32, width: f32) -> f32 {
+fn scroll_offset(ui: &ReaderWindow, page: u32, width: f32, gap: f32) -> f32 {
     let model = ui.get_pages();
     let mut offset = 0.0f32;
     for index in 0..(page.saturating_sub(1) as usize) {
@@ -1341,7 +2143,7 @@ fn scroll_offset(ui: &ReaderWindow, page: u32, width: f32) -> f32 {
             break;
         };
         let ratio = if item.ratio > 0.01 { item.ratio } else { 1.4 };
-        offset += width / ratio + CONTINUOUS_GAP;
+        offset += width / ratio + gap;
     }
     offset
 }
@@ -1383,6 +2185,21 @@ fn set_status_toast(weak: &slint::Weak<ReaderWindow>, message: String) {
     });
 }
 
+/// 窗口的设备像素比（Retina = 2.0）；窗口已销毁时按 1.0。
+fn device_scale(ui: &slint::Weak<ReaderWindow>) -> f32 {
+    ui.upgrade()
+        .map(|ui| ui.window().scale_factor())
+        .unwrap_or(1.0)
+}
+
+/// 当前 Unix 毫秒（只用于"多久没动"的差值，不参与持久化）。
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn toast_async(weak: &slint::Weak<ReaderWindow>, message: String) {
     tracing::warn!("{message}");
     set_status_toast(weak, message);
@@ -1394,6 +2211,38 @@ fn mode_index(mode: ViewMode) -> i32 {
         ViewMode::Double => 1,
         ViewMode::Continuous => 2,
     }
+}
+
+/// `ReadingDirection` → 导航用的方向枚举。
+fn nav_direction(direction: ReadingDirection) -> NavDirection {
+    match direction {
+        ReadingDirection::LeftToRight => NavDirection::LeftToRight,
+        ReadingDirection::RightToLeft => NavDirection::RightToLeft,
+    }
+}
+
+/// 文件夹里自然序的第一部漫画（⇧⌘O 用；与阅读队列同一套自然序与扩展名过滤）。
+fn first_comic_in_folder(folder: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(folder).ok()?;
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && is_supported_comic(path))
+        .collect();
+    comic_archive::natural_sort_by(&mut files, |path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default()
+    });
+    files.into_iter().next()
+}
+
+fn is_supported_comic(path: &Path) -> bool {
+    let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    let dotted = format!(".{}", extension.to_lowercase());
+    comic_archive::supported_file_extensions().contains(&dotted.as_str())
 }
 
 fn direction_index(direction: ReadingDirection) -> i32 {
@@ -1418,35 +2267,5 @@ fn rotation_from_degrees(degrees: u16) -> Rotation {
         180 => Rotation::Cw180,
         270 => Rotation::Cw270,
         _ => Rotation::None,
-    }
-}
-
-/// `b-10c0g20` → `Filters`（与 core 的持久化格式一致）。
-fn parse_filters(value: &str) -> Filters {
-    let mut filters = Filters::NONE;
-    let mut key = ' ';
-    let mut current = String::new();
-    for character in value.chars() {
-        if character.is_ascii_alphabetic() {
-            apply_filter(&mut filters, key, &current);
-            current.clear();
-            key = character;
-        } else {
-            current.push(character);
-        }
-    }
-    apply_filter(&mut filters, key, &current);
-    filters
-}
-
-fn apply_filter(filters: &mut Filters, key: char, value: &str) {
-    let Ok(parsed) = value.parse::<i16>() else {
-        return;
-    };
-    match key {
-        'b' => filters.brightness = parsed,
-        'c' => filters.contrast = parsed,
-        'g' => filters.gamma = parsed,
-        _ => {}
     }
 }

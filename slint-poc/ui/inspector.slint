@@ -8,12 +8,20 @@ import { Chip, InfoRow, SectionTitle, StarRating, ToolButton } from "widgets.sli
 export component Inspector inherits Rectangle {
     in property <ComicDetail> detail;
     in property <bool> has-selection: false;
+    /// 封面缓存占用文案（LIB-22，GAP-P1-6）
+    in property <string> cover-cache-text: "";
 
     callback toggle-favorite(int);
     callback set-rating(int, float);
     callback toggle-read(int);
     callback open-comic(int);
     callback reveal(int);
+    callback edit-metadata(int);
+    callback set-cover-page(int);
+    callback set-custom-cover(int);
+    callback reset-cover(int);
+    callback export-covers(int);
+    callback clear-cover-cache();
 
     background: Theme.surface;
 
@@ -185,6 +193,43 @@ export component Inspector inherits Rectangle {
                 text: "在访达中显示";
                 icon: "🗂";
                 clicked => { root.reveal(root.detail.id); }
+            }
+            ToolButton {
+                text: "编辑信息";
+                icon: "✎";
+                clicked => { root.edit-metadata(root.detail.id); }
+            }
+
+            Rectangle { height: 4px; background: transparent; }
+            SectionTitle { text: "封面"; }
+            Text {
+                text: root.cover-cache-text;
+                font-size: 10px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            ToolButton {
+                text: "设为封面页…";
+                icon: "🖼";
+                clicked => { root.set-cover-page(root.detail.id); }
+            }
+            ToolButton {
+                text: "自定义封面…";
+                icon: "📎";
+                clicked => { root.set-custom-cover(root.detail.id); }
+            }
+            ToolButton {
+                text: "重置封面";
+                clicked => { root.reset-cover(root.detail.id); }
+            }
+            ToolButton {
+                text: "导出封面…";
+                icon: "⤓";
+                clicked => { root.export-covers(root.detail.id); }
+            }
+            ToolButton {
+                text: "清理封面缓存";
+                clicked => { root.clear-cover-cache(); }
             }
         }
     }

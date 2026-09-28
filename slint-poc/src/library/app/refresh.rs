@@ -1,0 +1,347 @@
+//! 书库应用状态机（由 `library/app.rs` 拆出的模块，行为不变）：刷新流程（网格 / 详情 / 封面 / 状态）
+//!
+//! 拆分原因：`app.rs` 已超 800 行冻结线（AGENTS.md 规模控制），只能拆不能加。
+
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[allow(unused_imports)]
+use super::actions::*;
+#[allow(unused_imports)]
+use super::covers::*;
+#[allow(unused_imports)]
+use super::lifecycle::*;
+#[allow(unused_imports)]
+use super::metadata::*;
+#[allow(unused_imports)]
+use super::rows::*;
+#[allow(unused_imports)]
+use super::scan::*;
+#[allow(unused_imports)]
+use super::selection::*;
+#[allow(unused_imports)]
+use super::sidebar::*;
+#[allow(unused_imports)]
+use super::stats::*;
+#[allow(unused_imports)]
+use super::status::*;
+#[allow(unused_imports)]
+use super::taxonomy::*;
+#[allow(unused_imports)]
+use super::view::*;
+use super::*;
+
+/// 一次操作（收藏/评分/已读）之后：刷新网格与信息面板。
+pub(super) fn after_action(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, comic_id: i32) {
+    refresh_rows_async(Arc::clone(&inner), weak.clone());
+    refresh_detail_async(inner, weak, comic_id as i64);
+}
+
+/// 封面变更后的收尾（必须在 UI 线程调用）：失效内存封面 → 重新请求 → 刷新网格/详情/缓存文案。
+pub(super) fn refresh_after_cover_change(
+    inner: Arc<Inner>,
+    weak: slint::Weak<AppWindow>,
+    comic_id: i64,
+) {
+    COVER_CACHE.with(|cache| cache.borrow_mut().remove(comic_id));
+    request_cover_now(&inner, &weak, comic_id);
+    refresh_rows_async(Arc::clone(&inner), weak.clone());
+    refresh_detail_async(Arc::clone(&inner), weak.clone(), comic_id);
+    refresh_cover_cache_text(inner, weak);
+}
+
+/// 请求一张封面（与 `App::request_cover` 同一逻辑；供 UI 闭包里的自由函数调用）。
+pub(super) fn request_cover_now(inner: &Arc<Inner>, weak: &slint::Weak<AppWindow>, comic_id: i64) {
+    if comic_id <= 0 || COVER_CACHE.with(|cache| cache.borrow().get(comic_id).is_some()) {
+        return;
+    }
+    {
+        let Ok(mut pending) = inner.pending_covers.lock() else {
+            return;
+        };
+        if !pending.insert(comic_id) {
+            return;
+        }
+    }
+    match inner.store() {
+        Some(store) => {
+            let _ = weak;
+            inner.covers.request(store, comic_id);
+        }
+        None => {
+            if let Ok(mut pending) = inner.pending_covers.lock() {
+                pending.remove(&comic_id);
+            }
+        }
+    }
+}
+
+/// 封面缓存占用文案（信息面板「封面」一节）。
+pub(super) fn refresh_cover_cache_text(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
+    std::thread::spawn(move || {
+        let Some(store) = inner.store() else { return };
+        let text = match store.cover_cache_stats() {
+            Ok(stats) => format!(
+                "缓存：{} 个文件 · {}",
+                stats.files,
+                crate::common::format_bytes(stats.bytes as i64)
+            ),
+            Err(error) => format!("缓存统计失败：{error}"),
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_cover_cache_text(SharedString::from(text));
+            }
+        });
+    });
+}
+
+/// 重新查询网格（关键词 / 排序 / 范围变化）。
+pub(super) fn refresh_rows_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
+    std::thread::spawn(move || {
+        let Some(store) = inner.store() else {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    push_rows(&ui, &inner, Vec::new());
+                }
+            });
+            return;
+        };
+        let query = match inner.query.lock() {
+            Ok(query) => query.clone(),
+            Err(_) => return,
+        };
+        let outcome = store.search(&query.to_search());
+        let counts = store.view_counts().ok();
+        if let Ok(mut slot) = inner.counts.lock() {
+            *slot = counts;
+        }
+        match outcome {
+            Ok(rows) => {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        push_rows(&ui, &inner, rows);
+                        push_sidebar(&ui, &inner);
+                        ui.set_status_text(SharedString::from(status_line(&inner)));
+                    }
+                });
+            }
+            Err(error) => toast_async(&weak, format!("查询失败：{error}")),
+        }
+    });
+}
+
+/// 重新读取库信息 / 目录树 / 标签 / 视图计数。
+pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
+    refresh_rows_async(Arc::clone(&inner), weak.clone());
+    std::thread::spawn(move || {
+        let Some(store) = inner.store() else { return };
+        let mut info = store.info().ok();
+        // 显示名以注册表为准（LIB-36：重命名只改注册表，不动库内数据）
+        if let Some(info) = info.as_mut()
+            && let Ok(registry) = inner.registry.lock()
+            && let Some(name) = registered_name(&registry, &info.root_path)
+        {
+            info.name = name;
+        }
+        if let Ok(mut slot) = inner.library.lock() {
+            *slot = info.clone();
+        }
+        if let Ok(mut slot) = inner.folders.lock() {
+            *slot = store.list_folders().unwrap_or_default();
+        }
+        if let Ok(mut slot) = inner.labels.lock() {
+            *slot = store.list_labels().unwrap_or_default();
+        }
+        if let Ok(mut slot) = inner.lists.lock() {
+            *slot = store.list_reading_lists().unwrap_or_default();
+        }
+        // 首次加载：默认展开顶层目录
+        if let Ok(mut expanded) = inner.expanded.lock()
+            && expanded.is_empty()
+            && let Ok(folders) = inner.folders.lock()
+        {
+            for folder in folders.iter().filter(|folder| folder.parent_id == 0) {
+                expanded.insert(folder.id);
+            }
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Some(info) = inner.library.lock().ok().and_then(|slot| slot.clone()) {
+                    ui.set_has_library(true);
+                    ui.set_library_name(SharedString::from(info.name.clone()));
+                    ui.set_library_path(SharedString::from(info.root_path.clone()));
+                    ui.set_library_summary(SharedString::from(format!(
+                        "{} 部 · {} 个目录",
+                        info.comic_count, info.folder_count
+                    )));
+                }
+                push_sidebar(&ui, &inner);
+                ui.set_status_text(SharedString::from(status_line(&inner)));
+            }
+        });
+    });
+}
+
+/// 封面像素 → slint 图片 → 写进模型（必须在 UI 线程执行）。
+pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready: CoverReady) {
+    if let Ok(mut pending) = inner.pending_covers.lock() {
+        pending.remove(&ready.comic_id);
+    }
+    let _ = slint::invoke_from_event_loop(move || {
+        let image = Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
+            &ready.pixels,
+            ready.width,
+            ready.height,
+        ));
+        store_cover(ready.comic_id, image.clone());
+        let Some(ui) = weak.upgrade() else { return };
+        let index = inner
+            .card_index
+            .lock()
+            .ok()
+            .and_then(|index| index.get(&ready.comic_id).copied());
+        if let Some(index) = index {
+            let model = ui.get_comics();
+            if let Some(mut data) = model.row_data(index)
+                && data.id == ready.comic_id as i32
+            {
+                data.cover = image.clone();
+                data.has_cover = true;
+                model.set_row_data(index, data);
+            }
+        }
+        if ui.get_has_selection() && ui.get_detail().id == ready.comic_id as i32 {
+            let mut detail = ui.get_detail();
+            detail.cover = image;
+            detail.has_cover = true;
+            ui.set_detail(detail);
+        }
+    });
+}
+
+/// 读取一部漫画的详细信息（含 ComicInfo.xml）。
+pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, comic_id: i64) {
+    std::thread::spawn(move || {
+        let Some(data) = build_detail(&inner, comic_id) else {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_has_selection(false);
+                }
+            });
+            return;
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let cover = cached_cover(data.id);
+                let has_cover = cover.is_some();
+                ui.set_detail(ComicDetail {
+                    id: data.id as i32,
+                    title: SharedString::from(data.title),
+                    subtitle: SharedString::from(data.subtitle),
+                    series: SharedString::from(data.series),
+                    number: SharedString::from(data.number),
+                    volume: SharedString::from(data.volume),
+                    writer: SharedString::from(data.writer),
+                    publisher: SharedString::from(data.publisher),
+                    year: SharedString::from(data.year),
+                    genre: SharedString::from(data.genre),
+                    summary: SharedString::from(data.summary),
+                    file_name: SharedString::from(data.file_name),
+                    path: SharedString::from(data.path),
+                    page_count: data.page_count as i32,
+                    current_page: data.current_page as i32,
+                    size_text: SharedString::from(util::format_bytes(data.size_bytes)),
+                    added_text: SharedString::from(util::format_added(
+                        data.added_at,
+                        util::now_unix(),
+                    )),
+                    cover: cover.unwrap_or_default(),
+                    has_cover,
+                    has_metadata: data.has_metadata,
+                    rating: data.rating as f32,
+                    read: data.read,
+                    favorite: data.favorite,
+                    missing: data.missing,
+                });
+                ui.set_has_selection(true);
+                ui.set_selected_id(data.id as i32);
+            }
+        });
+    });
+}
+
+pub(super) fn build_detail(inner: &Arc<Inner>, comic_id: i64) -> Option<DetailData> {
+    let row = {
+        let rows = inner.results.lock().ok()?;
+        rows.iter().find(|row| row.id == comic_id)?.clone()
+    };
+    let store = inner.store()?;
+    let path = store.comic_absolute_path(comic_id).ok()?;
+    // 元数据以**库内**为准（编辑器写的就是库；docs/12 里「只展示 8 个字段且从文件读」的 🟡 由此收口）
+    let metadata = store.metadata_detail(comic_id).ok();
+    let title = if row.title.trim().is_empty() {
+        util::strip_extension(&row.file_name)
+    } else {
+        row.title.clone()
+    };
+    let subtitle = subtitle_of(&row);
+    let (series, number, volume, writer, publisher, year, genre, summary, has_metadata) =
+        match &metadata {
+            Some(meta) => (
+                meta.series.clone(),
+                meta.number.clone(),
+                meta.volume.clone(),
+                meta.writer.clone(),
+                meta.publisher.clone(),
+                meta.year
+                    .map(|year| year.to_string())
+                    .unwrap_or_else(|| row.year.map(|year| year.to_string()).unwrap_or_default()),
+                meta.genre.clone(),
+                meta.summary.clone(),
+                !(meta.title.trim().is_empty()
+                    && meta.series.trim().is_empty()
+                    && meta.number.trim().is_empty()
+                    && meta.volume.trim().is_empty()
+                    && meta.writer.trim().is_empty()
+                    && meta.publisher.trim().is_empty()
+                    && meta.year.is_none()
+                    && meta.genre.trim().is_empty()
+                    && meta.summary.trim().is_empty()),
+            ),
+            None => (
+                row.series.clone(),
+                row.number.clone(),
+                String::new(),
+                row.writer.clone(),
+                row.publisher.clone(),
+                row.year.map(|year| year.to_string()).unwrap_or_default(),
+                String::new(),
+                String::new(),
+                false,
+            ),
+        };
+    Some(DetailData {
+        id: comic_id,
+        title,
+        subtitle,
+        series,
+        number,
+        volume,
+        writer,
+        publisher,
+        year,
+        genre,
+        summary,
+        file_name: row.file_name.clone(),
+        path: path.display().to_string(),
+        page_count: row.page_count,
+        current_page: row.current_page,
+        size_bytes: row.size_bytes,
+        added_at: row.added_at,
+        has_metadata,
+        rating: row.rating,
+        read: row.read,
+        favorite: row.favorite,
+        missing: row.missing,
+    })
+}

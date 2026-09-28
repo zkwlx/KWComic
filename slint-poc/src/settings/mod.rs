@@ -1,0 +1,295 @@
+//! 设置基础设施：与 Tauri 版共用同一份 `settings.json`（`docs/03` 第 7 节、`docs/12` GAP-P0-1）。
+//!
+//! 字段的角色（`AGENTS.md` 数据流约定）：
+//! - **类型定义**：本模块的 [`AppSettings`]，字段名/顺序/默认值与
+//!   `rust/crates/desktop/src/state.rs` 的 `AppSettings` 一一对应（JSON 都是 camelCase 扁平对象）；
+//! - **初始化**：首次启动由 `comic_core::settings::SettingsStore` 写入默认值（`Created`）；
+//! - **唯一写入方**：本模块的 [`Settings::set`]（类型校验 → 文件级校验 → 原子落盘 → 更新内存缓存）；
+//! - **消费方**：书库/阅读器的状态机在启动与设置面板回调里读 [`Settings::value`]；
+//! - **暂未消费的键**：`language`、`pageCacheMb`、`shortcuts`、`imageVsync`、`metadataWritebackMode`
+//!   等仍是 Tauri 版功能（i18n / GAP-P0-4 / GAP-P0-2 / P1）的地盘。它们**必须**留在结构体里：
+//!   两个应用共用同一个 JSON 文件，结构体缺字段会让 POC 保存时把 Tauri 版的设置悄悄删掉。
+
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::path::{Path, PathBuf};
+
+use comic_core::settings::{LoadStatus, SettingsSpec, SettingsStore};
+use serde::{Deserialize, Serialize};
+
+mod values;
+
+pub use values::{format_filters, parse_filters, parse_hex_color};
+use values::{validate_shortcuts, whole_number};
+
+/// 设置文件属于哪个应用（两个应用各有一份，见 `docs/03` 第 7 节）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppScope {
+    Library,
+    Reader,
+}
+
+impl AppScope {
+    /// 设置文件路径（与 Tauri 版同一份文件）。
+    pub fn settings_path(self, data_root: &Path) -> PathBuf {
+        match self {
+            AppScope::Library => comic_core::paths::library_settings_path(data_root),
+            AppScope::Reader => comic_core::paths::reader_settings_path(data_root),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            AppScope::Library => "书库",
+            AppScope::Reader => "阅读器",
+        }
+    }
+}
+
+/// 应用设置（与 Tauri 版同形；默认值见 `docs/03` 第 7 节）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppSettings {
+    pub language: String,
+    pub theme_mode: String,
+    pub background_color: String,
+    pub prefetch_pages: u8,
+    pub memory_budget_mb: u32,
+    pub page_cache_mb: u32,
+    /// 新漫画默认图像调整值（`b-10c0g20` 形式；空串 = 不调整，READ-19）。
+    pub image_filters_default: String,
+    pub thumbnail_flow_software: bool,
+    /// `stripe`（默认）/ `overlapped`。
+    pub thumbnail_flow_preset: String,
+    /// 连续滚动呈现方式：`normal`（默认）/ `webtoon`（READ-28）。
+    pub continuous_mode: String,
+    pub shortcuts: String,
+    /// 缩放算法：`nearest` / `bilinear` / `lanczos3`（默认）。
+    pub image_scaling: String,
+    pub image_vsync: bool,
+    pub low_performance_mode: bool,
+    pub metadata_writeback_mode: String,
+    pub comic_vine_api_key: String,
+    pub library_background_from_cover: bool,
+    pub library_background_opacity: f64,
+    pub library_background_blur: f64,
+    pub third_party_reader_command: String,
+    pub close_to_tray: bool,
+    pub start_hidden: bool,
+    pub server_bind: String,
+    pub server_port: u16,
+    pub server_pairing_required: bool,
+    pub external_archive_fallback: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            language: "system".into(),
+            theme_mode: "system".into(),
+            background_color: "#202020".into(),
+            prefetch_pages: 2,
+            memory_budget_mb: 768,
+            page_cache_mb: 1024,
+            image_filters_default: String::new(),
+            thumbnail_flow_software: false,
+            thumbnail_flow_preset: "stripe".to_string(),
+            continuous_mode: "normal".to_string(),
+            shortcuts: String::new(),
+            image_scaling: "lanczos3".to_string(),
+            image_vsync: true,
+            low_performance_mode: false,
+            metadata_writeback_mode: "sidecar".to_string(),
+            comic_vine_api_key: String::new(),
+            library_background_from_cover: false,
+            library_background_opacity: 0.35,
+            library_background_blur: 24.0,
+            third_party_reader_command: String::new(),
+            close_to_tray: false,
+            start_hidden: false,
+            server_bind: "127.0.0.1".to_string(),
+            server_port: 8737,
+            server_pairing_required: true,
+            external_archive_fallback: false,
+        }
+    }
+}
+
+impl SettingsSpec for AppSettings {
+    /// 文件级校验：口径与 Tauri 版一致（比它宽松会写坏同一个文件，更严会把正常文件判成损坏）。
+    fn validate(&self) -> Result<(), String> {
+        if self.prefetch_pages > 8 {
+            return Err("prefetchPages 必须在 0..=8".into());
+        }
+        if !(128..=8192).contains(&self.memory_budget_mb) {
+            return Err("memoryBudgetMb 必须在 128..=8192".into());
+        }
+        if self.page_cache_mb > 8192 {
+            return Err("pageCacheMb 必须在 0..=8192（0 = 关闭）".into());
+        }
+        if !matches!(
+            self.theme_mode.as_str(),
+            "system" | "light" | "dark" | "custom"
+        ) {
+            return Err(format!("未知主题模式: {}", self.theme_mode));
+        }
+        parse_filters(&self.image_filters_default).map(|_| ())?;
+        if !matches!(self.thumbnail_flow_preset.as_str(), "stripe" | "overlapped") {
+            return Err(format!("未知缩略图流预设: {}", self.thumbnail_flow_preset));
+        }
+        if !matches!(self.continuous_mode.as_str(), "normal" | "webtoon") {
+            return Err(format!("未知连续滚动模式: {}", self.continuous_mode));
+        }
+        if !matches!(
+            self.image_scaling.as_str(),
+            "nearest" | "bilinear" | "lanczos3"
+        ) {
+            return Err(format!("未知缩放算法: {}", self.image_scaling));
+        }
+        if !matches!(self.metadata_writeback_mode.as_str(), "sidecar" | "skip") {
+            return Err(format!("未知写回模式: {}", self.metadata_writeback_mode));
+        }
+        if !(0.05..=0.8).contains(&self.library_background_opacity) {
+            return Err("libraryBackgroundOpacity 必须在 0.05..=0.8".into());
+        }
+        if !(0.0..=40.0).contains(&self.library_background_blur) {
+            return Err("libraryBackgroundBlur 必须在 0..=40".into());
+        }
+        validate_shortcuts(&self.shortcuts)?;
+        Ok(())
+    }
+}
+
+/// POC 当前能改的设置键（每条都有消费者；其余键见模块头注释）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingKey {
+    ThemeMode,
+    BackgroundColor,
+    ImageScaling,
+    PrefetchPages,
+    MemoryBudgetMb,
+    /// 磁盘交付缓存上限（MB，0 = 关闭并清空；GAP-P0-4）。
+    PageCacheMb,
+    ImageFiltersDefault,
+    LowPerformanceMode,
+    ContinuousMode,
+    ThumbnailFlowPreset,
+    ThumbnailFlowSoftware,
+}
+
+/// 设置值（与 Tauri 版 `SettingValue` 同形）。
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingValue {
+    Text(String),
+    Number(f64),
+    Flag(bool),
+}
+
+/// 单个应用的设置句柄：读走 [`Settings::value`]，写只走 [`Settings::set`]。
+pub struct Settings {
+    scope: AppScope,
+    store: SettingsStore,
+    value: AppSettings,
+}
+
+impl Settings {
+    /// 读取设置；文件缺失时写入默认值，损坏时备份并回退默认值（由 `SettingsStore` 负责）。
+    pub fn load(scope: AppScope, data_root: &Path) -> Self {
+        let store = SettingsStore::new(scope.settings_path(data_root));
+        let value = match store.load::<AppSettings>() {
+            Ok(outcome) => {
+                match &outcome.status {
+                    LoadStatus::Created => {
+                        tracing::info!(scope = scope.label(), path = %store.path().display(), "已写入默认设置");
+                    }
+                    LoadStatus::Loaded => {
+                        tracing::debug!(scope = scope.label(), path = %store.path().display(), "设置已加载");
+                    }
+                    LoadStatus::Recovered { backup_path } => {
+                        tracing::warn!(
+                            scope = scope.label(),
+                            backup = %backup_path.display(),
+                            "设置文件损坏或非法，已备份并回退默认值"
+                        );
+                    }
+                }
+                outcome.value
+            }
+            Err(error) => {
+                tracing::warn!(scope = scope.label(), %error, "读取设置失败，本次使用默认值");
+                AppSettings::default()
+            }
+        };
+        Self {
+            scope,
+            store,
+            value,
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        self.store.path()
+    }
+
+    pub fn value(&self) -> &AppSettings {
+        &self.value
+    }
+
+    /// 写入一个设置项：校验失败时不落盘、内存值也不变。
+    pub fn set(&mut self, key: SettingKey, value: SettingValue) -> Result<(), String> {
+        let mut candidate = self.value.clone();
+        apply_setting(&mut candidate, key, value)?;
+        candidate.validate()?;
+        self.store
+            .save(&candidate)
+            .map_err(|error| format!("保存设置失败：{error}"))?;
+        self.value = candidate;
+        tracing::info!(scope = self.scope.label(), ?key, "设置已更新");
+        Ok(())
+    }
+}
+
+/// 把单个键写进设置结构（含类型与取值校验）。
+fn apply_setting(
+    settings: &mut AppSettings,
+    key: SettingKey,
+    value: SettingValue,
+) -> Result<(), String> {
+    match (key, value) {
+        (SettingKey::ThemeMode, SettingValue::Text(text)) => settings.theme_mode = text,
+        (SettingKey::BackgroundColor, SettingValue::Text(text)) => {
+            parse_hex_color(&text)?;
+            settings.background_color = text;
+        }
+        (SettingKey::ImageScaling, SettingValue::Text(text)) => settings.image_scaling = text,
+        (SettingKey::PrefetchPages, SettingValue::Number(number)) => {
+            settings.prefetch_pages = whole_number(number, 0.0, 8.0, "prefetchPages")? as u8;
+        }
+        (SettingKey::MemoryBudgetMb, SettingValue::Number(number)) => {
+            settings.memory_budget_mb =
+                whole_number(number, 128.0, 8192.0, "memoryBudgetMb")? as u32;
+        }
+        (SettingKey::PageCacheMb, SettingValue::Number(number)) => {
+            settings.page_cache_mb = whole_number(number, 0.0, 8192.0, "pageCacheMb")? as u32;
+        }
+        (SettingKey::ImageFiltersDefault, SettingValue::Text(text)) => {
+            parse_filters(&text)?;
+            settings.image_filters_default = text;
+        }
+        (SettingKey::LowPerformanceMode, SettingValue::Flag(flag)) => {
+            settings.low_performance_mode = flag;
+        }
+        (SettingKey::ContinuousMode, SettingValue::Text(text)) => settings.continuous_mode = text,
+        (SettingKey::ThumbnailFlowPreset, SettingValue::Text(text)) => {
+            settings.thumbnail_flow_preset = text;
+        }
+        (SettingKey::ThumbnailFlowSoftware, SettingValue::Flag(flag)) => {
+            settings.thumbnail_flow_software = flag;
+        }
+        (key, value) => return Err(format!("设置项 {key:?} 不接受 {value:?}")),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

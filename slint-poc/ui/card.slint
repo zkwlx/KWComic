@@ -1,18 +1,38 @@
 // 封面卡与网格行（docs/05 LIB-08：封面优先、进度角标、收藏/评分、选中态）。
 
 import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
 import { ComicCardData, Consts } from "types.slint";
 
 export component ComicCard inherits Rectangle {
     in property <ComicCardData> data;
     in property <bool> selected: false;
+    /// 多选模式：显示勾选框，单击=切换（GAP-P1-2）
+    in property <bool> multi-select: false;
+    /// 阅读列表视图（LIB-16）：卡片底部显示 ◀/▶ 调整列表顺序
+    in property <bool> list-mode: false;
 
-    callback activate;
+    /// `meta` = ⌘/Ctrl 点击（切换）；`shift` = ⇧ 点击（范围）
+    callback activate(bool, bool);
     callback open-comic;
     callback request-cover(int);
+    callback edit-metadata(int);
+    callback toggle-read(int);
+    callback toggle-favorite(int);
+    callback reveal(int);
+    /// 右键菜单（自定义浮层，见 app.slint；GAP-P1-2）
+    callback context-menu(int, length, length);
+    /// 列表视图里前移/后移一位（delta = ±1，LIB-16）
+    callback move-in-list(int, int);
+
+    // 最近一次指针事件里的修饰键（Slint 1.18 的 PointerEvent 带 modifiers；macOS 上若投递不到
+    // 就退化为普通点击，用工具栏「多选」模式兜底，见 docs/12 R8）
+    property <bool> click-meta: false;
+    property <bool> click-shift: false;
 
     // 封面 2:3 + 两行文字
-    height: root.width * 1.5 + 46px;
+    // 列表模式多出一行 ◀/▶，卡片高度相应加高
+    height: root.width * 1.5 + (root.list-mode ? 78px : 46px);
     background: transparent;
 
     // ListView 只为可视范围内的行创建实例 → init 就是「懒加载封面」的触发点
@@ -157,12 +177,99 @@ export component ComicCard inherits Rectangle {
         background: transparent;
         border-width: 1px;
         border-color: transparent;
+        // 悬停信息卡（GAP-P1-2）：封面下方浮一层概要
+        if (card-touch.has-hover): Rectangle {
+            y: parent.height - self.height;
+            width: 100%;
+            height: 56px;
+            background: #000000cc;
+            border-radius: Theme.radius-s;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                alignment: center;
+                Text {
+                    text: "" + root.data.page-count + " 页 · " + root.data.size-text;
+                    font-size: 10px;
+                    color: #ffffff;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.data.progress > 0.001
+                        ? ("已读 " + Math.round(root.data.progress * 100) + "%")
+                        : (root.data.read ? "已读完" : "未读");
+                    font-size: 10px;
+                    color: #ffffffcc;
+                }
+                Text {
+                    text: root.data.rating > 0.01 ? ("★ " + Math.round(root.data.rating * 10) / 10) : "未评分";
+                    font-size: 10px;
+                    color: root.data.rating > 0.01 ? Theme.warning : #ffffff99;
+                }
+            }
+        }
     }
+
+    // 多选勾选框（多选模式才显示）
+    if (root.multi-select): Rectangle {
+        x: root.width - 26px;
+        y: 6px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.selected ? Theme.accent : #00000088;
+        border-width: 1px;
+        border-color: #ffffff66;
+        Text {
+            text: root.selected ? "✓" : "";
+            font-size: 12px;
+            color: #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
 
     card-touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.activate(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.click-meta = event.modifiers.meta;
+                root.click-shift = event.modifiers.shift;
+                if (event.button == PointerEventButton.right) {
+                    root.context-menu(
+                        root.data.id,
+                        card-touch.absolute-position.x + card-touch.mouse-x,
+                        card-touch.absolute-position.y + card-touch.mouse-y,
+                    );
+                }
+            }
+        }
+        clicked => { root.activate(root.click-meta, root.click-shift); }
         double-clicked => { root.open-comic(); }
+    }
+    // 列表模式：底部一行 ◀/▶（拖拽在 Slint 网格里未实现，见 GAP-P1-7 说明）
+    if (root.list-mode): HorizontalLayout {
+        y: root.width * 1.5 + 48px;
+        height: 26px;
+        spacing: 4px;
+        alignment: center;
+        ToolButton {
+            text: "◀";
+            height: 24px;
+            clicked => { root.move-in-list(root.data.id, -1); }
+        }
+        Text {
+            text: "列表顺序";
+            font-size: 9px;
+            color: Theme.text-2;
+            vertical-alignment: center;
+        }
+        ToolButton {
+            text: "▶";
+            height: 24px;
+            clicked => { root.move-in-list(root.data.id, 1); }
+        }
     }
 
     states [
@@ -181,12 +288,20 @@ export component ComicRow inherits HorizontalLayout {
     in property <int> row-index: 0;
     in property <length> card-width: 160px;
     in property <int> selected-id: -1;
+    in property <bool> multi-select: false;
+    in property <bool> list-mode: false;
 
-    callback activate(int);
+    callback activate(int, bool, bool);
     callback open-comic(int);
     callback request-cover(int);
+    callback edit-metadata(int);
+    callback toggle-read(int);
+    callback toggle-favorite(int);
+    callback reveal(int);
+    callback context-menu(int, length, length);
+    callback move-in-list(int, int);
 
-    height: root.card-width * 1.5 + 46px + 10px;
+    height: root.card-width * 1.5 + (root.list-mode ? 78px : 46px) + 10px;
     spacing: Theme.card-gap;
     padding-left: Theme.content-padding;
     padding-right: Theme.content-padding;
@@ -200,9 +315,17 @@ export component ComicRow inherits HorizontalLayout {
             && root.items[root.row-index * root.columns + slot].id > 0;
         width: root.card-width;
         data: root.items[root.row-index * root.columns + slot];
-        selected: root.selected-id == root.items[root.row-index * root.columns + slot].id;
-        activate => { root.activate(root.items[root.row-index * root.columns + slot].id); }
+        selected: root.items[root.row-index * root.columns + slot].selected;
+        multi-select: root.multi-select;
+        list-mode: root.list-mode;
+        move-in-list(id, delta) => { root.move-in-list(id, delta); }
+        activate(meta, shift) => { root.activate(root.items[root.row-index * root.columns + slot].id, meta, shift); }
         open-comic => { root.open-comic(root.items[root.row-index * root.columns + slot].id); }
         request-cover(id) => { root.request-cover(id); }
+        edit-metadata(id) => { root.edit-metadata(id); }
+        toggle-read(id) => { root.toggle-read(id); }
+        toggle-favorite(id) => { root.toggle-favorite(id); }
+        reveal(id) => { root.reveal(id); }
+        context-menu(id, x, y) => { root.context-menu(id, x, y); }
     }
 }

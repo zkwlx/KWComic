@@ -1,0 +1,87 @@
+// 多选批量条（AGENTS.md 规模控制：由 ui/app.slint 拆出）。
+// 属性与回调由 AppWindow 双向绑定并转发；仅当多选模式打开时实例化。
+
+import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryBatchBar inherits Rectangle {
+    in-out property <int> selected-count: 0;
+
+    callback select-all-view();
+    callback clear-selection();
+    callback batch-set-read(bool);
+    callback batch-set-favorite(bool);
+    callback batch-edit-metadata();
+    callback request-delete-selection();
+
+            height: 38px;
+            background: Theme.surface-2;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 6px;
+                alignment: center;
+                Text {
+                    text: "已选中 " + root.selected-count + " 部";
+                    font-size: 11px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 1px; height: 20px; background: Theme.border; }
+                ToolButton {
+                    text: "全选";
+                    clicked => { root.select-all-view(); }
+                }
+                ToolButton {
+                    text: "清空";
+                    enabled: root.selected-count > 0;
+                    clicked => { root.clear-selection(); }
+                }
+                Rectangle { width: 1px; height: 20px; background: Theme.border; }
+                ToolButton {
+                    text: "标记已读";
+                    enabled: root.selected-count > 0;
+                    clicked => { root.batch-set-read(true); }
+                }
+                ToolButton {
+                    text: "标记未读";
+                    enabled: root.selected-count > 0;
+                    clicked => { root.batch-set-read(false); }
+                }
+                ToolButton {
+                    text: "加入收藏";
+                    enabled: root.selected-count > 0;
+                    clicked => { root.batch-set-favorite(true); }
+                }
+                ToolButton {
+                    text: "取消收藏";
+                    enabled: root.selected-count > 0;
+                    clicked => { root.batch-set-favorite(false); }
+                }
+                Rectangle { width: 1px; height: 20px; background: Theme.border; }
+                ToolButton {
+                    text: "批量编辑信息…";
+                    enabled: root.selected-count > 0;
+                    primary: true;
+                    clicked => { root.batch-edit-metadata(); }
+                }
+                ToolButton {
+                    text: "删除…";
+                    enabled: root.selected-count > 0;
+                    clicked => { root.request-delete-selection(); }
+                }
+                Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                Text {
+                    text: "⌘A 全选 · Esc 清空 · ⌘/⇧ 点击多选";
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                }
+            }
+}

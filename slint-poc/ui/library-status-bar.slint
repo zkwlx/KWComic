@@ -1,0 +1,63 @@
+// 底部状态条（AGENTS.md 规模控制：由 ui/app.slint 拆出）：状态文案 + 扫描进度/取消。
+// 属性与回调由 AppWindow 双向绑定并转发。
+
+import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryStatusBar inherits Rectangle {
+    in-out property <string> status-text: "";
+    in-out property <bool> scanning: false;
+    in-out property <float> scan-progress: 0;
+    in-out property <string> scan-text: "";
+
+    callback cancel-scan();
+
+            height: Theme.status-height;
+            background: Theme.surface;
+            Rectangle {
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 10px;
+                alignment: center;
+                Text {
+                    text: root.status-text;
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if (root.scanning): HorizontalLayout {
+                    spacing: 10px;
+                    alignment: center;
+                    Rectangle {
+                        width: 160px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.surface-2;
+                        Rectangle {
+                            width: parent.width * root.scan-progress;
+                            height: 100%;
+                            border-radius: 3px;
+                            background: Theme.accent;
+                        }
+                    }
+                    Text {
+                        text: root.scan-text;
+                        font-size: 11px;
+                        color: Theme.text-2;
+                        vertical-alignment: center;
+                    }
+                    ToolButton {
+                        text: "取消";
+                        clicked => { root.cancel-scan(); }
+                    }
+                }
+            }
+}

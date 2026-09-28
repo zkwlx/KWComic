@@ -83,6 +83,7 @@ export component Sidebar inherits Rectangle {
     in property <string> library-summary: "";
     in property <[SidebarItem]> views;
     in property <[SidebarItem]> labels;
+    in property <[SidebarItem]> lists;
     in property <[SidebarItem]> folders;
 
     callback select(string);
@@ -139,6 +140,16 @@ export component Sidebar inherits Rectangle {
                 Rectangle { height: 8px; background: transparent; }
                 SectionTitle { text: "标签"; }
                 for entry in root.labels: SidebarRow {
+                    item: entry;
+                    select(key) => { root.select(key); }
+                }
+            }
+
+            if (root.lists.length > 0): VerticalLayout {
+                spacing: 2px;
+                Rectangle { height: 8px; background: transparent; }
+                SectionTitle { text: "阅读列表"; }
+                for entry in root.lists: SidebarRow {
                     item: entry;
                     select(key) => { root.select(key); }
                 }

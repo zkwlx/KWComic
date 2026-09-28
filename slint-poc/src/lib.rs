@@ -15,3 +15,4 @@ slint::include_modules!();
 pub mod common;
 pub mod library;
 pub mod reader;
+pub mod settings;

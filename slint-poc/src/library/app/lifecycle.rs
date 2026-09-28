@@ -1,0 +1,304 @@
+//! 书库应用状态机（由 `library/app.rs` 拆出的模块，行为不变）：库生命周期（切换 / 重命名 / 重新定位 / 移除 / 打开库）
+//!
+//! 拆分原因：`app.rs` 已超 800 行冻结线（AGENTS.md 规模控制），只能拆不能加。
+
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[allow(unused_imports)]
+use super::actions::*;
+#[allow(unused_imports)]
+use super::covers::*;
+#[allow(unused_imports)]
+use super::metadata::*;
+#[allow(unused_imports)]
+use super::refresh::*;
+#[allow(unused_imports)]
+use super::rows::*;
+#[allow(unused_imports)]
+use super::scan::*;
+#[allow(unused_imports)]
+use super::selection::*;
+#[allow(unused_imports)]
+use super::sidebar::*;
+#[allow(unused_imports)]
+use super::stats::*;
+#[allow(unused_imports)]
+use super::status::*;
+#[allow(unused_imports)]
+use super::taxonomy::*;
+#[allow(unused_imports)]
+use super::view::*;
+use super::*;
+
+/// 注册表里该路径的显示名（用户重命名过就以它为准；library.rs 的 `rename` 只改这里）。
+pub(super) fn registered_name(registry: &LibraryRegistry, path: &str) -> Option<String> {
+    registry
+        .list()
+        .into_iter()
+        .find(|entry| entry.path == path)
+        .map(|entry| entry.name)
+}
+
+impl App {
+    /// 打开「库切换」菜单（GAP-P1-9）：列出注册表里的库，当前库打勾。
+    pub(super) fn open_library_menu(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let current = self
+            .inner
+            .library
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|info| info.root_path.clone()));
+        let entries = self
+            .inner
+            .registry
+            .lock()
+            .map(|registry| registry.list())
+            .unwrap_or_default();
+        let items: Vec<LibraryEntryItem> = entries
+            .iter()
+            .map(|entry| LibraryEntryItem {
+                name: SharedString::from(entry.name.clone()),
+                path: SharedString::from(entry.path.clone()),
+                current: current.as_deref() == Some(entry.path.as_str()),
+            })
+            .collect();
+        ui.set_library_entries(ModelRc::new(VecModel::from(items)));
+        ui.set_show_library_menu(true);
+    }
+
+    /// 重命名当前库（只改注册表里的显示名，不动目录）。
+    pub(super) fn rename_library(self: &Rc<Self>, name: String) {
+        let name = name.trim().to_string();
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if name.is_empty() {
+            ui.set_library_manage_status(SharedString::from("名字不能为空"));
+            return;
+        }
+        let Some(root) = self
+            .inner
+            .library
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|info| info.root_path.clone()))
+        else {
+            return;
+        };
+        match self
+            .inner
+            .registry
+            .lock()
+            .map(|mut registry| registry.rename(&root, &name))
+        {
+            Ok(Ok(())) => {
+                if let Ok(mut slot) = self.inner.library.lock()
+                    && let Some(info) = slot.as_mut()
+                {
+                    info.name = name.clone();
+                }
+                ui.set_library_name(SharedString::from(name.clone()));
+                ui.set_library_manage_status(SharedString::from(format!("已重命名为：{name}")));
+                push_sidebar(&ui, &self.inner);
+                // 状态条也用库名（rename 只改注册表，刷新时同样以注册表为准）
+                ui.set_status_text(SharedString::from(status_line(&self.inner)));
+            }
+            Ok(Err(error)) => {
+                ui.set_library_manage_status(SharedString::from(format!("重命名失败：{error}")));
+            }
+            Err(_) => {}
+        }
+    }
+
+    /// 重新定位：选新目录 → 校验是漫画库 → 更新注册表 → 打开新位置。
+    pub(super) fn relocate_library(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(old) = self
+            .inner
+            .library
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|info| info.root_path.clone()))
+        else {
+            return;
+        };
+        let dialog = rfd::FileDialog::new().set_title("选择库的新位置");
+        let Some(new_dir) = dialog.pick_folder() else {
+            return;
+        };
+        if !new_dir.join(METADATA_DIR).join("library.db").is_file() {
+            ui.set_library_manage_status(SharedString::from(
+                "该目录不是漫画库（缺少 .comiclibrarian/library.db）",
+            ));
+            return;
+        }
+        let new_path = new_dir.to_string_lossy().to_string();
+        match self
+            .inner
+            .registry
+            .lock()
+            .map(|mut registry| registry.relocate(&old, &new_path))
+        {
+            Ok(Ok(())) => {
+                ui.set_show_library_manage(false);
+                ui.set_toast_text(SharedString::from("已重新定位，正在打开新位置…"));
+                self.open_library_at(PathBuf::from(new_path), false);
+            }
+            Ok(Err(error)) => {
+                ui.set_library_manage_status(SharedString::from(format!("重新定位失败：{error}")));
+            }
+            Err(_) => {}
+        }
+    }
+
+    /// 从注册表移除当前库（磁盘文件保留）。
+    pub(super) fn remove_library(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(root) = self
+            .inner
+            .library
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|info| info.root_path.clone()))
+        else {
+            return;
+        };
+        match self
+            .inner
+            .registry
+            .lock()
+            .map(|mut registry| registry.remove(&root))
+        {
+            Ok(Ok(())) => {
+                ui.set_library_confirm_remove(false);
+                ui.set_library_manage_status(SharedString::from("已从注册表移除（磁盘文件保留）"));
+                ui.set_toast_text(SharedString::from("已从注册表移除这个库"));
+            }
+            Ok(Err(error)) => {
+                ui.set_library_manage_status(SharedString::from(format!("移除失败：{error}")));
+            }
+            Err(_) => {}
+        }
+    }
+
+    pub(super) fn pick_folder(self: &Rc<Self>, create: bool) {
+        let dialog = rfd::FileDialog::new().set_title(if create {
+            "选择要变成漫画库的目录"
+        } else {
+            "选择漫画库目录（含 .comiclibrarian）"
+        });
+        if let Some(directory) = dialog.pick_folder() {
+            self.open_library_at(directory, create);
+        }
+    }
+
+    pub(super) fn open_library_at(self: &Rc<Self>, path: PathBuf, create: bool) {
+        // 注册表里存绝对路径：相对路径换个工作目录启动就失效了
+        let path = path.canonicalize().unwrap_or(path);
+        set_status(
+            &self.ui,
+            if create {
+                "正在建库…"
+            } else {
+                "正在打开库…"
+            },
+        );
+        let inner = Arc::clone(&self.inner);
+        let weak = self.ui.clone();
+        std::thread::spawn(move || {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| "漫画库".to_string());
+            let opened = if create {
+                LibraryStore::create(&path, &name)
+            } else {
+                LibraryStore::open(&path)
+            };
+            let store = match opened {
+                Ok(store) => Arc::new(store),
+                Err(error) => {
+                    toast_async(
+                        &weak,
+                        format!(
+                            "{}：{error}",
+                            if create {
+                                "建库失败"
+                            } else {
+                                "打开库失败"
+                            }
+                        ),
+                    );
+                    return;
+                }
+            };
+
+            if let Ok(mut info) = store.info() {
+                // 显示名以注册表为准：用户在「库管理」里改过名时，库内名字不跟着变
+                if let Ok(mut registry) = inner.registry.lock() {
+                    if let Some(name) = registered_name(&registry, &info.root_path) {
+                        info.name = name;
+                    }
+                    let _ = registry.upsert(store.root(), &info.name, util::now_unix());
+                }
+            }
+            if let Ok(mut slot) = inner.store.lock() {
+                *slot = Some(Arc::clone(&store));
+            }
+            if let Ok(mut slot) = inner.results.lock() {
+                slot.clear();
+            }
+            if let Ok(mut slot) = inner.expanded.lock() {
+                slot.clear();
+            }
+            if let Ok(mut slot) = inner.query.lock() {
+                // 恢复该库上次的排序偏好（LIB-11；键与 Tauri 版一致）
+                let mut query = QueryState::default();
+                if let Ok(Some(name)) = store.setting("sortKey") {
+                    query.sort = preference::sort_key_from_name(&name);
+                }
+                if let Ok(Some(name)) = store.setting("sortDirection") {
+                    query.direction = preference::sort_direction_from_name(&name);
+                }
+                *slot = query;
+            }
+            let (sort_index, sort_ascending) = inner
+                .query
+                .lock()
+                .map(|query| {
+                    let index = SORT_KEYS
+                        .iter()
+                        .position(|key| *key == query.sort)
+                        .unwrap_or(0) as i32;
+                    (index, matches!(query.direction, SortDirection::Asc))
+                })
+                .unwrap_or((0, true));
+
+            let reset_weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = reset_weak.upgrade() {
+                    ui.set_search_text(SharedString::default());
+                    ui.set_sort_index(sort_index);
+                    ui.set_sort_ascending(sort_ascending);
+                    ui.set_view_title(SharedString::from("全部漫画"));
+                    ui.set_selected_id(-1);
+                    ui.set_has_selection(false);
+                }
+            });
+
+            tracing::info!(path = %store.root().display(), "库已打开");
+            refresh_all_async(Arc::clone(&inner), weak.clone());
+            if create {
+                // 新建库后直接开扫（LIB-02 的首扫）
+                scan_async(inner, weak);
+            }
+        });
+    }
+}

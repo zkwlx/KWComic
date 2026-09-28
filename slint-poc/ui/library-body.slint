@@ -1,0 +1,218 @@
+// 书库主体（AGENTS.md 规模控制：由 ui/app.slint 拆出）：侧栏 + 网格（含空状态）+ 信息面板。
+// 属性与回调由 AppWindow 双向绑定并转发，行为与原实现一致。
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ComicCardData, ComicDetail, SidebarItem } from "types.slint";
+import { ComicRow } from "card.slint";
+import { Sidebar } from "sidebar.slint";
+import { Inspector } from "inspector.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryBody inherits HorizontalLayout {
+    in-out property <bool> has-library: false;
+    in-out property <bool> show-sidebar: true;
+    in-out property <bool> show-inspector: true;
+    in-out property <bool> multi-select: false;
+    in-out property <bool> has-selection: false;
+    in-out property <string> library-name: "";
+    in-out property <string> library-path: "";
+    in-out property <string> library-summary: "";
+    in-out property <string> view-title: "";
+    in-out property <string> cover-cache-text: "";
+    in-out property <int> total-count: 0;
+    in-out property <int> selected-id: -1;
+    in-out property <int> columns: 5;
+    in-out property <length> card-width: 160px;
+    in-out property <[SidebarItem]> view-items;
+    in-out property <[SidebarItem]> label-items;
+    in-out property <[SidebarItem]> folder-items;
+    in-out property <[SidebarItem]> list-items;
+    in-out property <[ComicCardData]> comics;
+    in-out property <[int]> rows;
+    in-out property <ComicDetail> detail;
+    /// 当前阅读列表 id（-1 = 不在列表视图）与名字（LIB-16）
+    in-out property <int> current-list-id: -1;
+    in-out property <string> current-list-name: "";
+    /// 右键菜单与「设为封面页」浮层的状态（在 LibraryBody 里直接改，再上行同步）
+    in-out property <int> context-menu-id: -1;
+    in-out property <length> context-menu-x: 0px;
+    in-out property <length> context-menu-y: 0px;
+    in-out property <bool> show-context-menu: false;
+    in-out property <int> cover-target-id: -1;
+    in-out property <string> cover-page-text: "";
+    in-out property <bool> show-cover-dialog: false;
+
+    callback open-library();
+    callback create-library();
+    callback select-item(string);
+    callback toggle-folder(int);
+    callback select-comic-with(int, bool, bool);
+    callback request-cover(int);
+    callback open-comic(int);
+    callback edit-metadata(int);
+    callback toggle-favorite(int);
+    callback set-rating(int, float);
+    callback toggle-read(int);
+    callback reveal-comic(int);
+    callback context-menu-opened(int);
+    callback pick-custom-cover(int);
+    callback reset-cover(int);
+    callback export-covers(int);
+    callback clear-cover-cache();
+    callback layout-changed(length);
+    callback move-in-list(int, int);
+
+            spacing: 0px;
+
+            if (root.show-sidebar): Sidebar {
+                width: Theme.sidebar-width;
+                library-name: root.library-name;
+                library-path: root.library-path;
+                library-summary: root.library-summary;
+                views: root.view-items;
+                labels: root.label-items;
+                folders: root.folder-items;
+                lists: root.list-items;
+                select(key) => { root.select-item(key); }
+                toggle-folder(id) => { root.toggle-folder(id); }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.bg;
+                VerticalLayout {
+                    spacing: 0px;
+
+                    // 面包屑
+                    Rectangle {
+                        height: 32px;
+                        background: Theme.bg;
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 8px;
+                            alignment: center;
+                            Text {
+                                text: root.view-title;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "" + root.total-count + " 部";
+                                font-size: 11px;
+                                color: Theme.text-2;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                width: 1px;
+                                background: transparent;
+                            }
+                            if (root.selected-id > 0): Text {
+                                text: "已选中 1 部";
+                                font-size: 11px;
+                                color: Theme.accent;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // 封面网格（ListView 虚拟化：只为可视行创建元素 → 封面懒加载）
+                    if (root.total-count > 0): ListView {
+                        vertical-stretch: 1;
+                        for row in root.rows: ComicRow {
+                            row-index: row;
+                            columns: root.columns;
+                            card-width: root.card-width;
+                            items: root.comics;
+                            selected-id: root.selected-id;
+                            multi-select: root.multi-select;
+                            list-mode: root.current-list-id > 0;
+                            move-in-list(id, delta) => { root.move-in-list(id, delta); }
+                            activate(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
+                            open-comic(id) => { root.open-comic(id); }
+                            request-cover(id) => { root.request-cover(id); }
+                            edit-metadata(id) => { root.edit-metadata(id); }
+                            toggle-read(id) => { root.toggle-read(id); }
+                            toggle-favorite(id) => { root.toggle-favorite(id); }
+                            reveal(id) => { root.reveal-comic(id); }
+                            context-menu(id, x, y) => {
+                                root.context-menu-id = id;
+                                root.context-menu-x = x;
+                                root.context-menu-y = y;
+                                root.show-context-menu = true;
+                                root.context-menu-opened(id);
+                            }
+                        }
+                    }
+
+                    // 空状态
+                    if (root.total-count == 0): VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: center;
+                        spacing: 10px;
+                        Text {
+                            text: root.has-library ? "这个视图里还没有漫画" : "还没有打开漫画库";
+                            font-size: 18px;
+                            color: Theme.text;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.has-library
+                                ? "点工具栏的「更新库」扫描目录，或换一个筛选条件 / 清空搜索"
+                                : "「打开库」载入已有漫画库；「新建库」把任意目录（含 CBZ/CBR/PDF）变成漫画库";
+                            font-size: 12px;
+                            color: Theme.text-2;
+                            horizontal-alignment: center;
+                        }
+                        Rectangle { height: 6px; background: transparent; }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            ToolButton {
+                                text: "打开库";
+                                icon: "📂";
+                                primary: true;
+                                clicked => { root.open-library(); }
+                            }
+                            ToolButton {
+                                text: "新建库";
+                                icon: "＋";
+                                clicked => { root.create-library(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (root.show-inspector): Inspector {
+                width: Theme.inspector-width;
+                detail: root.detail;
+                has-selection: root.has-selection;
+                cover-cache-text: root.cover-cache-text;
+                toggle-favorite(id) => { root.toggle-favorite(id); }
+                set-rating(id, value) => { root.set-rating(id, value); }
+                toggle-read(id) => { root.toggle-read(id); }
+                open-comic(id) => { root.open-comic(id); }
+                reveal(id) => { root.reveal-comic(id); }
+                edit-metadata(id) => { root.edit-metadata(id); }
+                set-cover-page(id) => {
+                    root.cover-target-id = id;
+                    root.cover-page-text = "";
+                    root.show-cover-dialog = true;
+                }
+                set-custom-cover(id) => { root.pick-custom-cover(id); }
+                reset-cover(id) => { root.reset-cover(id); }
+                export-covers(id) => { root.export-covers(id); }
+                clear-cover-cache() => { root.clear-cover-cache(); }
+            }
+}

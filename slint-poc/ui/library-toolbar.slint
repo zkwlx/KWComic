@@ -1,0 +1,215 @@
+// 书库工具栏（AGENTS.md 规模控制：由 ui/app.slint 拆出）：库名 / 打开新建 / 搜索 / 排序 / 面板开关。
+// 数据来源与消费方：全部属性由 AppWindow（Rust 侧写入）双向绑定；回调转发回 AppWindow。
+
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Consts } from "types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryToolbar inherits Rectangle {
+    height: Theme.toolbar-height;
+    background: Theme.surface;
+
+    in-out property <string> library-name: "";
+    in-out property <string> library-summary: "";
+    in-out property <bool> has-library: false;
+    in-out property <bool> scanning: false;
+    in-out property <string> search-text: "";
+    in-out property <int> sort-index: 0;
+    in-out property <bool> sort-ascending: true;
+    in-out property <bool> show-sidebar: true;
+    in-out property <bool> show-inspector: true;
+    in-out property <bool> multi-select: false;
+    in-out property <bool> show-stats: false;
+    in-out property <bool> show-taxonomy-dialog: false;
+    in-out property <bool> show-about: false;
+    in-out property <bool> show-settings: false;
+    in-out property <bool> show-duplicates: false;
+
+    callback open-library();
+    callback create-library();
+    callback open-library-menu();
+    callback scan-library();
+    callback search-changed(string);
+    callback sort-changed(int);
+    callback toggle-sort-direction();
+    callback toggle-multi-select();
+    callback open-stats();
+    callback open-taxonomy-dialog();
+    callback open-duplicates();
+
+    /// 搜索框是否聚焦：AppWindow 的键盘作用域要据此避让（不得抢输入框按键）。
+    out property <bool> search-focused: search_input.has-focus;
+    /// ⌘F / 菜单「搜索」把焦点交给搜索框。
+    public function focus-search() { search_input.focus(); }
+
+        Rectangle {
+            height: Theme.toolbar-height;
+            background: Theme.surface;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                alignment: center;
+
+                Text {
+                    text: "📚";
+                    font-size: 17px;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    width: 176px;
+                    spacing: 0px;
+                    alignment: center;
+                    Text {
+                        text: root.library-name;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.library-summary;
+                        font-size: 9px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                }
+
+                ToolButton {
+                    text: "打开库";
+                    icon: "📂";
+                    clicked => { root.open-library(); }
+                }
+                ToolButton {
+                    text: "新建库";
+                    icon: "＋";
+                    clicked => { root.create-library(); }
+                }
+                ToolButton {
+                    text: "库 ▾";
+                    enabled: root.has-library;
+                    clicked => { root.open-library-menu(); }
+                }
+                ToolButton {
+                    text: "更新库";
+                    icon: "⟳";
+                    primary: true;
+                    enabled: root.has-library && !root.scanning;
+                    clicked => { root.scan-library(); }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    height: 22px;
+                    background: Theme.border;
+                }
+
+                search_input := LineEdit {
+                    width: 250px;
+                    height: 32px;
+                    enabled: root.has-library;
+                    placeholder-text: "搜索：关键词 / title:xxx / rating:>=4";
+                    // 双向绑定：Rust 侧（打开库/清空）与控件内部编辑都要能改
+                    text <=> root.search-text;
+                    edited(text) => {
+                        root.search-changed(text);
+                    }
+                    accepted(text) => {
+                        root.search-changed(text);
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    width: 1px;
+                    background: transparent;
+                }
+
+                Text {
+                    text: "排序";
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                }
+                ComboBox {
+                    width: 112px;
+                    height: 32px;
+                    enabled: root.has-library;
+                    model: Consts.sort-options;
+                    current-index <=> root.sort-index;
+                    selected(value) => { root.sort-changed(root.sort-index); }
+                }
+                ToolButton {
+                    text: root.sort-ascending ? "↑" : "↓";
+                    enabled: root.has-library;
+                    clicked => { root.toggle-sort-direction(); }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    height: 22px;
+                    background: Theme.border;
+                }
+
+                ToolButton {
+                    text: "侧栏";
+                    icon: "☰";
+                    active: root.show-sidebar;
+                    clicked => { root.show-sidebar = !root.show-sidebar; }
+                }
+                ToolButton {
+                    text: "信息";
+                    icon: "ⓘ";
+                    active: root.show-inspector;
+                    clicked => { root.show-inspector = !root.show-inspector; }
+                }
+                ToolButton {
+                    text: "多选";
+                    icon: "☑";
+                    active: root.multi-select;
+                    enabled: root.has-library;
+                    clicked => { root.toggle-multi-select(); }
+                }
+                ToolButton {
+                    text: "统计";
+                    icon: "📊";
+                    active: root.show-stats;
+                    enabled: root.has-library;
+                    clicked => { root.open-stats(); }
+                }
+                ToolButton {
+                    text: "标签";
+                    icon: "🏷";
+                    active: root.show-taxonomy-dialog;
+                    enabled: root.has-library;
+                    clicked => { root.open-taxonomy-dialog(); }
+                }
+                ToolButton {
+                    text: "重复";
+                    icon: "⧉";
+                    active: root.show-duplicates;
+                    enabled: root.has-library;
+                    clicked => { root.open-duplicates(); }
+                }
+                ToolButton {
+                    text: "关于";
+                    icon: "ⓘ";
+                    active: root.show-about;
+                    clicked => { root.show-about = !root.show-about; }
+                }
+                ToolButton {
+                    text: "设置";
+                    icon: "⚙";
+                    active: root.show-settings;
+                    clicked => { root.show-settings = !root.show-settings; }
+                }
+            }
+        }
+}

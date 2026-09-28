@@ -1,13 +1,24 @@
 // 书库应用主窗口（docs/07 第 2 节的布局）：工具栏 + 侧栏 + 网格 + 信息面板 + 状态条。
 // 数据全部由 Rust 侧（comic-library-core）提供，见 src/app.rs。
 
-import { AboutSlint, ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { AboutSlint, ComboBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ComicCardData, ComicDetail, Consts, SidebarItem } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, Consts, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SidebarItem, StatsBucketRow, StatsComicRow, TaxoItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
-import { ToolButton } from "widgets.slint";
+import { MetaField, StatsBar, ToolButton } from "widgets.slint";
+import { LibraryToolbar } from "library-toolbar.slint";
+import { LibraryBody } from "library-body.slint";
+import { LibraryBatchBar } from "library-batch-bar.slint";
+import { LibraryStatusBar } from "library-status-bar.slint";
+import { LibraryToast } from "library-toast.slint";
+import { LibraryContentDialogs } from "library-dialogs.slint";
+import { LibraryLifecycleDialogs } from "library-lifecycle-dialogs.slint";
+import { AppDialogs } from "app-dialogs.slint";
+import { LibraryTidyDialogs } from "tidy-dialogs.slint";
+import { LibraryDuplicatesDialogs } from "duplicates-dialogs.slint";
+import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
 
 export component AppWindow inherits Window {
     title: "漫画库 · Slint + Skia 原型";
@@ -34,12 +45,95 @@ export component AppWindow inherits Window {
     in-out property <[SidebarItem]> view-items;
     in-out property <[SidebarItem]> label-items;
     in-out property <[SidebarItem]> folder-items;
+    in-out property <[SidebarItem]> list-items;
+    /// 当前阅读列表视图（LIB-16）：> 0 时显示「按当前顺序保存列表顺序」
+    in-out property <int> current-list-id: -1;
+    in-out property <string> current-list-name: "";
     in-out property <[ComicCardData]> comics;
     in-out property <[int]> rows;
     in-out property <int> columns: 5;
     in-out property <length> card-width: 160px;
     in-out property <int> total-count: 0;
     in-out property <int> selected-id: -1;
+    /// 多选（GAP-P1-2）：勾选模式 + 选中数量；右键菜单浮层
+    in-out property <bool> multi-select: false;
+    in-out property <int> selected-count: 0;
+    in-out property <bool> show-context-menu: false;
+    in-out property <int> context-menu-id: -1;
+    in-out property <length> context-menu-x: 0px;
+    in-out property <length> context-menu-y: 0px;
+    /// 统计面板（LIB-19 / LIB-43，GAP-P1-8）
+    in-out property <bool> show-stats: false;
+    in-out property <string> stats-totals: "";
+    in-out property <string> stats-reading: "";
+    in-out property <string> stats-library-info: "";
+    in-out property <string> stats-sample-note: "";
+    in-out property <[StatsBucketRow]> stats-rating;
+    in-out property <[StatsBucketRow]> stats-publisher;
+    in-out property <[StatsBucketRow]> stats-decade;
+    in-out property <[StatsBucketRow]> stats-recent;
+    in-out property <[StatsComicRow]> stats-largest;
+    /// 封面操作（GAP-P1-6）：封面页输入框 + 缓存占用
+    in-out property <bool> show-cover-dialog: false;
+    in-out property <int> cover-target-id: -1;
+    in-out property <string> cover-page-text: "";
+    in-out property <string> cover-cache-text: "";
+    /// 库切换与管理（GAP-P1-9）
+    in-out property <bool> show-library-menu: false;
+    in-out property <[LibraryEntryItem]> library-entries;
+    in-out property <bool> show-library-manage: false;
+    in-out property <string> library-manage-name: "";
+    in-out property <string> library-manage-status: "";
+    in-out property <bool> library-confirm-remove: false;
+    /// 标签 / 阅读列表（GAP-P1-7）
+    in-out property <bool> show-taxonomy-dialog: false;
+    in-out property <[TaxoItem]> manage-labels;
+    in-out property <[TaxoItem]> manage-lists;
+    /// 右键菜单里的勾选项（针对 `context-menu-id` 这部漫画）
+    in-out property <[TaxoItem]> context-labels;
+    in-out property <[TaxoItem]> context-lists;
+    in-out property <string> taxo-new-text: "";
+    in-out property <int> taxo-rename-kind: -1;
+    in-out property <int> taxo-rename-id: -1;
+    in-out property <string> taxo-rename-text: "";
+    in-out property <int> taxo-color-id: -1;
+    in-out property <string> taxo-status: "";
+    /// 整理与编号（GAP-P1-3，LIB-26 / LIB-27 / LIB-28）
+    in-out property <bool> show-organize: false;
+    in-out property <int> organize-mode: 0;
+    in-out property <string> organize-template: "";
+    in-out property <bool> organize-only-changes: false;
+    in-out property <[OrganizeRow]> organize-rows;
+    in-out property <string> organize-status: "";
+    in-out property <int> organize-run-id: -1;
+    in-out property <string> organize-unfinished: "";
+    in-out property <bool> show-numbers: false;
+    in-out property <string> numbers-start: "1";
+    in-out property <string> numbers-step: "1";
+    in-out property <bool> numbers-only-empty: true;
+    in-out property <[NumberRow]> numbers-rows;
+    in-out property <string> numbers-status: "";
+    in-out property <int> numbers-run-id: -1;
+    in-out property <string> numbers-last-text: "";
+    /// 重复项与删除（GAP-P1-4，LIB-29 / LIB-18）
+    in-out property <bool> show-duplicates: false;
+    in-out property <string> duplicates-summary: "";
+    in-out property <string> duplicates-status: "";
+    in-out property <[DuplicateCopyRow]> duplicates-rows;
+    in-out property <bool> duplicates-include-ignored: false;
+    in-out property <string> duplicates-confirm: "";
+    in-out property <string> duplicates-confirm-hash: "";
+    in-out property <string> duplicates-missing-text: "";
+    in-out property <bool> show-delete-confirm: false;
+    in-out property <string> delete-confirm-text: "";
+    /// 维护（GAP-P1-5，LIB-30）
+    in-out property <bool> show-maintenance: false;
+    in-out property <string> maintenance-status: "";
+    in-out property <string> maintenance-backups-text: "";
+    in-out property <[BackupRow]> maintenance-backups;
+    in-out property <string> maintenance-confirm: "";
+    in-out property <int> maintenance-confirm-action: 0;
+    in-out property <int> maintenance-confirm-id: -1;
     in-out property <ComicDetail> detail;
     in-out property <bool> has-selection: false;
 
@@ -50,6 +144,17 @@ export component AppWindow inherits Window {
     in-out property <bool> show-sidebar: true;
     in-out property <bool> show-inspector: true;
     in-out property <bool> show-about: false;
+    in-out property <bool> show-settings: false;
+    /// 元数据编辑器（LIB-20）：表单 + 状态提示 + 防误删确认
+    in-out property <bool> show-meta-editor: false;
+    in-out property <MetadataForm> meta-form;
+    in-out property <string> meta-info: "";
+    in-out property <string> meta-error: "";
+    in-out property <bool> meta-busy: false;
+    in-out property <bool> meta-confirm-delete: false;
+    /// 0 = 跟随系统，1 = 浅色，2 = 深色（启动时生效）
+    in-out property <int> theme-index: 0;
+    in-out property <string> settings-path: "";
     in-out property <string> search-text: "";
     in-out property <int> sort-index: 0;
     in-out property <bool> sort-ascending: true;
@@ -73,6 +178,94 @@ export component AppWindow inherits Window {
     callback reveal-comic(int);
     callback layout-changed(length);
     callback dismiss-toast();
+    callback set-theme-mode(int);
+    callback select-comic-with(int, bool, bool);
+    callback toggle-multi-select();
+    callback select-all-view();
+    callback clear-selection();
+    callback batch-set-read(bool);
+    callback batch-set-favorite(bool);
+    callback batch-edit-metadata();
+    callback open-stats();
+    callback reveal-library-root();
+    callback pick-custom-cover(int);
+    callback reset-cover(int);
+    callback export-covers(int);
+    callback clear-cover-cache();
+    callback confirm-cover-page();
+    callback close-cover-dialog();
+    callback open-taxonomy-dialog();
+    callback close-taxonomy-dialog();
+    callback create-taxonomy(int);
+    callback begin-rename-taxonomy(int, int, string);
+    callback confirm-rename-taxonomy();
+    callback cancel-rename-taxonomy();
+    callback begin-label-color(int);
+    /// 第二个参数是调色板下标（对应 core 的 LABEL_COLORS）
+    callback set-label-color(int, int);
+    callback delete-taxonomy(int, int);
+    callback toggle-taxonomy(int, int);
+    callback open-library-menu();
+    callback switch-library(string);
+    callback open-library-manage();
+    callback close-library-manage();
+    callback rename-library(string);
+    callback relocate-library();
+    callback request-remove-library();
+    callback confirm-remove-library();
+    callback cancel-remove-library();
+    /// 右键菜单打开：Rust 侧刷新该漫画的标签/列表勾选项
+    callback context-menu-opened(int);
+    callback edit-metadata(int);
+    callback save-metadata(bool);
+    callback close-meta-editor();
+    callback request-delete-metadata();
+    callback confirm-delete-metadata();
+    callback cancel-delete-metadata();
+    callback export-metadata();
+    /// 整理（LIB-26 / LIB-27）与按当前顺序分配期号（LIB-28，GAP-P1-3）
+    callback open-organize(int, int);
+    callback open-numbers();
+    callback preview-organize();
+    callback apply-organize();
+    callback undo-organize();
+    callback undo-unfinished();
+    callback close-organize();
+    callback preview-numbers();
+    callback apply-numbers();
+    callback undo-numbers();
+    callback undo-last-numbers();
+    callback close-numbers();
+    /// 重复项与删除（GAP-P1-4，LIB-29 / LIB-18）
+    callback open-duplicates();
+    callback refresh-duplicates();
+    callback set-duplicate-keeper(int);
+    callback toggle-duplicate-remove(int);
+    callback request-delete-duplicates(string);
+    callback confirm-delete-duplicates();
+    callback cancel-delete-duplicates();
+    callback toggle-duplicate-ignore(string);
+    callback export-duplicates();
+    callback purge-missing();
+    callback close-duplicates();
+    callback request-delete-comics(int);
+    callback request-delete-selection();
+    callback confirm-delete-comics(bool);
+    callback cancel-delete-comics();
+    /// 维护（GAP-P1-5，LIB-30）
+    callback open-maintenance();
+    callback backup-now();
+    callback delete-backup(int);
+    callback request-restore-backup(int);
+    callback request-rebuild();
+    callback confirm-maintenance();
+    callback cancel-maintenance();
+    callback repair-current(bool);
+    callback diagnose-current();
+    callback diagnose-path();
+    callback repair-path();
+    callback close-maintenance();
+    callback move-in-list(int, int);
 
     init => {
         Theme.dark = root.dark-mode;
@@ -89,392 +282,467 @@ export component AppWindow inherits Window {
     changed show-sidebar => { root.layout-changed(root.width); }
     changed show-inspector => { root.layout-changed(root.width); }
 
-    VerticalLayout {
-        spacing: 0px;
-
-        // ── 工具栏 ──
-        Rectangle {
-            height: Theme.toolbar-height;
-            background: Theme.surface;
-            Rectangle {
-                y: parent.height - 1px;
-                width: parent.width;
-                height: 1px;
-                background: Theme.border;
+    // 菜单栏：macOS 上是原生菜单（muda），⌘ 组合键由系统分发（Slint 1.18 的 winit 后端在 macOS
+    // 上不投递修饰键状态，带修饰键的快捷键只能走菜单）；裸键仍用下面的 FocusScope KeyBinding。
+    // ⚠️ Apple 平台上 Slint 沿用 Qt 的兼容约定：⌘ ↔ ⌃ 对调，写 `Control` 才是 ⌘。
+    MenuBar {
+        Menu {
+            title: "文件";
+            MenuItem {
+                title: "打开库…";
+                activated => { root.open-library(); }
             }
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 8px;
-                alignment: center;
-
-                Text {
-                    text: "📚";
-                    font-size: 17px;
-                    vertical-alignment: center;
-                }
-                VerticalLayout {
-                    width: 176px;
-                    spacing: 0px;
-                    alignment: center;
-                    Text {
-                        text: root.library-name;
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: root.library-summary;
-                        font-size: 9px;
-                        color: Theme.text-2;
-                        overflow: elide;
-                    }
-                }
-
-                ToolButton {
-                    text: "打开库";
-                    icon: "📂";
-                    clicked => { root.open-library(); }
-                }
-                ToolButton {
-                    text: "新建库";
-                    icon: "＋";
-                    clicked => { root.create-library(); }
-                }
-                ToolButton {
-                    text: "更新库";
-                    icon: "⟳";
-                    primary: true;
-                    enabled: root.has-library && !root.scanning;
-                    clicked => { root.scan-library(); }
-                }
-
-                Rectangle {
-                    width: 1px;
-                    height: 22px;
-                    background: Theme.border;
-                }
-
-                LineEdit {
-                    width: 250px;
-                    height: 32px;
-                    enabled: root.has-library;
-                    placeholder-text: "搜索：关键词 / title:xxx / rating:>=4";
-                    // 双向绑定：Rust 侧（打开库/清空）与控件内部编辑都要能改
-                    text <=> root.search-text;
-                    edited(text) => {
-                        root.search-changed(text);
-                    }
-                    accepted(text) => {
-                        root.search-changed(text);
-                    }
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-                    width: 1px;
-                    background: transparent;
-                }
-
-                Text {
-                    text: "排序";
-                    font-size: 11px;
-                    color: Theme.text-2;
-                    vertical-alignment: center;
-                }
-                ComboBox {
-                    width: 112px;
-                    height: 32px;
-                    enabled: root.has-library;
-                    model: Consts.sort-options;
-                    current-index <=> root.sort-index;
-                    selected(value) => { root.sort-changed(root.sort-index); }
-                }
-                ToolButton {
-                    text: root.sort-ascending ? "↑" : "↓";
-                    enabled: root.has-library;
-                    clicked => { root.toggle-sort-direction(); }
-                }
-
-                Rectangle {
-                    width: 1px;
-                    height: 22px;
-                    background: Theme.border;
-                }
-
-                ToolButton {
-                    text: "侧栏";
-                    icon: "☰";
-                    active: root.show-sidebar;
-                    clicked => { root.show-sidebar = !root.show-sidebar; }
-                }
-                ToolButton {
-                    text: "信息";
-                    icon: "ⓘ";
-                    active: root.show-inspector;
-                    clicked => { root.show-inspector = !root.show-inspector; }
-                }
-                ToolButton {
-                    text: "关于";
-                    icon: "ⓘ";
-                    active: root.show-about;
-                    clicked => { root.show-about = !root.show-about; }
-                }
+            MenuItem {
+                title: "新建库…";
+                activated => { root.create-library(); }
+            }
+            MenuItem {
+                title: "更新当前库";
+                shortcut: @keys(Control + R);
+                enabled: root.has-library && !root.scanning;
+                activated => { root.scan-library(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "打开选中的漫画";
+                enabled: root.has-selection;
+                activated => { root.open-comic(root.selected-id); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "设置…";
+                shortcut: @keys(Control + ",");
+                activated => { root.show-settings = !root.show-settings; }
             }
         }
-
-        // ── 主体 ──
-        HorizontalLayout {
-            spacing: 0px;
-
-            if (root.show-sidebar): Sidebar {
-                width: Theme.sidebar-width;
-                library-name: root.library-name;
-                library-path: root.library-path;
-                library-summary: root.library-summary;
-                views: root.view-items;
-                labels: root.label-items;
-                folders: root.folder-items;
-                select(key) => { root.select-item(key); }
-                toggle-folder(id) => { root.toggle-folder(id); }
+        Menu {
+            title: "编辑";
+            MenuItem {
+                title: "搜索";
+                shortcut: @keys(Control + F);
+                enabled: root.has-library;
+                activated => { toolbar.focus-search(); }
             }
-
-            Rectangle {
-                horizontal-stretch: 1;
-                background: Theme.bg;
-                VerticalLayout {
-                    spacing: 0px;
-
-                    // 面包屑
-                    Rectangle {
-                        height: 32px;
-                        background: Theme.bg;
-                        Rectangle {
-                            y: parent.height - 1px;
-                            width: parent.width;
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            spacing: 8px;
-                            alignment: center;
-                            Text {
-                                text: root.view-title;
-                                font-size: 12px;
-                                font-weight: 600;
-                                color: Theme.text;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: "" + root.total-count + " 部";
-                                font-size: 11px;
-                                color: Theme.text-2;
-                                vertical-alignment: center;
-                            }
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                width: 1px;
-                                background: transparent;
-                            }
-                            if (root.selected-id > 0): Text {
-                                text: "已选中 1 部";
-                                font-size: 11px;
-                                color: Theme.accent;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    // 封面网格（ListView 虚拟化：只为可视行创建元素 → 封面懒加载）
-                    if (root.total-count > 0): ListView {
-                        vertical-stretch: 1;
-                        for row in root.rows: ComicRow {
-                            row-index: row;
-                            columns: root.columns;
-                            card-width: root.card-width;
-                            items: root.comics;
-                            selected-id: root.selected-id;
-                            activate(id) => { root.select-comic(id); }
-                            open-comic(id) => { root.open-comic(id); }
-                            request-cover(id) => { root.request-cover(id); }
-                        }
-                    }
-
-                    // 空状态
-                    if (root.total-count == 0): VerticalLayout {
-                        vertical-stretch: 1;
-                        alignment: center;
-                        spacing: 10px;
-                        Text {
-                            text: root.has-library ? "这个视图里还没有漫画" : "还没有打开漫画库";
-                            font-size: 18px;
-                            color: Theme.text;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: root.has-library
-                                ? "点工具栏的「更新库」扫描目录，或换一个筛选条件 / 清空搜索"
-                                : "「打开库」载入已有漫画库；「新建库」把任意目录（含 CBZ/CBR/PDF）变成漫画库";
-                            font-size: 12px;
-                            color: Theme.text-2;
-                            horizontal-alignment: center;
-                        }
-                        Rectangle { height: 6px; background: transparent; }
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 8px;
-                            ToolButton {
-                                text: "打开库";
-                                icon: "📂";
-                                primary: true;
-                                clicked => { root.open-library(); }
-                            }
-                            ToolButton {
-                                text: "新建库";
-                                icon: "＋";
-                                clicked => { root.create-library(); }
-                            }
-                        }
-                    }
+            MenuItem {
+                title: "清空搜索";
+                enabled: root.search-text != "";
+                activated => {
+                    root.search-text = "";
+                    root.search-changed("");
                 }
             }
-
-            if (root.show-inspector): Inspector {
-                width: Theme.inspector-width;
-                detail: root.detail;
-                has-selection: root.has-selection;
-                toggle-favorite(id) => { root.toggle-favorite(id); }
-                set-rating(id, value) => { root.set-rating(id, value); }
-                toggle-read(id) => { root.toggle-read(id); }
-                open-comic(id) => { root.open-comic(id); }
-                reveal(id) => { root.reveal-comic(id); }
+            MenuSeparator {}
+            MenuItem {
+                title: "全选漫画";
+                shortcut: @keys(Control + A);
+                enabled: root.has-library && root.total-count > 0;
+                activated => { root.select-all-view(); }
+            }
+            MenuItem {
+                title: "清空选择";
+                enabled: root.selected-count > 0;
+                activated => { root.clear-selection(); }
+            }
+            MenuItem {
+                title: "编辑信息…";
+                shortcut: @keys(Control + E);
+                enabled: root.has-selection;
+                activated => { root.edit-metadata(root.selected-id); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "收藏（切换）";
+                shortcut: @keys(Control + D);
+                enabled: root.has-selection;
+                activated => { root.toggle-favorite(root.selected-id); }
+            }
+            MenuItem {
+                title: "设为已读";
+                shortcut: @keys(Control + Shift + U);
+                enabled: root.has-selection;
+                activated => { root.toggle-read(root.selected-id); }
             }
         }
-
-        // ── 状态条 ──
-        Rectangle {
-            height: Theme.status-height;
-            background: Theme.surface;
-            Rectangle {
-                y: 0;
-                width: parent.width;
-                height: 1px;
-                background: Theme.border;
+        Menu {
+            title: "显示";
+            MenuItem {
+                title: "侧边栏";
+                shortcut: @keys(Alt + Control + S);
+                checkable: true;
+                checked: root.show-sidebar;
+                activated => { root.show-sidebar = !root.show-sidebar; }
             }
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 10px;
-                alignment: center;
-                Text {
-                    text: root.status-text;
-                    font-size: 11px;
-                    color: Theme.text-2;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                    vertical-alignment: center;
-                }
-                if (root.scanning): HorizontalLayout {
-                    spacing: 10px;
-                    alignment: center;
-                    Rectangle {
-                        width: 160px;
-                        height: 6px;
-                        border-radius: 3px;
-                        background: Theme.surface-2;
-                        Rectangle {
-                            width: parent.width * root.scan-progress;
-                            height: 100%;
-                            border-radius: 3px;
-                            background: Theme.accent;
-                        }
-                    }
-                    Text {
-                        text: root.scan-text;
-                        font-size: 11px;
-                        color: Theme.text-2;
-                        vertical-alignment: center;
-                    }
-                    ToolButton {
-                        text: "取消";
-                        clicked => { root.cancel-scan(); }
-                    }
-                }
+            MenuItem {
+                title: "信息面板";
+                shortcut: @keys(Alt + Control + I);
+                checkable: true;
+                checked: root.show-inspector;
+                activated => { root.show-inspector = !root.show-inspector; }
             }
         }
     }
 
-    // 轻提示（4 秒后由 Rust 清空）
-    if (root.toast-text != ""): Rectangle {
-        x: (root.width - self.width) / 2;
-        y: root.height - 64px;
-        width: toast_label.preferred-width + 28px;
-        height: 32px;
-        border-radius: 16px;
-        background: #000000cc;
-        border-width: 1px;
-        border-color: #ffffff22;
-        toast_label := Text {
-            text: root.toast-text;
-            color: #ffffff;
-            font-size: 12px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.dismiss-toast(); }
-        }
-    }
-    // 轻提示 4 秒后自动消失（Timer 不能放在 if 里，用 running 控制）
-    Timer {
-        interval: 4s;
-        running: root.toast-text != "";
-        triggered => { root.dismiss-toast(); }
-    }
-
-    // 关于对话框：按 docs/11 的 MIG-71，Royalty-free 许可要求 About 里带 AboutSlint
-    if (root.show-about): Rectangle {
+    // 裸键快捷键（docs/07 第 5.2 节；只覆盖原型已有功能的键位）。
+    // 这个 FocusScope 包住整个界面：搜索框拒绝的按键会冒泡上来，Esc 因此在输入框里也能用。
+    keys := FocusScope {
         width: 100%;
         height: 100%;
-        background: #00000099;
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.show-about = false; }
-        }
-        about-panel := Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 380px;
-            height: 300px;
-            border-radius: Theme.radius;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
-            VerticalLayout {
-                padding: 14px;
-                spacing: 8px;
-                Text {
-                    text: "漫画库 · Slint + Skia 原型";
-                    font-size: 14px;
-                    font-weight: 600;
-                    color: Theme.text;
+        init => { keys.focus(); }
+        capture-key-pressed(event) => {
+            // Esc：先关对话框，再清空搜索（docs/07 §5.2「Esc（搜索框内）」）
+            if (event.text == "\u{001b}") {
+                if (root.show-settings) {
+                    root.show-settings = false;
+                    return accept;
                 }
-                Text {
-                    text: "界面由 Slint 1.18 编译进二进制（无 WebView / 无 JS），渲染后端为 Skia；书库逻辑复用 comic-library-core，未改一行核心代码。";
-                    font-size: 11px;
-                    color: Theme.text-2;
-                    wrap: word-wrap;
+                if (root.show-about) {
+                    root.show-about = false;
+                    return accept;
                 }
-                AboutSlint { vertical-stretch: 1; }
-                ToolButton {
-                    text: "关闭";
-                    clicked => { root.show-about = false; }
+                if (root.show-maintenance) {
+                    root.close-maintenance();
+                }
+                if (root.show-delete-confirm) {
+                    root.cancel-delete-comics();
+                }
+                if (root.show-duplicates) {
+                    root.close-duplicates();
+                }
+                if (root.show-organize) {
+                    root.close-organize();
+                }
+                if (root.show-numbers) {
+                    root.close-numbers();
+                }
+                if (root.show-context-menu) {
+                    root.show-context-menu = false;
+                    return accept;
+                }
+                if (root.selected-count > 0) {
+                    root.clear-selection();
+                    return accept;
+                }
+                if (root.search-text != "") {
+                    root.search-text = "";
+                    root.search-changed("");
+                    return accept;
                 }
             }
+            return reject;
         }
+        KeyBinding {
+            keys: @keys(Return);
+            enabled: root.has-selection && !toolbar.search-focused;
+            activated => { root.open-comic(root.selected-id); }
+        }
+        VerticalLayout {
+        spacing: 0px;
+
+        // ── 工具栏（实现在 ui/library-toolbar.slint） ──
+        toolbar := LibraryToolbar {
+            library-name: root.library-name;
+            library-summary: root.library-summary;
+            has-library: root.has-library;
+            scanning: root.scanning;
+            search-text <=> root.search-text;
+            sort-index <=> root.sort-index;
+            sort-ascending <=> root.sort-ascending;
+            show-sidebar <=> root.show-sidebar;
+            show-inspector <=> root.show-inspector;
+            multi-select <=> root.multi-select;
+            show-stats <=> root.show-stats;
+            show-taxonomy-dialog <=> root.show-taxonomy-dialog;
+            show-about <=> root.show-about;
+            show-settings <=> root.show-settings;
+            show-duplicates <=> root.show-duplicates;
+            open-library => { root.open-library(); }
+            create-library => { root.create-library(); }
+            open-library-menu => { root.open-library-menu(); }
+            scan-library => { root.scan-library(); }
+            search-changed(text) => { root.search-changed(text); }
+            sort-changed(index) => { root.sort-changed(index); }
+            toggle-sort-direction => { root.toggle-sort-direction(); }
+            toggle-multi-select => { root.toggle-multi-select(); }
+            open-stats => { root.open-stats(); }
+            open-taxonomy-dialog => { root.open-taxonomy-dialog(); }
+            open-duplicates => { root.open-duplicates(); }
+        }
+
+        // ── 批量条（多选模式，GAP-P1-2） ──
+        // ── 批量条（实现在 ui/library-batch-bar.slint） ──
+        if (root.multi-select): LibraryBatchBar {
+            selected-count: root.selected-count;
+            select-all-view => { root.select-all-view(); }
+            clear-selection => { root.clear-selection(); }
+            batch-set-read(read) => { root.batch-set-read(read); }
+            batch-set-favorite(favorite) => { root.batch-set-favorite(favorite); }
+            batch-edit-metadata => { root.batch-edit-metadata(); }
+            request-delete-selection => { root.request-delete-selection(); }
+        }
+
+        // ── 主体（实现在 ui/library-body.slint） ──
+        LibraryBody {
+            has-library: root.has-library;
+            show-sidebar <=> root.show-sidebar;
+            show-inspector <=> root.show-inspector;
+            multi-select: root.multi-select;
+            has-selection: root.has-selection;
+            library-name: root.library-name;
+            library-path: root.library-path;
+            library-summary: root.library-summary;
+            view-title: root.view-title;
+            cover-cache-text: root.cover-cache-text;
+            total-count: root.total-count;
+            selected-id: root.selected-id;
+            columns: root.columns;
+            card-width: root.card-width;
+            view-items: root.view-items;
+            label-items: root.label-items;
+            folder-items: root.folder-items;
+            list-items: root.list-items;
+            comics: root.comics;
+            rows: root.rows;
+            detail: root.detail;
+            current-list-id: root.current-list-id;
+            current-list-name: root.current-list-name;
+            context-menu-id <=> root.context-menu-id;
+            context-menu-x <=> root.context-menu-x;
+            context-menu-y <=> root.context-menu-y;
+            show-context-menu <=> root.show-context-menu;
+            cover-target-id <=> root.cover-target-id;
+            cover-page-text <=> root.cover-page-text;
+            show-cover-dialog <=> root.show-cover-dialog;
+            open-library => { root.open-library(); }
+            create-library => { root.create-library(); }
+            select-item(key) => { root.select-item(key); }
+            toggle-folder(id) => { root.toggle-folder(id); }
+            select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
+            request-cover(id) => { root.request-cover(id); }
+            open-comic(id) => { root.open-comic(id); }
+            edit-metadata(id) => { root.edit-metadata(id); }
+            toggle-favorite(id) => { root.toggle-favorite(id); }
+            set-rating(id, value) => { root.set-rating(id, value); }
+            toggle-read(id) => { root.toggle-read(id); }
+            reveal-comic(id) => { root.reveal-comic(id); }
+            context-menu-opened(id) => { root.context-menu-opened(id); }
+            pick-custom-cover(id) => { root.pick-custom-cover(id); }
+            reset-cover(id) => { root.reset-cover(id); }
+            export-covers(id) => { root.export-covers(id); }
+            clear-cover-cache => { root.clear-cover-cache(); }
+            layout-changed(width) => { root.layout-changed(width); }
+            move-in-list(id, delta) => { root.move-in-list(id, delta); }
+        }
+
+        // ── 状态条（实现在 ui/library-status-bar.slint） ──
+        LibraryStatusBar {
+            status-text: root.status-text;
+            scanning: root.scanning;
+            scan-progress: root.scan-progress;
+            scan-text: root.scan-text;
+            cancel-scan => { root.cancel-scan(); }
+        }
+        }
+    }
+
+    // ── 轻提示（实现在 ui/library-toast.slint） ──
+    LibraryToast {
+        x: (root.width - self.width) / 2;
+        y: root.height - 64px;
+        toast-text <=> root.toast-text;
+        dismiss-toast => { root.dismiss-toast(); }
+    }
+
+
+    // ── 应用级对话框：关于 / 设置（实现在 ui/app-dialogs.slint） ──
+    AppDialogs {
+        width: 100%;
+        height: 100%;
+        theme-index <=> root.theme-index;
+        settings-path <=> root.settings-path;
+        show-about <=> root.show-about;
+        show-settings <=> root.show-settings;
+        set-theme-mode(index) => { root.set-theme-mode(index); }
+    }
+
+    // ── 内容对话框：元数据 / 右键菜单 / 统计 / 封面 / 标签列表（ui/library-dialogs.slint） ──
+    LibraryContentDialogs {
+        width: 100%;
+        height: 100%;
+        has-library <=> root.has-library;
+        scanning <=> root.scanning;
+        show-meta-editor <=> root.show-meta-editor;
+        meta-form <=> root.meta-form;
+        meta-info <=> root.meta-info;
+        meta-error <=> root.meta-error;
+        meta-busy <=> root.meta-busy;
+        meta-confirm-delete <=> root.meta-confirm-delete;
+        show-context-menu <=> root.show-context-menu;
+        context-menu-id <=> root.context-menu-id;
+        context-menu-x <=> root.context-menu-x;
+        context-menu-y <=> root.context-menu-y;
+        context-labels <=> root.context-labels;
+        context-lists <=> root.context-lists;
+        show-stats <=> root.show-stats;
+        stats-totals <=> root.stats-totals;
+        stats-reading <=> root.stats-reading;
+        stats-library-info <=> root.stats-library-info;
+        stats-sample-note <=> root.stats-sample-note;
+        stats-rating <=> root.stats-rating;
+        stats-publisher <=> root.stats-publisher;
+        stats-decade <=> root.stats-decade;
+        stats-recent <=> root.stats-recent;
+        stats-largest <=> root.stats-largest;
+        show-cover-dialog <=> root.show-cover-dialog;
+        cover-target-id <=> root.cover-target-id;
+        cover-page-text <=> root.cover-page-text;
+        detail <=> root.detail;
+        show-taxonomy-dialog <=> root.show-taxonomy-dialog;
+        manage-labels <=> root.manage-labels;
+        manage-lists <=> root.manage-lists;
+        taxo-new-text <=> root.taxo-new-text;
+        taxo-rename-kind <=> root.taxo-rename-kind;
+        taxo-rename-id <=> root.taxo-rename-id;
+        taxo-rename-text <=> root.taxo-rename-text;
+        taxo-color-id <=> root.taxo-color-id;
+        taxo-status <=> root.taxo-status;
+        save-metadata(writeback) => { root.save-metadata(writeback); }
+        close-meta-editor => { root.close-meta-editor(); }
+        request-delete-metadata => { root.request-delete-metadata(); }
+        confirm-delete-metadata => { root.confirm-delete-metadata(); }
+        cancel-delete-metadata => { root.cancel-delete-metadata(); }
+        export-metadata => { root.export-metadata(); }
+        open-comic(id) => { root.open-comic(id); }
+        edit-metadata(id) => { root.edit-metadata(id); }
+        toggle-read(id) => { root.toggle-read(id); }
+        toggle-favorite(id) => { root.toggle-favorite(id); }
+        reveal-comic(id) => { root.reveal-comic(id); }
+        select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
+        pick-custom-cover(id) => { root.pick-custom-cover(id); }
+        reset-cover(id) => { root.reset-cover(id); }
+        export-covers(id) => { root.export-covers(id); }
+        close-cover-dialog => { root.close-cover-dialog(); }
+        confirm-cover-page => { root.confirm-cover-page(); }
+        open-taxonomy-dialog => { root.open-taxonomy-dialog(); }
+        close-taxonomy-dialog => { root.close-taxonomy-dialog(); }
+        create-taxonomy(kind) => { root.create-taxonomy(kind); }
+        begin-rename-taxonomy(kind, id, name) => { root.begin-rename-taxonomy(kind, id, name); }
+        confirm-rename-taxonomy => { root.confirm-rename-taxonomy(); }
+        cancel-rename-taxonomy => { root.cancel-rename-taxonomy(); }
+        begin-label-color(id) => { root.begin-label-color(id); }
+        set-label-color(id, index) => { root.set-label-color(id, index); }
+        delete-taxonomy(kind, id) => { root.delete-taxonomy(kind, id); }
+        toggle-taxonomy(kind, id) => { root.toggle-taxonomy(kind, id); }
+        open-stats => { root.open-stats(); }
+        reveal-library-root => { root.reveal-library-root(); }
+        scan-library => { root.scan-library(); }
+        open-organize(id, mode) => { root.open-organize(id, mode); }
+        open-numbers => { root.open-numbers(); }
+        request-delete-comics(id) => { root.request-delete-comics(id); }
+    }
+
+    // ── 维护对话框（ui/maintenance-dialogs.slint） ──
+    LibraryMaintenanceDialogs {
+        width: 100%;
+        height: 100%;
+        show-maintenance <=> root.show-maintenance;
+        maintenance-status <=> root.maintenance-status;
+        maintenance-backups-text <=> root.maintenance-backups-text;
+        maintenance-backups <=> root.maintenance-backups;
+        maintenance-confirm <=> root.maintenance-confirm;
+        maintenance-confirm-action <=> root.maintenance-confirm-action;
+        maintenance-confirm-id <=> root.maintenance-confirm-id;
+        backup-now => { root.backup-now(); }
+        delete-backup(id) => { root.delete-backup(id); }
+        request-restore-backup(id) => { root.request-restore-backup(id); }
+        request-rebuild => { root.request-rebuild(); }
+        confirm-maintenance => { root.confirm-maintenance(); }
+        cancel-maintenance => { root.cancel-maintenance(); }
+        repair-current(deep) => { root.repair-current(deep); }
+        diagnose-current => { root.diagnose-current(); }
+        diagnose-path => { root.diagnose-path(); }
+        repair-path => { root.repair-path(); }
+        close-maintenance => { root.close-maintenance(); }
+    }
+
+    // ── 重复项与删除对话框（ui/duplicates-dialogs.slint） ──
+    LibraryDuplicatesDialogs {
+        width: 100%;
+        height: 100%;
+        show-duplicates <=> root.show-duplicates;
+        duplicates-summary <=> root.duplicates-summary;
+        duplicates-status <=> root.duplicates-status;
+        duplicates-rows <=> root.duplicates-rows;
+        duplicates-include-ignored <=> root.duplicates-include-ignored;
+        duplicates-confirm <=> root.duplicates-confirm;
+        duplicates-confirm-hash <=> root.duplicates-confirm-hash;
+        duplicates-missing-text <=> root.duplicates-missing-text;
+        show-delete-confirm <=> root.show-delete-confirm;
+        delete-confirm-text <=> root.delete-confirm-text;
+        refresh-duplicates => { root.refresh-duplicates(); }
+        set-duplicate-keeper(id) => { root.set-duplicate-keeper(id); }
+        toggle-duplicate-remove(id) => { root.toggle-duplicate-remove(id); }
+        request-delete-duplicates(hash) => { root.request-delete-duplicates(hash); }
+        confirm-delete-duplicates => { root.confirm-delete-duplicates(); }
+        cancel-delete-duplicates => { root.cancel-delete-duplicates(); }
+        toggle-duplicate-ignore(hash) => { root.toggle-duplicate-ignore(hash); }
+        export-duplicates => { root.export-duplicates(); }
+        purge-missing => { root.purge-missing(); }
+        close-duplicates => { root.close-duplicates(); }
+        confirm-delete-comics(delete-file) => { root.confirm-delete-comics(delete-file); }
+        cancel-delete-comics => { root.cancel-delete-comics(); }
+    }
+
+    // ── 整理与编号对话框（ui/tidy-dialogs.slint） ──
+    LibraryTidyDialogs {
+        width: 100%;
+        height: 100%;
+        organize-mode <=> root.organize-mode;
+        show-organize <=> root.show-organize;
+        organize-template <=> root.organize-template;
+        organize-only-changes <=> root.organize-only-changes;
+        organize-rows <=> root.organize-rows;
+        organize-status <=> root.organize-status;
+        organize-run-id <=> root.organize-run-id;
+        organize-unfinished <=> root.organize-unfinished;
+        show-numbers <=> root.show-numbers;
+        numbers-start <=> root.numbers-start;
+        numbers-step <=> root.numbers-step;
+        numbers-only-empty <=> root.numbers-only-empty;
+        numbers-rows <=> root.numbers-rows;
+        numbers-status <=> root.numbers-status;
+        numbers-run-id <=> root.numbers-run-id;
+        numbers-last-text <=> root.numbers-last-text;
+        preview-organize => { root.preview-organize(); }
+        apply-organize => { root.apply-organize(); }
+        undo-organize => { root.undo-organize(); }
+        undo-unfinished => { root.undo-unfinished(); }
+        close-organize => { root.close-organize(); }
+        preview-numbers => { root.preview-numbers(); }
+        apply-numbers => { root.apply-numbers(); }
+        undo-numbers => { root.undo-numbers(); }
+        undo-last-numbers => { root.undo-last-numbers(); }
+        close-numbers => { root.close-numbers(); }
+    }
+
+    // ── 库生命周期对话框：库切换菜单 / 库管理（ui/library-lifecycle-dialogs.slint） ──
+    LibraryLifecycleDialogs {
+        width: 100%;
+        height: 100%;
+        has-library <=> root.has-library;
+        show-library-menu <=> root.show-library-menu;
+        library-entries <=> root.library-entries;
+        show-library-manage <=> root.show-library-manage;
+        library-manage-name <=> root.library-manage-name;
+        library-manage-status <=> root.library-manage-status;
+        library-confirm-remove <=> root.library-confirm-remove;
+        open-library-manage => { root.open-library-manage(); }
+        switch-library(path) => { root.switch-library(path); }
+        close-library-manage => { root.close-library-manage(); }
+        rename-library(name) => { root.rename-library(name); }
+        relocate-library => { root.relocate-library(); }
+        request-remove-library => { root.request-remove-library(); }
+        confirm-remove-library => { root.confirm-remove-library(); }
+        cancel-remove-library => { root.cancel-remove-library(); }
+        open-maintenance => { root.open-maintenance(); }
     }
 }

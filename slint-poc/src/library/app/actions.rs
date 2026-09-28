@@ -1,0 +1,172 @@
+//! 书库应用状态机（由 `library/app.rs` 拆出的模块，行为不变）：单条漫画操作（收藏 / 评分 / 已读 / 打开 / 访达）
+//!
+//! 拆分原因：`app.rs` 已超 800 行冻结线（AGENTS.md 规模控制），只能拆不能加。
+
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[allow(unused_imports)]
+use super::covers::*;
+#[allow(unused_imports)]
+use super::lifecycle::*;
+#[allow(unused_imports)]
+use super::metadata::*;
+#[allow(unused_imports)]
+use super::refresh::*;
+#[allow(unused_imports)]
+use super::rows::*;
+#[allow(unused_imports)]
+use super::scan::*;
+#[allow(unused_imports)]
+use super::selection::*;
+#[allow(unused_imports)]
+use super::sidebar::*;
+#[allow(unused_imports)]
+use super::stats::*;
+#[allow(unused_imports)]
+use super::status::*;
+#[allow(unused_imports)]
+use super::taxonomy::*;
+#[allow(unused_imports)]
+use super::view::*;
+use super::*;
+
+impl App {
+    pub(super) fn select_comic(self: &Rc<Self>, comic_id: i32) {
+        if comic_id <= 0 {
+            return;
+        }
+        self.inner.selected.store(comic_id as i64, Ordering::SeqCst);
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_selected_id(comic_id);
+        }
+        self.request_cover(comic_id);
+        refresh_detail_async(Arc::clone(&self.inner), self.ui.clone(), comic_id as i64);
+    }
+
+    pub(super) fn request_cover(self: &Rc<Self>, comic_id: i32) {
+        if comic_id <= 0 {
+            return;
+        }
+        let id = comic_id as i64;
+        if COVER_CACHE.with(|cache| cache.borrow().get(id).is_some()) {
+            return;
+        }
+        {
+            let Ok(mut pending) = self.inner.pending_covers.lock() else {
+                return;
+            };
+            if !pending.insert(id) {
+                return;
+            }
+        }
+        match self.inner.store() {
+            Some(store) => self.inner.covers.request(store, id),
+            None => {
+                if let Ok(mut pending) = self.inner.pending_covers.lock() {
+                    pending.remove(&id);
+                }
+            }
+        }
+    }
+
+    pub(super) fn toggle_favorite(self: &Rc<Self>, comic_id: i32) {
+        let inner = Arc::clone(&self.inner);
+        let weak = self.ui.clone();
+        std::thread::spawn(move || {
+            let Some(store) = inner.store() else { return };
+            let current = inner
+                .results
+                .lock()
+                .ok()
+                .and_then(|rows| {
+                    rows.iter()
+                        .find(|row| row.id == comic_id as i64)
+                        .map(|row| row.favorite)
+                })
+                .unwrap_or(false);
+            if let Err(error) = store.set_comic_favorite(comic_id as i64, !current) {
+                toast_async(&weak, format!("收藏操作失败：{error}"));
+                return;
+            }
+            after_action(inner, weak, comic_id);
+        });
+    }
+
+    pub(super) fn set_rating(self: &Rc<Self>, comic_id: i32, rating: f32) {
+        let inner = Arc::clone(&self.inner);
+        let weak = self.ui.clone();
+        std::thread::spawn(move || {
+            let Some(store) = inner.store() else { return };
+            // 点同一颗星 = 取消评分（与旧版行为一致）
+            let current = inner
+                .results
+                .lock()
+                .ok()
+                .and_then(|rows| {
+                    rows.iter()
+                        .find(|row| row.id == comic_id as i64)
+                        .map(|row| row.rating as f32)
+                })
+                .unwrap_or(0.0);
+            let next = if (current - rating).abs() < 0.01 {
+                0.0
+            } else {
+                rating
+            };
+            if let Err(error) = store.set_rating(comic_id as i64, f64::from(next)) {
+                toast_async(&weak, format!("评分失败：{error}"));
+                return;
+            }
+            after_action(inner, weak, comic_id);
+        });
+    }
+
+    pub(super) fn toggle_read(self: &Rc<Self>, comic_id: i32) {
+        let inner = Arc::clone(&self.inner);
+        let weak = self.ui.clone();
+        std::thread::spawn(move || {
+            let Some(store) = inner.store() else { return };
+            let current = inner
+                .results
+                .lock()
+                .ok()
+                .and_then(|rows| {
+                    rows.iter()
+                        .find(|row| row.id == comic_id as i64)
+                        .map(|row| row.read)
+                })
+                .unwrap_or(false);
+            if let Err(error) = store.set_read(comic_id as i64, !current) {
+                toast_async(&weak, format!("标记失败：{error}"));
+                return;
+            }
+            after_action(inner, weak, comic_id);
+        });
+    }
+
+    pub(super) fn open_comic(self: &Rc<Self>, comic_id: i32) {
+        let Some(store) = self.inner.store() else {
+            return;
+        };
+        let Ok(path) = store.comic_absolute_path(comic_id as i64) else {
+            return;
+        };
+        let weak = self.ui.clone();
+        std::thread::spawn(move || match util::open_in_reader(&path) {
+            Ok(()) => set_status(&weak, format!("已用阅读器打开：{}", path.display())),
+            Err(error) => {
+                util::reveal_in_finder(&path);
+                toast_async(&weak, format!("{error}；已在访达中显示该文件"));
+            }
+        });
+    }
+
+    pub(super) fn reveal_comic(self: &Rc<Self>, comic_id: i32) {
+        let Some(store) = self.inner.store() else {
+            return;
+        };
+        if let Ok(path) = store.comic_absolute_path(comic_id as i64) {
+            util::reveal_in_finder(&path);
+        }
+    }
+}

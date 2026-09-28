@@ -1,0 +1,271 @@
+// 重复项与删除对话框（GAP-P1-4）：
+// 「查找重复项」（LIB-29：保留/待删勾选、忽略、导出 CSV、清理缺失）与删除确认（LIB-18）。
+//
+// 数据来源：comic-library-core 的 duplicate_* / delete_many / purge_missing；属性和回调由 AppWindow 转发。
+
+import { CheckBox, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DuplicateCopyRow } from "types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryDuplicatesDialogs inherits Rectangle {
+    in-out property <bool> show-duplicates: false;
+    in-out property <string> duplicates-summary: "";
+    in-out property <string> duplicates-status: "";
+    in-out property <[DuplicateCopyRow]> duplicates-rows;
+    in-out property <bool> duplicates-include-ignored: false;
+    /// 非空 = 正在确认「删除选中副本」（内容为确认文案）
+    in-out property <string> duplicates-confirm: "";
+    in-out property <string> duplicates-confirm-hash: "";
+    /// 「清理缺失记录（N 条）」；空串 = 没有缺失记录
+    in-out property <string> duplicates-missing-text: "";
+
+    in-out property <bool> show-delete-confirm: false;
+    in-out property <string> delete-confirm-text: "";
+
+    callback refresh-duplicates();
+    callback set-duplicate-keeper(int);
+    callback toggle-duplicate-remove(int);
+    callback request-delete-duplicates(string);
+    callback confirm-delete-duplicates();
+    callback cancel-delete-duplicates();
+    callback toggle-duplicate-ignore(string);
+    callback export-duplicates();
+    callback purge-missing();
+    callback close-duplicates();
+    callback confirm-delete-comics(bool);
+    callback cancel-delete-comics();
+
+    // ── 查找重复项（LIB-29） ──
+    if (root.show-duplicates): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.close-duplicates(); }
+        }
+        duplicates-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 48px, 760px);
+            height: min(parent.height - 48px, 620px);
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "查找重复项";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.duplicates-summary;
+                    font-size: 11px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                if (root.duplicates-status != ""): Text {
+                    text: root.duplicates-status;
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                if (root.duplicates-confirm != ""): Rectangle {
+                    height: 44px;
+                    background: Theme.danger.transparentize(0.85);
+                    border-radius: Theme.radius-s;
+                    VerticalLayout {
+                        padding: 4px;
+                        padding-left: 8px;
+                        padding-right: 6px;
+                        spacing: 2px;
+                        Text {
+                            text: root.duplicates-confirm;
+                            font-size: 10px;
+                            color: Theme.danger;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ToolButton {
+                                text: "确认删除副本";
+                                clicked => { root.confirm-delete-duplicates(); }
+                            }
+                            ToolButton {
+                                text: "取消";
+                                clicked => { root.cancel-delete-duplicates(); }
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for row in root.duplicates-rows: Rectangle {
+                            height: row.first ? 58px : 30px;
+                            background: row.first ? Theme.surface-2.transparentize(0.4) : transparent;
+                            border-radius: Theme.radius-s;
+                            VerticalLayout {
+                                padding: 2px;
+                                spacing: 0px;
+                                if (row.first): Text {
+                                    text: row.title + " · " + row.summary;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 14px;
+                                        height: 14px;
+                                        border-radius: 7px;
+                                        background: row.keeper ? Theme.accent : Theme.surface;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        Text {
+                                            text: row.keeper ? "✓" : "";
+                                            font-size: 9px;
+                                            color: Theme.on-accent;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.set-duplicate-keeper(row.comic-id); }
+                                        }
+                                    }
+                                    CheckBox {
+                                        checked: row.remove;
+                                        enabled: !row.keeper;
+                                        toggled => { root.toggle-duplicate-remove(row.comic-id); }
+                                    }
+                                    Text {
+                                        text: row.file-name;
+                                        width: 200px;
+                                        font-size: 10px;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: row.detail;
+                                        horizontal-stretch: 1;
+                                        font-size: 10px;
+                                        color: Theme.text-2;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                                if (row.first): HorizontalLayout {
+                                    spacing: 6px;
+                                    ToolButton {
+                                        text: "删除选中副本…";
+                                        clicked => { root.request-delete-duplicates(row.hash); }
+                                    }
+                                    if (row.ignored): ToolButton {
+                                        text: "取消忽略";
+                                        clicked => { root.toggle-duplicate-ignore(row.hash); }
+                                    }
+                                    if (!row.ignored): ToolButton {
+                                        text: "忽略这一组";
+                                        clicked => { root.toggle-duplicate-ignore(row.hash); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    CheckBox {
+                        text: "包含已忽略";
+                        checked <=> root.duplicates-include-ignored;
+                        toggled => { root.refresh-duplicates(); }
+                    }
+                    ToolButton {
+                        text: "重新检测";
+                        primary: true;
+                        clicked => { root.refresh-duplicates(); }
+                    }
+                    ToolButton {
+                        text: "导出 CSV…";
+                        clicked => { root.export-duplicates(); }
+                    }
+                    if (root.duplicates-missing-text != ""): ToolButton {
+                        text: root.duplicates-missing-text;
+                        clicked => { root.purge-missing(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    ToolButton {
+                        text: "关闭";
+                        clicked => { root.close-duplicates(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 删除确认（LIB-18）：移到废纸篓 或 仅移除记录 ──
+    if (root.show-delete-confirm): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.cancel-delete-comics(); }
+        }
+        delete-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 460px;
+            height: 200px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "删除漫画";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.delete-confirm-text;
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "移到废纸篓";
+                        clicked => { root.confirm-delete-comics(true); }
+                    }
+                    ToolButton {
+                        text: "仅移除记录";
+                        clicked => { root.confirm-delete-comics(false); }
+                    }
+                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    ToolButton {
+                        text: "取消";
+                        primary: true;
+                        clicked => { root.cancel-delete-comics(); }
+                    }
+                }
+            }
+        }
+    }
+}

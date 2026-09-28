@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 publish = false
+# 本 workspace 有两个 bin（书库 src/main.rs、阅读器 src/bin/comic-reader.rs），
+# 缺这个键时 `cargo run` 会因“无法确定默认二进制”直接报错，run.sh 的默认分支就走不通。
+default-run = "comic-library-slint"
 description = "书库应用的 Slint 原型（Skia 渲染后端）"
 
 # 独立 workspace：整个原型（含 target/ 与本地工具链）都放在本目录下，
@@ -31,9 +34,21 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 rfd = "0.15"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# 设置文件与 Tauri 版共用（docs/03 第 7 节）：serde 与 core 的 SettingsStore 同一套契约
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+# 磁盘交付缓存（docs/04 第 7.4 节 / GAP-P0-4）：索引用 SQLite（与主仓库同版本、同 bundled 特性），
+# 文件名/键用 sha1——两者本来就在依赖树里（comic-library-core / comic-reader-core），不新增下载。
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+sha1 = "0.10.7"
+pdfium-render = "0.9.4"
 
 [build-dependencies]
 slint-build = "1.18.1"
+
+[dev-dependencies]
+# 设置读写测试用临时目录（与主仓库测试同源，不引入新依赖）
+tempfile = "3.27.0"
 
 # 封面解码是逐像素热路径，开发构建下也开优化（与主仓库一致的取舍）
 [profile.dev.package.comic-imaging]

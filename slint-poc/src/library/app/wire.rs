@@ -1,0 +1,361 @@
+//! 书库应用状态机（由 `library/app.rs` 拆出的模块，行为不变）：Slint 回调接线（wire）
+//!
+//! 拆分原因：`app.rs` 已超 800 行冻结线（AGENTS.md 规模控制），只能拆不能加。
+
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[allow(unused_imports)]
+use super::actions::*;
+#[allow(unused_imports)]
+use super::covers::*;
+#[allow(unused_imports)]
+use super::delete::*;
+#[allow(unused_imports)]
+use super::duplicates::*;
+#[allow(unused_imports)]
+use super::lifecycle::*;
+#[allow(unused_imports)]
+use super::maintenance::*;
+#[allow(unused_imports)]
+use super::metadata::*;
+#[allow(unused_imports)]
+use super::organize::*;
+#[allow(unused_imports)]
+use super::refresh::*;
+#[allow(unused_imports)]
+use super::rows::*;
+#[allow(unused_imports)]
+use super::scan::*;
+#[allow(unused_imports)]
+use super::selection::*;
+#[allow(unused_imports)]
+use super::sidebar::*;
+#[allow(unused_imports)]
+use super::stats::*;
+#[allow(unused_imports)]
+use super::status::*;
+#[allow(unused_imports)]
+use super::taxonomy::*;
+#[allow(unused_imports)]
+use super::view::*;
+use super::*;
+
+impl App {
+    pub(super) fn wire(self: &Rc<Self>, ui: &AppWindow) {
+        let this = Rc::clone(self);
+        ui.on_open_library(move || this.pick_folder(false));
+
+        let this = Rc::clone(self);
+        ui.on_set_theme_mode(move |index| this.set_theme_mode(index));
+
+        let this = Rc::clone(self);
+        ui.on_edit_metadata(move |comic_id| this.open_metadata_editor(comic_id as i64));
+
+        let this = Rc::clone(self);
+        ui.on_save_metadata(move |writeback| this.save_metadata(writeback));
+
+        let this = Rc::clone(self);
+        ui.on_close_meta_editor(move || this.close_metadata_editor());
+
+        let this = Rc::clone(self);
+        ui.on_request_delete_metadata(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_meta_confirm_delete(true);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_confirm_delete_metadata(move || this.delete_metadata());
+
+        let this = Rc::clone(self);
+        ui.on_cancel_delete_metadata(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_meta_confirm_delete(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_export_metadata(move || this.export_metadata());
+
+        let this = Rc::clone(self);
+        ui.on_select_comic_with(move |comic_id, meta, shift| {
+            this.select_comic_with(comic_id as i64, meta, shift);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_multi_select(move || this.toggle_multi_select());
+
+        let this = Rc::clone(self);
+        ui.on_select_all_view(move || this.select_all_view());
+
+        let this = Rc::clone(self);
+        ui.on_clear_selection(move || this.clear_selection());
+
+        let this = Rc::clone(self);
+        ui.on_batch_set_read(move |read| this.batch_set_read(read));
+
+        let this = Rc::clone(self);
+        ui.on_batch_set_favorite(move |favorite| this.batch_set_favorite(favorite));
+
+        let this = Rc::clone(self);
+        ui.on_batch_edit_metadata(move || this.batch_edit_metadata());
+
+        let this = Rc::clone(self);
+        ui.on_open_stats(move || this.open_stats());
+
+        let this = Rc::clone(self);
+        ui.on_pick_custom_cover(move |comic_id| this.pick_custom_cover(comic_id as i64));
+
+        let this = Rc::clone(self);
+        ui.on_reset_cover(move |comic_id| this.reset_cover(comic_id as i64));
+
+        let this = Rc::clone(self);
+        ui.on_export_covers(move |comic_id| this.export_covers(comic_id as i64));
+
+        let this = Rc::clone(self);
+        ui.on_clear_cover_cache(move || this.clear_cover_cache());
+
+        let this = Rc::clone(self);
+        ui.on_confirm_cover_page(move || this.confirm_cover_page());
+
+        let this = Rc::clone(self);
+        ui.on_close_cover_dialog(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_cover_dialog(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_open_taxonomy_dialog(move || this.open_taxonomy_dialog());
+
+        let this = Rc::clone(self);
+        ui.on_close_taxonomy_dialog(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_taxonomy_dialog(false);
+                ui.set_taxo_rename_id(-1);
+                ui.set_taxo_color_id(-1);
+                ui.set_taxo_status(SharedString::default());
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_create_taxonomy(move |kind| this.create_taxonomy(kind));
+
+        let this = Rc::clone(self);
+        ui.on_begin_rename_taxonomy(move |kind, id, name| {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_taxo_rename_kind(kind);
+                ui.set_taxo_rename_id(id);
+                ui.set_taxo_rename_text(name);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_confirm_rename_taxonomy(move || this.rename_taxonomy());
+
+        let this = Rc::clone(self);
+        ui.on_cancel_rename_taxonomy(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_taxo_rename_id(-1);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_begin_label_color(move |label_id| {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_taxo_color_id(label_id);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_set_label_color(move |label_id, color| {
+            this.set_label_color(label_id, color);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_delete_taxonomy(move |kind, id| this.delete_taxonomy(kind, id));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_taxonomy(move |kind, id| this.toggle_taxonomy(kind, id));
+
+        let this = Rc::clone(self);
+        ui.on_context_menu_opened(move |comic_id| {
+            tracing::debug!(comic_id, "右键菜单打开，刷新归属勾选项");
+            this.refresh_taxonomy_models();
+        });
+
+        let this = Rc::clone(self);
+        ui.on_open_library_menu(move || this.open_library_menu());
+
+        let this = Rc::clone(self);
+        ui.on_switch_library(move |path| {
+            this.open_library_at(PathBuf::from(path.to_string()), false);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_open_library_manage(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let name = this
+                    .inner
+                    .library
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.as_ref().map(|info| info.name.clone()))
+                    .unwrap_or_default();
+                ui.set_library_manage_name(SharedString::from(name));
+                ui.set_library_manage_status(SharedString::default());
+                ui.set_library_confirm_remove(false);
+                ui.set_show_library_manage(true);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_close_library_manage(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_library_manage(false);
+                ui.set_library_confirm_remove(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_rename_library(move |name| this.rename_library(name.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_relocate_library(move || this.relocate_library());
+
+        let this = Rc::clone(self);
+        ui.on_request_remove_library(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_library_confirm_remove(true);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_confirm_remove_library(move || this.remove_library());
+
+        let this = Rc::clone(self);
+        ui.on_cancel_remove_library(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_library_confirm_remove(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_reveal_library_root(move || {
+            if let Some(root) = this
+                .inner
+                .library
+                .lock()
+                .ok()
+                .and_then(|slot| slot.as_ref().map(|info| info.root_path.clone()))
+            {
+                util::reveal_in_finder(std::path::Path::new(&root));
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_create_library(move || this.pick_folder(true));
+
+        let this = Rc::clone(self);
+        ui.on_scan_library(move || {
+            let inner = Arc::clone(&this.inner);
+            let weak = this.ui.clone();
+            scan_async(inner, weak);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_cancel_scan(move || {
+            if let Ok(slot) = this.inner.scan_cancel.lock()
+                && let Some(flag) = slot.as_ref()
+            {
+                flag.store(true, Ordering::SeqCst);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_search_changed(move |text| this.search_changed(text.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_sort_changed(move |index| this.sort_changed(index));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_sort_direction(move || {
+            let direction = {
+                let Ok(mut query) = this.inner.query.lock() else {
+                    return;
+                };
+                query.direction = match query.direction {
+                    SortDirection::Asc => SortDirection::Desc,
+                    SortDirection::Desc => SortDirection::Asc,
+                };
+                query.direction
+            };
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_sort_ascending(matches!(direction, SortDirection::Asc));
+            }
+            if let Some(store) = this.inner.store()
+                && let Err(error) =
+                    store.set_setting("sortDirection", preference::sort_direction_name(direction))
+            {
+                tracing::warn!(%error, "排序方向写入失败");
+            }
+            refresh_rows_async(Arc::clone(&this.inner), this.ui.clone());
+        });
+
+        let this = Rc::clone(self);
+        ui.on_select_item(move |key| this.select_item(key.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_folder(move |folder_id| {
+            if let Ok(mut expanded) = this.inner.expanded.lock() {
+                if !expanded.insert(folder_id as i64) {
+                    expanded.remove(&(folder_id as i64));
+                }
+            }
+            if let Some(ui) = this.ui.upgrade() {
+                push_sidebar(&ui, &this.inner);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_select_comic(move |comic_id| this.select_comic(comic_id));
+
+        let this = Rc::clone(self);
+        ui.on_request_cover(move |comic_id| this.request_cover(comic_id));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_favorite(move |comic_id| this.toggle_favorite(comic_id));
+
+        let this = Rc::clone(self);
+        ui.on_set_rating(move |comic_id, rating| this.set_rating(comic_id, rating));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_read(move |comic_id| this.toggle_read(comic_id));
+
+        let this = Rc::clone(self);
+        ui.on_open_comic(move |comic_id| this.open_comic(comic_id));
+
+        let this = Rc::clone(self);
+        ui.on_reveal_comic(move |comic_id| this.reveal_comic(comic_id));
+
+        let this = Rc::clone(self);
+        ui.on_layout_changed(move |width| this.layout_changed(width));
+
+        let this = Rc::clone(self);
+        ui.on_dismiss_toast(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_toast_text(SharedString::default());
+            }
+        });
+
+        // 整理 / 编号对话框（GAP-P1-3）：接线在 app/organize.rs
+        wire_tidy(ui, self);
+
+        // 重复项 / 删除（GAP-P1-4）：接线在 app/duplicates.rs、app/delete.rs
+        wire_duplicates(ui, self);
+        wire_delete(ui, self);
+
+        // 维护（GAP-P1-5）：接线在 app/maintenance.rs
+        wire_maintenance(ui, self);
+    }
+}

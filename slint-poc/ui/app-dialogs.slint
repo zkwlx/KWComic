@@ -1,0 +1,129 @@
+// 书库应用级对话框：关于 / 设置。
+// 属性与回调由 AppWindow 双向绑定并转发（AGENTS.md 规模控制：由 app.slint 拆出）。
+
+import { AboutSlint } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
+
+export component AppDialogs inherits Rectangle {
+    /// 0 = 跟随系统，1 = 浅色，2 = 深色（启动时生效）
+    in-out property <int> theme-index: 0;
+    in-out property <string> settings-path: "";
+    in-out property <bool> show-about: false;
+    in-out property <bool> show-settings: false;
+
+    callback set-theme-mode(int);
+
+    // 关于对话框：按 docs/11 的 MIG-71，Royalty-free 许可要求 About 里带 AboutSlint
+    if (root.show-about): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.show-about = false; }
+        }
+        about-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 380px;
+            height: 300px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "漫画库 · Slint + Skia 原型";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "界面由 Slint 1.18 编译进二进制（无 WebView / 无 JS），渲染后端为 Skia；书库逻辑复用 comic-library-core，未改一行核心代码。";
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                AboutSlint { vertical-stretch: 1; }
+                ToolButton {
+                    text: "关闭";
+                    clicked => { root.show-about = false; }
+                }
+            }
+        }
+    }
+
+    if (root.show-settings): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.show-settings = false; }
+        }
+        settings-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 440px;
+            height: 250px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "设置";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "主题（启动时生效：运行时整窗换色在 macOS + Skia 下有局部不重绘问题，见 docs/12 R2）";
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "跟随系统";
+                        active: root.theme-index == 0;
+                        clicked => { root.set-theme-mode(0); }
+                    }
+                    ToolButton {
+                        text: "浅色";
+                        active: root.theme-index == 1;
+                        clicked => { root.set-theme-mode(1); }
+                    }
+                    ToolButton {
+                        text: "深色";
+                        active: root.theme-index == 2;
+                        clicked => { root.set-theme-mode(2); }
+                    }
+                }
+                Text {
+                    text: "设置文件：" + root.settings-path;
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                Text {
+                    text: "与 Tauri 版共用同一份 settings.json；其余设置项随 docs/12 的 P0–P2 任务补齐。";
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                ToolButton {
+                    text: "关闭";
+                    clicked => { root.show-settings = false; }
+                }
+            }
+        }
+    }
+}

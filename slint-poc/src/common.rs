@@ -56,12 +56,40 @@ pub fn select_backend() -> Result<(), slint::PlatformError> {
     Ok(())
 }
 
-/// 是否要求浅色主题（`--light` 或 `POC_THEME=light`）。
-pub fn want_light_theme() -> bool {
-    std::env::args().any(|argument| argument == "--light")
-        || std::env::var("POC_THEME")
-            .map(|value| value.eq_ignore_ascii_case("light"))
-            .unwrap_or(false)
+/// 主题决策（`docs/12` GAP-P0-1）：命令行 / `POC_THEME` > 设置里的 `themeMode` > 系统外观。
+///
+/// 运行时整窗换主题在 macOS + Skia 下有局部不重绘问题（`docs/12` R2），所以主题只在启动时定。
+pub fn resolve_dark_mode(theme_mode: &str) -> bool {
+    if std::env::args().any(|argument| argument == "--light") {
+        return false;
+    }
+    match std::env::var("POC_THEME")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        Ok("light") => return false,
+        Ok("dark") => return true,
+        _ => {}
+    }
+    match theme_mode {
+        "light" => false,
+        "dark" => true,
+        // `system` / `custom`：跟随系统外观；探测不到时保持 POC 一贯的深色
+        _ => system_prefers_dark().unwrap_or(true),
+    }
+}
+
+/// 系统是否处于深色外观；探测不到返回 `None`（非 macOS 或 `defaults` 不可用）。
+fn system_prefers_dark() -> Option<bool> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let output = std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleInterfaceStyle"])
+        .output()
+        .ok()?;
+    // 深色外观下该键为 "Dark"；浅色外观下键不存在（命令失败、stdout 为空）
+    Some(String::from_utf8_lossy(&output.stdout).trim() == "Dark")
 }
 
 /// 应用数据根目录（macOS: `~/Library/Application Support/ComicSuite`）。
@@ -113,6 +141,69 @@ impl<K: std::hash::Hash + Eq + Clone, V> LruCache<K, V> {
     }
 }
 
+/// 按字节预算淘汰的 LRU（阅读器的页面缓存用；预算来自设置 `memoryBudgetMb`）。
+///
+/// 与 [`LruCache`] 的区别：条目带权重，插入后从最旧的开始淘汰，**只淘汰刚好够的条目**。
+/// 单条就超过预算时不淘汰（否则会把刚渲染好的页面立刻丢掉，页面永远显示不出来）。
+pub struct ByteLruCache<K, V> {
+    budget: usize,
+    used: usize,
+    map: std::collections::HashMap<K, (V, usize)>,
+    order: std::collections::VecDeque<K>,
+}
+
+impl<K: std::hash::Hash + Eq + Clone, V> ByteLruCache<K, V> {
+    pub fn new(budget_bytes: usize) -> Self {
+        Self {
+            budget: budget_bytes.max(1),
+            used: 0,
+            map: std::collections::HashMap::new(),
+            order: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// 调整预算；收紧时立即按 LRU 淘汰（设置面板改「内存预算」时调用）。
+    pub fn set_budget(&mut self, budget_bytes: usize) {
+        self.budget = budget_bytes.max(1);
+        self.evict();
+    }
+
+    pub fn get(&self, key: &K) -> Option<&V> {
+        self.map.get(key).map(|(value, _)| value)
+    }
+
+    pub fn insert(&mut self, key: K, value: V, bytes: usize) {
+        if let Some((_, old_bytes)) = self.map.insert(key.clone(), (value, bytes)) {
+            self.used = self.used.saturating_sub(old_bytes);
+        } else {
+            self.order.push_back(key);
+        }
+        self.used = self.used.saturating_add(bytes);
+        self.evict();
+    }
+
+    pub fn clear(&mut self) {
+        self.map.clear();
+        self.order.clear();
+        self.used = 0;
+    }
+
+    pub fn used_bytes(&self) -> usize {
+        self.used
+    }
+
+    fn evict(&mut self) {
+        while self.used > self.budget && self.map.len() > 1 {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some((_, bytes)) = self.map.remove(&oldest) {
+                self.used = self.used.saturating_sub(bytes);
+            }
+        }
+    }
+}
+
 /// 人类可读体积（1234567 → "1.2 MB"）。
 pub fn format_bytes(bytes: i64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -142,9 +233,15 @@ pub fn format_added(unix_seconds: i64, now_unix: i64) -> String {
 }
 
 /// UTC 秒 → `YYYY-MM-DD`（只做展示，不引入时区库）。
-fn format_date(unix_seconds: i64) -> String {
+pub fn format_date(unix_seconds: i64) -> String {
     let (year, month, day) = civil_from_days(unix_seconds.div_euclid(86_400));
     format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// UTC 秒 → `MM-DD`（统计面板的「最近 30 天」标签用）。
+pub fn format_day(unix_seconds: i64) -> String {
+    let (_, month, day) = civil_from_days(unix_seconds.div_euclid(86_400));
+    format!("{month:02}-{day:02}")
 }
 
 /// Howard Hinnant 的 days → civil date 算法。
@@ -237,5 +334,72 @@ pub fn strip_extension(file_name: &str) -> String {
     match file_name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem.to_string(),
         _ => file_name.to_string(),
+    }
+}
+
+/// 是否是 PDF（PDF 在这个原型里走 pdfium spike / 外部打开的降级路径，不进会话）。
+pub fn is_pdf(path: &Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+}
+
+/// 用系统默认程序打开文件（PDF 未内嵌渲染时的降级，见 `docs/11` §3.6）。
+pub fn open_externally(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let command = ("open", vec![path.as_os_str().to_os_string()]);
+    #[cfg(target_os = "windows")]
+    let command = (
+        "cmd",
+        vec![
+            std::ffi::OsString::from("/C"),
+            std::ffi::OsString::from("start"),
+            std::ffi::OsString::from(""),
+            path.as_os_str().to_os_string(),
+        ],
+    );
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let command = ("xdg-open", vec![path.as_os_str().to_os_string()]);
+    std::process::Command::new(command.0)
+        .args(command.1)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("拉起系统程序失败：{error}"))
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::ByteLruCache;
+
+    #[test]
+    fn evicts_oldest_until_within_budget() {
+        let mut cache = ByteLruCache::new(100);
+        cache.insert(1, "a", 60);
+        cache.insert(2, "b", 30);
+        assert_eq!(cache.used_bytes(), 90);
+        assert_eq!(cache.get(&1), Some(&"a"));
+
+        cache.insert(3, "c", 50);
+        assert_eq!(cache.used_bytes(), 80, "只淘汰刚好够的条目");
+        assert_eq!(cache.get(&1), None, "最旧的先出");
+        assert_eq!(cache.get(&2), Some(&"b"));
+        assert_eq!(cache.get(&3), Some(&"c"));
+    }
+
+    #[test]
+    fn shrinking_budget_evicts_immediately() {
+        let mut cache = ByteLruCache::new(1000);
+        cache.insert(1, "a", 400);
+        cache.insert(2, "b", 400);
+        cache.set_budget(500);
+        assert_eq!(cache.used_bytes(), 400);
+        assert_eq!(cache.get(&1), None);
+    }
+
+    #[test]
+    fn oversized_single_entry_is_kept() {
+        let mut cache = ByteLruCache::new(10);
+        cache.insert(1, "huge", 999);
+        assert_eq!(cache.get(&1), Some(&"huge"), "单项超预算也要能显示");
     }
 }

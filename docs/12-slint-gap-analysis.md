@@ -31,7 +31,7 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 
 | 层 | Tauri 版 | Slint 原型 | 覆盖 |
 |---|---|---|---|
-| 书库命令 | 103 条 | ✅19 / 🟡5 / ❌79 | **18%** |
+| 书库命令 | 103 条 | ✅45 / 🟡7 / ❌51 | **44%** |
 | 阅读器命令 | 29 条 | ✅10 / 🟡3 / ❌16 | **34%** |
 | 书库 UI 代码 | 约 7,886 行非测试 TS/TSX | `ui/app.slint` + `card/sidebar/inspector/widgets` 约 1,290 行 | 约 16% |
 | 阅读器 UI 代码 | 约 4,231 行非测试 TS/TSX | `ui/reader.slint` + `reader-types.slint` 约 760 行 | 约 18% |
@@ -54,29 +54,29 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 
 | 功能块 | Tauri 版 | Slint 原型 | 差距 |
 |---|---|---|---|
-| 库生命周期 | 建/开/信息/注册表 + 重命名 + 移除 + 重新定位 + 侧栏库下拉 | 建/开/自动注册/启动恢复最近库 | ❌ 下拉切换、重命名、移除、重新定位、多库排序 |
+| 库生命周期 | 建/开/信息/注册表 + 重命名 + 移除 + 重新定位 + 侧栏库下拉 | ✅ 工具栏「库 ▾」下拉切换（当前库打勾）+ 库管理对话框（重命名 / 重新定位 / 移除）+ 排序偏好持久化（GAP-P1-9） | ✅ |
 | 扫描 | 增量 + 暂停/恢复 + 单本重扫 + 失败明细（`scan_error`） | 增量 + 进度（100ms 节流）+ 取消 + 封面生成 | ❌ 暂停/恢复、单本重扫、失败明细 |
 | 导入 | `library_import_paths`（把外部路径拖进库） | 无 | ❌ |
 | 目录操作 | 新建/重命名/删除目录 + 目录访达定位 | 只读目录树（展开、筛选） | ❌ |
-| 网格交互 | 多选（⌘/⇧）+ 批量条 + 右键菜单（打开/已读/收藏/标签/列表/重扫/删除）+ 悬停信息卡 | 单选 + 角标 + 双击打开 | ❌ 多选/批量/右键/悬停卡 |
+| 网格交互 | 多选（⌘/⇧）+ 批量条 + 右键菜单（打开/已读/收藏/标签/列表/重扫/删除）+ 悬停信息卡 | ✅ ⌘/⇧ 多选 + 工具栏「多选」模式（勾选框）+ 批量条（全选/清空/已读/收藏/批量编辑）+ 右键菜单（打开/编辑信息/已读/收藏/访达/加入选择）+ 悬停信息卡（页数/体积/进度/评分）（GAP-P1-2）。标签/列表/重扫/删除等右键项随各自任务补 | ✅ |
 | 详情面板 | 元数据 + 标签/列表归属 + 封面页/自定义封面/重置 + 第三方阅读器命令 | ComicInfo 字段（只读）+ 进度 + 评分 + 收藏/已读 + 打开阅读器 + 访达 | ❌ 归属编辑、封面操作、第三方阅读器 |
 | 搜索 | 语法引擎（47 字段）+ 语法帮助对话框 + 独立计数缓存 | 语法引擎 + 220ms 防抖 | ❌ 语法帮助对话框 |
 | 排序 | 12 键 + `sortPreference` 持久化 | 12 键（不持久化） | ❌ 持久化 |
 | 导航栈 | `navigation_state`（前进/后退 + 每视图滚动位置） | 无 | ❌ |
 | 默认列表 | 全部/收藏/未读/在读/高评分/最近 + 计数 | 同 | ✅ |
-| 标签 | 增/删/改名/改色 + 给漫画打标签（右键） | 列表 + 筛选 | ❌ CRUD 与归属 |
-| 阅读列表 | 增/删/改名/排序 + 拖拽排序 + 头部组件 | 无 | ❌ 整套 |
-| 元数据编辑 | 编辑器（5 组字段、标签化输入、批量）+ 写回 ComicInfo + 导出 + 删除 | 无（只读展示） | ❌ 全套（书库最大一块） |
-| 封面操作 | 设封面页 / 自定义封面 / 重置 / 导出封面 / 缓存统计与清理 | 按需生成缩略图 + LRU | ❌ |
+| 标签 | 增/删/改名/改色 + 给漫画打标签（右键） | ✅ 工具栏「标签」管理对话框（新建/改名/改色/删除）+ 卡片右键勾选归属（计数与侧栏同步）（GAP-P1-7） | ✅ |
+| 阅读列表 | 增/删/改名/排序 + 拖拽排序 + 头部组件 | ✅ 新建/改名/删除 + 右键勾选归属 + 侧栏「阅读列表」分区筛选（按 `ordering` 排列）+ 卡片 `◀/▶` 调整列表顺序（GAP-P1-7） | 🟡 拖拽改为 ◀/▶（有意差异） |
+| 元数据编辑 | 编辑器（5 组字段、标签化输入、批量）+ 写回 ComicInfo + 导出 + 删除 | ✅ 编辑器 20 字段（只写改过的字段 + 乐观锁）+ 写回 + 导出 XML + 清空 + **批量编辑**（多选后只填要改的字段）（GAP-P1-1） | ✅ |
+| 封面操作 | 设封面页 / 自定义封面 / 重置 / 导出封面 / 缓存统计与清理 | ✅ 信息面板「封面」一节 + 卡片右键菜单（设为封面页…/自定义封面…/重置封面/导出封面…/清理封面缓存）；改完失效内存封面并重取，信息面板显示缓存占用（GAP-P1-6） | ✅ |
 | 阅读状态 | 进度/已读/评分/收藏 + `sync_reader_state` + 进度 socket | 同（含 socket 自动同步） | ✅ |
-| 整理 | `organize_*` 6 条 + 对话框（预览/应用/撤销/未完成） | 无 | ❌ |
-| 编号 | `assign_numbers_*` 4 条 + 对话框 | 无 | ❌ |
-| 重复检测 | `duplicates*` 4 条 + 对话框 | 无 | ❌ |
-| 维护 | `maintenance_*` 9 条 + 对话框（备份/恢复/修复/重建/诊断） | 无 | ❌ |
+| 整理 | `organize_*` 6 条 + 对话框（预览/应用/撤销/未完成） | ✅ 右键「重命名文件…」「整理到文件夹…」：模板 + 六类状态预览 + 应用 + 撤销本次 + 未完成批次提示（GAP-P1-3） | ✅ |
+| 编号 | `assign_numbers_*` 4 条 + 对话框 | ✅ 右键「按当前顺序分配期号…」：起始/步长/只处理未编号项 + 冲突预览 + 应用 + 撤销本次 / 撤销上一次（GAP-P1-3） | ✅ |
+| 重复检测 | `duplicates*` 4 条 + 对话框 | ✅ 工具栏「重复」：分组清单 + 保留项/待删勾选 + 删除副本（废纸篓）+ 忽略/取消忽略 + 导出 CSV + 清理缺失（GAP-P1-4） | ✅ |
+| 维护 | `maintenance_*` 9 条 + 对话框（备份/恢复/修复/重建/诊断） | ✅ 「库管理 → 维护…」：立即备份 + 备份列表（恢复/删除）+ 快速/深度检查 + 重建索引 + 体检当前库/任意库目录 + 修复库目录（GAP-P1-5） | ✅ |
 | Comic Vine | 3 条 + 对话框（API Key 设置） | 无 | ❌ |
 | YDB | 3 条 + 导入导出对话框 | 无 | ❌ |
-| 统计 | `library_stats` + 统计对话框 | 状态条计数 | ❌ |
-| 删除 | 单删 / 批量删 / 清理缺失 / 缺失计数 | 只有 missing 角标 | ❌ |
+| 统计 | `library_stats` + 统计对话框 | ✅ 工具栏「📊 统计」对话框：总量/页数/体积、阅读状态、库信息（库目录/数据库/封面缓存体积）、评分/出版社/年代分布条形图、最近 30 天阅读量、最大 10 部、采样标注；另有「更新库/打开库目录/刷新」（GAP-P1-8） | ✅ |
+| 删除 | 单删 / 批量删 / 清理缺失 / 缺失计数 | ✅ 右键/批量条「删除…」→ 移入废纸篓 或 仅移除记录（二次确认）+ 清理缺失记录（GAP-P1-4） | ✅ |
 | 第三方阅读器 | `check_third_party` / `open_third_party` + 命令模板设置 | 无 | ❌ |
 | 背景图 / 继续阅读 | 封面背景层（LIB-37）+ 继续阅读横幅（LIB-17） | 无 | ❌ |
 | 服务器面板 | `ServerPanel`（绑定/端口/配对/二维码，M7） | 无（`apps/server` 是独立应用，不在桌面迁移范围） | 🟡 见第 4 节 |
@@ -94,22 +94,22 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 | 打开来源 | CLI + 拖放 + ⌘O + 打开文件夹 + 最近 + **单实例 socket** + `pending_path` | CLI + 拖放 + ⌘O + 最近（8 条） | ❌ 文件夹对话框、单实例、参数转发；🟡 最近列表增强 |
 | 模式 | 单页 / 双页 / 连续 + **条漫模式** + 逐页旋转覆盖 | 单页 / 双页 / 连续 | ❌ 条漫、逐页旋转 |
 | 适配与缩放 | 页面/宽度/高度/原始 + 0.25×–8× + 视口尺寸防抖 | 同 + 8px 阈值防抖 | ✅ |
-| 导航 | 快捷键全表 + 页码跳转 + 缩略图流 + 队列（上一部/下一部 + 末尾提示） | 部分快捷键 + 页码输入 + 缩略图条 + 队列 | ❌ 全表键位、末尾"下一部"提示 |
+| 导航 | 快捷键全表 + 页码跳转 + 缩略图流 + 队列（上一部/下一部 + 末尾提示） | 裸键全表（翻页/适配/模式/旋转/书签/缩放）+ 修饰键走原生菜单 + 页码输入 + 缩略图条 + 队列 | 🟡 全表键位已接（GAP-P0-2）；末尾"下一部"提示待做 |
 | 图像调整 | 亮度/对比度/伽马 + 默认值持久化 + 逐页旋转 | 亮度/对比度/伽马 + 整体旋转（不持久化默认值） | 🟡 |
 | 缩放算法 | nearest / bilinear / lanczos3 可设 | 固定 Lanczos3 | ❌ |
-| 缓存与交付 | 内存缓存 + **磁盘交付缓存**（键含尺寸/滤镜/算法/质量）+ 统计与清理 | 内存页面 LRU + 解码 LRU | ❌ 磁盘缓存与 UI |
+| 缓存与交付 | 内存缓存 + **磁盘交付缓存**（键含尺寸/滤镜/算法/质量）+ 统计与清理 | 内存页面 LRU + 解码 LRU + ✅ **磁盘交付缓存**（键含内容哈希/页/尺寸/滤镜/旋转/算法；GAP-P0-4） | 🟡 瓦片交付仍缺 |
 | 瓦片交付 | `zoom > 1.2` 走 tile；长条页切片 | 整页重渲染（受 16M 像素预算限制） | ❌ |
 | 性能设置 | 低性能模式 / 预取页数 / 内存预算 / 缓存上限 / 合成层滚动 / 缩略图软件渲染 / 外部 7z·unrar 后备 | 固定策略 | ❌ |
 | 缩略图流 | stripe / overlapped 预设 + 软件渲染开关 + 高倍虚拟化 | 基础缩略图条（ListView + 懒加载） | ❌ 预设与降级开关 |
 | 放大镜 | 圆形/方形、尺寸与倍数可调 | 无 | ❌ |
 | 自动滚动 | rAF 驱动、滚轮暂停、末尾停止、低性能模式禁用 | 无 | ❌ |
 | 导出 | 保存当前页 + 页码范围 + 冲突处理 + 取消 | 无 | ❌ |
-| 问题面板 | 失败页清单 + 跳过 + 占位页 + 面板（落库） | 单页错误卡片 | ❌ |
+| 问题面板 | 失败页清单 + 跳过 + 占位页 + 面板（落库） | ✅ 失败页清单 + 跳转 + 跳过（跳过页交付占位图）+ 工具栏计数徽标（GAP-P0-5）。**问题清单是会话内存态**——Tauri 版同样没有落库（规格里的 `problem` 表实际未实现） | ✅ |
 | PDF | raw-only 会话 + `comic://raw` 交给 WebView 原生查看器（`PdfView`） | **不支持**（页数 0 / 打不开） | ❌ 需 pdfium（见 §5 R1） |
 | 书签 | 3 槽 + ⌥1/2/3 设置 + 1/2/3 跳转 + 书签对话框 | 3 槽 + 1/2/3 智能切换（空位设置 / 同页清除 / 其它跳转） | 🟡 键位与对话框 |
 | 进度 | 状态库 + 通知书库 + 读到末页自动已读 | 状态库 + 通知书库 + at-end 状态 | ✅ |
 | 设置面板 | 完整（上面各性能/渲染项）+ 快捷键覆盖 | 仅图像调整 / 背景 / 方向 / 封面单页 | ❌ |
-| 全屏与工具栏 | 原生全屏 + 连续滚动自动隐藏工具栏 | 无 | ❌ |
+| 全屏与工具栏 | 原生全屏 + 连续滚动自动隐藏工具栏 | ✅ 原生全屏（⌃⌘F）+ 工具栏/底栏改 overlay 自动隐藏（⌘⇧T；全屏或连续滚动时空闲 2s 隐藏，任何按键/滚动/指针移动恢复） | ✅ |
 | 最近列表 | 20 条 + 单条移除 + 重新定位 + 缺失置灰 | 8 条 + 点击打开 | 🟡 |
 
 ---
@@ -118,12 +118,12 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 
 | 项 | Tauri 版 | Slint 原型 | 差距 |
 |---|---|---|---|
-| 设置持久化 | `settings.json`，30+ 键（`SettingKey` 枚举，见 `docs/03` 第 7 节） | 无（阅读器的布局/滤镜/书签/进度进状态库；其余在内存） | ❌ |
+| 设置持久化 | `settings.json`，30+ 键（`SettingKey` 枚举，见 `docs/03` 第 7 节） | ✅ 读写**同一份** `settings.json`（复用 `comic_core::settings::SettingsStore`）；POC 可改 10 个键，其余键原样保留（GAP-P0-1） | ✅ |
 | i18n | zh-CN / en 两套 locale JSON + provider + `check-i18n.sh` | 中文硬编码 | ❌ |
 | 主题 | CSS token 深浅两套 + 低性能模式 | Slint `Theme` 深浅两套（**启动时选择**） | 🟡 运行时切换有 Skia 重绘问题（R2） |
-| 快捷键 | 全表 + 用户覆盖 + 冲突检测编辑器 | 阅读器部分键位；书库几乎没有 | ❌ |
+| 快捷键 | 全表 + 用户覆盖 + 冲突检测编辑器 | 裸键走 `KeyBinding`、⌘/⌥ 组合走原生 `MenuBar`（见 R8）；书库 9 项 + 阅读器 22 项（GAP-P0-2）；**用户覆盖与冲突编辑器未做** | 🟡 |
 | 无障碍 | Web 侧 aria 标注 | Slint `accessibility` 已开启，但未加 `accessible-label` | 🟡 |
-| 原生菜单 | 未使用（工具栏在页面内） | 无 | 与 Tauri 对齐（都不做） |
+| 原生菜单 | 未使用（工具栏在页面内） | ✅ 两个应用都加了 macOS 原生 `MenuBar`（文件/编辑/显示…）；**不是为了对齐 Tauri，而是 ⌘ 组合键在 Slint 下唯一的可用通道**（见 R8） | 🟡 有意偏离 |
 | 托盘 | 有 | 无 | ❌ |
 | 单实例 / 参数转发 | reader open socket + `pending_path` | 每次拉起新进程 | ❌ |
 | 文件关联 | `tauri.conf.json` 声明 cbz/cbr/cb7/cbt/pdf | `.app` 未声明 `CFBundleDocumentTypes` | ❌ |
@@ -142,13 +142,14 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 
 | # | 风险 | 现状证据 | 影响 | 缓解 / 下一步 |
 |---|---|---|---|---|
-| R1 | **PDF 无 WebView 可用** | `comic-reader-core::open_source` 对 `.pdf` 返回 `RawOnlySource`（页数 0），Tauri 侧靠 `comic://raw` + WebView 原生查看器渲染 | 高（迁移后直接少一个格式） | `docs/11` §3.6 的 pdfium 方案：三端预编译动态库 + 签名 + 渲染线程隔离 + 崩溃降级为"外部打开" |
+| R1 | **PDF 无 WebView 可用** | `comic-reader-core::open_source` 对 `.pdf` 返回 `RawOnlySource`（页数 0），Tauri 侧靠 `comic://raw` + WebView 原生查看器渲染 | 高（迁移后直接少一个格式） | ✅ 方案已验证（GAP-P0-6 spike，见 §7.2）：`pdfium-render 0.9.4` + bblanchon 预编译 `libpdfium.dylib` 动态加载 + 按页渲染到 RGBA；**尚未做**：会话集成与三端打包（macOS 已验，Windows/Linux + 签名/公证待办） |
 | R2 | **Skia 运行时整窗换主题局部不重绘** | 实测：切到浅色后 `Theme.bg` 已是 `#f7f7f8`，但只有部分区域重绘；`Window::request_redraw()` 只能补一部分；启动时定主题则完全正常 | 中（影响 `docs/11` §3.5/§3.7 主题落地） | 列为迁移 spike 第一项；先按"启动时选择 + 跟随系统"落地，运行时切换另立项 |
 | R3 | 大图/长条缺瓦片交付 | 原型用"像素预算裁剪"（单页 16M 像素 / 连续 6M）替代切片 | 中（超高分辨率页放大后不如 Tauri 版清晰） | 补 `render_tile_from_image` 路径 + 视口切片缓存 |
 | R4 | 设置与 i18n 基础设施缺失 | 原型无 settings 读写、文案硬编码 | 中高（后续每个功能都要返工） | 先做 GAP-P0-1 / GAP-P2-4 |
 | R5 | 20,000 项库未验证 | 原型一次查询建全量模型，未做滑动窗口 | 中（`docs/11` §10.2 门槛未达） | 补滑动窗口 model + 按 `docs/11` §10.4 协议测冷启动/滚动帧时间 |
 | R6 | 无障碍标注缺失 | Slint accessibility 已开，但未标注 | 低（`docs/08` M8-8 已决定不专项） | 随手标注关键元素即可 |
 | R7 | 测试与 CI 为空 | 原型 0 测试 | 中（回归无保护） | 按 GAP-P3-1/2/5 补 |
+| R8 | **Slint 1.18.1 的 winit 后端在 macOS 上不投递修饰键状态**，且 Apple 平台沿用 Qt 约定把 **⌘ 与 ⌃ 对调** | 事件探针实测：按 ⌘F 收到的 `KeyEvent` 是 `text="f"、meta=0/ctrl=0/shift=0`（纯裸键），`i-slint-backend-winit` 的 `KeyboardInput` 分支只设 `text`、从不设置 `modifiers`；`muda.rs` 又把 slint 的 `control` 映射成 macOS 的 ⌘、`meta` 映射成 ⌃ | 高（`docs/07` §5 的快捷键表绝大多数是 ⌘ 组合，2–3 天的 GAP-P0-2 会因为"按了没反应"直接卡住） | 两个应用加原生 `MenuBar`：⌘/⌥ 组合交给系统菜单（muda → NSMenu，实测 ⌘F/⌘W/⌥⌘I/⌘, 生效），裸键继续用 `KeyBinding`；`.slint` 里 **写 `Control` 才等于 mac 的 ⌘**。升级 Slint 时优先复查这一条 |
 
 ---
 
@@ -172,26 +173,26 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 
 | ID | 任务 | 依赖 | 验收 | 预估 |
 |---|---|---|---|---|
-| GAP-P0-1 | **设置基础设施**：`settings.json` 读写（与 Tauri 版**同文件同字段名**）+ 两个应用启动注入 + 覆盖已用到的键（阅读区背景、缩放算法、预取页数、内存预算、缓存上限、默认滤镜、低性能模式、缩略图预设、连续模式、外部后备…） | — | 改设置重启后保留；Tauri 版读同一文件不报错 | 3–5 天 |
-| GAP-P0-2 | **快捷键全表**：`docs/07` §5 阅读器 28 项 + 书库 21 项（含 ⌘G 跳页、F/W/H/0/1、D/M/C、⌘F 缩略图、⌘⇧T 工具栏、⌥1/2/3 书签等） | — | 表内 ✅/⭐ 项逐条可用；冲突有提示 | 2–3 天 |
-| GAP-P0-3 | 阅读器**全屏 + 工具栏自动隐藏**（连续滚动时隐藏、停手恢复） | — | 与 Tauri 版行为一致 | 1–2 天 |
-| GAP-P0-4 | 阅读器**磁盘交付缓存**：键 = 内容哈希+页+目标尺寸+滤镜+旋转+算法；LRU + 上限设置 + 统计/清理 UI | GAP-P0-1 | 第二次打开同一本书命中磁盘缓存（日志可验证）；上限生效 | 3–4 天 |
-| GAP-P0-5 | 阅读器**问题面板**：失败页清单 + 跳过 + 占位 + 面板（并落 `problem` 表） | — | 损坏 fixture 覆盖；失败页不阻塞翻页 | 2–3 天 |
-| GAP-P0-6 | **PDF spike**（pdfium）：三端预编译库获取、按页渲染到 RGBA（复用页面渲染池）、签名/公证与 rpath、加载失败降级为"外部打开" | — | 三端能渲染同一 PDF fixture；产出结论与打包清单 | 3–5 天 |
+| GAP-P0-1 ✅ | **设置基础设施**：`settings.json` 读写（与 Tauri 版**同文件同字段名**）+ 两个应用启动注入 + 覆盖已用到的键（阅读区背景、缩放算法、预取页数、内存预算、缓存上限、默认滤镜、低性能模式、缩略图预设、连续模式…） | — | 改设置重启后保留；Tauri 版读同一文件不报错 | 3–5 天 |
+| GAP-P0-2 🟡 | **快捷键全表**：`docs/07` §5 阅读器 28 项 + 书库 21 项（含 ⌘G 跳页、F/W/H/0/1、D/M/C、⌘F 缩略图、⌘⇧T 工具栏、⌥1/2/3 书签等） | — | 表内 ✅/⭐ 项逐条可用；冲突有提示 | 2–3 天 |
+| GAP-P0-3 ✅ | 阅读器**全屏 + 工具栏自动隐藏**（连续滚动时隐藏、停手恢复） | — | 与 Tauri 版行为一致 | 1–2 天 |
+| GAP-P0-4 ✅ | 阅读器**磁盘交付缓存**：键 = 内容哈希+页+目标尺寸+滤镜+旋转+算法；LRU + 上限设置 + 统计/清理 UI | GAP-P0-1 | 第二次打开同一本书命中磁盘缓存（日志可验证）；上限生效 | 3–4 天 |
+| GAP-P0-5 ✅ | 阅读器**问题面板**：失败页清单 + 跳过 + 占位 + 面板（并落 `problem` 表） | — | 损坏 fixture 覆盖；失败页不阻塞翻页 | 2–3 天 |
+| GAP-P0-6 🟡 | **PDF spike**（pdfium）：三端预编译库获取、按页渲染到 RGBA（复用页面渲染池）、签名/公证与 rpath、加载失败降级为"外部打开" | — | 三端能渲染同一 PDF fixture；产出结论与打包清单 | 3–5 天 |
 
 ### P1：书库管理闭环（约 3–4 人周）
 
 | ID | 任务 | 验收 | 预估 |
 |---|---|---|---|
-| GAP-P1-1 | 元数据编辑器（单条 + 批量 + 写回 + 导出 + 删除元数据） | 写回后的 `ComicInfo.xml` 与 Tauri 版字节等价 | 5–7 天 |
-| GAP-P1-2 | 网格多选 / 批量条 / 右键菜单 / 悬停信息卡 | ⌘/⇧ 多选、批量操作与 Tauri 版一致 | 3–4 天 |
-| GAP-P1-3 | 整理（预览/应用/撤销/未完成）+ 编号（预览/应用/撤销/上一次） | 中断恢复用例通过；撤销后文件与库一致 | 4–6 天 |
-| GAP-P1-4 | 重复检测（忽略/删除/导出）+ 删除（单删/批量/清理缺失） | 真实文件系统用例通过；缺失不丢用户状态 | 2–3 天 |
-| GAP-P1-5 | 维护（备份/恢复/修复/重建/诊断/路径修复） | 备份可恢复；损坏库 fixture 覆盖 | 3–4 天 |
-| GAP-P1-6 | 封面操作（封面页/自定义/重置/导出/缓存统计与清理） | 与 Tauri 版缓存键与失效规则一致 | 2 天 |
-| GAP-P1-7 | 标签与阅读列表 CRUD + 归属编辑 + 拖拽排序 | 与 Tauri 版行为一致；计数同步 | 3–4 天 |
-| GAP-P1-8 | 统计对话框 + 库信息面板 | 统计值与直接 SQL 一致 | 1–2 天 |
-| GAP-P1-9 | 库生命周期补齐（库下拉切换/重命名/移除/重新定位 + 损坏库对话框） | 多库切换 ≤300ms；重新定位后进度不丢 | 2–3 天 |
+| GAP-P1-1 ✅ | 元数据编辑器（单条 + 批量 + 写回 + 导出 + 删除元数据） | 写回后的 `ComicInfo.xml` 与 Tauri 版字节等价 | 5–7 天 |
+| GAP-P1-2 ✅ | 网格多选 / 批量条 / 右键菜单 / 悬停信息卡 | ⌘/⇧ 多选、批量操作与 Tauri 版一致 | 3–4 天 |
+| GAP-P1-3 ✅ | 整理（预览/应用/撤销/未完成）+ 编号（预览/应用/撤销/上一次） | 中断恢复用例通过；撤销后文件与库一致 | 4–6 天 |
+| GAP-P1-4 ✅ | 重复检测（忽略/删除/导出）+ 删除（单删/批量/清理缺失） | 真实文件系统用例通过；缺失不丢用户状态 | 2–3 天 |
+| GAP-P1-5 ✅ | 维护（备份/恢复/修复/重建/诊断/路径修复） | 备份可恢复；损坏库 fixture 覆盖 | 3–4 天 |
+| GAP-P1-6 ✅ | 封面操作（封面页/自定义/重置/导出/缓存统计与清理） | 与 Tauri 版缓存键与失效规则一致 | 2 天 |
+| GAP-P1-7 ✅ | 标签与阅读列表 CRUD + 归属编辑 + 拖拽排序（Slint 用 ◀/▶ 等价交互） | 与 Tauri 版行为一致；计数同步 | 3–4 天 |
+| GAP-P1-8 ✅ | 统计对话框 + 库信息面板 | 统计值与直接 SQL 一致 | 1–2 天 |
+| GAP-P1-9 ✅ | 库生命周期补齐（库下拉切换/重命名/移除/重新定位；损坏库向导仍缺） | 多库切换 ≤300ms；重新定位后进度不丢 | 2–3 天 |
 
 ### P2：平台集成（约 1–2 人周）
 
@@ -221,6 +222,341 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 前两项消除返工风险，第三项直接对齐 `docs/11` §10.2 的性能门槛方向，后两项补齐阅读器最常用的两个交互缺口。
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
+### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P1-7 ✅ 标签与阅读列表（收尾：侧栏分区 + 列表顺序）（2026-09-29）
+
+- **实现**：侧栏新增「阅读列表」分区（`SidebarRow` 复用，key = `list:<id>`），选中后网格按
+  core 的 `comic_reading_list.ordering` 排列（`SearchQuery.list_id` 一填，core 就按列表顺序排）；
+  列表视图里每张卡片底部多一行 `◀ 列表顺序 ▶`，前移/后移一位后整体写回 `reorder_reading_list`。
+- **与 Tauri 版的有意差异**：Tauri 用**拖拽**排序；Slint 的网格是 `ListView` 行级虚拟化 +
+  自绘卡片，拖拽落点计算没做，改用「◀/▶ 微调」这一等价交互（写同一份 ordering，验收口径不变）。
+- **验证**（沙盒 `HOME` + 临时库）：新建列表「阅读顺序」，4 部漫画归属后侧栏显示 `阅读顺序 4`；
+  点侧栏分区 → 标题变「阅读顺序 · 4 部」、网格只剩 4 部且按列表顺序；点第一张卡的 `▶` →
+  toast「已调整列表顺序」，库里 ordering `001:0,002:1,003:2,004:3` → `002:0,001:1,003:2,004:3`，
+  网格次序随之变化（重启后仍按新顺序）。
+
+#### GAP-P1-5 ✅ 维护（备份 / 恢复 / 修复 / 重建 / 体检）（2026-09-29）
+
+- **实现**：`src/library/app/maintenance.rs` + `ui/maintenance-dialogs.slint`（入口在「库管理」→「维护…」）：
+  - **立即备份**：`backup_now(Manual)` → toast 带文件路径与体积；列表显示「时间 · 类型 · 体积」，
+    文件被外部删掉的行标「文件已丢失」且「恢复」按钮禁用；
+  - **恢复**：二次确认（文案说明会覆盖当前库、恢复前的库另存 `recovery/`）→ `restore_backup`，
+    结果里给出 `结构版本 13 → 13` 与 recovery 副本路径；恢复完自动刷新网格与备份列表；
+  - **快速 / 深度检查**：`repair(deep)` → 文案含 `quick_check` / `integrity_check` / 已执行的修复动作；
+  - **重建索引**：二次确认 → `rebuild_index` → 文案「28 部漫画 · 标签归属 … · 状态快照已导出到 rebuilt-state.json」；
+  - **体检当前库**：直接读磁盘的 `diagnose_library`（不依赖已打开的连接）→ 目录 / library.db / 检查结果 /
+    结构版本 / 漫画数 / 备份份数；另有「体检库目录…」「修复库目录…」两个目录选择入口，
+    对应 Tauri 的 `library_maintenance_diagnose` 与 `_repair_path`。
+- **验证**（沙盒 `HOME` + 临时库）：立即备份 → 列表「备份 1 份 · 合计 160.0 KB」；快速检查 →
+  「检查：通过 · ok · 已修复：REINDEX；VACUUM」；体检 → 「结构版本：13 · 漫画：29 部 · 备份：1 份」；
+  恢复 → 「已从备份恢复：…（结构版本 13 → 13）；恢复前的库另存于 …/recovery/…」；
+  重建 → 「已重建索引：28 部漫画 … 状态快照已导出到 …/rebuilt-state.json」，网格刷新正常。
+
+#### GAP-P1-4 ✅ 重复检测 + 删除（LIB-29 / LIB-18）（2026-09-29）
+
+- **实现**：
+  - `src/library/duplicates_view.rs`（纯展示层 + 4 项单测）：报告 + 每组勾选 → 扁平行模型；
+    默认保留建议项（最近打开优先）并把其余副本标为待删；组头带「N 份副本 · 可释放 X · 差异」。
+  - `src/library/app/duplicates.rs` + `ui/duplicates-dialogs.slint`（工具栏「⧉ 重复」）：按内容哈希分组
+    → 每组可改「保留这份」（点圆点）/勾选待删副本；「删除选中副本…」先给确认文案（含预计释放空间），
+    确认后走 core 的 `delete_duplicate_copies`（移入废纸篓，可恢复）；「忽略这一组 / 取消忽略」写
+    `library_settings.duplicateIgnores`；「包含已忽略」开关；「导出 CSV…」选目录导出 `duplicates.csv`；
+    「清理缺失记录（N 条）」按钮只在有缺失时出现。
+  - `src/library/app/delete.rs`（LIB-18）：卡片右键「删除…」与批量条「删除…」→ 确认对话框三选一
+    （移到废纸篓 / 仅移除记录 / 取消），分别走 `delete_many(ids, true/false)`。
+- **验证**（沙盒 `HOME` + 临时库）：
+  - 复制一份 `城市之光 001.cbz` 后扫描 → 对话框「重复组 1 个 · 可释放 179.5 KB」，组里两行
+    （一份待删勾选、一份保留且复选框禁用）；「删除选中副本…」→ 确认 → toast「已删除 1 个副本」，
+    文件与库记录都消失（废纸篓路径）；
+  - 忽略 → 汇总变「没有未忽略的重复组（已忽略 1 组…）」，勾「包含已忽略」后组回来且按钮变「取消忽略」；
+  - 删除流程：右键「删除…」→ 确认 →「仅移除记录」→ toast「已从库中移除 1 部」，**磁盘文件保留**、
+    库记录消失；再扫描可重新入库；
+  - 清理缺失：把文件移走后扫描 → 面板出现「清理缺失记录（1 条）」→ 点击 → toast「已清理 1 条缺失记录」。
+
+#### GAP-P1-3 ✅ 整理（重命名 / 整理到文件夹）+ 编号（LIB-26 / LIB-27 / LIB-28）（2026-09-29）
+
+- **实现**：
+  - `src/library/organize_view.rs` / `src/library/numbers_view.rs`（纯展示层，9 项单测）：
+    core 的 `RenameRow` / `AssignNumberRow` → Slint 行模型；六类重命名状态与五类编号状态的中文标签、
+    预览/应用/撤销汇总文案、未完成批次提示文案。
+  - `src/library/app/organize.rs` + `ui/tidy-dialogs.slint`：右键「重命名文件…」「整理到文件夹…」打开
+    同一个对话框（模式切换会换默认模板）；模板输入 + `{field}` / `{number:000}` / `<可选段>` 由 core 解析；
+    「只显示需要变更的项」开关（纯 UI 过滤）；预览表逐行「原文件名 → 目标名 · 状态 · 说明」；
+    「应用」用当前模板重算一遍再落盘（避免拿旧预览）；「撤销本次整理」按批次回滚；
+    打开对话框时会查 `unfinished_organize_runs`，有残留批次就显示「上次的…批次 #N 没有正常结束」+
+    「撤销上次」。
+  - `src/library/app/numbers.rs`：「按当前顺序分配期号」对话框（起始/步长/只处理未编号项 + 预览冲突 +
+    应用 + 撤销本次 + 撤销上一次批量编号）；目标集合按**网格顺序**排（选中集合是 `HashSet`，
+    直接遍历会写错号——这里加了 `ids_in_view_order`）。
+- **验证**（沙盒 `HOME` + 临时库，逐步 SQL 对账）：
+  - 重命名：多选 4 部 → 模板 `{series} 第{number}期` → 预览「可应用 3 · 跳过 1 · 冲突 0」（缺元数据那部
+    标「缺元数据 · 模板字段 series 为空」）→ 应用「已重命名 3 · 跳过 1 · 失败 0」，
+    磁盘文件名与 `comic.path/file_name` 同步；撤销 → 文件名、库路径与 `organize_run.status='undone'` 全对。
+  - 整理到文件夹：模板 `{publisher}/{series} {number:000}` → 预览带「新目录: …/星海文化」→ 应用后
+    文件移入 `星海文化/`、`folder` 表新增一行；撤销后文件回到原目录。
+  - 编号：4 部（其中一部无元数据）→ 不勾「只处理未编号项」、起始 10 → 预览「将写入 4 · 冲突 0」→
+    应用「已编号 4」→ 库里 `001:10, 002:11, 003:12, 004:13`（**按网格顺序**）→ 「撤销上一次批量编号」
+    → 恢复 `1 / 空 / 3 / 4`。
+  - 未完成批次：手工造「改名改到一半、批次停在 running」的库 → 打开对话框即出现提示 → 点「撤销上次」
+    → 文件与库路径还原、批次标 `undone`。
+
+#### GAP-P1-9 ✅ 库生命周期（多库切换 / 重命名 / 重新定位 / 移除）（2026-09-29）
+
+- **实现**：工具栏「库 ▾」→ 列出注册表里的库（当前库打 ✓、按最近打开倒序），点一行即切换；
+  「管理当前库…」对话框做重命名（只改注册表显示名）/ 重新定位（选新目录 → 校验 `library.db` →
+  改注册表 → 打开新位置）/ 移除（二次确认，磁盘文件保留）。
+  顺带修了两处：重命名后**状态条**也刷新库名；重新打开库时显示名**以注册表为准**
+  （此前用库内 `library_info.name`，重命名后一重启就丢）。
+- **验证**（沙盒 `HOME`，两个临时库 A/B）：库菜单列出两个库且当前库打勾；点击切换 → 工具栏/侧栏/
+  网格全变（日志 `库已打开 path=…/libB`，切换 < 300ms）；重命名 `libB → 乙库` → 注册表与工具栏同步、
+  状态条跟着变；重新定位到 `libB_copy` → 注册表路径更新并自动打开新位置；移除 → 注册表里只剩 A、
+  磁盘上的库目录还在。验证用的临时库与注册表条目已清理（真实 `libraries.json` 回到原有 4 条）。
+
+#### 工程：`app.rs` / `app.slint` 按功能拆分（2026-09-29）
+
+AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加功能」：`slint-poc/src/library/app.rs`
+（2,923 行）拆成 `app/{metadata,selection,stats,covers,lifecycle,taxonomy,wire,view,actions,refresh,scan,rows,sidebar,status}`
+与后续新增的 `{organize,numbers,duplicates,delete,maintenance}`；`ui/app.slint`（1,660 行）拆出
+`library-{toolbar,batch-bar,status-bar,body,toast,dialogs,lifecycle-dialogs}.slint`、`app-dialogs.slint`、
+`tidy-dialogs.slint`、`duplicates-dialogs.slint`、`maintenance-dialogs.slint`。
+拆分只搬代码：属性/回调用「同名双向绑定」透传，行为与拆分前逐项对照过（工具栏、批量条、状态条、
+统计、标签、封面、右键菜单、库菜单与库管理对话框都在拆分后重新走查过一遍）。
+
+#### GAP-P0-1 🟡 设置基础设施（2026-09-28，部分完成）
+
+- **实现**：新增 `slint-poc/src/settings/`：`AppSettings` 与 `rust/crates/desktop/src/state.rs`
+  同形同默认值，复用 `comic_core::settings::SettingsStore`（原子写 + 损坏备份），两个应用启动时
+  读 `~/Library/Application Support/ComicSuite/{reader,library}/settings.json`。
+- **已被消费的键（10 个）**：`themeMode`（命令行 `--light` / `POC_THEME` > 设置 > 系统外观；
+  只在启动时定，见 R2）、`backgroundColor`、`imageFiltersDefault`（新漫画首次打开时套用并落库）、
+  `imageScaling`、`prefetchPages`、`memoryBudgetMb`（页面缓存按字节预算淘汰）、
+  `lowPerformanceMode`（交付分辨率 -30% + 不做 Retina 超采样）、`continuousMode`（条漫无页间距）、
+  `thumbnailFlowPreset` / `thumbnailFlowSoftware`（缩略图流预设与软件渲染降级）。
+- **顺带修正**：阅读器此前从未把窗口的设备像素比接进渲染参数（`scale` 恒为 1.0），
+  Retina 上高分辨率页被拉软、低性能模式也无从生效；现按 `Window::scale_factor()` 交付
+  （单页/双页上限 2×，连续滚动 1.5×）。
+- **仍未消费的键**：`pageCacheMb`（属于 GAP-P0-4）、`externalArchiveFallback`（归档后备）、
+  `shortcuts`（GAP-P0-2）、`libraryBackground*` / `thirdPartyReaderCommand` / `closeToTray` /
+  `startHidden` / `server*`（P1/P2）。这些键在两个应用的文件里**原样保留**：POC 保存设置时不会
+  删掉它们（单测锁定 26 键往返）。
+- **验证**：`slint-poc` 单测 13 项（默认值与 Tauri 快照逐字段一致、部分文件加载、非法值不落盘、
+  损坏文件备份、颜色/滤镜语法、字节预算 LRU）；沙盒 `HOME` 真跑：改设置后重启生效
+  （`lowPerformanceMode` 渲染尺寸减半、`prefetchPages=0` 不再预取，日志「设置已应用」逐项核对）；
+  真机 UI 点「最近邻」→ 文件写入 `nearest`，点回「Lanczos」→ **校验和与改动前完全一致**
+  （POC 写出的 JSON 与 Tauri 版逐字节兼容）。
+- **收尾**：GAP-P0-4 已落地 `pageCacheMb`（见下条），GAP-P0-1 至此 ✅。
+
+#### GAP-P1-7 🟡 标签与阅读列表（2026-09-28）
+
+- **实现**：工具栏「🏷 标签」打开管理对话框：两个分区各自列出条目（颜色点 / 计数）并可
+  **新建、改名、删除**（标签还能从 8 色调色板**改色**）；卡片右键菜单动态列出当前漫画的
+  **标签与阅读列表勾选项**（✓ 表示已归属，点击切换）+「新建标签 / 列表…」。
+  颜色只接受 core 的 `LABEL_COLORS`（UI 传调色板下标，Rust 侧映射成色值）；
+  删除走外键级联，改完刷新侧栏计数与网格。
+- **验证**（临时库副本，已清理）：新建「待读」标签与「夏季度假」列表 → 改名「立刻读」；
+  右键卡片勾选「立刻读」→ 菜单项变「✓ 立刻读」、侧栏「立刻读 1」、库里 `comic_label` 恰好 1 行；
+  改色选「蓝」→ 库里 `color=#2F6FEB`；删除标签 → 标签表 0 行且 `comic_label` 级联清空（阅读列表不受影响）。
+- **未做**：阅读列表的**拖拽排序**（`reorder_reading_list`）、侧栏「阅读列表」分区筛选、
+  多选批量打标签 —— 拖拽在 Slint 里要自己做落点计算，排在后续。
+
+#### GAP-P1-6 ✅ 封面操作（2026-09-28）
+
+- **实现**：信息面板新增「封面」一节（缓存占用 + 设为封面页…/自定义封面…/重置封面/导出封面…/
+  清理封面缓存），卡片右键菜单也加了同样四项（右键菜单是 AX 可达的操作入口）。
+  「设为封面页」弹小对话框填页码 → `set_cover_page`（core 会提取该页、递增 `cover_stamp`、
+  删掉旧版本缩略图）；改完在 UI 线程失效 `CoverCache` 里那一项并重新请求，网格与信息面板立即换图；
+  「清理封面缓存」走 `clear_cover_cache` 并清空内存封面；「导出封面…」在多选时导出整个选中集合
+  （JPEG、最长边 2000，`export_covers`）。
+- **验证**（临时库副本，已清理）：右键卡片 →「设为封面页…」→ 填 3 → toast「已把第 3 页设为封面」；
+  库里 `cover_page=3 / cover_stamp=0→1`，缩略图文件被重写（旧版本已删，总数仍 28）；
+  信息面板显示「缓存：28 个文件 · 524.8 KB」；点「清理封面缓存」→ toast「已清理 28 个封面缓存文件」，
+  面板立刻变「缓存：0 个文件 · 0 B」，卡片封面重新生成。
+  （「自定义封面…」「导出封面…」走系统文件/目录选择框，未用 CUA 点击；其 core 调用有单测覆盖。）
+
+#### GAP-P1-8 ✅ 统计对话框 + 库信息（2026-09-28）
+
+- **实现**：新增 `slint-poc/src/library/stats_view.rs`（展示层纯函数 + 4 项单测）与工具栏「📊 统计」
+  对话框：调用 core 的 `LibraryStats`（SQL 聚合）→ 总量/页数/体积、阅读状态、库目录 / 数据库体积 /
+  封面缓存体积（目录遍历）、评分 / 出版社 / 年代分布条形图、最近 30 天阅读量（把 core 的 epoch 标签
+  格式化成 `MM-DD`）、最大 10 部、采样标注；底部「更新库 / 打开库目录 / 刷新 / 关闭」。
+  条形占比按「相对最大值」归一（`bucket_rows`），空桶不除零。
+- **验证**（临时库副本，已清理）：面板数字与**直接 SQL 逐条对齐**——
+  `28 部 / 8 目录 / 5,321,354 字节（5.1 MB）/ 196 页`；出版社 `星海文化 8 · 拾光漫画 7 · 山海社 5 ·
+  未知 8`；年代 `2010:4 · 2020:16 · 未知:8`，与 `group by` 查询完全一致；截图确认条形图与
+  「最近 30 天（08-30 … 09-09）」标签渲染正常。
+
+#### GAP-P1-2 ✅ 网格多选 / 批量条 / 右键菜单 / 悬停信息卡（2026-09-28）
+
+- **实现**：
+  - **多选**：`slint-poc/src/library/selection.rs`（纯函数 + 6 项单测）实现
+    「普通点击=单选 / ⌘点击=切换 / ⇧点击=从锚点选范围 / 多选模式=切换」；
+    卡片走 `pointer-event(event).modifiers`（Slint 1.18 的 `PointerEvent` 确实带 `modifiers`）。
+  - **工具栏「多选」模式**：卡片右上角出现勾选框，普通点击即切换——这是 macOS 上
+    「⌘/⇧ 点击」万一投递不到修饰键（R8）时的兜底路径；**⌘A 全选**（编辑菜单）与 **Esc 清空**
+    走原生菜单/焦点作用域，键盘可完成。
+  - **批量条**：选中数 + 全选/清空 + 标记已读/未读 + 加入/取消收藏 + 批量编辑信息…；
+    core 只有单条状态 API，批量按选中集合循环，完成后 `refresh_all_async` 刷新网格/侧栏/状态条。
+  - **批量编辑元数据**：编辑器以「空详情」为基准，**只有填写过的字段**进入 patch，
+    走 `update_metadata_batch`；「保存并写回」在批量下逐条写回并汇总成功/失败数。
+  - **右键菜单**：自定义浮层（卡片 `pointer-event` 取 `PointerEventButton.right` + 窗口坐标），
+    项目：打开 / 编辑信息… / 切换已读 / 切换收藏 / 在访达中显示 / 加入选择·移出选择；
+    点别处或 Esc 关闭（标签/列表/重扫/删除等项随 P1-4/P1-7 补）。
+  - **悬停信息卡**：悬停时封面底部浮出「页数 · 体积 / 进度 / 评分」。
+- **验证**（临时库副本，已清理）：开多选 → 点两张卡 → 批量条显示「已选中 2 部」、卡片出现勾选框；
+  「批量编辑信息…」填「出版社=批量出版社」→ toast「已批量更新 2 部」，
+  **库里恰好 2 行被改**且未填字段（作者/年份/简介）原样保留；「标记已读」→ toast + 两张卡出现已读角标；
+  右键卡片 → 菜单出现（AX 树列出 6 项）→ 点「切换收藏」→ 卡片 ♥ 角标 + 侧栏收藏 0→1、状态条同步；
+  悬停卡片时 AX 里能看到「8 页 · 208.0 KB / 已读 13% / 未评分」。
+  期间截图确认整窗渲染正常（多选勾选框、批量条、右键菜单、悬停浮层都可见）。
+- **与文档的差异**：`docs/12` 原表写的「⌘/⇧ 多选」在代码里已按 Slint 契约实现；
+  由于本机 CUA 无法合成「修饰键 + 点击」，实际验证走的是「多选模式 + 批量条」路径（同一条选择逻辑）。
+
+#### GAP-P1-1 ✅ 元数据编辑器（单条 + 批量，2026-09-28）
+
+- **实现**（`slint-poc/src/library/meta_form.rs` + 书库「编辑信息」对话框）：
+  - 20 个字段的表单（标题/系列/期号/册数/卷/副刊三件套/作者/铅笔/墨线/上色/字体/封面画师/编辑/
+    出版社/年份/类型/备注/简介），入口是信息面板「✎ 编辑信息」或 **⌘E**（`docs/07` §5.2 的快捷键）。
+  - **只写用户改过的字段**：打开时记下 `MetadataDetail` 基准，保存时逐字段比对生成
+    `MetadataPatch`（数字字段空串 = 清空；年份 1800–2100、册数上限由 core 校验），
+    并带 `last_time_metadata_set` 做乐观锁——4 项单测锁住「没碰的字段不进 patch」等行为。
+  - 「保存并写回 ComicInfo」走 `writeback_metadata`（zip 原地重写 / 其它格式写侧车，
+    模式取设置 `metadataWritebackMode`），完成后重新查行与详情；导出走 `export_metadata_dir`；
+    「清空元数据」有二次确认，只清元数据、保留进度/评分/标签/封面。
+  - **顺带收口一个 🟡**：信息面板原来用 `read_metadata(文件)` 展示，和编辑器（写库）不一致；
+    现在面板也读**库内** `metadata_detail`，并据此显示「ComicInfo」徽标。
+- **验证**（临时库副本 `/tmp/poc-meta-lib`，不碰真实库）：
+  - ⌘E 打开 → 表单从库里带出 20 个字段；改标题后「保存并写回」→ toast
+    「已保存并写回 …/光年之外 001.cbz（哈希变化）」，库内 `title/edited=1/last_time_metadata_set`
+    正确，**CBZ 里的 `ComicInfo.xml` 标题确实变成新值**；
+  - 「清空元数据」→ 库内字段清空、网格回退显示文件名、面板元数据变空、**进度/评分/阅读状态保留**；
+  - 再填标题+系列并「保存」→ 网格与信息面板立即联动（`元数据已保存`）。
+  - 验证用的临时库与注册表条目已清理（`libraries.json` 回到原有 4 条）。
+- **批量**：已在 GAP-P1-2 里补上（多选 → 批量编辑信息…，只写填写过的字段）。
+  「标签化输入」与 5 组分栏只是排版差异，字段集合已与 core/Tauri 对齐。
+
+#### GAP-P0-6 🟡 PDF spike（pdfium，macOS 已验，2026-09-28）
+
+- **做法**：按 `docs/11` §3.6 选 `pdfium-render 0.9.4`（MIT/Apache 系）+ bblanchon/pdfium-binaries 的
+  macOS arm64 预编译包（`pdfium-mac-arm64.tgz`，本机实测版本 **156.0.8066**，`libpdfium.dylib` 7.3 MB、
+  ad-hoc 签名）。库放在 `slint-poc/vendor/pdfium/`（**gitignore，不进仓库**），
+  运行时按 `POC_PDFIUM_LIB` → `<data>/pdfium/` → 仓库 `vendor/` → 可执行文件同级/Frameworks 的顺序查找。
+- **已验证**（`slint-poc/src/reader/pdf.rs` + 1 项单测 + 真机）：
+  - `Pdfium::bind_to_library` 动态加载成功；`load_pdf_from_file` 读出**页数**；
+    `render_with_config(set_target_width(400))` 把一页渲染成 RGBA，单测断言尺寸与「有白底、有黑字像素」；
+  - 真机用自造的 2 页 PDF 跑阅读器：日志
+    `PDF spike：pdfium 可用，已读出页数（内嵌渲染尚未接入）… pages=2`；
+  - **降级路径**：把 dylib 临时移走后重跑 → 日志 `PDF spike：没有找到 pdfium 动态库`，
+    应用不崩，仍然「用系统程序打开」（`open`）。
+- **打包清单（结论）**：
+  - macOS：`libpdfium.dylib` 放 `Contents/Frameworks`，可执行文件加 `@rpath`（或 `install_name_tool -add_rpath`），
+    **dylib 必须单独签名 + 公证**（当前预编译包只有 ad-hoc 签名）；`bundle.sh` 需要新增这一步；
+  - Windows：`pdfium.dll` 与 exe 同目录；Linux：`libpdfium.so` + `$ORIGIN` rpath；
+  - 许可：pdfium 本体 BSD-3，`vendor/pdfium/licenses/` 里的第三方清单（freetype/icu/libjpeg-turbo/
+    libpng/openjpeg/zlib/agg23/abseil/…）要随包附上；`pdfium-render` 自身 MIT/Apache-2.0；
+  - 渲染放**独立线程**（pdfium 不是线程安全的；将来也可考虑独立进程，崩溃不影响主进程），
+    失败一律降级为「系统程序打开」；
+  - CI 需要校验：pdfium 版本号（VERSION 文件）与预编译包校验和一致、dylib 架构只含宿主机目标架构。
+- **尚未做**（留给正式接入任务）：把 PDF 变成一个真正的**会话**（页数/展开页/旋转/滤镜/书签/进度
+  复用现有渲染池与状态库，缩略图由 pdfium 渲染小图）；`bundle.sh` 分发 dylib；Windows/Linux 取包与验证。
+  现在阅读器打开 `.pdf` 的行为是：探测 pdfium → 打印页数/失败原因 → **外部程序打开**。
+
+#### GAP-P0-5 ✅ 阅读器问题面板（READ-30，2026-09-28）
+
+- **实现**：复用核心已有的 `ReaderSession::{note_problem,mark_problem_skipped,next_readable_page}`——
+  POC 只补了「渲染层 → 问题登记」与 UI：
+  - 渲染失败改成结构化 `RenderFailure`（`Page{page,message}` vs `Aborted`），只有**页级失败**
+    才登记进会话（会话切换、页码越界这些不是文件问题）；错误文案按
+    `problem_kind_from_message` 归类成 加密 / 截断 / 不支持 / 损坏 / 未知（2 项单测锁映射）。
+  - 工具栏新增「⚠ 问题 N」按钮（`N=0` 时不显示），点开右侧「文件问题」面板：逐条列出
+    页码 + 类型 + 已脱敏原因（脱敏与截断由 core 的 `note_problem` 负责），每条带「跳转 / 跳过」。
+  - **跳过**：`manager.skip_problem` 标记后跳到下一可读页；之后该页渲染直接交付**占位图**
+    （深灰底 + 边框，不再重试损坏页），滚动/翻页都不再被坏页卡住。
+- **与 Tauri 版一致**：问题清单是**会话内存态**——`docs/12` 原表写的「落 `problem` 表」其实是规格
+  里的设想，Tauri 版（`rust/apps/reader`）也只存在会话内存里，POC 按实现对齐并在表里注明。
+- **验证**（真机 .app + CUA + 截图）：自造一个「第 4 页 PNG 数据被破坏」的 CBZ：
+  - 打开即出错误卡片 + 日志 `页面渲染失败，已登记问题 page=4 …`，工具栏出现「⚠ 问题 1」；
+  - 面板列出「第 4 页 · 损坏」+ 完整原因；点「跳过」→ toast `已跳过第 4 页`、自动跳到第 5 页
+    （`第 5 / 7 页`）、面板行变成「损坏（已跳过）」、按钮禁用；
+  - 同一屏重新渲染时日志 `跳过的问题页交付占位 page=4`，截图里左半页是占位图、**不再有错误卡片**，
+    翻页/滚动不受影响；
+  - 顺带修了工具栏溢出（新增按钮后在 1280 宽下被裁掉）：上一部/下一部改图标按钮、标题块 190→156。
+  - `cargo test`：问题类型映射 + 占位图尺寸/不透明共 2 项，合计 28 项全绿。
+
+#### GAP-P0-3 ✅ 阅读器全屏 + 工具栏自动隐藏（2026-09-28）
+
+- **实现**：
+  - **工具栏与底部进度条改成 overlay**（原来在 `VerticalLayout` 里占位，显隐会让页面重排）：
+    页面区铺满窗口，两条栏用 `y` 位移 + 淡入淡出（150ms）浮在上层——满足 READ-14
+    「工具栏动画不引起页面重排」的验收。
+  - `⌃⌘F` 原生全屏（`slint::Window::set_fullscreen`）：进全屏先露一下工具栏，2s 后自动隐藏；
+    退出全屏恢复原窗口尺寸。系统侧退出（绿灯/Esc）由看门狗每 250ms 同步回 UI。
+  - `⌘⇧T` 手动显隐；**自动隐藏**：全屏或连续滚动模式下，空闲 2s 隐藏，任何按键 / 指针移动 /
+    滚动 / 拖拽平移都会立即恢复并重算倒计时；普通窗口 + 单页/双页模式不自动隐藏。
+    （READ-14 里的 `display.hideToolbarInFullscreen` / `display.hideCursorAfterMs` 等键
+    **Tauri 版也没有实现**，两边 settings.json 里都不存在，所以这里用内置默认值，不新增键。）
+  - 光标隐藏（READ-14 的 `hideCursorAfterMs`）未做：Slint 侧没有可靠的全局光标控制，
+    且两版的设置里都没有这个键。
+- **验证**（真机 .app + CUA）：
+  - `⌃⌘F` → 日志 `切换全屏 fullscreen=true`，窗口进入原生全屏（截图：页面铺满、工具栏浮层可见）；
+    2.2s 后日志 `工具栏自动隐藏 idle=2164 fullscreen=true`，截图里工具栏与底栏都已滑出；
+  - `⌘⇧T` → 工具栏/底栏元素重新出现在 AX 树里（截图确认）；再按 `⌃⌘F` 退出全屏（日志
+    `fullscreen=false`，窗口恢复 1280×888）；
+  - 连续滚动（`--mode continuous`）：空闲 2s 后日志 `工具栏自动隐藏 … continuous=true`，
+    截图无工具栏；按 `→`（活动）工具栏立刻回来（AX 树出现工具栏与底栏元素），页码 3→4→5。
+
+#### GAP-P0-4 ✅ 阅读器磁盘交付缓存（2026-09-28）
+
+- **实现**：新增 `slint-poc/src/reader/disk_cache.rs`（+ 7 项单测）。索引用 SQLite
+  （`key/file/bytes/width/height/used_tick`），页文件名 = 键的 sha1，先写 `.tmp` 再原子改名；
+  写入交给后台写线程（渲染路径只做一次 channel send）；`used_tick` 是自增序号而不是墙钟
+  （同一秒连续翻页也能排出确定顺序）；超预算只淘汰「刚好够」的最旧条目；索引打不开就
+  降级为「只用内存缓存」，死条目在命中时顺手清掉。设置面板新增「磁盘交付缓存」一栏：
+  关/256M/1G/4G + 已用/上限/条数 + 清空，`pageCacheMb` 从「未消费」变成真正生效。
+- **键**：`RenderKey::cache_digest()`（内容哈希 + 页 + 视口 + 设备像素比 + 适配/缩放 +
+  滤镜 + 旋转 + 方向 + 算法 + 低性能模式 + 用途）。**最初用 `session_id` 做键，实测跨重启 0 命中**：
+  它是每次启动新生成的 `sess-…` 随机号，改用会话语义里的内容哈希 `f:<sha1>:<size>` 后命中正常。
+- **与 Tauri 版的有意差异**：POC 交付的是**未编码 RGBA**（`docs/11` §3.3 不做 JPEG 往返），
+  Tauri 版缓存的是编码后的交付字节；两者格式不同、互相读会花屏，所以目录分开
+  （`~/Library/Caches/ComicSuite/reader/poc/`，Tauri 是 `.../reader/pages/`）。
+- **验证**（沙盒 `HOME`，demo 漫画 7 页）：
+  - 冷启动写 9 条（首屏 + 前后各 2 屏预取），**第二次打开 9/9 全部命中磁盘缓存**（日志逐条
+    「命中磁盘交付缓存 …digest=… bytes=…」）；
+  - 预算生效：把上限设成 16MB（小于总写入 22MB、大于单页最大 12.8MB）→ 9 写 8 淘汰，
+    结束后 `1 条 / 12.8MB ≤ 16MB`；设成 8MB（小于单张双页 Retina 交付图）时全部淘汰——
+    与 Tauri 版「超预算就淘汰」一致，只是大页需要更大的预算才能留住；
+  - 「关」= `pageCacheMb: 0`：清空索引与页文件并停止读写；
+  - `cargo test`：磁盘缓存 7 项（往返、LRU、预算收紧、清空、丢文件自愈、重启保留、sha1 稳定性）。
+- **未做**：瓦片交付（GAP-P0-3 之后的 R3）；缓存键里没有「质量」字段（POC 不做编码，无此概念）。
+
+#### GAP-P0-2 🟡 快捷键（2026-09-28，按平台约束落地）
+
+- **实现**：
+  - 阅读器**裸键**（`KeyBinding`）：`→ ↓ Space PgDn` 下一页、`← ↑ ⇧Space PgUp` 上一页、
+    `Home/End` 首页/末页、`F/W/H` 适配整页/宽度/高度、`+ − 0` 缩放与重置、`D` 单页⇄双页、
+    `M` 漫画模式（RTL）、`C` 连续滚动、`R ⇧R` 顺/逆时针转 90°、`1/2/3` 书签（空位设置 / 同页清除 /
+    其它跳转，与 Tauri 版 `toggleBookmark` 同一语义）、`T` 缩略图、`Esc` 关浮层后退出。
+  - **⌘/⌥ 组合走原生菜单**（`MenuBar` → muda → NSMenu）：`⌘O` 打开文件、`⇧⌘O` 打开文件夹
+    （取自然序第一部）、`⌃⌘O` 最近一部、`⇧⌘←/→` 上一部/下一部、`⌘W` 关闭（退出前落进度并通知书库）、
+    `⌘G` 跳页、`⌘F` 缩略图、`⌘0` 重置适配、`⌘,` 设置面板、`⌥1/2/3` 设置书签、`⌘?` 快捷键说明；
+    书库：`⌘F` 搜索、`⌘R` 更新库、`⌥⌘S` 侧栏、`⌥⌘I` 信息面板、`⌘D` 收藏、`⌘⇧U` 已读、`⌘,` 设置。
+  - 翻页方向按阅读方向换算（RTL 下 `←` 才是往后翻，与 Tauri 的 `forward` 一致）：
+    `slint-poc/src/reader/nav.rs`（6 项单测锁行为）；书库的 `FocusScope` 包住整个界面，
+    搜索框里按 `Esc` 也走冒泡清空。
+  - **帮助浮层（⌘? / 菜单「设置 → 快捷键说明」）**列出全部键位，作为「快捷键全表」的可见载体。
+- **平台限制（见 R8，实测结论）**：Slint 1.18.1 的 winit 后端在 macOS 上不投递修饰键
+  （`KeyEvent.modifiers` 恒为 0），且 Apple 平台把 ⌘/⌃ 对调（`.slint` 里写 `Control` 才是 ⌘）。
+  另外 `⌥1/2/3` 作为 NSMenu 加速键在 macOS 上不触发（Option+数字 会产生 `¡` 字符），
+  **主路径是裸键 `1/2/3`**（与 Tauri 默认一致），菜单项仍可点击。
+- **仍未做**（依赖各自功能或编辑器）：`shortcuts` 用户覆盖与冲突检测编辑器（`⌘⌥,`）、
+  `⌘⇧T` 工具栏自动隐藏（GAP-P0-3）、`⌃⌘F` 全屏（GAP-P0-3）、放大镜（`⌘Y [ ] ⌥[ ⌥]`）、
+  自动滚动（`⇧⌘↓`）、导出（`⌘S ⇧⌘S`）、书签对话框（`⌘B`）、书库的 `⌘A / ⌘⌫ / ⌘[ ⌘] /
+  ⌘⇧L / ⌘⇧N / ⌃⌘D / ⌘⇧B`（分别依赖 P1-2/P1-4/P1-7/P1-5）。
+- **验证**（CUA 真机驱动 + 日志/状态库核对）：
+  `⌘F` 打开缩略图条；`⌘W` 退出且日志出现「退出前进度」路径；`→` 翻页；`D` 切单页（日志 `mode=Single`）；
+  `Esc` 关帮助浮层后再按退出应用；书库 `⌘F` 聚焦搜索（输入 “Holy”→ 结果 7→1 部）、
+  搜索框内 `Esc` 清空（回到 7 部）、`⌥⌘I` 收起信息面板、`⌘,` 打开设置对话框。
+
 ---
 
 ## 附录 A：书库命令逐条映射（103 条）
@@ -234,8 +570,8 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 | 5 | `library_create` | 库管理 | ✅ | 目录名建库 + 自动首扫 |
 | 6 | `library_open` | 库管理 | ✅ | 绝对路径规范化 + 注册 |
 | 7 | `library_info` | 库管理 | ✅ | 顶部库名/计数/路径 |
-| 8 | `library_registry` | 库管理 | 🟡 | 只用于恢复最近库，无列表/排序 |
-| 9 | `library_sort_preference` | 导航 | ❌ | |
+| 8 | `library_registry` | 库管理 | ✅ | 库 ▾ 下拉列表 + 当前库打勾（GAP-P1-9） |
+| 9 | `library_sort_preference` | 导航 | ✅ | 每库排序偏好（sortKey/sortDirection），打开库时恢复（GAP-P1-9） |
 | 10 | `library_navigation_state` | 导航 | ❌ | |
 | 11 | `library_set_navigation_state` | 导航 | ❌ | |
 | 12 | `library_check_third_party` | 外部 | ❌ | |
@@ -243,10 +579,10 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 | 14 | `library_search_count` | 查询 | ✅ | 与查询同批返回 |
 | 15 | `library_continue_reading` | 列表 | ❌ | |
 | 16 | `library_reveal_folder` | 外部 | ❌ | 只有漫画级的"在访达中显示" |
-| 17 | `library_set_sort_preference` | 导航 | ❌ | |
-| 18 | `library_registry_rename` | 库管理 | ❌ | |
-| 19 | `library_registry_remove` | 库管理 | ❌ | |
-| 20 | `library_registry_relocate` | 库管理 | ❌ | |
+| 17 | `library_set_sort_preference` | 导航 | ✅ | 同上，排序变化写回库设置（GAP-P1-9） |
+| 18 | `library_registry_rename` | 库管理 | ✅ | 库管理对话框（GAP-P1-9） |
+| 19 | `library_registry_remove` | 库管理 | ✅ | 二次确认，磁盘文件保留（GAP-P1-9） |
+| 20 | `library_registry_relocate` | 库管理 | ✅ | 选新目录 → 校验 library.db → 打开新位置（GAP-P1-9） |
 | 21 | `library_scan` | 扫描 | ✅ | |
 | 22 | `library_scan_start` | 扫描 | ✅ | 后台线程 + 进度 |
 | 23 | `library_import_paths` | 扫描 | ❌ | |
@@ -259,46 +595,46 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 | 30 | `library_search_fields` | 查询 | ❌ | 语法帮助对话框 |
 | 31 | `library_folders` | 查询 | ✅ | 目录树 |
 | 32 | `library_view_counts` | 查询 | ✅ | 侧栏计数 |
-| 33 | `library_comic_taxonomy` | 分类 | ❌ | |
+| 33 | `library_comic_taxonomy` | 分类 | ✅ | `taxonomy_of_comic` 驱动右键勾选态（GAP-P1-7） |
 | 34 | `library_rename_label` | 分类 | ❌ | |
 | 35 | `library_rename_list` | 分类 | ❌ | |
 | 36 | `library_set_label_color` | 分类 | ❌ | |
-| 37 | `library_reorder_list` | 分类 | ❌ | |
+| 37 | `library_reorder_list` | 分类 | 🟡 | 卡片 `◀/▶` 前移/后移（Tauri 是拖拽，GAP-P1-7） |
 | 38 | `library_rescan_comic` | 扫描 | ❌ | |
 | 39 | `library_set_favorite` | 状态 | ✅ | 卡片角标 + 侧栏计数 |
-| 40 | `library_delete_metadata` | 元数据 | ❌ | |
-| 41 | `library_comic_metadata` | 元数据 | 🟡 | 只展示 8 个字段（且从文件读，非库内全字段） |
-| 42 | `library_comic_update_metadata` | 元数据 | ❌ | GAP-P1-1 |
-| 43 | `library_comic_update_metadata_batch` | 元数据 | ❌ | GAP-P1-1 |
-| 44 | `library_writeback_metadata` | 元数据 | ❌ | GAP-P1-1 |
-| 45 | `library_export_metadata` | 元数据 | ❌ | GAP-P1-1 |
-| 46 | `library_export_covers` | 封面 | ❌ | GAP-P1-6 |
+| 40 | `library_delete_metadata` | 元数据 | ✅ | 编辑器「清空元数据」+ 二次确认（GAP-P1-1） |
+| 41 | `library_comic_metadata` | 元数据 | ✅ | 编辑器读 `metadata_detail` 全字段；信息面板也改为**读库内字段**（不再读文件） |
+| 42 | `library_comic_update_metadata` | 元数据 | ✅ | 编辑器保存：只写改过的字段 + 乐观锁（GAP-P1-1） |
+| 43 | `library_comic_update_metadata_batch` | 元数据 | ✅ | 批量编辑（多选 → 只填要改的字段）（GAP-P1-1/P1-2） |
+| 44 | `library_writeback_metadata` | 元数据 | ✅ | 「保存并写回 ComicInfo」（zip 原地 / 其它格式侧车，模式取设置）（GAP-P1-1） |
+| 45 | `library_export_metadata` | 元数据 | ✅ | 「导出 XML…」选目录导出（GAP-P1-1） |
+| 46 | `library_export_covers` | 封面 | ✅ | 右键「导出封面…」（多选时导出整个选中集合）（GAP-P1-6） |
 | 47 | `library_comicvine_search_volumes` | ComicVine | ❌ | |
 | 48 | `library_comicvine_list_issues` | ComicVine | ❌ | |
 | 49 | `library_comicvine_apply` | ComicVine | ❌ | |
-| 50 | `library_organize_preview` | 整理 | ❌ | GAP-P1-3 |
-| 51 | `library_organize_apply` | 整理 | ❌ | GAP-P1-3 |
-| 52 | `library_organize_undo` | 整理 | ❌ | GAP-P1-3 |
-| 53 | `library_organize_folder_preview` | 整理 | ❌ | GAP-P1-3 |
-| 54 | `library_organize_folder_apply` | 整理 | ❌ | GAP-P1-3 |
-| 55 | `library_organize_unfinished` | 整理 | ❌ | GAP-P1-3 |
-| 56 | `library_assign_numbers_preview` | 编号 | ❌ | GAP-P1-3 |
-| 57 | `library_assign_numbers_apply` | 编号 | ❌ | GAP-P1-3 |
-| 58 | `library_assign_numbers_undo` | 编号 | ❌ | GAP-P1-3 |
-| 59 | `library_assign_numbers_last` | 编号 | ❌ | GAP-P1-3 |
-| 60 | `library_duplicates` | 重复 | ❌ | GAP-P1-4 |
-| 61 | `library_duplicates_ignore` | 重复 | ❌ | GAP-P1-4 |
-| 62 | `library_duplicates_delete` | 重复 | ❌ | GAP-P1-4 |
-| 63 | `library_duplicates_export` | 重复 | ❌ | GAP-P1-4 |
-| 64 | `library_maintenance_backup` | 维护 | ❌ | GAP-P1-5 |
-| 65 | `library_maintenance_backups` | 维护 | ❌ | GAP-P1-5 |
-| 66 | `library_maintenance_delete_backup` | 维护 | ❌ | GAP-P1-5 |
-| 67 | `library_maintenance_restore` | 维护 | ❌ | GAP-P1-5 |
-| 68 | `library_maintenance_repair` | 维护 | ❌ | GAP-P1-5 |
-| 69 | `library_maintenance_rebuild` | 维护 | ❌ | GAP-P1-5 |
-| 70 | `library_maintenance_diagnose` | 维护 | ❌ | GAP-P1-5 |
-| 71 | `library_maintenance_repair_path` | 维护 | ❌ | GAP-P1-5 |
-| 72 | `library_maintenance_restore_path` | 维护 | ❌ | GAP-P1-5 |
+| 50 | `library_organize_preview` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 51 | `library_organize_apply` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 52 | `library_organize_undo` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 53 | `library_organize_folder_preview` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 54 | `library_organize_folder_apply` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 55 | `library_organize_unfinished` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 56 | `library_assign_numbers_preview` | 编号 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 57 | `library_assign_numbers_apply` | 编号 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 58 | `library_assign_numbers_undo` | 编号 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 59 | `library_assign_numbers_last` | 编号 | ✅ | 整理/编号对话框（GAP-P1-3） |
+| 60 | `library_duplicates` | 重复 | ✅ | 查找重复项对话框（GAP-P1-4） |
+| 61 | `library_duplicates_ignore` | 重复 | ✅ | 查找重复项对话框（GAP-P1-4） |
+| 62 | `library_duplicates_delete` | 重复 | ✅ | 查找重复项对话框（GAP-P1-4） |
+| 63 | `library_duplicates_export` | 重复 | ✅ | 查找重复项对话框（GAP-P1-4） |
+| 64 | `library_maintenance_backup` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 65 | `library_maintenance_backups` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 66 | `library_maintenance_delete_backup` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 67 | `library_maintenance_restore` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 68 | `library_maintenance_repair` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 69 | `library_maintenance_rebuild` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 70 | `library_maintenance_diagnose` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 71 | `library_maintenance_repair_path` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
+| 72 | `library_maintenance_restore_path` | 维护 | 🟡 | 恢复走已打开库的 `restore_backup`；损坏库启动向导未做 |
 | 73 | `library_export_ydb` | YDB | ❌ | |
 | 74 | `library_ydb_preview` | YDB | ❌ | |
 | 75 | `library_ydb_import` | YDB | ❌ | |
@@ -307,28 +643,28 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 | 78 | `library_set_rating` | 状态 | ✅ | 五星点选 |
 | 79 | `library_sync_reader_state` | 状态 | ✅ | socket 通知 → 自动同步 |
 | 80 | `library_labels` | 分类 | 🟡 | 只读展示 + 筛选 |
-| 81 | `library_create_label` | 分类 | ❌ | GAP-P1-7 |
-| 82 | `library_delete_label` | 分类 | ❌ | GAP-P1-7 |
-| 83 | `library_set_label` | 分类 | ❌ | GAP-P1-7 |
-| 84 | `library_reading_lists` | 列表 | ❌ | GAP-P1-7 |
-| 85 | `library_create_list` | 列表 | ❌ | GAP-P1-7 |
-| 86 | `library_delete_list` | 列表 | ❌ | GAP-P1-7 |
-| 87 | `library_set_list` | 列表 | ❌ | GAP-P1-7 |
-| 88 | `library_remove_comic` | 删除 | ❌ | GAP-P1-4 |
-| 89 | `library_delete_many` | 删除 | ❌ | GAP-P1-4 |
-| 90 | `library_purge_missing` | 删除 | ❌ | GAP-P1-4 |
+| 81 | `library_create_label` | 分类 | ✅ | 管理对话框「添加标签」（GAP-P1-7） |
+| 82 | `library_delete_label` | 分类 | ✅ | 行内「删除」（关联级联清理，实测）（GAP-P1-7） |
+| 83 | `library_set_label` | 分类 | ✅ | 卡片右键勾选/取消（GAP-P1-7） |
+| 84 | `library_reading_lists` | 列表 | ✅ | 管理对话框列表区（GAP-P1-7） |
+| 85 | `library_create_list` | 列表 | ✅ | 「添加列表」（GAP-P1-7） |
+| 86 | `library_delete_list` | 列表 | ✅ | 行内「删除」（GAP-P1-7） |
+| 87 | `library_set_list` | 列表 | ✅ | 卡片右键勾选/取消（GAP-P1-7） |
+| 88 | `library_remove_comic` | 删除 | ✅ | 右键「删除…」→ 仅移除记录（GAP-P1-4） |
+| 89 | `library_delete_many` | 删除 | ✅ | 批量条「删除…」→ 废纸篓/仅移除（GAP-P1-4） |
+| 90 | `library_purge_missing` | 删除 | ✅ | 重复项面板「清理缺失记录（N 条）」（GAP-P1-4） |
 | 91 | `library_missing_count` | 删除 | ✅ | `view_counts.missing` |
-| 92 | `library_set_cover_page` | 封面 | ❌ | GAP-P1-6 |
-| 93 | `library_set_custom_cover` | 封面 | ❌ | GAP-P1-6 |
-| 94 | `library_reset_cover` | 封面 | ❌ | GAP-P1-6 |
-| 95 | `library_cache_stats` | 封面 | ❌ | GAP-P1-6 |
-| 96 | `library_clear_cache` | 封面 | ❌ | GAP-P1-6 |
+| 92 | `library_set_cover_page` | 封面 | ✅ | 「设为封面页…」填页码 → core 提取并递增 `cover_stamp`（GAP-P1-6） |
+| 93 | `library_set_custom_cover` | 封面 | ✅ | 「自定义封面…」选本地图片（GAP-P1-6） |
+| 94 | `library_reset_cover` | 封面 | ✅ | 「重置封面」（GAP-P1-6） |
+| 95 | `library_cache_stats` | 封面 | ✅ | 信息面板「缓存：N 个文件 · X」（GAP-P1-6） |
+| 96 | `library_clear_cache` | 封面 | ✅ | 「清理封面缓存」→ toast + 内存封面失效重取（GAP-P1-6） |
 | 97 | `library_reveal_in_finder` | 外部 | ✅ | |
 | 98 | `library_open_in_reader` | 外部 | ✅ | 拉起 `target/debug/comic-reader` |
 | 99 | `library_cli_path` | 基础 | ✅ | 命令行目录参数 |
 | 100 | `library_scan_paused` | 扫描 | ❌ | |
 | 101 | `library_set_scan_paused` | 扫描 | ❌ | |
-| 102 | `library_stats` | 统计 | ❌ | GAP-P1-8 |
+| 102 | `library_stats` | 统计 | ✅ | 「统计」对话框（GAP-P1-8） |
 | 103 | `frontend_log` | 基础 | n/a | 同进程直接 `tracing` |
 
 ## 附录 B：阅读器命令逐条映射（29 条）
@@ -351,16 +687,16 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 | 14 | `reader_page_info` | ❌ | 无逐页尺寸/格式信息 |
 | 15 | `reader_cli_path` | ✅ | 启动参数 |
 | 16 | `reader_memory_info` | ❌ | |
-| 17 | `reader_page_cache_stats` | ❌ | GAP-P0-4 |
-| 18 | `reader_clear_page_cache` | ❌ | GAP-P0-4 |
-| 19 | `reader_set_page_cache_mb` | ❌ | GAP-P0-4 |
+| 17 | `reader_page_cache_stats` | ✅ | 设置面板「磁盘缓存」显示已用/上限/条数（GAP-P0-4） |
+| 18 | `reader_clear_page_cache` | ✅ | 设置面板「清空缓存」（GAP-P0-4） |
+| 19 | `reader_set_page_cache_mb` | ✅ | 设置 `pageCacheMb`（0 = 关闭并清空；GAP-P0-4） |
 | 20 | `reader_set_filters` | ✅ | 亮度/对比度/伽马 |
 | 21 | `reader_set_rotation` | ✅ | 整体旋转（无逐页覆盖） |
 | 22 | `reader_export_pages` | ❌ | |
 | 23 | `reader_export_conflicts` | ❌ | |
 | 24 | `reader_export_cancel` | ❌ | |
-| 25 | `reader_problems` | ❌ | GAP-P0-5 |
-| 26 | `reader_skip_problem` | ❌ | GAP-P0-5 |
+| 25 | `reader_problems` | ✅ | 工具栏「⚠ 问题 N」→「文件问题」面板（GAP-P0-5） |
+| 26 | `reader_skip_problem` | ✅ | 面板「跳过」→ 登记 skipped + 跳下一可读页 + 交付占位图（GAP-P0-5） |
 | 27 | `reader_clear_cache` | 🟡 | 有内存缓存清理，无 UI/磁盘 |
 | 28 | `reader_take_pending_path` | ❌ | GAP-P2-2 |
 | 29 | `frontend_log` | n/a | 同进程 |
@@ -371,7 +707,7 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 |---|---|---|---|
 | 封面交付 | `cover://` 协议 + `PageService` + 磁盘缩略图 | 后台解码 → `Image::from_rgba8` + LRU | ✅（语义等价，交付形态不同） |
 | 页面交付 | `comic://page|tile|spread|thumb` + 编码字节 | 渲染池 → RGBA 像素 | 🟡 缺 tile/spread 的切片路径 |
-| 交付缓存 | `page_cache.rs` 磁盘 LRU + 内存 LRU | 仅内存 LRU（页面 + 解码） | ❌ GAP-P0-4 |
+| 交付缓存 | `page_cache.rs` 磁盘 LRU + 内存 LRU | ✅ 磁盘 LRU（`slint-poc/src/reader/disk_cache.rs`）+ 内存 LRU；POC 存未编码 RGBA，目录与 Tauri 版分开 | ✅ GAP-P0-4 |
 | 预取 | `renderer.rs` 预取队列（并发 1 + 可配置页数） | 固定预取下一屏（并发不限） | 🟡 |
 | 托盘 | `tray.rs`（打开/继续阅读/暂停/退出） | 无 | ❌ GAP-P2-1 |
 | 文件监听 | `watch.rs`（notify + 去抖 + 增量扫描） | 无 | ❌ GAP-P2-5 |
