@@ -1,0 +1,5 @@
+# 原型自带的本地工具链与构建产物（可整体删除）
+/.toolchain/
+/target/
+# 演示用的合成漫画库（脚本见 demo/make-demo-library.py）
+/demo/comics/

@@ -1,0 +1,84 @@
+// Slint 与 Rust 之间的数据契约（Rust 侧由 slint::include_modules! 生成同名结构体）。
+
+/// 网格里的一张封面卡（对应 core 的 ComicRow + 封面图）。
+export struct ComicCardData {
+    id: int,
+    title: string,
+    subtitle: string,
+    cover: image,
+    has-cover: bool,
+    page-count: int,
+    current-page: int,
+    progress: float,
+    read: bool,
+    favorite: bool,
+    rating: float,
+    size-text: string,
+    missing: bool,
+}
+
+/// 信息面板（Inspector）内容。
+export struct ComicDetail {
+    id: int,
+    title: string,
+    subtitle: string,
+    series: string,
+    number: string,
+    volume: string,
+    writer: string,
+    publisher: string,
+    year: string,
+    genre: string,
+    summary: string,
+    file-name: string,
+    path: string,
+    page-count: int,
+    current-page: int,
+    size-text: string,
+    added-text: string,
+    cover: image,
+    has-cover: bool,
+    has-metadata: bool,
+    rating: float,
+    read: bool,
+    favorite: bool,
+    missing: bool,
+}
+
+/// 侧栏一行（默认列表 / 标签 / 目录树共用）。
+export struct SidebarItem {
+    /// 目录项是 folder id，其它为 0。
+    id: int,
+    key: string,
+    label: string,
+    count-text: string,
+    active: bool,
+    /// 目录树的缩进（由 Rust 按层级换算好，避免在 .slint 里做单位换算）
+    indent: length,
+    /// 0 = 默认列表，1 = 标签，2 = 目录
+    kind: int,
+    has-children: bool,
+    expanded: bool,
+    /// 标签色点（默认列表/目录为透明）
+    dot-color: color,
+}
+
+export global Consts {
+    /// 网格行的最大列数（每行用固定槽位 + visible 折叠多余槽位）。
+    out property <[int]> slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    out property <[int]> stars: [1, 2, 3, 4, 5];
+    out property <[string]> sort-options: [
+        "文件名",
+        "标题",
+        "系列",
+        "期号",
+        "卷",
+        "出版社",
+        "年份",
+        "评分",
+        "页数",
+        "体积",
+        "添加时间",
+        "最近打开",
+    ];
+}

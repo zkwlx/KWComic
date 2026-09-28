@@ -1,0 +1,208 @@
+// 封面卡与网格行（docs/05 LIB-08：封面优先、进度角标、收藏/评分、选中态）。
+
+import { Theme } from "theme.slint";
+import { ComicCardData, Consts } from "types.slint";
+
+export component ComicCard inherits Rectangle {
+    in property <ComicCardData> data;
+    in property <bool> selected: false;
+
+    callback activate;
+    callback open-comic;
+    callback request-cover(int);
+
+    // 封面 2:3 + 两行文字
+    height: root.width * 1.5 + 46px;
+    background: transparent;
+
+    // ListView 只为可视范围内的行创建实例 → init 就是「懒加载封面」的触发点
+    init => {
+        if (root.data.id > 0) {
+            root.request-cover(root.data.id);
+        }
+    }
+
+    cover-area := Rectangle {
+        x: root.selected ? 2px : 0px;
+        y: root.selected ? 2px : 0px;
+        width: root.width - (root.selected ? 4px : 0px);
+        height: root.width * 1.5 - (root.selected ? 4px : 0px);
+        border-radius: Theme.radius-s;
+        background: Theme.surface-2;
+        border-width: root.selected ? 2px : 0px;
+        border-color: Theme.accent;
+
+        // 无封面时的占位（docs/07 第 1 节：加载前用占位避免跳动）
+        if (!root.data.has-cover): VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: "🖼";
+                font-size: 26px;
+                color: Theme.text-2;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.data.title;
+                font-size: 10px;
+                color: Theme.text-2;
+                horizontal-alignment: center;
+                overflow: elide;
+                width: 80%;
+            }
+        }
+
+        Image {
+            source: root.data.cover;
+            width: 100%;
+            height: 100%;
+            image-fit: contain;
+        }
+
+        // 顶部角标：收藏 / 缺失
+        if (root.data.favorite): Rectangle {
+            x: 4px;
+            y: 4px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: #00000066;
+            Text {
+                text: "♥";
+                color: #ff7a8a;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if (root.data.missing): Rectangle {
+            x: parent.width - 46px;
+            y: 4px;
+            width: 42px;
+            height: 18px;
+            border-radius: 9px;
+            background: Theme.danger.transparentize(0.25);
+            Text {
+                text: "缺失";
+                color: #ffffff;
+                font-size: 10px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // 阅读进度：底部细条 + 已读勾
+        if (root.data.progress > 0): Rectangle {
+            x: 0;
+            y: parent.height - 4px;
+            width: parent.width;
+            height: 4px;
+            background: #00000055;
+        }
+        if (root.data.progress > 0): Rectangle {
+            x: 0;
+            y: parent.height - 4px;
+            width: parent.width * root.data.progress;
+            height: 4px;
+            background: root.data.read ? Theme.success : Theme.accent;
+        }
+        if (root.data.read): Rectangle {
+            x: parent.width - 24px;
+            y: parent.height - 24px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: Theme.success;
+            Text {
+                text: "✓";
+                color: #0e1a12;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // 标题 + 副标题（系列 / 页数）
+    VerticalLayout {
+        x: 2px;
+        y: cover-area.height + 6px;
+        width: root.width - 4px;
+        spacing: 1px;
+        Text {
+            text: root.data.title;
+            font-size: 12px;
+            color: Theme.text;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+            height: 30px;
+            vertical-alignment: top;
+        }
+        Text {
+            text: root.data.subtitle;
+            font-size: 10px;
+            color: Theme.text-2;
+            overflow: elide;
+        }
+    }
+
+    // 悬停高亮
+    hover := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: cover-area.height;
+        border-radius: Theme.radius-s;
+        background: transparent;
+        border-width: 1px;
+        border-color: transparent;
+    }
+
+    card-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+        double-clicked => { root.open-comic(); }
+    }
+
+    states [
+        hovered when card-touch.has-hover: {
+            hover.border-color: Theme.accent;
+            hover.background: #ffffff10;
+        }
+    ]
+}
+
+/// 一整行的封面（列数由 Rust 依据窗口宽度算好后下发）。
+export component ComicRow inherits HorizontalLayout {
+    /// 扁平卡片模型；按 `row-index * columns + slot` 取下标。
+    in property <[ComicCardData]> items;
+    in property <int> columns: 5;
+    in property <int> row-index: 0;
+    in property <length> card-width: 160px;
+    in property <int> selected-id: -1;
+
+    callback activate(int);
+    callback open-comic(int);
+    callback request-cover(int);
+
+    height: root.card-width * 1.5 + 46px + 10px;
+    spacing: Theme.card-gap;
+    padding-left: Theme.content-padding;
+    padding-right: Theme.content-padding;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    alignment: start;
+
+    for slot in Consts.slots: ComicCard {
+        visible: slot < root.columns
+            && (root.row-index * root.columns + slot) < root.items.length
+            && root.items[root.row-index * root.columns + slot].id > 0;
+        width: root.card-width;
+        data: root.items[root.row-index * root.columns + slot];
+        selected: root.selected-id == root.items[root.row-index * root.columns + slot].id;
+        activate => { root.activate(root.items[root.row-index * root.columns + slot].id); }
+        open-comic => { root.open-comic(root.items[root.row-index * root.columns + slot].id); }
+        request-cover(id) => { root.request-cover(id); }
+    }
+}

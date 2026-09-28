@@ -1,0 +1,191 @@
+// 信息面板（docs/05 LIB-14/LIB-19 的界面子集）：封面预览 + 元数据 + 阅读状态 + 操作。
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ComicDetail } from "types.slint";
+import { Chip, InfoRow, SectionTitle, StarRating, ToolButton } from "widgets.slint";
+
+export component Inspector inherits Rectangle {
+    in property <ComicDetail> detail;
+    in property <bool> has-selection: false;
+
+    callback toggle-favorite(int);
+    callback set-rating(int, float);
+    callback toggle-read(int);
+    callback open-comic(int);
+    callback reveal(int);
+
+    background: Theme.surface;
+
+    Rectangle {
+        x: 0;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border;
+    }
+
+    if (!root.has-selection): VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text {
+            text: "🗂";
+            font-size: 28px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "选中一部漫画查看信息";
+            color: Theme.text-2;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+
+    if (root.has-selection): ScrollView {
+        VerticalLayout {
+            padding: 14px;
+            spacing: 6px;
+
+            // 封面预览（2:3）
+            Rectangle {
+                height: 270px;
+                width: 100%;
+                background: transparent;
+                cover-box := Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: 0;
+                    width: 180px;
+                    height: 270px;
+                    border-radius: Theme.radius-s;
+                    background: Theme.surface-2;
+                    Image {
+                        source: root.detail.cover;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: contain;
+                    }
+                    if (!root.detail.has-cover): Text {
+                        text: "无封面";
+                        color: Theme.text-2;
+                        font-size: 12px;
+                        width: 100%;
+                        height: 100%;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Text {
+                text: root.detail.title;
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+                wrap: word-wrap;
+                max-lines: 3;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail.subtitle;
+                font-size: 11px;
+                color: Theme.text-2;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                height: 20px;
+                spacing: 6px;
+                if (root.detail.favorite): Chip { text: "收藏"; tint: #ff7a8a; }
+                if (root.detail.read): Chip { text: "已读"; tint: Theme.success; }
+                if (root.detail.missing): Chip { text: "文件缺失"; tint: Theme.danger; }
+                if (root.detail.has-metadata): Chip { text: "ComicInfo"; tint: Theme.accent; }
+            }
+
+            Rectangle { height: 4px; background: transparent; }
+            SectionTitle { text: "阅读状态"; }
+            InfoRow {
+                name: "进度";
+                value: root.detail.current-page + " / " + root.detail.page-count + " 页";
+            }
+            HorizontalLayout {
+                height: 22px;
+                spacing: 8px;
+                Text {
+                    text: "评分";
+                    color: Theme.text-2;
+                    font-size: 11px;
+                    width: 62px;
+                    vertical-alignment: center;
+                }
+                StarRating {
+                    rating: root.detail.rating;
+                    enabled: true;
+                    set-rating(value) => { root.set-rating(root.detail.id, value); }
+                }
+                Text {
+                    text: root.detail.rating > 0 ? (root.detail.rating + " ★") : "未评分";
+                    color: Theme.text-2;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                height: 30px;
+                spacing: 6px;
+                ToolButton {
+                    text: root.detail.read ? "标记未读" : "标记已读";
+                    icon: root.detail.read ? "↺" : "✓";
+                    clicked => { root.toggle-read(root.detail.id); }
+                }
+                ToolButton {
+                    text: root.detail.favorite ? "取消收藏" : "加入收藏";
+                    icon: root.detail.favorite ? "♥" : "♡";
+                    clicked => { root.toggle-favorite(root.detail.id); }
+                }
+            }
+
+            Rectangle { height: 4px; background: transparent; }
+            SectionTitle { text: "元数据"; }
+            InfoRow { name: "系列"; value: root.detail.series; }
+            InfoRow { name: "期号"; value: root.detail.number; }
+            InfoRow { name: "卷"; value: root.detail.volume; }
+            InfoRow { name: "作者"; value: root.detail.writer; }
+            InfoRow { name: "出版社"; value: root.detail.publisher; }
+            InfoRow { name: "年份"; value: root.detail.year; }
+            InfoRow { name: "类型"; value: root.detail.genre; }
+
+            if (root.detail.summary != ""): VerticalLayout {
+                spacing: 2px;
+                Rectangle { height: 4px; background: transparent; }
+                SectionTitle { text: "简介"; }
+                Text {
+                    text: root.detail.summary;
+                    font-size: 11px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    max-lines: 8;
+                    overflow: elide;
+                }
+            }
+
+            Rectangle { height: 4px; background: transparent; }
+            SectionTitle { text: "文件"; }
+            InfoRow { name: "文件名"; value: root.detail.file-name; }
+            InfoRow { name: "体积"; value: root.detail.size-text; }
+            InfoRow { name: "入库"; value: root.detail.added-text; }
+            InfoRow { name: "路径"; value: root.detail.path; }
+
+            Rectangle { height: 6px; background: transparent; }
+            ToolButton {
+                text: "打开阅读器";
+                icon: "▶";
+                primary: true;
+                clicked => { root.open-comic(root.detail.id); }
+            }
+            ToolButton {
+                text: "在访达中显示";
+                icon: "🗂";
+                clicked => { root.reveal(root.detail.id); }
+            }
+        }
+    }
+}

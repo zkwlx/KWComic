@@ -1,0 +1,28 @@
+// 阅读器的数据契约（Rust 侧由 slint::include_modules! 生成同名结构体）。
+
+/// 连续滚动模式里的一页。
+export struct ReaderPageItem {
+    /// 页码，1 起。
+    index: int,
+    image: image,
+    /// 高 / 宽（占位高度用）。
+    ratio: float,
+    /// 0 = 未加载，1 = 已就绪，2 = 读取失败。
+    status: int,
+}
+
+/// 缩略图条里的一格。
+export struct ReaderThumbItem {
+    index: int,
+    image: image,
+    status: int,
+    active: bool,
+}
+
+/// 空状态里的“最近打开”一行。
+export struct ReaderRecentItem {
+    title: string,
+    detail: string,
+    path: string,
+}
+
