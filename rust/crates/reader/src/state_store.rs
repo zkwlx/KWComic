@@ -1,0 +1,426 @@
+//! 独立模式的阅读状态库（见 `docs/03` 第 6 节）。
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+use crate::error::ReaderError;
+
+/// 持久化的阅读状态。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedState {
+    /// 图像调整（`b-10c0g20` 形式；空串 = 不调整，见 READ-19）。
+    pub image_filters: String,
+    /// 全部页旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
+    /// 逐页旋转覆盖：JSON `{"3":90}`。
+    pub page_rotation: String,
+    pub current_page: u32,
+    pub read: bool,
+    pub bookmark1: i32,
+    pub bookmark2: i32,
+    pub bookmark3: i32,
+    pub view_mode: String,
+    pub reading_direction: String,
+    pub cover_single: bool,
+    pub offset: u8,
+}
+
+impl Default for PersistedState {
+    fn default() -> Self {
+        Self {
+            image_filters: String::new(),
+            rotation: 0,
+            page_rotation: "{}".to_string(),
+            current_page: 1,
+            read: false,
+            bookmark1: -1,
+            bookmark2: -1,
+            bookmark3: -1,
+            view_mode: "double".to_string(),
+            reading_direction: "leftToRight".to_string(),
+            cover_single: true,
+            offset: 0,
+        }
+    }
+}
+
+impl PersistedState {
+    pub fn bookmark(&self, slot: usize) -> Result<i32, ReaderError> {
+        match slot {
+            0 => Ok(self.bookmark1),
+            1 => Ok(self.bookmark2),
+            2 => Ok(self.bookmark3),
+            other => Err(ReaderError::InvalidBookmarkSlot(other)),
+        }
+    }
+
+    pub fn set_bookmark(&mut self, slot: usize, page: i32) -> Result<(), ReaderError> {
+        match slot {
+            0 => self.bookmark1 = page,
+            1 => self.bookmark2 = page,
+            2 => self.bookmark3 = page,
+            other => return Err(ReaderError::InvalidBookmarkSlot(other)),
+        }
+        Ok(())
+    }
+}
+
+/// 最近打开的条目。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecentEntry {
+    pub hash: String,
+    pub path: PathBuf,
+    pub title: String,
+    pub page_count: u32,
+    pub current_page: u32,
+    pub opened_at: i64,
+}
+
+pub struct ReaderStateStore {
+    path: Option<PathBuf>,
+    connection: Mutex<Connection>,
+}
+
+impl std::fmt::Debug for ReaderStateStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReaderStateStore")
+            .field("path", &self.path)
+            .finish()
+    }
+}
+
+impl ReaderStateStore {
+    /// 打开（或创建）状态库文件。
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, ReaderError> {
+        let path = path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let connection = Connection::open(&path)?;
+        let store = Self {
+            path: Some(path),
+            connection: Mutex::new(connection),
+        };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    /// 内存库（测试与临时会话）。
+    pub fn in_memory() -> Result<Self, ReaderError> {
+        let connection = Connection::open_in_memory()?;
+        let store = Self {
+            path: None,
+            connection: Mutex::new(connection),
+        };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, ReaderError> {
+        self.connection
+            .lock()
+            .map_err(|_| ReaderError::State("状态库锁失效".to_string()))
+    }
+
+    fn migrate(&self) -> Result<(), ReaderError> {
+        let connection = self.connection()?;
+        connection.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS reader_state (
+                 hash              TEXT PRIMARY KEY,
+                 path              TEXT NOT NULL,
+                 title             TEXT NOT NULL,
+                 page_count        INTEGER NOT NULL DEFAULT 0,
+                 current_page      INTEGER NOT NULL DEFAULT 1,
+                 read              INTEGER NOT NULL DEFAULT 0,
+                 bookmark1         INTEGER NOT NULL DEFAULT -1,
+                 bookmark2         INTEGER NOT NULL DEFAULT -1,
+                 bookmark3         INTEGER NOT NULL DEFAULT -1,
+                 view_mode         TEXT NOT NULL DEFAULT 'double',
+                 reading_direction TEXT NOT NULL DEFAULT 'leftToRight',
+                 cover_single      INTEGER NOT NULL DEFAULT 1,
+                 offset            INTEGER NOT NULL DEFAULT 0,
+                 image_filters     TEXT NOT NULL DEFAULT '',
+                 rotation          INTEGER NOT NULL DEFAULT 0,
+                 page_rotation     TEXT NOT NULL DEFAULT '{}',
+                 last_time_opened  INTEGER
+             );
+             CREATE TABLE IF NOT EXISTS recent_file (
+                 hash       TEXT PRIMARY KEY,
+                 path       TEXT NOT NULL,
+                 title      TEXT NOT NULL,
+                 page_count INTEGER NOT NULL DEFAULT 0,
+                 opened_at  INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS recent_file_opened_idx ON recent_file (opened_at DESC);",
+        )?;
+        // 旧库补列（SQLite 不支持 IF NOT EXISTS；重复添加会报错，忽略即可）
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN image_filters TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN rotation INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN page_rotation TEXT NOT NULL DEFAULT '{}'",
+            [],
+        );
+        Ok(())
+    }
+
+    /// 读取某内容哈希的状态。
+    pub fn load(&self, hash: &str) -> Result<Option<PersistedState>, ReaderError> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT image_filters, rotation, page_rotation, current_page, read, bookmark1,
+                    bookmark2, bookmark3, view_mode, reading_direction, cover_single, offset
+             FROM reader_state WHERE hash = ?1",
+        )?;
+        let mut rows = statement.query([hash])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        Ok(Some(PersistedState {
+            image_filters: row.get(0)?,
+            rotation: row.get::<_, i64>(1)? as u16,
+            page_rotation: row.get(2)?,
+            current_page: row.get::<_, i64>(3)? as u32,
+            read: row.get::<_, i64>(4)? != 0,
+            bookmark1: row.get(5)?,
+            bookmark2: row.get(6)?,
+            bookmark3: row.get(7)?,
+            view_mode: row.get(8)?,
+            reading_direction: row.get(9)?,
+            cover_single: row.get::<_, i64>(10)? != 0,
+            offset: row.get::<_, i64>(11)? as u8,
+        }))
+    }
+
+    /// 写入状态并刷新最近打开时间。
+    pub fn save(
+        &self,
+        hash: &str,
+        path: &Path,
+        title: &str,
+        page_count: u32,
+        state: &PersistedState,
+        opened_at: i64,
+    ) -> Result<(), ReaderError> {
+        let connection = self.connection()?;
+        connection.execute(
+            "INSERT INTO reader_state
+                (hash, path, title, page_count, image_filters, rotation, page_rotation,
+                 current_page, read, bookmark1, bookmark2, bookmark3, view_mode,
+                 reading_direction, cover_single, offset, last_time_opened)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+             ON CONFLICT(hash) DO UPDATE SET
+                 path = excluded.path,
+                 title = excluded.title,
+                 page_count = excluded.page_count,
+                 image_filters = excluded.image_filters,
+                 rotation = excluded.rotation,
+                 page_rotation = excluded.page_rotation,
+                 current_page = excluded.current_page,
+                 read = excluded.read,
+                 bookmark1 = excluded.bookmark1,
+                 bookmark2 = excluded.bookmark2,
+                 bookmark3 = excluded.bookmark3,
+                 view_mode = excluded.view_mode,
+                 reading_direction = excluded.reading_direction,
+                 cover_single = excluded.cover_single,
+                 offset = excluded.offset,
+                 last_time_opened = excluded.last_time_opened",
+            rusqlite::params![
+                hash,
+                path.to_string_lossy(),
+                title,
+                page_count as i64,
+                state.image_filters,
+                state.rotation as i64,
+                state.page_rotation,
+                state.current_page as i64,
+                i64::from(state.read),
+                state.bookmark1,
+                state.bookmark2,
+                state.bookmark3,
+                state.view_mode,
+                state.reading_direction,
+                i64::from(state.cover_single),
+                state.offset as i64,
+                opened_at,
+            ],
+        )?;
+        connection.execute(
+            "INSERT INTO recent_file (hash, path, title, page_count, opened_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(hash) DO UPDATE SET
+                 path = excluded.path,
+                 title = excluded.title,
+                 page_count = excluded.page_count,
+                 opened_at = excluded.opened_at",
+            rusqlite::params![
+                hash,
+                path.to_string_lossy(),
+                title,
+                page_count as i64,
+                opened_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 最近打开列表（按时间倒序）。
+    pub fn recent(&self, limit: usize) -> Result<Vec<RecentEntry>, ReaderError> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT r.hash, r.path, r.title, r.page_count, r.opened_at,
+                    COALESCE(s.current_page, 1)
+             FROM recent_file r
+             LEFT JOIN reader_state s ON s.hash = r.hash
+             ORDER BY r.opened_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = statement.query_map([limit as i64], |row| {
+            Ok(RecentEntry {
+                hash: row.get(0)?,
+                path: PathBuf::from(row.get::<_, String>(1)?),
+                title: row.get(2)?,
+                page_count: row.get::<_, i64>(3)? as u32,
+                opened_at: row.get(4)?,
+                current_page: row.get::<_, i64>(5)? as u32,
+            })
+        })?;
+        let mut entries = Vec::new();
+        for entry in rows {
+            entries.push(entry?);
+        }
+        Ok(entries)
+    }
+
+    pub fn clear_recent(&self) -> Result<(), ReaderError> {
+        let connection = self.connection()?;
+        connection.execute("DELETE FROM recent_file", [])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> PersistedState {
+        PersistedState {
+            current_page: 7,
+            read: true,
+            ..PersistedState::default()
+        }
+    }
+
+    #[test]
+    fn save_then_load_round_trip() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        assert_eq!(store.load("hash-1").expect("读取"), None);
+
+        store
+            .save(
+                "hash-1",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                42,
+                &state(),
+                1_700_000_000,
+            )
+            .expect("保存");
+
+        assert_eq!(
+            store.load("hash-1").expect("读取").expect("应存在"),
+            state()
+        );
+    }
+
+    #[test]
+    fn bookmarks_round_trip_and_validate_slot() {
+        let mut state = PersistedState::default();
+        state.set_bookmark(0, 5).expect("设置书签");
+        state.set_bookmark(2, 99).expect("设置书签");
+        assert_eq!(state.bookmark(0).expect("读取"), 5);
+        assert_eq!(state.bookmark(1).expect("读取"), -1, "未设置的槽位为 -1");
+        assert_eq!(state.bookmark(2).expect("读取"), 99);
+        assert!(matches!(
+            state.bookmark(3),
+            Err(ReaderError::InvalidBookmarkSlot(3))
+        ));
+
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        store
+            .save("h", Path::new("/x.cbz"), "x.cbz", 10, &state, 1)
+            .expect("保存");
+        assert_eq!(store.load("h").expect("读取").expect("存在").bookmark2, -1);
+    }
+
+    #[test]
+    fn recent_entries_are_ordered_by_time_desc() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        for (index, hash) in ["a", "b", "c"].iter().enumerate() {
+            store
+                .save(
+                    hash,
+                    Path::new(&format!("/comics/{hash}.cbz")),
+                    hash,
+                    10,
+                    &PersistedState::default(),
+                    1_700_000_000 + index as i64,
+                )
+                .expect("保存");
+        }
+        let recent = store.recent(10).expect("最近列表");
+        let hashes: Vec<&str> = recent.iter().map(|entry| entry.hash.as_str()).collect();
+        assert_eq!(hashes, vec!["c", "b", "a"]);
+        assert_eq!(store.recent(2).expect("限制数量").len(), 2);
+    }
+
+    #[test]
+    fn saving_same_hash_updates_recent_instead_of_duplicating() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        store
+            .save(
+                "a",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                10,
+                &PersistedState::default(),
+                1,
+            )
+            .expect("保存");
+        store
+            .save("a", Path::new("/comics/a.cbz"), "a.cbz", 10, &state(), 2)
+            .expect("再次保存");
+        let recent = store.recent(10).expect("最近列表");
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].current_page, 7);
+    }
+
+    #[test]
+    fn clear_recent_empties_the_list_but_keeps_state() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        store
+            .save("a", Path::new("/comics/a.cbz"), "a.cbz", 10, &state(), 1)
+            .expect("保存");
+        store.clear_recent().expect("清空");
+        assert!(store.recent(10).expect("最近列表").is_empty());
+        assert_eq!(
+            store.load("a").expect("读取").expect("存在").current_page,
+            7
+        );
+    }
+}

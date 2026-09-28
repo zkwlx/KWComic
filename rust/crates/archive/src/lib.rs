@@ -7,21 +7,28 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod epub;
 pub mod error;
+pub mod external;
 pub mod filter;
 pub mod folder;
+pub mod hash;
 pub mod natural_sort;
 pub mod open;
 pub mod rar;
 pub mod sevenz;
 pub mod source;
+pub mod tar;
 pub mod zip;
 
+pub use epub::EpubPageSource;
 pub use error::ArchiveError;
-pub use filter::{ArchiveFormat, sniff_format, supported_file_extensions};
+pub use external::{ExternalKind, ExternalPageSource, ExternalTool};
+pub use filter::{ArchiveFormat, decode_entry_name, sniff_format, supported_file_extensions};
 pub use folder::FolderPageSource;
+pub use hash::{HASH_PREFIX_BYTES, content_hash};
 pub use natural_sort::{natural_cmp, natural_sort_by};
-pub use open::open_path;
+pub use open::{open_path, open_path_with_fallback};
 pub use rar::RarPageSource;
 pub use sevenz::SevenZipPageSource;
 pub use source::{PageMeta, PageSource};

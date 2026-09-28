@@ -1,0 +1,37 @@
+[package]
+name = "comic-library-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+comic-archive = { path = "../archive" }
+comic-core = { path = "../core" }
+comic-imaging = { path = "../imaging" }
+image.workspace = true
+fs4.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+walkdir.workspace = true
+zip.workspace = true
+trash.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+tempfile.workspace = true
+zip.workspace = true
+
+[[bench]]
+name = "query"
+harness = false
+
+[[bench]]
+name = "scan"
+harness = false
+
+[lints]
+workspace = true

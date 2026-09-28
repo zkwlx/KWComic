@@ -17,6 +17,12 @@
 
 ## 2. 书库应用布局
 
+> **初始窗口（2026-09-27）**：书库与阅读器启动时都**铺满当前显示器的可用区域**
+> （菜单栏与 Dock 之外，`comic_desktop::window::apply_work_area` 按显示器 `work_area` 定位+取尺寸）。
+> 这样不必每次启动都手动双击标题栏放大；用户之后仍可自由缩放，`⌘W`/托盘行为不变。
+> 之所以不用 Tauri 的 `maximized: true`：macOS 的 zoom 会沿用窗口上次的「标准框」，
+> 与 `center` 组合时可能把窗口推出屏幕（实测 `X=203 + 宽 1846 > 屏宽 1920`）。
+
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ 工具栏: [库 ▾] [◀ ▶] │ [搜索框 🔍 语法帮助 ▾] │ [排序 ▾][视图 ▾][☰ 信息] [更新库]│
@@ -245,6 +251,22 @@
 - 日期/时间/数字：使用 `Intl.DateTimeFormat` / `Intl.NumberFormat`，按系统区域格式化；存储永远是 UTC 秒。
 - 中文排版：中英文混排时自动加空格由排版层处理，不在翻译文本中手写空格；避免行首标点（使用 `line-break: strict`）。
 - 文案长度：按钮文案 ≤ 6 个汉字，菜单项 ≤ 12 个汉字；翻译文件需通过"最长语言"（本项目的英文）长度检查（超出时 UI 不得截断关键信息，改用 tooltip）。
+
+**已实现（2026-09-27，基础设施 + 错误文案 + 书库外壳）**
+
+- 依赖：`i18next` + `react-i18next`（装在 `@comic-suite/ui`），`createI18n({ language, resources })` 每次返回
+  **同步初始化**的实例（`initAsync: false`，否则首帧会把 key 原样渲染出来），`nsSeparator` 取 `.`，
+  因此 key 保持本文规定的 `<模块>.<区域>.<语义>` 形式（如 `library.empty.no_library_title`）。
+- 文案文件：共享命名空间在 `web/packages/ui/locales/<lang>/{common,errors}.json`，
+  应用命名空间在 `web/packages/<app>/locales/<lang>/<app>.json`；`zh-CN` 与 `en` 的 key 集合有单测强制一致。
+- 语言设置：`SettingKey::Language`（`system` / `zh-CN` / `en`，默认 `zh-CN`）；`resolveLanguage` 把 `system`
+  映射到系统语言（非中文回落英文）；书库信息面板「外观 → 语言」可切换并持久化。
+- 错误文案：Rust 侧返回 `messageKey`（`comic_core::i18n::keys` 13 个）；前端 `describeError` 通过
+  `setErrorMessageTranslator` 接入 i18n（未接入时用内置中文兜底），单测覆盖「英文实例给英文、未接入回落中文」
+  以及「13 个 key 在两套文案里都存在」。
+- **迁移基线**：`./scripts/check-i18n.sh` 统计尚未迁移的硬编码中文行（排除注释与测试字面量），
+  与 `scripts/i18n-baseline.json` 比对，**只降不升**：新增硬编码会让检查失败；迁移完一个文件后用 `--update` 下调基线。
+  当前基线 40 个文件 / 718 行（书库外壳的工具栏、状态栏、空态、侧栏默认列表已迁入 `library.json`）。
 
 ---
 

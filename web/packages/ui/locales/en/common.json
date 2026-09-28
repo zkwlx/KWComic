@@ -1,0 +1,21 @@
+{
+  "app.name.library": "Comic Library",
+  "app.name.reader": "Comic Reader",
+  "action.close": "Close",
+  "action.cancel": "Cancel",
+  "action.save": "Save",
+  "action.delete": "Delete",
+  "action.retry": "Retry",
+  "action.refresh": "Refresh",
+  "action.confirm": "OK",
+  "status.loading": "Loading…",
+  "status.ready": "Backend ready v{{version}}",
+  "status.connecting": "Connecting…",
+  "status.error": "Error: {{message}}",
+  "count.comics_other": "{{count}} comics",
+  "count.selected": "{{count}} selected",
+  "language.zh-CN": "简体中文",
+  "language.en": "English",
+  "language.system": "Follow system",
+  "language.label": "Language"
+}

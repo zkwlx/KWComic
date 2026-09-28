@@ -28,7 +28,7 @@
 | `tauri-plugin-fs` | `2.5.2` | 前端少量文件访问（缩略图导出等） |
 | `tauri-plugin-clipboard-manager` | `2.3.3` | 复制路径/搜索语句 |
 | `tauri-plugin-single-instance` | `2.4.5` | 单实例与参数转发（阅读器"新实例"开关） |
-| `tauri-plugin-window-state` | `2.4.1` | 窗口位置/尺寸记忆 |
+| ~~`tauri-plugin-window-state`~~ | `2.4.1` | **不引入**：两个应用每次启动都铺满显示器可用区域（`comic_desktop::window::apply_work_area`），不需要恢复上次尺寸，见 `07` 第 2 节 |
 | `tauri-plugin-log` | `2.9.2` | 日志落盘 |
 
 ### 1.3 Rust 核心依赖
@@ -40,7 +40,8 @@
 | 7Z | `sevenz-rust2` | `0.23.0` | 纯 Rust，无需外部二进制 |
 | TAR | `tar` + `flate2` | `0.4.46` / `1.1.10` | CBT |
 | SQLite | `rusqlite`（bundled） | `0.40.2` | 自带 SQLite，避免系统版本差异 |
-| 图像解码/编码 | `image` | `0.25.10` | 开启 jpeg/png/webp/gif/bmp/avif 特性 |
+| 图像解码/编码 | `image` | `0.25.10` | 开启 jpeg/png/webp/gif/bmp/avif 特性（纯 Rust 兜底路径） |
+| macOS 原生编解码 | `imageio` | `0.12.0` | 安全封装的 ImageIO（内部 Swift bridge，本仓库不写 unsafe）：**有损 WebP 解码**与**标准质量 JPEG 编码**走它，实测快 1.8–2×（见 `04` 第 5 节） |
 | 高质量缩放 | `fast_image_resize` | `6.1.0` | Lanczos3 |
 | 文件监听 | `notify` | `8.2.0` | macOS 走 FSEvents |
 | HTTP 客户端 | `reqwest` | `0.13.5` | Comic Vine 抓取 |
@@ -83,7 +84,8 @@
 | Tailwind CSS | `4.3.3` | 样式 |
 | Radix UI primitives | 最新 | 无障碍基础组件（shadcn 风格） |
 | `zustand` | `5.0.15` | 应用状态 |
-| `@tanstack/react-virtual` | `3.14.13` | 网格/长列表虚拟化 |
+| `pdfjs-dist` | `5.7.284` | PDF 渲染（M2-14）。**暂未引入**：包体 + 可选原生 canvas 共约 21 MB，本机 registry 实测 4–100 KB/s 无法完成安装；当前 PDF 走 WebView 原生查看器（raw-only 会话 + `comic://raw`），依赖可用后接入 pdf.js 以支持页数/页码跳转/选词层 |
+| `@tanstack/react-virtual` | `3.14.13` | 网格/长列表虚拟化（书库网格与目录树 > 200 项时启用；阅读器连续滚动用同库的可变高度虚拟化） |
 | `pdfjs-dist` | `6.3.289` | PDF 渲染 |
 | `i18next` + `react-i18next` | 最新 | 国际化 |
 | `vitest` + `@testing-library/react` | 最新 | 前端单元测试 |
@@ -206,7 +208,7 @@ scan_*       scan_start / scan_cancel / scan_status / scan_resume
 query_*      query_comics / query_folders / query_labels / query_reading_lists
              query_search / query_facets / query_continue_reading
 comic_*      comic_update_metadata / comic_update_batch / comic_set_read / comic_set_rating
-             comic_set_type / comic_delete / comic_remove / comic_duplicates
+             comic_delete / comic_remove / comic_duplicates
 cover_*      cover_set_custom / cover_clear / cover_export / cover_import
 organize_*   organize_preview / organize_apply / organize_undo / organize_presets
 maintenance_* maintenance_backup / maintenance_restore / maintenance_repair
@@ -278,7 +280,7 @@ cover://full/<libraryId>/<comicId>?w=1200
 `comicKey` 规则：
 
 - 库内漫画：`l:<libraryUuid>:<comicId>:<contentHash>`
-- 独立文件：`f:<contentHash>`（由阅读器会话注册的临时文件句柄表映射到真实路径）
+- 独立文件：`f:<sha1>:<size>`（即 `f:` + `docs/03` 第 2.4 节的内容哈希；兼容不带大小的 `f:<hash>`）
 
 参数：
 
@@ -294,7 +296,16 @@ cover://full/<libraryId>/<comicId>?w=1200
 
 ### 5.2 行为约定
 
-- 处理器是**异步**的（`register_asynchronous_uri_scheme_protocol`），内部 await worker 结果。
+- 处理器是**异步**的（`register_asynchronous_uri_scheme_protocol`），但 WebKit 是在**主线程**上回调它的
+  （wry 的 `startURLSchemeTask`），因此回调里只做 URL/请求头搬运，渲染提交给 2 个渲染工作线程
+  （`protocol::RenderPool`）。**渲染绝不能在主线程做**：实测一页 2560×3560 的 WebP 冷交付
+  550–690 ms，同步渲染会让全屏动画、输入、滚动全部停摆，且 WebKit 无法并发发起下一张图。
+- 前端传的 `w`/`h` 是 `<img>` 的**实际显示框**（视口 − 24 px 留白）× dpr，不是整个视口：
+  服务端 contain 适配后的交付像素与显示框 **1:1**，WebKit 直接贴图、不二次重采样。
+  交付图比显示框大时（早期版本按视口传并向上量化到 256 px，大 9–12%）浏览器会用双线性缩放，
+  网点与细线明显发虚；全屏下还会出现「半分辨率栅格、右键弹出菜单重绘后才清晰」的现象
+  （2026-09-27 实测：旧管线全屏屏上边缘能量 18.0，交付数据 49.5，精确尺寸交付 70.1）。
+  视口变化仍然防抖 120 ms（`VIEWPORT_DEBOUNCE_MS`），只在尺寸稳定后换目标像素。
 - 成功返回 `200` + `Content-Type`；未知 key 返回 `404`；解码失败返回 `422` + 结构化错误体（前端 `<img onerror>` 显示占位图）。
 - **缓存头**：响应带 `Cache-Control: private, max-age=31536000, immutable`（配合 `v` 参数），让 WKWebView 自行缓存；同时 Rust 侧维护 LRU 以加速再次命中。
 - 请求去重：同一 URL 的并发请求合并为一个任务（`in-flight map`）。

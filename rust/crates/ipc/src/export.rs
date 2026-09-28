@@ -34,6 +34,105 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
     crate::dto::ViewMode::export_all(&cfg)?;
     crate::dto::OpenComicRequest::export_all(&cfg)?;
     crate::dto::OpenComicResult::export_all(&cfg)?;
+    crate::dto::ReadingDirection::export_all(&cfg)?;
+    crate::dto::LayoutDto::export_all(&cfg)?;
+    crate::dto::ReaderStateDto::export_all(&cfg)?;
+    crate::dto::ReaderMemoryDto::export_all(&cfg)?;
+    crate::dto::ReaderPageCacheStatsDto::export_all(&cfg)?;
+    crate::dto::ReaderFiltersRequest::export_all(&cfg)?;
+    crate::dto::ReaderRotationRequest::export_all(&cfg)?;
+    crate::dto::ReaderExportRequest::export_all(&cfg)?;
+    crate::dto::ReaderExportSummaryDto::export_all(&cfg)?;
+    crate::dto::ReaderQueueDto::export_all(&cfg)?;
+    crate::dto::PageProblemDto::export_all(&cfg)?;
+    crate::dto::ReaderSkipProblemRequest::export_all(&cfg)?;
+    crate::dto::ComicMetadataDto::export_all(&cfg)?;
+    crate::dto::ComicMetadataPatchDto::export_all(&cfg)?;
+    crate::dto::ComicUpdateMetadataRequest::export_all(&cfg)?;
+    crate::dto::ComicUpdateMetadataBatchRequest::export_all(&cfg)?;
+    crate::dto::MetadataWritebackResultDto::export_all(&cfg)?;
+    crate::dto::MetadataExportRequest::export_all(&cfg)?;
+    crate::dto::CoverExportRequest::export_all(&cfg)?;
+    crate::dto::CoverExportSummaryDto::export_all(&cfg)?;
+    crate::dto::ComicVineVolumeDto::export_all(&cfg)?;
+    crate::dto::ComicVineIssueDto::export_all(&cfg)?;
+    crate::dto::ComicVineApplyRequest::export_all(&cfg)?;
+    crate::dto::OrganizeRenameRowDto::export_all(&cfg)?;
+    crate::dto::OrganizePreviewRequest::export_all(&cfg)?;
+    crate::dto::OrganizeApplyRequest::export_all(&cfg)?;
+    crate::dto::OrganizeApplyResultDto::export_all(&cfg)?;
+    crate::dto::OrganizeUndoRequest::export_all(&cfg)?;
+    crate::dto::OrganizeUndoResultDto::export_all(&cfg)?;
+    crate::dto::UnfinishedOrganizeDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersOptionsDto::export_all(&cfg)?;
+    crate::dto::AssignNumberRowDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersConflictDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersPreviewDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersPreviewRequest::export_all(&cfg)?;
+    crate::dto::AssignNumbersApplyRequest::export_all(&cfg)?;
+    crate::dto::AssignNumbersApplyResultDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersUndoRequest::export_all(&cfg)?;
+    crate::dto::AssignNumbersUndoResultDto::export_all(&cfg)?;
+    crate::dto::AssignNumbersLastRunDto::export_all(&cfg)?;
+    crate::dto::DuplicatesRequest::export_all(&cfg)?;
+    crate::dto::DuplicateCopyDto::export_all(&cfg)?;
+    crate::dto::DuplicateGroupDto::export_all(&cfg)?;
+    crate::dto::DuplicatesReportDto::export_all(&cfg)?;
+    crate::dto::DuplicateIgnoreRequest::export_all(&cfg)?;
+    crate::dto::DuplicatesDeleteRequest::export_all(&cfg)?;
+    crate::dto::DuplicatesDeleteResultDto::export_all(&cfg)?;
+    crate::dto::DuplicatesExportRequest::export_all(&cfg)?;
+    crate::dto::BackupEntryDto::export_all(&cfg)?;
+    crate::dto::MaintenanceBackupRequest::export_all(&cfg)?;
+    crate::dto::MaintenanceRestoreRequest::export_all(&cfg)?;
+    crate::dto::RestoreOutcomeDto::export_all(&cfg)?;
+    crate::dto::MaintenanceRepairRequest::export_all(&cfg)?;
+    crate::dto::RepairReportDto::export_all(&cfg)?;
+    crate::dto::RebuildReportDto::export_all(&cfg)?;
+    crate::dto::LibraryDiagnosisDto::export_all(&cfg)?;
+    crate::dto::YdbExportRequest::export_all(&cfg)?;
+    crate::dto::YdbExportResultDto::export_all(&cfg)?;
+    crate::dto::YdbPreviewEntryDto::export_all(&cfg)?;
+    crate::dto::YdbPreviewDto::export_all(&cfg)?;
+    crate::dto::YdbImportRequest::export_all(&cfg)?;
+    crate::dto::YdbImportResultDto::export_all(&cfg)?;
+    crate::dto::LibraryNavigationStateDto::export_all(&cfg)?;
+    crate::dto::ThirdPartyStatusDto::export_all(&cfg)?;
+    crate::dto::StatsBucketDto::export_all(&cfg)?;
+    crate::dto::LargestComicDto::export_all(&cfg)?;
+    crate::dto::LibraryStatsDto::export_all(&cfg)?;
+    crate::dto::RecentComicDto::export_all(&cfg)?;
+    crate::dto::SetLayoutRequest::export_all(&cfg)?;
+    crate::dto::PageSize::export_all(&cfg)?;
+    crate::dto::PageInfoDto::export_all(&cfg)?;
+    crate::dto::LibraryCreateRequest::export_all(&cfg)?;
+    crate::dto::LibraryInfoDto::export_all(&cfg)?;
+    crate::dto::ScanSummaryDto::export_all(&cfg)?;
+    crate::dto::ComicRowDto::export_all(&cfg)?;
+    crate::dto::LibrarySortKey::export_all(&cfg)?;
+    crate::dto::LibrarySearchRequest::export_all(&cfg)?;
+    crate::dto::LibraryFilter::export_all(&cfg)?;
+    crate::dto::FolderNodeDto::export_all(&cfg)?;
+    crate::dto::ViewCountsDto::export_all(&cfg)?;
+    crate::dto::LibraryProgressRequest::export_all(&cfg)?;
+    crate::dto::LibraryRatingRequest::export_all(&cfg)?;
+    crate::dto::LabelDto::export_all(&cfg)?;
+    crate::dto::ReadingListDto::export_all(&cfg)?;
+    crate::dto::NameCreateRequest::export_all(&cfg)?;
+    crate::dto::TaxonomyAssignRequest::export_all(&cfg)?;
+    crate::dto::ComicTaxonomyDto::export_all(&cfg)?;
+    crate::dto::RenameRequest::export_all(&cfg)?;
+    crate::dto::ReadingListReorderRequest::export_all(&cfg)?;
+    crate::dto::SearchFieldDto::export_all(&cfg)?;
+    crate::dto::LibraryEntryDto::export_all(&cfg)?;
+    crate::dto::LibraryRegistryRenameRequest::export_all(&cfg)?;
+    crate::dto::LibraryRelocateRequest::export_all(&cfg)?;
+    crate::dto::CoverCacheStatsDto::export_all(&cfg)?;
+    crate::dto::ScanProgressDto::export_all(&cfg)?;
+    crate::dto::LibraryImportRequest::export_all(&cfg)?;
+    crate::dto::LibraryImportResultDto::export_all(&cfg)?;
+    crate::dto::LibrarySortDirection::export_all(&cfg)?;
+    crate::dto::LibraryPreferenceDto::export_all(&cfg)?;
     crate::dto::SettingKey::export_all(&cfg)?;
     crate::dto::SettingValue::export_all(&cfg)?;
     crate::dto::SettingsSetRequest::export_all(&cfg)?;
@@ -48,7 +147,7 @@ pub fn export_bindings_to(dir: &Path) -> Result<Vec<&'static str>, ts_rs::Export
 }
 
 /// 预期导出的类型名（用于校验生成完整性）。
-pub const EXPECTED_TYPES: [&str; 14] = [
+pub const EXPECTED_TYPES: [&str; 115] = [
     "AppInfo",
     "ErrorCode",
     "IpcError",
@@ -63,6 +162,107 @@ pub const EXPECTED_TYPES: [&str; 14] = [
     "SettingValue",
     "SettingsSetRequest",
     "ViewMode",
+    "ReadingDirection",
+    "LayoutDto",
+    "ReaderStateDto",
+    "ReaderMemoryDto",
+    "ReaderPageCacheStatsDto",
+    "ReaderFiltersRequest",
+    "ReaderRotationRequest",
+    "ReaderExportRequest",
+    "ReaderExportNaming",
+    "ReaderExportSummaryDto",
+    "ReaderQueueDto",
+    "PageProblemDto",
+    "ReaderProblemKind",
+    "ReaderSkipProblemRequest",
+    "ComicMetadataDto",
+    "ComicMetadataPatchDto",
+    "ComicUpdateMetadataRequest",
+    "ComicUpdateMetadataBatchRequest",
+    "MetadataWritebackResultDto",
+    "MetadataExportRequest",
+    "CoverExportRequest",
+    "CoverExportSummaryDto",
+    "ComicVineVolumeDto",
+    "ComicVineIssueDto",
+    "ComicVineApplyRequest",
+    "OrganizeRenameRowDto",
+    "OrganizePreviewRequest",
+    "OrganizeApplyRequest",
+    "OrganizeApplyResultDto",
+    "OrganizeUndoRequest",
+    "OrganizeUndoResultDto",
+    "UnfinishedOrganizeDto",
+    "AssignNumbersOptionsDto",
+    "AssignNumberRowDto",
+    "AssignNumbersConflictDto",
+    "AssignNumbersPreviewDto",
+    "AssignNumbersPreviewRequest",
+    "AssignNumbersApplyRequest",
+    "AssignNumbersApplyResultDto",
+    "AssignNumbersUndoRequest",
+    "AssignNumbersUndoResultDto",
+    "AssignNumbersLastRunDto",
+    "DuplicatesRequest",
+    "DuplicateCopyDto",
+    "DuplicateGroupDto",
+    "DuplicatesReportDto",
+    "DuplicateIgnoreRequest",
+    "DuplicatesDeleteRequest",
+    "DuplicatesDeleteResultDto",
+    "DuplicatesExportRequest",
+    "BackupEntryDto",
+    "MaintenanceBackupRequest",
+    "MaintenanceRestoreRequest",
+    "RestoreOutcomeDto",
+    "MaintenanceRepairRequest",
+    "RepairReportDto",
+    "RebuildReportDto",
+    "LibraryDiagnosisDto",
+    "YdbExportRequest",
+    "YdbExportResultDto",
+    "YdbPreviewEntryDto",
+    "YdbPreviewDto",
+    "YdbImportRequest",
+    "YdbImportResultDto",
+    "LibraryNavigationStateDto",
+    "ThirdPartyStatusDto",
+    "StatsBucketDto",
+    "LargestComicDto",
+    "LibraryStatsDto",
+    "RecentComicDto",
+    "SetLayoutRequest",
+    "PageSize",
+    "PageInfoDto",
+    "LibraryCreateRequest",
+    "LibraryInfoDto",
+    "ScanSummaryDto",
+    "ComicRowDto",
+    "LibrarySortKey",
+    "LibrarySearchRequest",
+    "LibraryFilter",
+    "FolderNodeDto",
+    "ViewCountsDto",
+    "LibraryProgressRequest",
+    "LibraryRatingRequest",
+    "LabelDto",
+    "ReadingListDto",
+    "NameCreateRequest",
+    "TaxonomyAssignRequest",
+    "ComicTaxonomyDto",
+    "RenameRequest",
+    "ReadingListReorderRequest",
+    "SearchFieldDto",
+    "LibraryEntryDto",
+    "LibraryRegistryRenameRequest",
+    "LibraryRelocateRequest",
+    "CoverCacheStatsDto",
+    "LibrarySortDirection",
+    "LibraryPreferenceDto",
+    "ScanProgressDto",
+    "LibraryImportRequest",
+    "LibraryImportResultDto",
 ];
 
 /// 构造导出配置（大整数 → number）。
@@ -195,9 +395,11 @@ mod tests {
             library_id: Some("uuid".into()),
             comic_id: Some(34),
             mode: Some(ViewMode::Double),
+            queue: Some(vec!["/x/y.cbz".into(), "/x/z.cbz".into()]),
         };
         let json = serde_json::to_value(&request).expect("序列化失败");
         assert_eq!(json["libraryId"], serde_json::json!("uuid"));
+        assert_eq!(json["queue"], serde_json::json!(["/x/y.cbz", "/x/z.cbz"]));
         assert_eq!(json["comicId"], serde_json::json!(34));
         assert_eq!(json["mode"], serde_json::json!("double"));
     }

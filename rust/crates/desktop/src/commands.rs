@@ -52,6 +52,45 @@ fn read_setting(settings: &AppSettings, key: SettingKey) -> SettingValue {
         SettingKey::BackgroundColor => SettingValue::Text(settings.background_color.clone()),
         SettingKey::PrefetchPages => SettingValue::Number(f64::from(settings.prefetch_pages)),
         SettingKey::MemoryBudgetMb => SettingValue::Number(f64::from(settings.memory_budget_mb)),
+        SettingKey::PageCacheMb => SettingValue::Number(f64::from(settings.page_cache_mb)),
+        SettingKey::ImageFiltersDefault => {
+            SettingValue::Text(settings.image_filters_default.clone())
+        }
+        SettingKey::ThumbnailFlowSoftware => {
+            SettingValue::Boolean(settings.thumbnail_flow_software)
+        }
+        SettingKey::ThumbnailFlowPreset => {
+            SettingValue::Text(settings.thumbnail_flow_preset.clone())
+        }
+        SettingKey::ContinuousMode => SettingValue::Text(settings.continuous_mode.clone()),
+        SettingKey::Shortcuts => SettingValue::Text(settings.shortcuts.clone()),
+        SettingKey::ImageScaling => SettingValue::Text(settings.image_scaling.clone()),
+        SettingKey::ImageVsync => SettingValue::Boolean(settings.image_vsync),
+        SettingKey::LowPerformanceMode => SettingValue::Boolean(settings.low_performance_mode),
+        SettingKey::MetadataWritebackMode => {
+            SettingValue::Text(settings.metadata_writeback_mode.clone())
+        }
+        SettingKey::ComicVineApiKey => SettingValue::Text(settings.comic_vine_api_key.clone()),
+        SettingKey::LibraryBackgroundFromCover => {
+            SettingValue::Boolean(settings.library_background_from_cover)
+        }
+        SettingKey::LibraryBackgroundOpacity => {
+            SettingValue::Number(settings.library_background_opacity)
+        }
+        SettingKey::LibraryBackgroundBlur => SettingValue::Number(settings.library_background_blur),
+        SettingKey::ThirdPartyReaderCommand => {
+            SettingValue::Text(settings.third_party_reader_command.clone())
+        }
+        SettingKey::CloseToTray => SettingValue::Boolean(settings.close_to_tray),
+        SettingKey::StartHidden => SettingValue::Boolean(settings.start_hidden),
+        SettingKey::ServerBind => SettingValue::Text(settings.server_bind.clone()),
+        SettingKey::ServerPort => SettingValue::Number(f64::from(settings.server_port)),
+        SettingKey::ServerPairingRequired => {
+            SettingValue::Boolean(settings.server_pairing_required)
+        }
+        SettingKey::ExternalArchiveFallback => {
+            SettingValue::Boolean(settings.external_archive_fallback)
+        }
     }
 }
 
@@ -59,6 +98,86 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
     match (request.key, request.value) {
         (SettingKey::Language, SettingValue::Text(value)) => settings.language = value,
         (SettingKey::ThemeMode, SettingValue::Text(value)) => settings.theme_mode = value,
+        (SettingKey::ThumbnailFlowSoftware, SettingValue::Boolean(value)) => {
+            settings.thumbnail_flow_software = value;
+        }
+        (SettingKey::ThumbnailFlowPreset, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "stripe" | "overlapped") {
+                return Err(AppError::InvalidInput(format!("未知缩略图流预设: {value}")));
+            }
+            settings.thumbnail_flow_preset = value;
+        }
+        (SettingKey::ContinuousMode, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "normal" | "webtoon") {
+                return Err(AppError::InvalidInput(format!("未知连续滚动模式: {value}")));
+            }
+            settings.continuous_mode = value;
+        }
+        (SettingKey::Shortcuts, SettingValue::Text(value)) => {
+            crate::state::validate_shortcuts(&value).map_err(AppError::InvalidInput)?;
+            settings.shortcuts = value;
+        }
+        (SettingKey::ImageScaling, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "nearest" | "bilinear" | "lanczos3") {
+                return Err(AppError::InvalidInput(format!("未知缩放算法: {value}")));
+            }
+            settings.image_scaling = value;
+        }
+        (SettingKey::ImageVsync, SettingValue::Boolean(value)) => {
+            settings.image_vsync = value;
+        }
+        (SettingKey::LowPerformanceMode, SettingValue::Boolean(value)) => {
+            settings.low_performance_mode = value;
+        }
+        (SettingKey::ComicVineApiKey, SettingValue::Text(value)) => {
+            settings.comic_vine_api_key = value.trim().to_string();
+        }
+        (SettingKey::LibraryBackgroundFromCover, SettingValue::Boolean(value)) => {
+            settings.library_background_from_cover = value;
+        }
+        (SettingKey::LibraryBackgroundOpacity, SettingValue::Number(value)) => {
+            settings.library_background_opacity = value;
+        }
+        (SettingKey::LibraryBackgroundBlur, SettingValue::Number(value)) => {
+            settings.library_background_blur = value;
+        }
+        (SettingKey::ThirdPartyReaderCommand, SettingValue::Text(value)) => {
+            settings.third_party_reader_command = value.trim().to_string();
+        }
+        (SettingKey::CloseToTray, SettingValue::Boolean(value)) => {
+            settings.close_to_tray = value;
+        }
+        (SettingKey::StartHidden, SettingValue::Boolean(value)) => {
+            settings.start_hidden = value;
+        }
+        (SettingKey::ServerBind, SettingValue::Text(value)) => {
+            settings.server_bind = value.trim().to_string();
+        }
+        (SettingKey::ServerPort, SettingValue::Number(value)) => {
+            let port = value as i64;
+            if !(0..=65535).contains(&port) {
+                return Err(AppError::InvalidInput(format!(
+                    "端口必须在 0..=65535：{port}"
+                )));
+            }
+            settings.server_port = port as u16;
+        }
+        (SettingKey::ServerPairingRequired, SettingValue::Boolean(value)) => {
+            settings.server_pairing_required = value;
+        }
+        (SettingKey::ExternalArchiveFallback, SettingValue::Boolean(value)) => {
+            settings.external_archive_fallback = value;
+        }
+        (SettingKey::MetadataWritebackMode, SettingValue::Text(value)) => {
+            if !matches!(value.as_str(), "sidecar" | "skip") {
+                return Err(AppError::InvalidInput(format!("未知写回模式: {value}")));
+            }
+            settings.metadata_writeback_mode = value;
+        }
+        (SettingKey::ImageFiltersDefault, SettingValue::Text(value)) => {
+            crate::state::validate_filters_default(&value).map_err(AppError::InvalidInput)?;
+            settings.image_filters_default = value;
+        }
         (SettingKey::BackgroundColor, SettingValue::Text(value)) => {
             settings.background_color = value
         }
@@ -67,6 +186,9 @@ fn write_setting(settings: &mut AppSettings, request: SettingsSetRequest) -> Res
         }
         (SettingKey::MemoryBudgetMb, SettingValue::Number(value)) => {
             settings.memory_budget_mb = as_u32(value, "memoryBudgetMb")?;
+        }
+        (SettingKey::PageCacheMb, SettingValue::Number(value)) => {
+            settings.page_cache_mb = as_u32(value, "pageCacheMb")?;
         }
         (key, _) => {
             return Err(AppError::InvalidInput(format!(

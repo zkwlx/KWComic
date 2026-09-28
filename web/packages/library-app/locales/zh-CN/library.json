@@ -1,0 +1,96 @@
+{
+  "toolbar": {
+    "switch_library": "切换库",
+    "choose_library": "选择库…",
+    "new_library": "新建库",
+    "open_library": "打开库",
+    "rename_library": "重命名库",
+    "relocate_library": "重新定位",
+    "remove_library": "从库列表移除",
+    "update": "更新库",
+    "cancel_scan": "取消扫描（{{scanned}}/{{total}}）",
+    "sync_progress": "同步进度",
+    "duplicates": "查找重复项",
+    "maintenance": "库维护",
+    "stats": "统计",
+    "export_ydb": "导出漫画信息…",
+    "import_ydb": "导入漫画信息…",
+    "back": "← 后退",
+    "forward": "前进 →",
+    "more": "更多 ▾",
+    "back_title": "后退（⌘[）",
+    "forward_title": "前进（⌘]）",
+    "sort": "排序",
+    "sort_asc": "↑ 升序",
+    "sort_desc": "↓ 降序",
+    "sort_asc_title": "升序（点击切换为降序）",
+    "sort_desc_title": "降序（点击切换为升序）",
+    "scanning": "正在扫描库并生成封面，请稍候…",
+    "scanning_progress": "正在扫描 {{scanned}}/{{total}}（新增 {{added}}）"
+  },
+  "status": {
+    "found": "找到 {{count}} 部漫画 / {{folders}} 个目录",
+    "comics": "{{count}} 部漫画",
+    "double_click_hint": "双击封面用阅读器打开",
+    "selected": "已选 {{count}} 部",
+    "busy": "正在扫描…"
+  },
+  "empty": {
+    "no_comics_title": "这里还没有漫画",
+    "no_comics_hint": "换个目录、清空搜索词，或点“更新库”扫描新增文件。",
+    "no_library_title": "还没有库",
+    "no_library_hint": "选一个漫画根目录建立库，Comic Library 会扫描它的全部子目录与压缩包，生成封面网格与页数信息（不会移动或改名你的文件）。",
+    "back_to_all": "返回全部漫画"
+  },
+  "sidebar": {
+    "all": "全部漫画",
+    "favorites": "收藏",
+    "unread": "未读",
+    "in_progress": "在读",
+    "highly_rated": "高评分",
+    "recent": "最近添加"
+  },
+  "card": {
+    "pages": "{{count}} 页",
+    "reading": "读到 {{page}} 页",
+    "read": "已读",
+    "unread": "未读",
+    "missing": "⚠ 缺失"
+  },
+  "background": {
+    "section": "后台与托盘",
+    "close_to_tray": "关闭窗口时最小化到托盘",
+    "start_hidden": "启动时不显示主窗口",
+    "pause_updates": "暂停自动更新",
+    "paused_hint": "已暂停：定时扫描与「更新库」都会跳过，托盘菜单可恢复",
+    "tray_unavailable": "当前系统没有托盘宿主，关闭窗口会直接退出"
+  },
+  "stats": {
+    "title": "统计",
+    "loading": "正在统计…",
+    "totals": "{{comics}} 部漫画 · {{folders}} 个目录 · 共 {{size}} · {{pages}} 页",
+    "reading": "已读 {{read}} · 在读 {{inProgress}} · 未读 {{unread}} · 收藏 {{favorite}}",
+    "sampled": "近似统计：分布类数据按 1/{{step}} 采样，总数与体积仍是精确值",
+    "by_publisher": "按出版社（Top 10 + 其它/未知）",
+    "by_decade": "按年代",
+    "by_rating": "评分分布",
+    "recent_days": "最近 30 天阅读量",
+    "largest": "最大的 10 部",
+    "no_data": "没有数据",
+    "pages_unknown": "页数未知",
+    "pages": "{{count}} 页"
+  },
+  "server": {
+    "section": "服务器（手机阅读）",
+    "bind": "监听地址",
+    "port": "端口",
+    "pairing": "要求配对码",
+    "url": "手机访问：{{url}}",
+    "hint": "先在终端运行 comic-server（或在打包版本里启动），再用手机扫码打开；配对码显示在服务器终端。",
+    "copy": "复制地址",
+    "copied": "已复制地址"
+  },
+  "context_menu": {
+    "reveal_in_finder": "在访达中显示"
+  }
+}

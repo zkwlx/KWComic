@@ -8,6 +8,7 @@ pub mod fs;
 pub mod i18n;
 pub mod jobs;
 pub mod logging;
+pub mod open_channel;
 pub mod panic;
 pub mod paths;
 pub mod settings;

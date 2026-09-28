@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::path::Path;
 
+use crate::epub::EpubPageSource;
 use crate::error::ArchiveError;
 use crate::filter::{ArchiveFormat, format_from_path, sniff_format};
 use crate::folder::FolderPageSource;
@@ -15,6 +16,16 @@ const SNIFF_BYTES: usize = 16;
 
 /// 打开任意受支持的漫画路径。
 pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveError> {
+    open_path_with_fallback(path, false)
+}
+
+/// 打开路径；`external_fallback = true` 时，内置后端失败会退到系统 `7z`/`unrar`（M8-3）。
+///
+/// 只有 7z / RAR 会在内置失败后尝试外部工具；目录与 ZIP 不会（没有对应的外部依赖需求）。
+pub fn open_path_with_fallback(
+    path: impl AsRef<Path>,
+    external_fallback: bool,
+) -> Result<Box<dyn PageSource>, ArchiveError> {
     let path = path.as_ref();
     if path.is_dir() {
         return Ok(Box::new(FolderPageSource::open(path)?));
@@ -24,10 +35,44 @@ pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveE
     }
 
     let format = format_from_path(path).or_else(|| sniff_file(path).ok().flatten());
+    if external_fallback {
+        if let Some(format) = format {
+            if matches!(format, ArchiveFormat::SevenZip | ArchiveFormat::Rar) {
+                // 先试内置后端；失败（或该格式内置不支持）再找外部工具
+                match open_builtin(path, format) {
+                    Ok(source) => return Ok(source),
+                    Err(builtin_error) => {
+                        let Some(tool) = crate::external::detect(format) else {
+                            return Err(builtin_error);
+                        };
+                        tracing::info!(
+                            path = %path.display(),
+                            tool = %tool.program.display(),
+                            "内置后端失败，改用外部工具解压"
+                        );
+                        return crate::external::open_external(path, &tool)
+                            .map(|source| Box::new(source) as Box<dyn PageSource>)
+                            .map_err(|external_error| {
+                                tracing::warn!(
+                                    %builtin_error,
+                                    %external_error,
+                                    "内置与外部后端都失败，报外部错误"
+                                );
+                                external_error
+                            });
+                    }
+                }
+            }
+        }
+    }
     match format {
-        Some(ArchiveFormat::Zip) => Ok(Box::new(ZipPageSource::open(path)?)),
-        Some(ArchiveFormat::SevenZip) => Ok(Box::new(SevenZipPageSource::open(path)?)),
-        Some(ArchiveFormat::Rar) => Ok(Box::new(RarPageSource::open(path)?)),
+        Some(
+            format @ (ArchiveFormat::Zip
+            | ArchiveFormat::SevenZip
+            | ArchiveFormat::Rar
+            | ArchiveFormat::Epub
+            | ArchiveFormat::Tar),
+        ) => open_builtin(path, format),
         Some(other) => Err(ArchiveError::Unsupported(format!(
             "{} 暂不支持（M1 范围：zip/rar/7z/目录）",
             format_name(other)
@@ -35,6 +80,21 @@ pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveE
         None => Err(ArchiveError::Unsupported(format!(
             "无法识别的文件类型: {}",
             path.display()
+        ))),
+    }
+}
+
+/// 内置后端分发。
+fn open_builtin(path: &Path, format: ArchiveFormat) -> Result<Box<dyn PageSource>, ArchiveError> {
+    match format {
+        ArchiveFormat::Zip => Ok(Box::new(ZipPageSource::open(path)?)),
+        ArchiveFormat::SevenZip => Ok(Box::new(SevenZipPageSource::open(path)?)),
+        ArchiveFormat::Rar => Ok(Box::new(RarPageSource::open(path)?)),
+        ArchiveFormat::Epub => Ok(Box::new(EpubPageSource::open(path)?)),
+        ArchiveFormat::Tar => Ok(Box::new(crate::tar::TarPageSource::open(path)?)),
+        other => Err(ArchiveError::Unsupported(format!(
+            "{} 暂不支持（M1 范围：zip/rar/7z/目录）",
+            format_name(other)
         ))),
     }
 }

@@ -1,0 +1,38 @@
+{
+  "capturedAt": "2026-09-26",
+  "machine": {
+    "model": "Apple Silicon (macOS 26.6.2, arm64)",
+    "build": "debug bundle + production Vite dist"
+  },
+  "fixture": {
+    "comics": 20000,
+    "folders": 10000,
+    "source": "cargo run -p comic-library-core --example gen-large-library -- /tmp/m3-perf-lib 20000 100 99"
+  },
+  "notes": [
+    "探针（web/packages/library-app/src/perf-probe.ts）在 VITE_PERF_PROBE=1 时采样：首屏=挂载→首批卡片；滚动=rAF 帧间隔统计 3 秒；目录树展开=点击到下一次绘制。",
+    "WKWebView 数据来自 debug .app（open 启动，窗口前台）；Chromium 数据来自同前端构建的可见浏览器标签页。",
+    "fixture 没有真实漫画文件，首屏前的扫描会把 20,000 条标记 missing（约占 1 秒），真实库首扫会更久。"
+  ],
+  "webkit": {
+    "first_paint_ms": 1255,
+    "card_dom_nodes": 25,
+    "tree_dom_nodes": 100,
+    "scroll_cold_fps": 56.1,
+    "scroll_hot_fps": 60.2,
+    "scroll_p95_frame_ms": 18.0,
+    "tree_expand_ms": 232
+  },
+  "chromium": {
+    "first_paint_ms": 252,
+    "card_dom_nodes": 20,
+    "tree_dom_nodes": 100,
+    "scroll_fps": 60.3,
+    "scroll_p95_frame_ms": 17.1,
+    "tree_expand_ms": 22
+  },
+  "budgets": {
+    "grid_scroll_fps": 58,
+    "startup_10k_ms": 2000
+  }
+}

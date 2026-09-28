@@ -1,0 +1,22 @@
+{
+  "title": "Comic Library Web",
+  "pairing": {
+    "hint": "Find the pairing code in the desktop app's maintenance panel, then enter it:",
+    "code": "Pairing code",
+    "submit": "Pair"
+  },
+  "library": {
+    "comics": "{{count}} comics",
+    "read": "Read",
+    "page": "Page {{page}}"
+  },
+  "reader": {
+    "back": "Back",
+    "page_indicator": "{{page}} / {{total}}",
+    "page_alt": "Page {{page}}",
+    "kept_newer": "Another device is at page {{page}}; progress kept there"
+  },
+  "error": {
+    "pair_failed": "Pairing failed: {{reason}}"
+  }
+}

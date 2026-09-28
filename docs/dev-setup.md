@@ -25,6 +25,26 @@
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
+### 1.1 安装 pnpm（三选一）
+
+`pnpm` 是仓库唯一的包管理器（`packageManager: pnpm@11.19.0`）。如果终端提示 `zsh: command not found: pnpm`，任选一种：
+
+```bash
+brew install pnpm            # 推荐：Homebrew 管理
+corepack enable pnpm         # 用 Node 自带的 corepack（需要 /opt/homebrew/bin 可写）
+npm install -g pnpm          # 全局 npm 安装
+```
+
+装好后 `pnpm -v` 应输出 `11.x`。
+
+**不想装 pnpm？** 直接跑仓库自带的启动脚本（只用 Node + corepack + Rust）：
+
+```bash
+./scripts/dev-reader.sh
+```
+
+该脚本会自己补齐 PATH、启动 Vite 开发服务器、再拉起 Tauri；`Ctrl-C` 一起退出。
+
 ---
 
 ## 2. 首次初始化
@@ -48,6 +68,35 @@ pnpm dev:reader     # Comic Reader（tauri dev，自动启动 Vite dev server 52
 pnpm dev:library    # Comic Library（Vite dev server 5274）
 ```
 
+不装 pnpm 也能跑（脚本自带 PATH 与 Vite 兜底）：
+
+```bash
+./scripts/dev-reader.sh     # 阅读器
+./scripts/dev-library.sh    # 书库管理
+```
+
+**两种运行方式（重要：决定“双击打开”是否会白屏）**
+
+| 方式 | 命令 | 特点 |
+|---|---|---|
+| 开发模式 | `pnpm dev:reader` / `pnpm dev:library` | 前端走 Vite（5273/5274），改了代码即时生效 |
+| 独立运行（推荐日常用） | `./scripts/build-apps.sh` 然后直接跑 `./target/debug/comic-library` | 前端打包进二进制，**不依赖开发服务器** |
+
+⚠️ 常见白屏：只跑 `pnpm dev:library` 时，书库"双击封面"会启动 `target/debug/comic-reader`；
+如果那个二进制是 `tauri dev` 产物（指向 `http://localhost:5273`），而 5273 上没有开发服务器，
+新窗口就会白屏。两种解决办法：
+1. `./scripts/dev-library.sh` —— 脚本会**同时**启动阅读器的 Vite（5273）与书库的（5274）；
+2. `./scripts/build-apps.sh` —— 把两个应用都构建成独立版本，之后不需要任何开发服务器。
+
+**两个应用长什么样（别搞混）**
+
+| | Comic Reader（阅读器） | Comic Library（书库管理） |
+|---|---|---|
+| 窗口标题 | `Comic Reader` | `Comic Library` |
+| 布局 | 沉浸式：只有顶部一组工具栏 + 满屏页面区，无侧栏 | 三栏：左侧分类/标签/列表/文件夹，中间封面网格，右侧信息面板 |
+| 首次打开 | 显示"还没有打开漫画"卡片，拖 zip 进去即读 | 显示"还没有库"卡片 + 封面网格骨架，库功能在 M3 落地 |
+| 端口 | 5273 | 5274 |
+
 Tauri 首次构建需要编译 WebKit 绑定等依赖，约 3–8 分钟；之后增量构建在秒级。
 
 ### 3.2 只在浏览器里开发 UI（无需 Tauri）
@@ -68,6 +117,31 @@ pnpm --dir rust/apps/reader build:debug   # 快速构建（debug、不打包）
 产物：`target/debug/comic-reader`、`target/debug/comic-library`（`build:debug`）
 或 `rust/apps/reader/target/release/bundle/…`（完整打包）。
 
+### 3.4 启动库服务器与手机 WebUI（M7）
+
+手机浏览器看书走「桌面端配置 → 服务器进程 → 手机配对」三步：
+
+```bash
+cd comic-suite
+pnpm --dir web/packages/web-ui build          # 先构建 WebUI（服务器会托管 dist/）
+cargo run -p comic-server -- /path/to/漫画库   # 不传路径时用注册表里最近打开的库
+```
+
+启动后终端会打印：
+
+```
+Comic Library Server 正在监听 http://127.0.0.1:8737（库：/path/to/漫画库）
+配对码：482913（在浏览器里打开服务地址后输入）
+```
+
+手机要访问时，先在书库应用的右侧信息面板「服务器（手机阅读）」里把**监听地址改成 `0.0.0.0`**
+（默认 `127.0.0.1` 只允许本机），保存后重启 `comic-server`，再扫面板里的二维码（或用面板显示
+`http://<局域网IP>:8737/` 打开），输入终端里的配对码即可。设置项：
+`serverBind` / `serverPort` / `serverPairingRequired`（仅本机调试可关掉配对）。
+
+WebUI 也可以单独开发调试：`pnpm --dir web/packages/web-ui dev`（端口 5275），
+在 URL 后面加 `?server=http://127.0.0.1:8737` 指向服务器。
+
 ---
 
 ## 4. 质量门禁（提交前必须全绿）
@@ -80,6 +154,7 @@ cargo test --workspace
 pnpm -r lint
 pnpm -r typecheck
 pnpm -r test
+pnpm i18n:check   # 硬编码中文基线只降不升（见 docs/07 第 7 节）
 
 ./scripts/gen-ipc.sh && git diff --exit-code -- web/packages/ipc/generated
 ```
@@ -108,6 +183,8 @@ tail -f "$HOME/Library/Application Support/ComicSuite/logs/reader.log.$(date +%F
 | 现象 | 原因 / 处理 |
 |---|---|
 | `pnpm dev:reader` 报端口占用 | Vite 使用固定端口 5273/5274（`strictPort`），先结束占用进程 |
+| `zsh: command not found: pnpm` | pnpm 未安装（见 1.1 节）：`brew install pnpm`，或改用 `./scripts/dev-reader.sh` |
+| `failed to run 'cargo metadata'` | 脚本/终端 PATH 缺少 `~/.cargo/bin`；`./scripts/dev-reader.sh` 已自动补齐 |
 | `cargo build` 卡在下载依赖 | 首次需要下载 WebKit 相关 crate；保持网络，后续走缓存 |
 | `gen-ipc.sh` 后 git diff 不为空 | DTO 改了但没提交生成文件；提交 `web/packages/ipc/generated/` |
 | 前端报 `Cannot find name 'T'` 之类类型错误 | 检查 `web/packages/*/tsconfig.json` 是否继承了 `tsconfig.base.json` |

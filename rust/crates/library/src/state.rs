@@ -1,0 +1,355 @@
+//! 阅读状态与评分（见 `docs/05` LIB-12、`docs/03` 第 3 节不变量 4）。
+//!
+//! 唯一写入方：本模块（`comic_info` 的 read / rating / current_page / has_been_opened）。
+//! 消费方：`query::search_comics`（筛选与角标）与书库应用的网格卡片。
+//!
+//! 与阅读器的联动：阅读器把自己的进度写在 `reader-state.db`（按内容哈希索引），
+//! 本模块的 `sync_from_reader_state` 在打开/更新库时把它合并进库（取更靠后的页码）。
+
+use std::path::Path;
+
+use comic_core::clock::Clock;
+
+use crate::error::LibraryError;
+use crate::store::LibraryStore;
+
+/// 网格卡片需要的阅读状态。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReadingState {
+    pub read: bool,
+    pub current_page: u32,
+    pub rating: f64,
+}
+
+/// 远端（服务器/手机浏览器）回写的进度与合并结果（M7-3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgressMerge {
+    pub current_page: u32,
+    pub read: bool,
+    /// 本次回写的页码是否被采纳（`false` = 桌面端进度更靠后，保留了它）。
+    pub accepted: bool,
+    /// `applied` / `kept_newer`（界面据此提示「另一处已读到第 N 页」）。
+    pub reason: &'static str,
+}
+
+impl LibraryStore {
+    /// 读取当前进度（服务器端点与冲突提示用）。
+    pub fn progress_of(&self, comic_id: i64) -> Result<ReadingState, LibraryError> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT ci.read, ci.current_page, ci.rating
+                 FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
+                 WHERE c.id = ?1",
+                [comic_id],
+                |row| {
+                    Ok(ReadingState {
+                        read: row.get::<_, i64>(0)? != 0,
+                        current_page: row.get::<_, i64>(1)? as u32,
+                        rating: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
+    }
+
+    /// 合并一次远端进度回写（M7-3 的冲突策略）：**页码取较大值、已读取或**。
+    ///
+    /// 不做「时间戳覆盖」：手机与桌面可能都有各自的进度，谁读得更靠后就以谁为准，
+    /// 这样两边都不会把对方的进度往回拖。返回值里 `accepted` 表示本次回写是否生效。
+    pub fn merge_remote_progress(
+        &self,
+        comic_id: i64,
+        page: u32,
+        read: bool,
+    ) -> Result<ProgressMerge, LibraryError> {
+        let current = self.progress_of(comic_id)?;
+        let merged_page = current.current_page.max(page).max(1);
+        let merged_read = current.read || read;
+        let accepted = page >= current.current_page;
+        self.set_progress(comic_id, merged_page, merged_read)?;
+        let state = self.progress_of(comic_id)?;
+        Ok(ProgressMerge {
+            current_page: state.current_page,
+            read: state.read,
+            accepted,
+            reason: if accepted { "applied" } else { "kept_newer" },
+        })
+    }
+
+    /// 设置阅读进度（页数会被钳制到 [1, 总页数]；读完最后一页自动标记已读）。
+    pub fn set_progress(&self, comic_id: i64, page: u32, read: bool) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        let page_count: i64 = connection
+            .query_row(
+                "SELECT COALESCE(ci.num_pages, 0) FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                [comic_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))?;
+        let clamped = page.max(1).min(page_count.max(1) as u32) as i64;
+        let finished = read || (page_count > 0 && clamped >= page_count);
+        connection.execute(
+            "UPDATE comic_info SET current_page = ?1, read = ?2, has_been_opened = 1, last_time_opened = ?3
+             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?4)",
+            rusqlite::params![clamped, i64::from(finished), comic_core::clock::SystemClock.now_unix(), comic_id],
+        )?;
+        Ok(())
+    }
+
+    /// 设置评分（0–5，允许半星）；0 表示未评分。
+    pub fn set_rating(&self, comic_id: i64, rating: f64) -> Result<(), LibraryError> {
+        if !(0.0..=5.0).contains(&rating) {
+            return Err(LibraryError::Invalid(format!(
+                "评分必须在 0–5 之间: {rating}"
+            )));
+        }
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE comic_info SET rating = ?1
+             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+            rusqlite::params![rating, comic_id],
+        )?;
+        Ok(())
+    }
+
+    /// 标记已读 / 未读（标记未读不会清空进度）。
+    pub fn set_read(&self, comic_id: i64, read: bool) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE comic_info SET read = ?1 WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+            rusqlite::params![i64::from(read), comic_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn reading_state(&self, comic_id: i64) -> Result<ReadingState, LibraryError> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT ci.read, ci.current_page, ci.rating
+                 FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
+                 WHERE c.id = ?1",
+                [comic_id],
+                |row| {
+                    Ok(ReadingState {
+                        read: row.get::<_, i64>(0)? != 0,
+                        current_page: row.get::<_, i64>(1)? as u32,
+                        rating: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
+    }
+
+    /// 把阅读器独立状态库里的进度合并进库（按内容哈希匹配，取更靠后的页码）。
+    pub fn sync_from_reader_state(&self, reader_state_db: &Path) -> Result<u32, LibraryError> {
+        if !reader_state_db.exists() {
+            return Ok(0);
+        }
+        let reader = rusqlite::Connection::open(reader_state_db)
+            .map_err(|err| LibraryError::Database(err.to_string()))?;
+        let mut statement = reader
+            .prepare("SELECT hash, current_page, read, last_time_opened FROM reader_state")
+            .map_err(|err| LibraryError::Database(err.to_string()))?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                ))
+            })
+            .map_err(|err| LibraryError::Database(err.to_string()))?;
+
+        let mut updated = 0u32;
+        let connection = self.connection()?;
+        for row in rows {
+            let (hash, page, read, opened_at) =
+                row.map_err(|err| LibraryError::Database(err.to_string()))?;
+            let changed = connection.execute(
+                "UPDATE comic_info
+                 SET current_page = MAX(current_page, ?1),
+                     read = MAX(read, ?2),
+                     has_been_opened = 1,
+                     last_time_opened = COALESCE(?3, last_time_opened)
+                 WHERE hash = ?4",
+                rusqlite::params![page, read, opened_at, hash],
+            )?;
+            updated += changed as u32;
+        }
+        Ok(updated)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn seeded() -> (tempfile::TempDir, LibraryStore) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        (dir, store)
+    }
+
+    fn write_cbz(dir: &Path, name: &str, pages: u32) -> PathBuf {
+        use std::io::Write;
+        let path = dir.join(name);
+        let file = std::fs::File::create(&path).expect("创建");
+        let mut writer = zip::ZipWriter::new(file);
+        for page in 1..=pages {
+            writer
+                .start_file(
+                    format!("{page:03}.png"),
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .expect("条目");
+            let mut png = Vec::new();
+            image::RgbaImage::from_pixel(6, 9, image::Rgba([40, 60, 80, 255]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .expect("编码");
+            writer.write_all(&png).expect("写图片");
+        }
+        writer.finish().expect("收尾");
+        path
+    }
+
+    #[test]
+    fn progress_is_clamped_and_marks_read_at_last_page() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "book.cbz", 4);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic = store.list_comics(1).expect("列表")[0].id;
+
+        store.set_progress(comic, 99, false).expect("设置进度");
+        let state = store.reading_state(comic).expect("状态");
+        assert_eq!(state.current_page, 4, "应钳制到最后一页");
+        assert!(state.read, "读完最后一页自动标记已读");
+    }
+
+    #[test]
+    fn remote_progress_merges_by_taking_the_larger_page() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "book.cbz", 20);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic = store.list_comics(1).expect("列表")[0].id;
+
+        // 桌面端已读到第 12 页，手机回写第 5 页：保留 12，标记未采纳
+        store.set_progress(comic, 12, false).expect("桌面进度");
+        let merge = store.merge_remote_progress(comic, 5, false).expect("合并");
+        assert_eq!(merge.current_page, 12);
+        assert!(!merge.accepted);
+        assert_eq!(merge.reason, "kept_newer");
+
+        // 手机读到第 15 页：采纳并写库
+        let merge = store.merge_remote_progress(comic, 15, false).expect("合并");
+        assert_eq!(merge.current_page, 15);
+        assert!(merge.accepted);
+        assert_eq!(merge.reason, "applied");
+        assert_eq!(store.progress_of(comic).expect("进度").current_page, 15);
+
+        // 已读标记取或：任一端读完都算读完
+        let merge = store.merge_remote_progress(comic, 3, true).expect("合并");
+        assert!(merge.read);
+    }
+
+    #[test]
+    fn rating_is_validated_and_stored() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "book.cbz", 2);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic = store.list_comics(1).expect("列表")[0].id;
+
+        store.set_rating(comic, 4.5).expect("评分");
+        assert_eq!(store.reading_state(comic).expect("状态").rating, 4.5);
+        assert!(matches!(
+            store.set_rating(comic, 9.0),
+            Err(LibraryError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn concurrent_writes_are_serialized_by_the_store() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = std::sync::Arc::new(LibraryStore::create(dir.path(), "测试库").expect("建库"));
+        write_cbz(dir.path(), "book.cbz", 3);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic_id = store.list_comics(1).expect("列表")[0].id;
+
+        let mut handles = Vec::new();
+        for worker in 0..8 {
+            let store = std::sync::Arc::clone(&store);
+            handles.push(std::thread::spawn(move || {
+                for index in 0..25 {
+                    let rating = ((worker * 25 + index) % 10) as f64 / 2.0;
+                    store.set_rating(comic_id, rating).expect("并发评分");
+                    store.set_progress(comic_id, 1, false).expect("并发进度");
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("线程");
+        }
+        // 库锁没有死锁/丢写：最后一次写入可见且类型正确
+        let state = store.reading_state(comic_id).expect("状态");
+        assert!((0.0..=5.0).contains(&state.rating));
+        assert_eq!(state.current_page, 1);
+    }
+
+    #[test]
+    fn marks_read_and_unread_without_losing_progress() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "book.cbz", 6);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic = store.list_comics(1).expect("列表")[0].id;
+
+        store.set_progress(comic, 3, false).expect("进度");
+        store.set_read(comic, true).expect("标记已读");
+        assert!(store.reading_state(comic).expect("状态").read);
+        store.set_read(comic, false).expect("取消已读");
+        let state = store.reading_state(comic).expect("状态");
+        assert!(!state.read);
+        assert_eq!(state.current_page, 3, "未读不应清空进度");
+    }
+
+    #[test]
+    fn syncs_progress_from_reader_state_database() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "book.cbz", 10);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic = store.list_comics(1).expect("列表")[0].id;
+        let hash: String = {
+            let connection = store.connection().expect("连接");
+            connection
+                .query_row(
+                    "SELECT ci.hash FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                    [comic],
+                    |row| row.get(0),
+                )
+                .expect("哈希")
+        };
+
+        // 构造阅读器状态库
+        let reader_db = dir.path().join("reader-state.db");
+        let reader = rusqlite::Connection::open(&reader_db).expect("打开阅读器库");
+        reader
+            .execute_batch(
+                "CREATE TABLE reader_state (hash TEXT PRIMARY KEY, current_page INTEGER, read INTEGER, last_time_opened INTEGER);",
+            )
+            .expect("建表");
+        reader
+            .execute(
+                "INSERT INTO reader_state (hash, current_page, read, last_time_opened) VALUES (?1, 7, 0, 1234)",
+                [&hash],
+            )
+            .expect("写入");
+
+        let updated = store.sync_from_reader_state(&reader_db).expect("同步");
+        assert_eq!(updated, 1, "应更新一条");
+        let state = store.reading_state(comic).expect("状态");
+        assert_eq!(state.current_page, 7, "应取阅读器里的进度");
+    }
+}

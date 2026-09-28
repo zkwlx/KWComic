@@ -97,13 +97,14 @@ CREATE TABLE folder (
     num_children      INTEGER,                    -- 直接子项数（含子目录），缓存值
     first_child_hash  TEXT,                       -- 目录封面用（首个漫画的哈希）
     custom_image      TEXT,                       -- 自定义目录封面（相对 cache/folder-covers/）
-    type              INTEGER NOT NULL DEFAULT 0, -- 0 comic,1 manga,2 western_manga,3 webcomic,4 yonkoma
     added             INTEGER NOT NULL,
     updated           INTEGER NOT NULL
 );
 
 CREATE UNIQUE INDEX folder_path_unique ON folder(path);
 CREATE INDEX folder_parent_idx ON folder(parent_id);
+
+> **M3 运行时子集（2026-09）**：`folder` 目前只落地 `id / parent_id / name / path` 四列，且**不建 `id = 1` 的根记录**——库根用 `parent_id = 0` 隐式表示（空库的目录计数因此为 0）。`finished` / `num_children` / `custom_image` 等列在 M5 引入目录操作与维护时一并补齐，届时再建立根记录。
 
 CREATE TABLE comic (
     id             INTEGER PRIMARY KEY,
@@ -161,7 +162,6 @@ CREATE TABLE comic_info (
     language_iso      TEXT,
     format            TEXT,
     black_and_white   INTEGER NOT NULL DEFAULT 0,
-    manga             TEXT,     -- "No" | "Yes" | "YesAndRightToLeft"
     characters        TEXT,
     teams             TEXT,
     locations         TEXT,
@@ -175,8 +175,6 @@ CREATE TABLE comic_info (
     main_character_or_team TEXT,
     review            TEXT,
     tags              TEXT,      -- 逗号分隔（Comic Vine 标签 / 用户标签）
-    type              INTEGER NOT NULL DEFAULT 0,  -- 与 folder.type 同枚举
-
     -- ── 用户状态（用户操作，扫描不得覆盖） ─────────────────────
     edited            INTEGER NOT NULL DEFAULT 0,  -- 元数据是否被用户改过
     read              INTEGER NOT NULL DEFAULT 0,
@@ -307,6 +305,11 @@ CREATE VIRTUAL TABLE comic_fts USING fts5(
 
 > 中文检索：`unicode61` 不做中文分词。`search_engine` 检测到查询串含 CJK 时自动改走 `LIKE` 子串匹配。后续如需中文分词可切换 `simple` 分词器或引入 jieba 预处理（P2，需基准对比）。
 
+> **M3 运行时状态（2026-09）**：`comic_fts` 已创建（列：title/series/writer/publisher/genre/summary 的运行时子集，
+> 触发器同步，首次创建时 `rebuild`）。**裸文本过滤仍走 `LIKE`**（保证 `starfall` 里搜 `fall` 这类子串召回），
+> FTS 只用于非 CJK 单关键词的 `bm25` 相关度排序——若用 FTS 命中集取交集会因分词语义漏结果，故未采用；
+> 中文串不进 FTS（unicode61 不分词），与本节说明一致。索引字段待 M5 元数据列补齐后再扩展。
+
 ### 2.6 维护与日志表
 
 ```sql
@@ -357,9 +360,9 @@ CREATE TABLE backup_history (
 
 ## 3. 关键不变量
 
-1. `comic.path` 唯一；`comic.parent_id` 必须等于该路径父目录对应的 `folder.id`（扫描器保证）。
-2. `folder.path` 唯一；根目录 `path = ''`，根记录 `id = 1` 保留。
-3. 删除 `folder` 级联删除子目录与 `comic` 记录，但**不删除** `comic_info`（可能被其他副本共享）；孤立记录由维护操作清理。
+1. `comic.path` 唯一；`comic.parent_id` 必须等于该路径父目录对应的 `folder.id`，库根目录下的漫画为 `0`（扫描器保证）。
+2. `folder.path` 唯一且只存子目录（`parent_id = 0` 表示库根，见上方的 M3 运行时子集说明）。
+3. `folder` 行只在“目录已从磁盘消失、且不含任何漫画与子目录”时被清理（`folder::sync_folders`）；级联删除与目录操作在 M5（LIB-33）接入，但**不删除** `comic_info`（可能被其他副本共享），孤立记录由维护操作清理。
 4. 用户状态字段（`read`、`current_page`、`rating`、`bookmark1..3`、`image_filters`、`edited`、标签/列表关系、自定义封面）**永不被扫描覆盖**。
 5. `num_pages`、`cover_size_ratio`、`page_index` 属于可重建数据，允许被扫描刷新。
 6. 时间字段统一 UTC 秒；显示时按本地时区格式化。
@@ -394,7 +397,7 @@ CREATE TABLE backup_history (
 | `LanguageISO` | `language_iso` | string | |
 | `Format` | `format` | string | |
 | `BlackAndWhite` | `black_and_white` | 0/1 | |
-| `Manga` | `manga` | `No` / `Yes` / `YesAndRightToLeft` | 映射为阅读方向默认值 |
+| `Manga` | — | — | **不解析（2026-09-27 决定）**：漫画类型已删除，阅读方向由阅读器独立设置 |
 | `Characters` / `Teams` / `Locations` | 同名列 | string | |
 | `ScanInformation` | `scan_information` | string | |
 | `StoryArc` | `story_arc` | string | |
@@ -513,6 +516,7 @@ CREATE TABLE recent_file (
 | `doublePage.showCoverSingle` | `true` | 双页模式封面单独成页 |
 | `doublePage.readingDirection` | `ltr` | `ltr` / `rtl` |
 | `doublePage.offset` | `0` | 双页左右偏移（0 / 1 页） |
+| `view.mode` | `double` | **默认阅读模式：左到右双页**（用户偏好，2026-09-23 确认）；可选 `single` / `double` / `continuous` |
 | `continuous.mode` | `paged` | `paged` / `webtoon`（超长图连续滚动） |
 | `continuous.pageGap` | `0` | 页间距（px） |
 | `reader.singleInstance` | `true` | 关闭则每次新开实例 |
@@ -607,16 +611,19 @@ CREATE TABLE recent_file (
 
 ## 9. 与 YACReader 库的映射（LIB-42 导入用）
 
+> **LIB-42（从 YACReader 库导入）已于 2026-09-27 决定不做**（见 `08` 的 M8-4）。
+> 下表仍保留：M5-11 的 `.ydb` 导入按列名别名读取 YACReader 导出的漫画信息包，别名清单来自这里。
+
 导入时读取 YACReader 的 `library.ydb`（也是 SQLite），映射如下：
 
 | YACReader | 本项目 | 说明 |
 |---|---|---|
 | `comic_info.hash` | `comic_info.hash` | 算法相同，可直接使用 |
-| `comic_info.*` 元数据列 | 同名列（snake_case） | `genere` → `genre`；`manga`(bool) → `manga`(text) 需推导 |
+| `comic_info.*` 元数据列 | 同名列（snake_case） | `genere` → `genre`；`type` 列忽略（2026-09-27 起不做漫画类型） |
 | `comic_info.bookmark1..3` | `comic_info.bookmark1..3` | 直接复制 |
 | `comic_info.brightness/contrast/gamma` | `image_filters`（JSON） | 三列合成 JSON |
 | `comic_info.imageFiltersJson` | `image_filters` | 优先使用该列 |
-| `folder.finished` / `completed` / `type` / `customImage` | 同名列 | `customImage` 需复制图片文件到我们的 cache |
+| `folder.finished` / `completed` / `customImage` | 同名列 | `customImage` 需复制图片文件到我们的 cache |
 | `label` / `comic_label` / `reading_list` / `comic_reading_list` | 同名表 | 直接复制，重建 ordering |
 | `default_reading_list` / `comic_default_reading_list` | `default_list` / `comic_default_list` | 按 `kind` 映射 |
 | `comic_info.comicVineID` | `comic_vine_id` | |

@@ -24,6 +24,9 @@ impl OutputFormat {
 }
 
 /// 编码为字节流；`quality` 仅对 JPEG 生效（1..=100）。
+///
+/// WebP 走 `image` 自带的无损编码（VP8L）：质量参数不参与，属于「评估后启用」的显式选项
+/// （见 `docs/04` 第 6 节：`auto` 仍按内容在 JPEG/PNG 中选择）。
 pub fn encode_image(
     image: &RgbaImage,
     format: OutputFormat,
@@ -31,6 +34,10 @@ pub fn encode_image(
 ) -> Result<Vec<u8>, ImagingError> {
     match format {
         OutputFormat::Jpeg => {
+            #[cfg(target_os = "macos")]
+            if let Some(bytes) = encode_jpeg_with_imageio(image, quality) {
+                return Ok(bytes);
+            }
             // JPEG 不支持 alpha：按白底合成后转 RGB8
             let rgb = flatten_to_rgb(image);
             let mut buffer = Vec::new();
@@ -58,15 +65,64 @@ pub fn encode_image(
                 .map_err(|err| ImagingError::Encode(err.to_string()))?;
             Ok(buffer)
         }
+        OutputFormat::Webp => {
+            // 无损 WebP 需要 RGB8/RGBA8：有 alpha 走 RGBA，否则去掉 alpha 通道减小体积
+            let mut buffer = Vec::new();
+            if has_alpha(image) {
+                let encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut buffer);
+                encoder
+                    .encode(
+                        image.as_raw(),
+                        image.width(),
+                        image.height(),
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .map_err(|err| ImagingError::Encode(err.to_string()))?;
+            } else {
+                let rgb = flatten_to_rgb(image);
+                let encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut buffer);
+                encoder
+                    .encode(
+                        rgb.as_raw(),
+                        rgb.width(),
+                        rgb.height(),
+                        image::ExtendedColorType::Rgb8,
+                    )
+                    .map_err(|err| ImagingError::Encode(err.to_string()))?;
+            }
+            Ok(buffer)
+        }
         OutputFormat::Auto => encode_image(
             image,
             choose_format(false, has_alpha(image), false),
             quality,
         ),
-        OutputFormat::Webp => Err(ImagingError::UnsupportedFormat(
-            "WebP 编码在 M1 未启用（见 docs/04 第 6 节）".to_string(),
-        )),
     }
+}
+
+/// macOS 上用 ImageIO 编码标准质量的 JPEG（实测 2659×1846：纯 Rust 53ms → ImageIO ~25ms）。
+///
+/// 只接管**标准交付质量 88**：ImageIO 不暴露压缩质量参数（它的默认质量对应 PSNR 约 44dB，
+/// 比我们的 q88 更高、体积大约 10%），拖动预览的 q60 与瓦片的 q92 继续走纯 Rust 编码器，
+/// 保持质量参数语义不变。
+#[cfg(target_os = "macos")]
+fn encode_jpeg_with_imageio(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
+    const STANDARD_QUALITY: u8 = 88;
+    if quality != STANDARD_QUALITY {
+        return None;
+    }
+    // ImageIO 要 BGRA；交换一次（12.8 MB 交付图约 3ms），alpha 由 ImageIO 忽略/合成
+    let mut bgra = image.as_raw().clone();
+    for pixel in bgra.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    imageio::encode_bgra_to_bytes(
+        &bgra,
+        image.width() as usize,
+        image.height() as usize,
+        imageio::ImageFormat::Jpeg,
+    )
+    .ok()
 }
 
 /// `fmt=auto` 时的格式决策（见 `docs/04` 第 6 节规则）。
@@ -142,9 +198,29 @@ mod tests {
     }
 
     #[test]
-    fn webp_is_reported_unsupported_in_m1() {
-        let err = encode_image(&photo(), OutputFormat::Webp, 90).expect_err("M1 不支持 WebP 编码");
-        assert!(matches!(err, ImagingError::UnsupportedFormat(_)), "{err:?}");
+    fn encodes_lossless_webp_and_round_trips_pixels() {
+        // WebP 走无损编码（README「RIFF....WEBP」魔数），解码后像素应与原图一致
+        let source = photo();
+        let bytes = encode_image(&source, OutputFormat::Webp, 90).expect("WebP 编码失败");
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WEBP");
+        let decoded = image::load_from_memory(&bytes)
+            .expect("解码 WebP")
+            .to_rgba8();
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (source.width(), source.height())
+        );
+        assert_eq!(decoded.as_raw(), source.as_raw(), "无损编码应逐像素一致");
+    }
+
+    #[test]
+    fn webp_keeps_alpha_channel() {
+        let mut image = RgbaImage::from_pixel(4, 4, Rgba([10, 20, 30, 255]));
+        image.put_pixel(1, 1, Rgba([200, 100, 50, 0]));
+        let bytes = encode_image(&image, OutputFormat::Webp, 90).expect("WebP 编码失败");
+        let decoded = image::load_from_memory(&bytes).expect("解码").to_rgba8();
+        assert_eq!(decoded.get_pixel(1, 1).0[3], 0, "alpha 通道应保留");
     }
 
     #[test]

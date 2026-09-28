@@ -52,7 +52,7 @@
 
 **目标**：让用户了解库的规模与状态，并为维护提供入口。
 
-**交互**：菜单"库 → 库信息"或侧栏右键；面板显示：目录数、漫画数、已读/在读/未读数、总大小、按类型分布（漫画/日漫/条漫/4koma）、最近更新时间、数据库大小、缓存占用；提供按钮：更新库、备份、修复、清理缓存、打开库目录。
+**交互**：菜单"库 → 库信息"或侧栏右键；面板显示：目录数、漫画数、已读/在读/未读数、总大小、最近更新时间、数据库大小、缓存占用；提供按钮：更新库、备份、修复、清理缓存、打开库目录。
 
 **数据与接口**：聚合查询 `query_facets`；`library_info` 的计数列（增量维护，扫描时更新）。
 
@@ -185,7 +185,7 @@
 
 1. 网格或列表选中一部漫画 → 信息面板 → "编辑信息"（`⌘E`）打开编辑器；选中多部 → 批量编辑器（仅显示可批量设置的字段）。
 2. 字段分组（与 YACReader 一致的信息分组，便于用户迁移）：
-   - **常规**：Series、Title、Number、Count、Volume、Alternate Series/Number/Count、Series Group、Type（comic/manga/western manga/webcomic/4koma）、Language、Age Rating
+   - **常规**：Series、Title、Number、Count、Volume、Alternate Series/Number/Count、Series Group、Language、Age Rating
    - **创作**：Writer、Penciller、Inker、Colorist、Letterer、Cover Artist、Editor
    - **出版**：Publisher、Imprint、Format、Color/BW、Year、Month、Day、Genre
    - **剧情**：Story Arc、Arc Number/Count、Characters、Teams、Locations、Main Character or Team、Synopsis、Review、Notes、Tags
@@ -195,6 +195,13 @@
 5. 批量编辑：只写用户实际修改过的字段（未触碰的字段保持各部漫画原值）。
 
 **数据与接口**：`comic_update_metadata`、`comic_update_batch`；`edited`、`last_time_metadata_set`。
+**已实现（2026-09-26）**：迁移 0007 新增 `edited` / `last_time_metadata_set`；
+`library_comic_metadata`（读取全部字段）、`library_comic_update_metadata`（单条 + 乐观锁）、
+`library_comic_update_metadata_batch`（批量，只写触碰过的字段；数字字段 `null` = 清空）；
+编辑器（⌘E）按 常规 / 创作 / 出版 / 剧情 分组，脏字段高亮；`edited = 1` 后扫描/强制重扫不再覆盖元数据。
+**仍待补**：Age Rating / Language / Imprint / Format / Color / Month / Day / Story Arc / Characters / Teams /
+Locations / Main Character / Review / Tags / Series Group 等字段尚未入库（`docs/03` 第 4 节的全量 schema），
+写回 ComicInfo.xml 属 LIB-21（M5-2）。
 
 **边界与错误**
 
@@ -212,6 +219,16 @@
 **交互**：设置 `metadata.writebackMode`：`sidecar`（默认，非 ZIP 格式用侧车 XML）/ `skip`（从不写回）；编辑器与批量编辑保存时自动触发；另有"导出元数据到文件…"手动入口（选择目标目录，为每部漫画生成 XML，不修改原文件）。
 
 **数据与接口**：`metadata_write_comicinfo`；实现细节见 `03` 第 4.3 节。
+**已实现（2026-09-26）**：设置键 `metadataWritebackMode`（`sidecar` = ZIP 原地写回 + 其它格式侧车 XML；
+`skip` = 从不写回，只存库内）；`library_writeback_metadata`（单条，编辑器保存后自动调用）、
+`library_export_metadata`（右键「导出元数据到文件…」，写 `<目录>/<文件名>.xml`，不改原文件）；
+写回前校验文件可写 + 剩余空间 ≥ 文件大小 × 1.2，ZIP 走「临时文件 → fsync → 原子替换」并保留条目顺序与压缩方式，
+条目被占用时重试 2 次；写回后重算哈希并按新哈希更新 `comic_info.hash`（**保留 `comic_info.id` 与进度/评分/标签**），
+成功写 `organize_journal(action = 'metadata_writeback')`。
+写回后的哈希登记统一走 `merge_comic_info_into_hash`（M5-8 收口）：新哈希未被占用时直接更新，
+已被另一条记录占用时把本记录并入对方（用户状态取并集、空元数据补齐、副本重指向后删除被并记录），
+结果通过 `WritebackOutcome.merged_into` 返回，编辑器提示「与库中已有副本内容相同，记录已合并」。
+**仍待补**：把 `page_index` 的尺寸/宽页标记写入 `<Pages>`（需要先落地逐页索引表）。
 
 **边界与错误**
 
@@ -234,6 +251,18 @@
 **抓取内容**：Volume（name、start year、publisher、count of issues、description、cover）、Issue（issue number、title、cover date、store date、description、writers、pencillers、characters、teams、locations、story arc、person credits）、封面图（选原图或缩放版）。
 
 **数据与接口**：`metadata_comicvine_search_volume` / `_list_issues` / `_apply`；`comic_vine_id` 字段；请求节流 `comicvine.throttleMs`（默认 1200 ms，遵守官方限流）；失败重试 3 次指数退避（1s/4s/12s）；遇到 420/429 时暂停 60 s 并在 UI 提示。
+
+**已实现（2026-09-26，后端 + 命令）**：
+- 核心 `comicvine` 模块：`ComicVineClient`（节流 1200 ms、5xx/网络错误按 1s/4s/12s 退避重试、420/429 暂停 60 s 后重试一次并标记 `was_rate_limited`、401/403 提示 Key 无效）、
+  `/volumes/?filter=name:<关键词>` 与 `/issues/?filter=volume:<id>` 解析（`field_list` 限定字段）、
+  `apply_comicvine_issue`（默认**只填空字段**，`overwrite = true` 才覆盖已有值；返回写入字段数）。
+- 传输层抽象 `ComicVineTransport`：测试用 mock + 录制 fixture（**不发真网络请求**）；真实实现 `CurlTransport` 走系统 `curl`，避免为一次抓取引入 Rust TLS 依赖（如需纯 Rust 客户端可替换该实现）。
+- IPC：`library_comicvine_search_volumes` / `_list_issues` / `_apply`（apply 可选下载封面写入自定义封面，不改原文件）；API Key 存设置键 `comicVineApiKey`。
+**三步向导已落地（2026-09-26）**：右键「从 Comic Vine 获取…」→ ①配置 Key（保存后立刻用预填关键词做连通性测试，Key 无效/限流都停在原步骤提示）
+②选卷（关键词可改，列出卷名/起始年/出版社/期数）③匹配期号（按期号精确匹配、缺失时按顺序回退，可手工改或选「不写入」；
+「覆盖已有值」默认关闭、「把封面写为自定义封面」默认开启；完成后提示写入字段数并刷新网格）。
+**仍待补**：Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、
+characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）、拖拽对齐（现为下拉选择）。
 
 **边界与错误**
 
@@ -270,7 +299,7 @@
 - 虚拟化网格（`@tanstack/react-virtual`）：行虚拟化 + 固定列数（按容器宽度自适应 3–10 列）；单元格显示封面 + 标题 + 系列/期号 + 阅读状态角标 + 评分星标。
 - 悬停：显示简要信息卡（标题、系列、页数、体积、添加时间、标签），鼠标停留 600 ms 后出现。
 - 选择：单击选中、`⌘`/`Shift` 多选、`⌘A` 全选；选中项显示在底部状态条（"已选 N 部"）。
-- 右键菜单：打开、在访达中显示、设为已读/未读、设置评分、设置类型、设为封面、编辑信息、添加到…、删除…。
+- 右键菜单：打开、在访达中显示、设为已读/未读、设置评分、设为封面、编辑信息、添加到…、删除…。
 - 拖放：拖入文件/文件夹 → 导入到当前目录；拖入图片到单元格 → 设为该漫画封面；拖动单元格到目录 → 移动文件（LIB-27）。
 - 键盘：方向键移动，回车打开，空格预览（P2）。
 - 阅读状态可视化：未读（无角标）、在读（进度条角标）、已读（对勾）；"最近"（蓝点）；缺失文件（红色感叹号）。
@@ -306,7 +335,7 @@
 **交互**：右侧面板；内容随选择变化：
 
 - 单个漫画：封面（可拖放替换）、标题/系列/期号、页数、体积、添加时间、最近阅读、阅读进度（x/y + 百分比）、评分（可点击星级）、标签、列表归属、Comic Vine 链接（若有）、文件路径（可复制）、"在该目录中显示"。
-- 多个漫画：数量、总体积、总页数、类型分布、平均评分；批量操作按钮。
+- 多个漫画：数量、总体积、总页数、平均评分；批量操作按钮。
 - 目录：目录名、子目录数、漫画数、阅读/收藏状态（可切换）、目录封面（可设置）、更新时间。
 - 阅读列表/标签：名称、包含数量、"重命名"、"删除"。
 - 空态（无选择）：显示库概览（LIB-19 的简版）+ 快捷入口。
@@ -350,6 +379,15 @@
 
 **验收标准**：连续 20 次导航后前进/后退结果正确；重启应用恢复到退出前的目录、滚动位置与筛选条件。
 
+**已实现（2026-09-27，核心 + IPC + UI）**：前端 `navigation` 模块维护导航栈（上限 50 层），
+范围变化（默认列表 / 标签 / 阅读列表 / 目录 / 收藏）压入新的一层，搜索词与排序属于「就地替换」；
+每层保存视图（关键词 / 排序 / 方向 / 筛选 / 范围 / 目录）+ 选中项 + 活动漫画 + 网格滚动位置 + 目录相对路径。
+工具栏「← 后退 / 前进 →」按钮（越界禁用）与 `⌘[` / `⌘]`；切换时恢复滚动位置与选中项。
+持久化：库级设置 `lastNavigationState`（`library_navigation_state` / `library_set_navigation_state`，
+上限 64 KB），前端去抖 500 ms 写入，打开/切换库时读回并应用，因此重启后回到退出前的目录、滚动位置与筛选条件。
+目录被删除/改名时按路径回退到**最近可用父目录**（都找不到则回「全部漫画」），状态栏提示 6 秒后自动消失。
+`parseNavigation` 对外部 JSON 做严格收窄，非法内容一律回落默认视图（不猜测结构）。
+
 ### LIB-37 背景图（用当前封面）（P2）
 
 **目标**：视觉上更沉浸（对标 YACReader）。
@@ -362,22 +400,31 @@
 
 **验收标准**：开启背景后网格滚动仍 ≥ 58 fps。
 
+**已实现（2026-09-27，核心 + IPC + UI）**：设置键 `libraryBackgroundFromCover`（默认关闭）、
+`libraryBackgroundOpacity`（0.05–0.8，默认 0.35）、`libraryBackgroundBlur`（0–40 px，默认 24），
+在信息面板「外观」里开关与调节（越界值后端 `AppSettings::validate` 拒绝）。
+背景直接复用 `cover://thumb/<id>?v=<coverStamp>` 缩略图（320×480，反正要模糊，比 800 宽的全尺寸请求更省），
+两层交叉淡入淡出 300 ms（`prefers-reduced-motion` 下关闭动画），封面缺失/记录缺失时用中性渐变兜底；
+遮罩用主题背景色 62–78% 叠在模糊封面上，前景文字仍走原有 token（对比度不因背景下降）。
+性能保护：背景开启时用 rAF 采样帧率，连续 2 s 平均低于 50 fps 就在**本次会话**自动关闭并提示（设置保持不变）；
+`shouldDisableForPerformance` 是纯函数，有单测覆盖。
+**仍待补**：≥ 58 fps 的验收需要在真机用 `VITE_PERF_PROBE=1` 的滚动帧率探针实测（本次只做了逻辑与构建验证）。
+
 ---
 
 ## L4b 阅读状态与阅读器联动
 
-### LIB-12 阅读状态、评分与类型（P0）
+### LIB-12 阅读状态与评分（P0）
 
-**目标**：把"读到哪、好不好看、是什么类型"沉淀成可筛选的数据。
+**目标**：把"读到哪、好不好看"沉淀成可筛选的数据。
 
 **交互**
 
 - **阅读状态**：未读 / 在读 / 已读。来源有三：用户手动设置（右键菜单/信息面板/快捷键）、阅读器自动回写（打开即"在读"，读到最后一页自动"已读"）、批量操作（多选设置）。
 - **评分**：0–5 星，支持半星（0.5 步进）；网格与信息面板可直接点星；右键"重置评分"。
-- **类型**：comic / manga（右开）/ western manga（左开）/ webcomic（连续滚动）/ 4koma；右键"设置类型"或信息面板下拉；类型会影响阅读器的默认阅读方向与模式。
 - **目录状态**：目录的"已读完（finished）"与"已收藏完整（completed）"可切换，作用于该目录下所有漫画的聚合状态显示。
 
-**数据与接口**：`comic_set_read`、`comic_set_rating`、`comic_set_type`、`folder_set_status`；字段 `read` / `has_been_opened` / `current_page` / `rating` / `type`（见 `03`）。
+**数据与接口**：`comic_set_read`、`comic_set_rating`、`folder_set_status`；字段 `read` / `has_been_opened` / `current_page` / `rating`（见 `03`）。
 
 **状态推导规则（必须实现为一处共享逻辑）**
 
@@ -391,9 +438,10 @@
 
 - 阅读器把最后一页读完 → `read = 1`；用户把页面翻回前面 → 不自动取消已读（需手动）。
 - 评分支持 0（未评分）与 0.5 起的最小值之间的区别：`rating = 0` 表示未评分，UI 显示空心星。
-- 类型变更只影响默认值，不覆盖用户在阅读器中的临时选择。
 
 **验收标准**：三种状态在网格角标、筛选、搜索（`read:`/`hasBeenOpened:`）中一致；半星评分可保存与显示。
+
+> **变更（2026-09-27）**：原「漫画类型」（comic / manga / western manga / webcomic / 4koma）整项删除——它照搬了 YACReader 的 `FileType`，但我们的阅读方向是独立设置，类型只用于标签、搜索与统计，收益不足以维护一套枚举。`comic_info.type` 由迁移 `0013` 删除；`comic_set_type` 命令、卡片/信息面板/编辑器中的类型控件与 `type:` / `foldertype:` 搜索字段一并移除，ComicInfo 的 `Manga` 元素不再解析/写回。
 
 ### LIB-13 在阅读器中打开（P0）
 
@@ -454,23 +502,24 @@ value      := quoted_string | bare_token
 
 | 类别 | 字段 | 类型 | 示例 |
 |---|---|---|---|
-| 常规 | `title` `series` `number` `volume` `type` `rating` `tags` | 文本/枚举/数值 | `series:"Starfall"`, `rating>=4`, `type:manga` |
+| 常规 | `title` `series` `number` `volume` `rating` `tags` | 文本/数值 | `series:"Starfall"`, `rating>=4` |
 | 创作 | `writer` `penciller` `inker` `colorist` `letterer` `coverartist` `editor` | 文本 | `writer:Smith` |
 | 剧情 | `storyarc` `arcnumber` `arccount` `characters` `teams` `locations` `maincharacter` `synopsis` | 文本/数值 | `characters:Solara` |
 | 出版 | `publisher` `imprint` `format` `agerating` `genre` `languageiso` `date` `seriesgroup` `alternateseries` `alternatenumber` `alternatecount` `count` | 文本/数值 | `publisher:Image` |
 | 阅读与文件 | `read` `hasBeenOpened` `edited` `color` `numpages` `filename` `folder` `added` `lastTimeOpened` | 布尔/数值/日期 | `read:false`, `added<7` |
-| 目录 | `completed` `finished` `foldertype` `added` `updated` | 布尔/枚举/日期 | `finished:false` |
+| 目录 | `completed` `finished` `added` `updated` | 布尔/日期 | `finished:false` |
 
 **语义规则**
 
 1. `:` 为"包含"（大小写不敏感子串，等价于 `LIKE %value%`）；`=` 为"完全相等"。
 2. 数值字段支持 `>` `>=` `<` `<=` `=`；布尔字段接受 `true/false/yes/no/1/0`。
 3. 日期字段（`added`、`lastTimeOpened`、`updated`）语义为"距今天数"：`added<7` = 最近 7 天内添加；`added>30` = 30 天前及更早。
-4. 枚举字段：`type` 接受 `comic|manga|westernmanga|western|webcomic|web|4koma|yonkoma`（大小写不敏感，多别名归一）。
-5. `"引号"` 保护空格与特殊字符；`(` `)` 控制优先级；`NOT`/`-` 取反。
-6. 无字段名的裸文本 → **全字段搜索**（title/series/writer/characters/tags/summary/notes/synopsis 等的 OR 组合；CJK 查询走 `LIKE`，见 `03` 第 2.5 节）。
-7. 空查询 = 无过滤。
-8. 语法错误 → 输入框下方显示错误位置与期望值（例如 `rating>=abc` → "rating 需要数字"），并保留上一次有效结果，不清空网格。
+4. `"引号"` 保护空格与特殊字符；`(` `)` 控制优先级；`NOT`/`-` 取反。
+5. 无字段名的裸文本 → **全字段搜索**（title/series/writer/characters/tags/summary/notes/synopsis 等的 OR 组合；CJK 查询走 `LIKE`，见 `03` 第 2.5 节）。
+6. 空查询 = 无过滤。
+7. 语法错误 → 输入框下方显示错误位置与期望值（例如 `rating>=abc` → "rating 需要数字"），并保留上一次有效结果，不清空网格。
+
+> **已删除（2026-09-27）**：`type` 与 `foldertype` 字段随漫画类型功能一起移除（LIB-12 的类型子项取消），字段白名单 49 → 47。
 
 **快捷预设**（内置查询，下拉即可用）
 
@@ -507,7 +556,7 @@ value      := quoted_string | bare_token
 
 **目标**：按用户关心的维度排列。
 
-**排序键（全部实现，含升降序）**：文件名、标题、系列、系列+期号（自然序，默认）、期号、卷、出版社、年份/日期、添加时间、最近打开、评分、页数、体积、阅读状态、类型、标签数。
+**排序键（全部实现，含升降序）**：文件名、标题、系列、系列+期号（自然序，默认）、期号、卷、出版社、年份/日期、添加时间、最近打开、评分、页数、体积、阅读状态、标签数。
 
 **交互**：工具栏排序下拉 + "升序/降序"切换；网格按行分组显示（可选按首字母/系列分组，P2）；用户选择持久化到 `library_settings.sortDefault/sortDirection`（按目录分别记忆，P1）。
 
@@ -531,6 +580,15 @@ value      := quoted_string | bare_token
 **边界与错误**：可能出现重复 `number`（同系列）→ 分配前检测并在预览中列出冲突项。
 
 **验收标准**：对 20 部漫画分配 `1..20` 后，网格按自然序显示与拖拽顺序一致；撤销后完全恢复原值。
+
+**已实现（2026-09-26，核心 + IPC + UI）**：迁移 0011 给 `organize_journal` 补 `run_id`，编号批次按批次精确回放旧值。
+`assign_numbers_preview`：按传入顺序（当前视图/拖拽顺序）生成新期号，`onlyEmpty` 时跳过的行不占号；
+新期号与**同系列、且不在本批改写范围内**的已有期号冲突时，该行标 `conflict` 并在冲突清单里列出占用者（同批一起分配时，被改写的行会腾出旧期号，不算冲突）。
+`assign_numbers_apply`：整批一个事务，只写 `will_change` 行，`number` 与 `edited` / `last_time_metadata_set` 同批更新，
+旧值以 JSON 快照写进 `organize_journal(run_id)`；`assign_numbers_undo` 按每份元数据最早的快照恢复，撤销过一次的批次拒绝再撤销；
+`last_assign_numbers_run` 提供「撤销上一次批量编号」。IPC：`library_assign_numbers_preview` / `_apply` / `_undo` / `_last`。
+UI：右键「按当前顺序分配期号…」→ 起始编号 / 步长 / 只处理未编号项 → 逐行预览（含冲突清单）→ 应用汇总（N 已编号 / M 跳过 / K 失败）→「撤销本次编号」，
+对话框底部另有「撤销上一次批量编号（N 部）」。阅读列表内的拖拽排序继续走 `library_reorder_list`（只写 `comic_reading_list.ordering`）。
 
 ### LIB-26 按元数据重命名文件（P1）
 
@@ -568,6 +626,17 @@ value      := quoted_string | bare_token
 
 **数据与接口**：`organize_preview`（只读计算，返回每行状态与新名）、`organize_apply`、`organize_undo`；写 `organize_run` / `organize_journal`。
 
+**已实现（2026-09-26，核心 + IPC）**：迁移 0010 `organize_run`（批次，崩溃后 `status = running` 可提示继续/撤销）；
+`render_template` 支持 `{field}` / `{field:000}`（数字补零，非数字原样）/ `<可选段>`（段内全空整段消失，含标点）/ 文件名中禁 `/`；
+`sanitize_name` 处理 `:` `/`、前导 `.` 与 255 字节上限；预览六类状态全部实现（`will_rename` / `unchanged` / `conflict` / `missing` /
+`no_metadata` / `manual_change`，手改行由 `with_manual_target` 生成、目标已存在时降级为 conflict）；
+应用逐行改名 + 写库 + `organize_journal` 记账（仅大小写变化走临时名两步改名），撤销按相反顺序还原且单行失败不影响其它行；
+IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
+**对话框已落地（2026-09-26）**：右键「重命名文件…」→ 顶部填格式（默认 `{series} {number:000}`）、300ms 防抖实时预览、
+「只显示需要变更的项」开关、逐行手改目标名（转为 `manual_change`）、逐行「移出列表/移回列表」、
+应用后显示 `N 已处理 / M 跳过 / K 失败` 与「撤销本次操作」「复制失败明细」；`/` 路径模板属 LIB-27 的「整理到文件夹…」。
+**仍待补**：`organize_run` 的「上次未完成」提示入口（命令 `library_organize_unfinished` 已就绪，界面提示待接）。
+
 **边界与错误**
 
 - 非法字符：macOS 上 `/` 与 `:`（Finder 显示为 `/`）必须替换；文件名以 `.` 开头需告警；长度 > 255 字节需截断并提示。
@@ -586,7 +655,14 @@ value      := quoted_string | bare_token
 
 **目标**：把散落的文件组织成 `系列/卷` 结构。
 
-**交互**：与 LIB-26 同一对话框，切换到"路径格式"输入（默认 `{series}/Vol.{volume}`）；预览列显示 `新位置 | 原位置 | 状态`；额外状态：`new_folder`（需要创建目录）、`moved_back`（撤销中）、`empty_folder`（整理后产生空目录，可自动清理并汇总提示）。
+**交互**：与 LIB-26 同一对话框，切换到"路径格式"输入（默认 `{series}/Vol.{volume}`）；预览列显示 `新位置 | 原位置 | 状态`；额外状态：`new_folder`（需要创建目录，记在行的 `detail` 里：`新目录: …`）、`moved_back`（撤销中）、`empty_folder`（整理后产生空目录，可自动清理并汇总提示）。
+
+**已实现（2026-09-26，核心 + IPC）**：`render_path_template`（按 `/` 分层、逐段套用 LIB-26 语法、段内可选段可含分隔符）、
+`organize_folder_preview`（复用六类状态；目标在库外/含 `..` 判为 conflict 并说明；需要建目录时在 `detail` 标注；模板以 `/` 结尾时只给目录、沿用原文件名）、
+`organize_folder_apply`（建目录 → 同卷 `rename`、失败回退「复制 + 校验 + 删除」→ 同步 `comic.path`/`parent_id` 与 `folder` 表 → 写 `organize_journal`），
+撤销复用 `organize_undo`（日志记相对路径，跨目录也能还原到原位置）；IPC `library_organize_folder_preview` / `_apply` 与 `library_organize_unfinished`（未完成批次）。
+**对话框已落地（2026-09-26）**：右键「整理到文件夹…」复用同一预览表（默认模板 `{series}/Vol.{volume}/`），逐行手改/移出列表/只显示需变更/应用/撤销都可直接用。
+**仍待补**：空目录自动清理与汇总提示、与重命名同屏的模式切换（现为两个右键入口）。
 
 **规则**
 
@@ -649,12 +725,22 @@ value      := quoted_string | bare_token
 **交互**：多选 → 右键"保存封面为图片…" → 选择目标目录 → 按 `系列 期号.ext` 命名导出（默认 JPG q92，可选 PNG/原图）；文件名冲突时追加序号；完成提示导出数量与目标路径。
 
 **数据与接口**：`cover_export { comicIds, dir, format, size }`。
+**已实现（2026-09-26）**：迁移 0009 新增 `cover_is_custom`（区分「按 `cover_page` 生成」与「自定义封面」，
+由 `set_cover_page` / `set_custom_cover` 写入）；`library_export_covers`：
+命名 `系列 期号.ext`（缺失时回退文件名），重名追加 ` (2)`、` (3)`…；格式 `jpg`（q92）/ `png` / `original`；
+`maxSize` 为最长边上限（0 = 原图）；默认封面从漫画文件取 `cover_page` 页的**原始分辨率**，
+自定义封面导出库内缓存文件；目标目录不可写时立即报错（先写探测文件再逐部导出，失败计入 `skipped`）。
+入口：右键「保存封面为图片…」（多选时导出全部选中）。
+**仍待补**：导出进度条与取消（当前是逐个同步导出，完成一次性提示）；LIB-22 的「页选择器（缩略图列表）」
+仍是页号输入框。
 
 **边界与错误**：目标目录不可写 → 报错并中止（不产生半成品）；导出中取消 → 保留已导出的文件并提示。
 
 **验收标准**：50 部漫画导出无重名覆盖；导出的图片能被系统预览打开。
 
 ### LIB-32 封面包打包 / 解包（P2，兼容 YACReader 的 `.clc`）
+
+> **不做（2026-09-27 决定）**：见 `08` 的 M8-5。下面是历史规格，保留备查。
 
 **目标**：在机器之间迁移封面（YACReader 的 "Pack/Unpack covers"）。
 
@@ -775,6 +861,18 @@ value      := quoted_string | bare_token
 
 **验收标准**：用 `/usr/bin/true` 与一个脚本（记录参数）验证参数传递正确（参数数组 spawn，无 shell 注入）。
 
+**已实现（2026-09-27，核心 + IPC + UI）**：核心 `third_party` 模块把命令模板转成**参数数组**后直接
+`Command::spawn`（不经 shell，`;` `|` `$(...)` 只会作为普通字符留在同一个参数里），支持双引号包裹与 `\"` 转义，
+三个占位符 `{comic_file_path}` / `{page}` / `{library_root}` 在**每个**参数里替换；
+模板非空、含 `{comic_file_path}`、引号闭合、程序段非空四项校验（设置键 `thirdPartyReaderCommand`）；
+程序不存在 → `NotFound`「找不到第三方阅读器: …」；启动后 500 ms 内非零退出 → 报「退出码 + stderr 摘要（≤500 字符）」，
+仍在运行则视为启动成功并交给后台线程回收（不产生僵尸进程；macOS 对新建可执行文件的首次执行检查会占用这段时间）。
+IPC：`library_check_third_party`（传模板按它校验、不传读设置；返回 `configured` / `program` / `exists` / `error`）与
+`library_open_third_party`（取漫画绝对路径、当前页与库根做替换）。
+UI：信息面板「第三方阅读器」区块（模板输入 + 占位符提示 + 本地校验即时提示 + 保存后显示「已保存：<程序>」或
+「已保存，但找不到程序」；缺占位符时保存按钮禁用）；右键菜单「用第三方阅读器打开」**仅在模板非空时出现**，
+启动失败通过状态栏提示。
+
 ---
 
 ## L10 维护与数据安全
@@ -801,6 +899,28 @@ value      := quoted_string | bare_token
 
 **验收标准**：人为破坏 DB 文件头部 → 启动进入受损向导 → 从自动备份恢复成功；恢复后用户状态与文件记录一致。
 
+**已实现（2026-09-26，核心 + IPC + UI）**：核心 `maintenance` 模块；
+迁移 0012 建 `backup_history`；`maintenance.lock` 用 `fs4` 独占锁（最多等 10 s，超时提示「请关闭后重试」）。
+- **备份**：`backup_now(kind)` 走 SQLite Online Backup API（不阻塞读写），文件写
+  `.comiclibrarian/backups/<YYYY-MM-DDTHH-MM-SS>.db`，登记 `backup_history` 并按类型保留
+  （自动 5 / 手动 10 / 迁移前 3，超出删文件 + 删记录）；打开库时每日首次自动备份
+  （`library_settings.lastAutoBackupDay`）。
+- **恢复**：`restore_backup` 先校验备份（可打开 + `quick_check` + 含 `library_info`），
+  `wal_checkpoint(TRUNCATE)` 有活跃写入时报错，当前库先复制到 `.comiclibrarian/recovery/<时间戳>.db`，
+  再用 Online Backup API 覆盖当前连接（连接保持可用），最后补跑迁移。
+- **修复**：`repair(deep)` = `quick_check`（可选 `integrity_check`）+ `REINDEX` + 清理孤立 `comic_info` + `VACUUM`，
+  结果含检查原文、动作清单与问题清单；检查不通过时不改动数据，由界面引导恢复或重建。
+- **重建**：`rebuild_index` 先导出 `.comiclibrarian/rebuilt-state.json`（逐哈希的元数据 + 评分/进度/阅读状态 +
+  封面页/自定义封面 + 标签/列表/收藏名），再清空 `folder` / `comic` 重新扫描，随后按哈希回放状态与归属，
+  最后清理孤儿元数据；封面文件按哈希存放因此不受影响。
+- **损坏向导**：`diagnose_library` / `repair_library` / `restore_library` 不经过 `LibraryStore`，
+  库打不开时也能体检、修复、从备份恢复；书库应用在 `library_open` 返回 `databaseCorrupt` 时自动弹「库受损」对话框
+  （尝试修复 / 从备份恢复 / 重新打开）。
+IPC：`library_maintenance_backup` / `_backups` / `_delete_backup` / `_restore` / `_repair` / `_rebuild` /
+`_diagnose` / `_repair_path` / `_restore_path`；UI：工具栏「库维护」对话框（立即备份、备份历史恢复/删除、快速与深度检查、重建）。
+
+**仍待补**：设置里的「自动备份开关」（当前固定每日首次自动备份）、备份历史的「在访达中显示」入口。
+
 ### LIB-29 重复漫画检测（P1）
 
 **目标**：找出同一部漫画的多个副本，释放空间。
@@ -817,6 +937,20 @@ value      := quoted_string | bare_token
 **边界与错误**：同哈希不同文件名的"不同版本"（例如重新扫描）→ 报告中显示差异（页数/体积/修改时间）供用户判断；删除最后一份副本时禁止（至少保留一份）。
 
 **验收标准**：10 组重复、每组 2–3 份，识别准确率 100%，删除后释放空间与预期一致。
+
+**已实现（2026-09-26，核心 + IPC + UI）**：核心 `duplicates` 模块按内容哈希分组（`HAVING COUNT(*) >= minCopies`），
+每组列出副本的路径 / 体积 / 页数 / 修改时间 / 阅读状态，并给出**差异摘要**（页数、体积、修改时间不同时逐条列出）；
+默认保留项 = 最近打开优先、其次路径最短（副本共享 `comic_info`，因此通常按路径决定）。
+删除走 `delete_duplicate_copies(keep, deletes)`：后端强制「保留项不在删除列表、所有待删项与保留项同哈希」，
+逐条移入废纸篓并返回失败明细；`remove_comic` 现在会清理无人引用的 `comic_info`（避免孤儿记录占着 hash 唯一索引）。
+忽略列表存 `library_settings.duplicateIgnores`（JSON 哈希数组），检测默认略过、`includeIgnored` 时标 `ignored`。
+`export_duplicates_csv(dir, includeIgnored)` 写 `<目录>/duplicates.csv`（hash/系列/期号/文件名/路径/体积/页数/修改时间/阅读状态/保留/忽略）。
+IPC：`library_duplicates` / `_ignore` / `_delete` / `_export`；UI：工具栏「查找重复项」对话框（分组列表、逐组选保留项与待删副本、
+二次确认显示将释放的空间、忽略/取消忽略、导出 CSV）。
+
+**同哈希记录合并（M5-2 收口）**：`merge_comic_info_into_hash` 在写回后登记哈希——空闲则直接更新；被占用则把本记录并入对方
+（进度/评分取较大值、`read`/`has_been_opened` 取或、`last_time_opened` 取较晚、`added` 取较早、元数据空值补齐、
+`comic.comic_info_id` 重指向并删除被并记录、记 `organize_journal(action = 'merge_comic_info')`）。
 
 ---
 
@@ -841,7 +975,31 @@ value      := quoted_string | bare_token
 
 **验收标准**：导出 → 清库 → 导入，元数据与用户状态完全一致；与 YACReader 导出的 `.ydb` 互相导入成功（fixture 测试）。
 
+**已实现（2026-09-26，核心 + IPC + UI）**：核心 `ydb` 模块。
+- **格式**：`db_info(version INTEGER, app TEXT, exported_at INTEGER)` + `comic_info`（本项目 snake_case 子集：
+  20 个元数据列 + `count`/`alternate_*` + `read`/`rating`/`current_page`/`has_been_opened`/`last_time_opened`/
+  `added`/`num_pages`/`cover_page`/`edited`/`last_time_metadata_set`，另加 `labels`/`lists`（JSON 名数组）与 `favorite`）。
+- **导出** `export_ydb(comic_ids, path)`：按 `comic_info` 去重（同哈希副本只导一条），目标文件已存在时拒绝覆盖；
+  标签/列表取名字并集、收藏取或。
+- **导入** `import_ydb(path, overwrite)`：整包先校验（`quick_check` + 必须有 `comic_info` + 每行必须有 hash +
+  整数版本不得高于当前），再整批一个事务写入，任何错误回滚；
+  按哈希匹配库内记录，未匹配计入 `unmatched`；**默认只填空白字段**，`overwrite = true` 才覆盖已有元数据；
+  进度/评分/最近打开取较大值、`read`/`has_been_opened` 取或、`added` 取较早、标签/列表取并集（缺的标签/列表按名字补建）、收藏取或。
+- **互通**：读取按列名取值，同时接受 YACReader 的 camelCase 列名（`genere`→`genre`、`synopsis`→`summary`、
+  `date`→`year`、`coverPage`/`numPages`/`currentPage`/`hasBeenOpened`/`lastTimeOpened`/`lastTimeMetadataSet`、
+  `alternateSeries`/`alternateNumber`/`alternateCount`/`coverArtist`），未知列忽略、缺失列取默认值，
+  TEXT 版本号（YACReader 的 `db_info.version`）放行。
+- **预览** `ydb_preview(path)`：只读返回总数 + 匹配/未匹配计数 + 前 200 条（系列/期号/状态），界面先看结果再决定导入。
+- IPC：`library_export_ydb` / `library_ydb_preview` / `library_ydb_import`；UI：工具栏「导出漫画信息…」
+  （默认文件名 `<库名>-info.ydb`，有选中导选中、否则导当前视图）与「导入漫画信息…」（预览 + 覆盖开关 + 导入）。
+
+**仍待补**：反向互通（把我们导出的包给 YACReader 读）未验证——我们的列名是 snake_case，YACReader 按 camelCase 取值，
+需要改导出列名或另写一套列；M8-4「从 YACReader 库导入（LIB-42）」会复用这里的列名别名表。
+
 ### LIB-42 从 YACReader 库导入（P2）
+
+> **不做（2026-09-27 决定）**：不提供「导入 YACReader 库」（`library.ydb` + `.yacreaderlibrary/`）。
+> 下面的交互与验收标准保留为历史记录；映射依据见 `03` 第 9 节（该表仍被 M5-11 的 `.ydb` 列名别名复用）。
 
 **目标**：老用户迁移。
 
@@ -913,17 +1071,45 @@ POST /api/comic/{hash}/progress         # 回写进度/书签
 
 **验收标准**：关闭窗口后进程仍在、托盘菜单可用；退出后无残留进程与锁文件。
 
+**已实现（2026-09-27，核心 + IPC + UI）**：`rust/apps/library/src/tray.rs` 用 Tauri `TrayIconBuilder`
+（`tauri` 打开 `tray-icon` feature）建托盘，macOS 用模板图标（`icon_as_template`，自动适配深浅色）。
+菜单：打开书库（显示并聚焦主窗口）、继续阅读（在读且最近打开的前 5 部，点击交给阅读器——复用 socket → 同目录
+`comic-reader` → `open -a` 的回退链）、暂停/恢复自动更新、退出。
+菜单在建立时、扫描结束后、进度写入/阅读器进度同步后重建，点托盘图标也会顺手刷新，因此「继续阅读」保持最新。
+两个设置：`closeToTray`（关闭窗口 → 隐藏窗口，进程留在托盘）与 `startHidden`（启动即隐藏主窗口），
+信息面板「后台与托盘」可切换；关闭窗口事件仅在**托盘可用**时拦截，托盘建不起来（无托盘宿主）时降级为 Dock 模式，
+关闭窗口即正常退出并记日志。
+暂停开关存 `LibraryState.scan_paused`：`library_scan` / `library_scan_start` 会直接拒绝（提示「自动更新已暂停」），
+前端 10 分钟定时扫描也先查该状态；切换会广播 `library-scan-paused` 事件，托盘与信息面板双向同步
+（IPC：`library_scan_paused` / `library_set_scan_paused`）。
+退出走自定义菜单项：先给正在进行的扫描置取消标志并最多等 2 s 收尾，再 `app.exit(0)`（库连接随进程释放，
+维护锁与 WAL 由 SQLite/OS 正常回收）。
+**仍待补**：验收里的「关闭窗口后进程仍在 / 退出后无残留进程与锁文件」需要在真机手动跑一遍（本次只做了构建与逻辑验证）。
+
 ### LIB-43 统计面板（P2）
 
 **目标**：了解收藏结构与阅读习惯。
 
-**交互**：侧栏"统计"或菜单打开：漫画总数/总体积、按类型分布（饼图）、按出版社/年代分布（柱状）、阅读状态分布、评分分布、最近 30 天阅读量（按 `last_time_read` 统计）、最大的 10 部漫画。
+**交互**：侧栏"统计"或菜单打开：漫画总数/总体积、按出版社/年代分布（柱状）、阅读状态分布、评分分布、最近 30 天阅读量（按 `last_time_read` 统计）、最大的 10 部漫画。
 
 **数据与接口**：SQL 聚合；大数据量下使用近似统计（采样）并标注。
 
 **边界与错误**：字段缺失较多的库中，图表需显示"未知"分桶而不是丢弃数据。
 
 **验收标准**：统计值与 SQL 直接查询一致（允许采样误差标注）；20,000 项库统计 ≤ 500 ms。
+
+**已实现（2026-09-27，核心 + IPC + UI）**：核心 `stats` 模块一次查询给出总量（漫画/目录数、总体积、总页数，
+走索引精确聚合）、阅读状态（未打开 / 在读 / 已读 / 收藏）、评分分档（0.5 步长）、
+出版社分布（Top 10 + 「其它」+「未知」）、年代分布（`year/10*10`，无年份归「未知」）、
+最近 30 天每天的阅读量（按 `last_time_opened` 归 UTC 日并补齐空日期）、体积最大的 10 部。
+**未知/其它分桶不丢数据**（缺出版社、缺年份的行分别落进「未知」）。
+大库策略：超过 50,000 条时分布类查询按 `id % step = 0` 等距采样并置 `sampled = true` / `sample_step`，
+界面标注「近似统计：分布类数据按 1/N 采样，总数与体积仍是精确值」。
+IPC `library_stats`；UI 工具栏「统计」打开面板（总量与阅读状态两行 + 各维度条形图 + 最大 10 部列表 + 采样标注）。
+
+**验收数据（2026-09-27）**：`cargo test -p comic-library-core --lib -- --ignored --nocapture stats_on_20k`
+构造 20,000 条记录后统计耗时 **22.7 ms**（门槛 500 ms）；`cargo test -p comic-library-core stats` 3 条
+（总量与直接 SQL 一致、未知分桶保留行、阅读状态与最近 30 天窗口）。
 
 ### L14 书库应用的快捷键与全局交互（P0/P1）
 

@@ -1,0 +1,35 @@
+{
+  "capturedAt": "2026-09-26（M4-11 WebP 评估）",
+  "machine": {
+    "model": "Apple Silicon (macOS 26.6.2, arm64)",
+    "rust": "1.95.0",
+    "profile": "release (cargo bench, criterion；--sample-size 10 --measurement-time 2)"
+  },
+  "command": "cargo bench -p comic-imaging --bench encoding -- --warm-up-time 0.5 --measurement-time 2 --sample-size 10",
+  "fixture": {
+    "size": "1600×2400",
+    "photo": "连续渐变 + 周期性噪声（模拟扫描页）",
+    "line-art": "白底 + 三条线（模拟黑白漫画页）"
+  },
+  "encodedBytes": {
+    "photo_jpeg_q88": 1173496,
+    "photo_png": 7819751,
+    "photo_webp_lossless": 1339110,
+    "line_art_jpeg_q88": 668542,
+    "line_art_png": 252791,
+    "line_art_webp_lossless": 53248
+  },
+  "encodeMs": {
+    "photo_jpeg_q88": 35.0,
+    "photo_png": 14.0,
+    "photo_webp_lossless": 15.7,
+    "line_art_jpeg_q88": 26.5,
+    "line_art_png": 6.8,
+    "line_art_webp_lossless": 11.9
+  },
+  "conclusion": [
+    "照片类页面：JPEG q88 仍是体积最优（1.17 MB），无损 WebP 1.34 MB（大 14%）但比 PNG 小 5.8×；编码耗时 15.7 ms，低于 JPEG 的 35 ms。",
+    "线稿类页面：无损 WebP 53 KB，是 PNG 的 1/4.7、JPEG q88 的 1/12；耗时 11.9 ms（PNG 6.8 ms）。",
+    "落地：`fmt=webp` / 导出格式新增 WebP（无损）；`auto` 仍按「照片→JPEG、线稿→PNG」不变，避免改变既有交付行为（线稿改投 WebP 作为后续可选项已记录在 docs/04 第 6 节）。"
+  ]
+}

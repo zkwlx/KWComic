@@ -1,0 +1,559 @@
+//! 库统计（见 `docs/05` LIB-43）：总量、分布与最近 30 天阅读量。
+//!
+//! 数据来源：`comic` + `comic_info` 的 SQL 聚合。
+//! 唯一写入方：无（只读）。
+//! 消费方：`library_stats` IPC 与书库的「统计」对话框。
+//!
+//! 大库策略：总量走索引聚合（精确）；分布类查询在超过 `SAMPLE_THRESHOLD` 条时按
+//! `id % step` 等距采样并在结果里标记 `sampled = true`（界面标注「近似统计」）。
+
+use std::collections::BTreeMap;
+
+use crate::error::LibraryError;
+use crate::store::LibraryStore;
+
+/// 超过这个规模才启用采样（20,000 项目录仍走精确查询）。
+pub const SAMPLE_THRESHOLD: i64 = 50_000;
+/// 最近阅读量的天数窗口（docs/05 LIB-43）。
+pub const RECENT_DAYS: i64 = 30;
+/// 出版社分布最多列几个（其余归入「其它」）。
+pub const PUBLISHER_LIMIT: usize = 10;
+const DAY_SECONDS: i64 = 86_400;
+
+/// 一个分桶：名称 + 数量（+ 体积，仅部分维度用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatsBucket {
+    pub label: String,
+    pub count: u32,
+    pub size_bytes: i64,
+}
+
+/// 最大的一本漫画。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LargestComic {
+    pub comic_id: i64,
+    pub file_name: String,
+    pub size_bytes: i64,
+    pub page_count: Option<u32>,
+}
+
+/// 统计结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LibraryStats {
+    pub comics: u32,
+    pub folders: u32,
+    pub size_bytes: i64,
+    pub pages: i64,
+    pub read: u32,
+    pub unread: u32,
+    pub in_progress: u32,
+    pub favorite: u32,
+    /// 0 / 0.5 / … / 5 分档（`rating` 取整到 0.5）。
+    pub by_rating: Vec<StatsBucket>,
+    pub by_publisher: Vec<StatsBucket>,
+    /// 按年代（`year / 10 * 10`；无年份归「未知」）。
+    pub by_decade: Vec<StatsBucket>,
+    /// 最近 30 天每天的阅读量（按 `last_time_opened` 归日；只含有点击记录的漫画）。
+    pub recent_days: Vec<StatsBucket>,
+    pub largest: Vec<LargestComic>,
+    /// 分布类数据是否来自采样。
+    pub sampled: bool,
+    /// 采样步长（1 = 全量）。
+    pub sample_step: i64,
+}
+
+impl LibraryStore {
+    /// 汇总统计（`now` 用于「最近 30 天」窗口，来自调用方的 IO 边界时间）。
+    pub fn stats(&self, now: i64) -> Result<LibraryStats, LibraryError> {
+        let connection = self.connection()?;
+        let mut stats = LibraryStats::default();
+
+        // 总量：索引上的 COUNT/SUM，永远是精确值
+        connection.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(c.size_bytes), 0), COALESCE(SUM(info.num_pages), 0)
+             FROM comic c JOIN comic_info info ON info.id = c.comic_info_id",
+            [],
+            |row| {
+                stats.comics = row.get::<_, i64>(0)? as u32;
+                stats.size_bytes = row.get(1)?;
+                stats.pages = row.get(2)?;
+                Ok(())
+            },
+        )?;
+        stats.folders = connection.query_row("SELECT COUNT(*) FROM folder", [], |row| {
+            row.get::<_, i64>(0)
+        })? as u32;
+
+        // 阅读状态：未打开 / 在读 / 已读（LIB-12 的口径）
+        connection.query_row(
+            "SELECT
+                COALESCE(SUM(CASE WHEN info.has_been_opened = 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN info.has_been_opened = 1 AND info.read = 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN info.read = 1 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN fav.comic_id IS NOT NULL THEN 1 ELSE 0 END), 0)
+             FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+             LEFT JOIN comic_default_list fav
+                    ON fav.comic_id = c.id AND fav.default_list_id = ?1",
+            [crate::favorites::FAVORITES_LIST_ID],
+            |row| {
+                stats.unread = row.get::<_, i64>(0)? as u32;
+                stats.in_progress = row.get::<_, i64>(1)? as u32;
+                stats.read = row.get::<_, i64>(2)? as u32;
+                stats.favorite = row.get::<_, i64>(3)? as u32;
+                Ok(())
+            },
+        )?;
+
+        // 采样步长：大库按 1/N 抽样（分布类；界面标注「近似统计」）
+        let sample_step = (stats.comics as i64 / SAMPLE_THRESHOLD).max(1);
+        stats.sample_step = sample_step;
+        stats.sampled = sample_step > 1;
+        let sample_clause = if sample_step > 1 {
+            format!(" AND c.id % {sample_step} = 0")
+        } else {
+            String::new()
+        };
+
+        stats.by_rating = aggregate(
+            &connection,
+            &format!(
+                "SELECT printf('%.1f', CAST(info.rating * 2 AS INTEGER) / 2.0), COUNT(*),
+                        COALESCE(SUM(c.size_bytes), 0)
+                 FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+                 WHERE 1 = 1{sample_clause}
+                 GROUP BY CAST(info.rating * 2 AS INTEGER) ORDER BY 1"
+            ),
+        )?;
+        stats.by_publisher = publisher_distribution(&connection, &sample_clause)?;
+        stats.by_decade = decade_distribution(&connection, &sample_clause)?;
+        stats.recent_days = recent_reads(&connection, now)?;
+        stats.largest = largest_comics(&connection)?;
+        Ok(stats)
+    }
+}
+
+fn aggregate(
+    connection: &rusqlite::Connection,
+    sql: &str,
+) -> Result<Vec<StatsBucket>, LibraryError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map([], |row| {
+        Ok(StatsBucket {
+            label: row.get(0)?,
+            count: row.get::<_, i64>(1)? as u32,
+            size_bytes: row.get(2)?,
+        })
+    })?;
+    let mut buckets = Vec::new();
+    for row in rows {
+        buckets.push(row?);
+    }
+    Ok(buckets)
+}
+
+/// 出版社 Top N + 「其它」+「未知」（空出版社归「未知」，不丢数据）。
+fn publisher_distribution(
+    connection: &rusqlite::Connection,
+    sample_clause: &str,
+) -> Result<Vec<StatsBucket>, LibraryError> {
+    let sql = format!(
+        "SELECT CASE WHEN TRIM(info.publisher) = '' THEN NULL ELSE info.publisher END AS name,
+                COUNT(*) AS copies, COALESCE(SUM(c.size_bytes), 0)
+         FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+         WHERE 1 = 1{sample_clause}
+         GROUP BY name ORDER BY copies DESC"
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, Option<String>>(0)?,
+            row.get::<_, i64>(1)? as u32,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut named = Vec::new();
+    let mut unknown = StatsBucket {
+        label: "未知".to_string(),
+        count: 0,
+        size_bytes: 0,
+    };
+    for row in rows {
+        let (name, count, size_bytes) = row?;
+        match name {
+            Some(name) => named.push(StatsBucket {
+                label: name,
+                count,
+                size_bytes,
+            }),
+            None => {
+                unknown.count += count;
+                unknown.size_bytes += size_bytes;
+            }
+        }
+    }
+    // Top N 之外的合进「其它」，缺失的合进「未知」——都不丢数据
+    let mut buckets: Vec<StatsBucket> = Vec::new();
+    let mut other = StatsBucket {
+        label: "其它".to_string(),
+        count: 0,
+        size_bytes: 0,
+    };
+    for (index, bucket) in named.into_iter().enumerate() {
+        if index < PUBLISHER_LIMIT {
+            buckets.push(bucket);
+        } else {
+            other.count += bucket.count;
+            other.size_bytes += bucket.size_bytes;
+        }
+    }
+    if other.count > 0 {
+        buckets.push(other);
+    }
+    if unknown.count > 0 {
+        buckets.push(unknown);
+    }
+    Ok(buckets)
+}
+
+/// 年代分布：`year / 10 * 10` 归桶；无年份归「未知」。
+fn decade_distribution(
+    connection: &rusqlite::Connection,
+    sample_clause: &str,
+) -> Result<Vec<StatsBucket>, LibraryError> {
+    let sql = format!(
+        "SELECT CASE WHEN info.year IS NULL THEN NULL ELSE CAST(info.year / 10 * 10 AS TEXT) END,
+                COUNT(*), COALESCE(SUM(c.size_bytes), 0)
+         FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+         WHERE 1 = 1{sample_clause}
+         GROUP BY CASE WHEN info.year IS NULL THEN NULL ELSE info.year / 10 * 10 END
+         ORDER BY 1"
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, Option<String>>(0)?,
+            row.get::<_, i64>(1)? as u32,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut decades: BTreeMap<String, StatsBucket> = BTreeMap::new();
+    let mut unknown = StatsBucket {
+        label: "未知".to_string(),
+        count: 0,
+        size_bytes: 0,
+    };
+    for row in rows {
+        let (label, count, size_bytes) = row?;
+        match label {
+            Some(label) => {
+                decades.insert(
+                    label.clone(),
+                    StatsBucket {
+                        label,
+                        count,
+                        size_bytes,
+                    },
+                );
+            }
+            None => {
+                unknown.count += count;
+                unknown.size_bytes += size_bytes;
+            }
+        }
+    }
+    let mut buckets: Vec<StatsBucket> = decades.into_values().collect();
+    if unknown.count > 0 {
+        buckets.push(unknown);
+    }
+    Ok(buckets)
+}
+
+/// 最近 30 天每天被打开过的漫画数（`last_time_opened` 归到 UTC 日）。
+fn recent_reads(
+    connection: &rusqlite::Connection,
+    now: i64,
+) -> Result<Vec<StatsBucket>, LibraryError> {
+    let today = now.div_euclid(DAY_SECONDS);
+    let first_day = today - (RECENT_DAYS - 1);
+    let mut statement = connection.prepare(
+        "SELECT (info.last_time_opened / 86400) AS day, COUNT(*)
+         FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+         WHERE info.last_time_opened IS NOT NULL AND info.last_time_opened / 86400 >= ?1
+         GROUP BY day",
+    )?;
+    let rows = statement.query_map([first_day], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? as u32))
+    })?;
+    let mut by_day: BTreeMap<i64, u32> = BTreeMap::new();
+    for row in rows {
+        let (day, count) = row?;
+        by_day.insert(day, count);
+    }
+    // 补齐没有阅读记录的日期，图表不用自己补洞
+    Ok((first_day..=today)
+        .map(|day| StatsBucket {
+            label: (day * DAY_SECONDS).to_string(),
+            count: by_day.get(&day).copied().unwrap_or(0),
+            size_bytes: 0,
+        })
+        .collect())
+}
+
+/// 体积最大的 10 部。
+fn largest_comics(connection: &rusqlite::Connection) -> Result<Vec<LargestComic>, LibraryError> {
+    let mut statement = connection.prepare(
+        "SELECT c.id, c.file_name, c.size_bytes, info.num_pages
+         FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+         ORDER BY c.size_bytes DESC, c.id LIMIT 10",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(LargestComic {
+            comic_id: row.get(0)?,
+            file_name: row.get(1)?,
+            size_bytes: row.get(2)?,
+            page_count: row.get::<_, Option<i64>>(3)?.map(|pages| pages as u32),
+        })
+    })?;
+    let mut largest = Vec::new();
+    for row in rows {
+        largest.push(row?);
+    }
+    Ok(largest)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    fn write_book(dir: &std::path::Path, file_name: &str, xml: &str, tag: u8) {
+        let file = std::fs::File::create(dir.join(file_name)).expect("创建");
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("ComicInfo.xml", options).expect("条目");
+        writer.write_all(xml.as_bytes()).expect("元数据");
+        writer.start_file("001.png", options).expect("条目");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(6, 9, image::Rgba([tag, 20, 30, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码");
+        writer.write_all(&png).expect("图片");
+        writer.finish().expect("收尾");
+    }
+
+    fn seeded() -> (tempfile::TempDir, LibraryStore) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_book(
+            dir.path(),
+            "a.cbz",
+            "<ComicInfo><Series>星落</Series><Number>1</Number><Publisher>某某社</Publisher><Year>1994</Year></ComicInfo>",
+            1,
+        );
+        write_book(
+            dir.path(),
+            "b.cbz",
+            "<ComicInfo><Series>星落</Series><Number>2</Number><Publisher>某某社</Publisher><Year>2003</Year></ComicInfo>",
+            2,
+        );
+        // 出版社/年份都缺失的一本：必须落进「未知」分桶
+        write_book(
+            dir.path(),
+            "c.cbz",
+            "<ComicInfo><Series>星落</Series><Number>3</Number></ComicInfo>",
+            3,
+        );
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        (dir, store)
+    }
+
+    fn comic_id(store: &LibraryStore, file_name: &str) -> i64 {
+        store
+            .list_comics(100)
+            .expect("列表")
+            .into_iter()
+            .find(|row| row.file_name == file_name)
+            .expect("存在")
+            .id
+    }
+
+    #[test]
+    fn totals_and_distributions_match_direct_sql() {
+        let (_dir, store) = seeded();
+        let stats = store.stats(1_700_000_000).expect("统计");
+        assert_eq!(stats.comics, 3);
+        assert!(!stats.sampled);
+        assert_eq!(stats.sample_step, 1);
+        assert_eq!(stats.unread, 3);
+        assert_eq!(stats.read + stats.in_progress, 0);
+        // 体积/页数与会话里的直接查询一致
+        let (size, pages): (i64, i64) = store
+            .connection()
+            .expect("连接")
+            .query_row(
+                "SELECT COALESCE(SUM(c.size_bytes), 0), COALESCE(SUM(info.num_pages), 0)
+                 FROM comic c JOIN comic_info info ON info.id = c.comic_info_id",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("查询");
+        assert_eq!(stats.size_bytes, size);
+        assert_eq!(stats.pages, pages);
+        assert_eq!(stats.largest.len(), 3);
+        assert!(stats.largest[0].size_bytes >= stats.largest[1].size_bytes);
+    }
+
+    #[test]
+    fn unknown_buckets_keep_rows_instead_of_dropping_them() {
+        let (_dir, store) = seeded();
+        let stats = store.stats(1_700_000_000).expect("统计");
+        let publisher_unknown = stats
+            .by_publisher
+            .iter()
+            .find(|bucket| bucket.label == "未知")
+            .expect("出版社未知分桶");
+        assert_eq!(publisher_unknown.count, 1, "缺出版社的那本要算进未知");
+        let decade_unknown = stats
+            .by_decade
+            .iter()
+            .find(|bucket| bucket.label == "未知")
+            .expect("年代未知分桶");
+        assert_eq!(decade_unknown.count, 1);
+        // 有年份的两本分别落在 1990 / 2000 年代
+        let decades: Vec<&str> = stats
+            .by_decade
+            .iter()
+            .map(|bucket| bucket.label.as_str())
+            .collect();
+        assert!(decades.contains(&"1990"));
+        assert!(decades.contains(&"2000"));
+    }
+
+    #[test]
+    fn reading_state_and_recent_days_track_progress() {
+        let (_dir, store) = seeded();
+        let now = 1_700_000_000;
+        let a = comic_id(&store, "a.cbz");
+        let b = comic_id(&store, "b.cbz");
+        // 直接写库设置阅读状态（不走 set_progress：样本只有 1 页，会被自动判成已读）
+        store
+            .connection()
+            .expect("连接")
+            .execute(
+                "UPDATE comic_info SET read = 1, has_been_opened = 1,
+                        current_page = 1, last_time_opened = ?1
+                 WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+                rusqlite::params![now, a],
+            )
+            .expect("a 设为已读");
+        store
+            .connection()
+            .expect("连接")
+            .execute(
+                "UPDATE comic_info SET read = 0, has_been_opened = 1,
+                        current_page = 1, last_time_opened = ?1
+                 WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+                rusqlite::params![now - 3 * DAY_SECONDS, b],
+            )
+            .expect("b 设为在读");
+
+        let stats = store.stats(now).expect("统计");
+        assert_eq!(stats.read, 1, "stats={stats:?}");
+        assert_eq!(stats.in_progress, 1, "stats={stats:?}");
+        assert_eq!(stats.unread, 1, "stats={stats:?}");
+        assert_eq!(stats.recent_days.len(), RECENT_DAYS as usize, "补齐 30 天");
+        // a 记在窗口最后一天、b 记在 3 天前
+        let counts: Vec<u32> = stats
+            .recent_days
+            .iter()
+            .map(|bucket| bucket.count)
+            .collect();
+        assert_eq!(counts.iter().sum::<u32>(), 2);
+        assert_eq!(counts[0], 0, "30 天窗口的头一天没有阅读");
+        assert_eq!(counts[RECENT_DAYS as usize - 1], 1, "今天读了 a");
+        assert_eq!(
+            stats.recent_days[RECENT_DAYS as usize - 1 - 3].count,
+            1,
+            "3 天前那一格是 b"
+        );
+        let oldest_label = &stats.recent_days[0].label;
+        assert_eq!(
+            oldest_label.parse::<i64>().expect("时间戳"),
+            (now.div_euclid(DAY_SECONDS) - (RECENT_DAYS - 1)) * DAY_SECONDS
+        );
+    }
+
+    /// 验收：20,000 项目录统计 ≤ 500 ms（与 M4 的验收样本同样用 `--ignored` 显式跑）。
+    #[test]
+    #[ignore = "20k 项目录的性能样本：cargo test -p comic-library-core -- --ignored stats_20k"]
+    fn stats_on_20k_library_finish_under_500_ms() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "大库").expect("建库");
+        {
+            let mut connection = store.connection().expect("连接");
+            let transaction = connection.transaction().expect("事务");
+            // 直接写库构造 20,000 条（比生成真实文件快得多，用来量 SQL 聚合本身）
+            for index in 0..20_000i64 {
+                transaction
+                    .execute(
+                        "INSERT INTO comic_info (id, hash, num_pages, title, series, number,
+                            publisher, year, rating, read, current_page, has_been_opened,
+                            last_time_opened, added)
+                         VALUES (?1, ?2, 100, ?3, ?4, ?5, ?6, ?7, ?8, 0, 1, ?9, ?10, 0)",
+                        rusqlite::params![
+                            index + 1,
+                            format!("hash-{index}"),
+                            format!("第 {index} 部"),
+                            format!("系列 {}", index % 500),
+                            (index % 40).to_string(),
+                            if index % 7 == 0 {
+                                String::new()
+                            } else {
+                                format!("出版社 {}", index % 25)
+                            },
+                            if index % 9 == 0 {
+                                None
+                            } else {
+                                Some(1990 + index % 35)
+                            },
+                            (index % 11) as f64 / 2.0,
+                            i64::from(index % 3 == 0),
+                            if index % 5 == 0 {
+                                Some(1_700_000_000)
+                            } else {
+                                None
+                            },
+                        ],
+                    )
+                    .expect("插入元数据");
+                transaction
+                    .execute(
+                        "INSERT INTO comic (id, parent_id, comic_info_id, file_name, path,
+                            size_bytes, mtime, missing, added)
+                         VALUES (?1, 0, ?1, ?2, ?3, ?4, 0, 0, 0)",
+                        rusqlite::params![
+                            index + 1,
+                            format!("book{index}.cbz"),
+                            format!("book{index}.cbz"),
+                            1_000_000 + index * 1_000,
+                        ],
+                    )
+                    .expect("插入漫画");
+            }
+            transaction.commit().expect("提交");
+        }
+
+        let started = std::time::Instant::now();
+        let stats = store.stats(1_700_000_000).expect("统计");
+        let elapsed = started.elapsed();
+        assert_eq!(stats.comics, 20_000);
+        assert!(!stats.sampled, "2 万条仍走精确统计");
+        assert!(
+            elapsed < std::time::Duration::from_millis(500),
+            "20,000 项统计耗时 {elapsed:?}，超过 500 ms 门槛"
+        );
+        // `--nocapture` 时把实测值打出来，方便把数字写进 docs/08 的证据表
+        println!("20k 统计耗时: {elapsed:?}");
+    }
+}

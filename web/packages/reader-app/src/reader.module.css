@@ -1,0 +1,577 @@
+/* 阅读器专用布局：沉浸式阅读，界面元素尽量不占画面（见 docs/06 READ-14）*/
+.recentPanel {
+  position: absolute;
+  top: 56px;
+  left: 12px;
+  z-index: 20;
+  width: 260px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-surface);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 35%);
+}
+
+.recentTitle {
+  margin-bottom: 6px;
+  color: var(--cs-text-2);
+  font-size: 11px;
+}
+
+.recentItem {
+  display: block;
+  width: 100%;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cs-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recentItem:hover {
+  background: var(--cs-surface-2);
+}
+
+.recentMeta {
+  color: var(--cs-text-2);
+}
+
+.emptyCard {
+  max-width: 420px;
+  padding: 20px 24px;
+  border: 1px dashed var(--cs-border);
+  border-radius: 12px;
+  background: var(--cs-surface);
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.emptyHint {
+  margin: 0;
+  color: var(--cs-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.loadingPill {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 12px;
+}
+
+.errorText {
+  max-width: 520px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--cs-surface);
+  color: var(--cs-danger);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 连续滚动（M2-5）：固定视口内纵向虚拟列表，页图绝对定位 */
+.continuousScroll {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--reader-background, #14161a);
+}
+
+.continuousPage {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  object-fit: contain;
+  background: var(--reader-page-background, #1d2026);
+}
+
+/* 条漫模式（READ-28）：页间无间距、无边框，只按宽度适配 */
+.webtoonScroll {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--cs-reader-bg, #14161a);
+}
+
+.webtoonPage {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.webtoonSlice {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  object-fit: fill;
+  background: var(--reader-page-background, #1d2026);
+}
+
+.webtoonPercent {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 62%);
+  color: var(--cs-text, #eee);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* 内存降级提示（M2-15） */
+.memoryBanner {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--cs-warning, #d8a13a);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 55%);
+  color: var(--cs-text, #eee);
+  font-size: 11px;
+  z-index: 5;
+}
+
+.memoryAction {
+  border: 1px solid var(--cs-border, #555);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+/* 末尾提示（READ-03）：最后一屏时提示下一部 */
+.endBanner {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--cs-border, #555);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 62%);
+  color: var(--cs-text, #eee);
+  font-size: 11px;
+  z-index: 5;
+}
+
+/* PDF（raw-only 会话）：交给 WebView 的原生 PDF 查看器（M2-14 过渡方案） */
+.pdfViewer {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: var(--reader-page-background, #1d2026);
+}
+
+/* PDF（pdf.js 画布渲染，M2-14） */
+.pdfCanvasWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--reader-page-background, #1d2026);
+}
+
+.pdfCanvas {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 4px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 35%);
+}
+
+.pdfHint {
+  position: absolute;
+  color: var(--cs-text-2, #aaa);
+  font-size: 12px;
+}
+
+/* 放大镜（READ-20）：绝对定位跟随光标，超出边界由 App 翻转 */
+.magnifier {
+  position: fixed;
+  z-index: 8;
+  object-fit: cover;
+  background: #000;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+/* 图像调整面板（READ-19） */
+.filtersPanel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  min-width: 240px;
+  padding: 10px 12px;
+  border: 1px solid var(--cs-border, #444);
+  border-radius: 10px;
+  background: rgb(0 0 0 / 72%);
+  color: var(--cs-text, #eee);
+  font-size: 12px;
+}
+
+.filtersRow {
+  display: grid;
+  grid-template-columns: 48px 1fr 32px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.filtersLabel {
+  color: var(--cs-text-2, #aaa);
+}
+
+.filtersValue {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.filtersActions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.filtersAction {
+  padding: 2px 8px;
+  border: 1px solid var(--cs-border, #555);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* 缩略图流（READ-13）：GPU 流与软件平铺列表两套预设 */
+.thumbnailStrip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 7;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px 12px;
+  background: rgb(0 0 0 / 72%);
+  backdrop-filter: blur(6px);
+}
+
+.thumbnailStripe .thumbnailItem {
+  flex: 0 0 auto;
+}
+
+.thumbnailOverlapped .thumbnailItem {
+  flex: 0 0 auto;
+  margin-left: -28px;
+  transform: rotate(-3deg);
+  transition: transform 120ms ease, margin 120ms ease;
+}
+
+.thumbnailOverlapped .thumbnailItem:hover,
+.thumbnailOverlapped .thumbnailActive {
+  margin-left: 0;
+  transform: rotate(0deg) scale(1.04);
+}
+
+.thumbnailItem {
+  position: relative;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: #222;
+  cursor: pointer;
+}
+
+.thumbnailActive {
+  border-color: var(--cs-accent, #4c8dff);
+  box-shadow: 0 0 0 2px rgb(76 141 255 / 35%);
+}
+
+.thumbnailImage {
+  display: block;
+  width: 80px;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.thumbnailPlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 120px;
+  border-radius: 4px;
+  background: #2a2a2a;
+  color: var(--cs-text-2, #bbb);
+  font-size: 14px;
+}
+
+.thumbnailLabel {
+  display: block;
+  color: var(--cs-text-2, #bbb);
+  font-size: 10px;
+  text-align: center;
+}
+
+.thumbnailActions {
+  position: sticky;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.thumbnailAction {
+  padding: 2px 8px;
+  border: 1px solid var(--cs-border, #555);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cs-text, #eee);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 导出（READ-22）：覆盖在阅读视图上的模态面板 */
+.exportOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 45%);
+}
+
+.exportPanel {
+  min-width: 420px;
+  max-width: min(620px, 92vw);
+  padding: 14px 16px;
+  border: 1px solid var(--cs-border, #444);
+  border-radius: 12px;
+  background: var(--cs-surface, #1c1f24);
+  color: var(--cs-text, #eee);
+  font-size: 12px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 45%);
+}
+
+.exportTitle {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.exportRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.exportRow input[type="text"],
+.exportRow input:not([type]) {
+  flex: 1;
+}
+
+.exportLabel {
+  color: var(--cs-text-2, #aaa);
+  white-space: nowrap;
+}
+
+.exportValue {
+  min-width: 28px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.exportHint {
+  margin: 4px 0 0;
+  color: var(--cs-text-2, #999);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.exportError {
+  margin: 4px 0;
+  color: var(--cs-danger, #f66);
+  font-size: 11px;
+}
+
+.exportProgressBar {
+  width: 100%;
+  height: 6px;
+}
+
+.exportActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.exportAction {
+  padding: 3px 10px;
+  border: 1px solid var(--cs-border, #555);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cs-text, #eee);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.exportAction:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* 文件问题面板（READ-30） */
+/* 低性能模式（M4-12）：关闭所有过渡与动画 */
+[data-low-performance="true"] *,
+[data-low-performance="true"] {
+  animation: none !important;
+  transition: none !important;
+}
+
+.settingsGroup {
+  margin-bottom: 10px;
+}
+
+.settingsGroupTitle {
+  margin-bottom: 4px;
+  color: var(--cs-text-2, #aaa);
+  font-size: 11px;
+}
+
+.problemList {
+  max-height: 46vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.problemItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--cs-border, #333);
+}
+
+.problemPage {
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+.problemKind {
+  min-width: 72px;
+  color: var(--cs-warning, #d8a13a);
+}
+
+.problemReason {
+  flex: 1;
+  color: var(--cs-text-2, #aaa);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.problemSkipped {
+  color: var(--cs-text-2, #888);
+  font-size: 11px;
+}
+
+/* 问题警告浮层：点击打开面板 */
+.problemBanner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--cs-warning, #d8a13a);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 62%);
+  color: var(--cs-text, #eee);
+  font-size: 11px;
+  cursor: pointer;
+}
+/* ── 工具栏：单行不换行（2026-09-27 UI 整理） ───────────────────── */
+.toolbarRow {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  width: 100%;
+}
+
+.toolbarSelect {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 12px;
+}
+
+/* 全屏悬浮条：内容最大化时唯一保留的 chrome，随鼠标出现 */
+.fullscreenBar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 999px;
+  background: rgb(20 20 22 / 82%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+  transition: opacity 200ms ease;
+}
+
+.fullscreenLabel {
+  padding: 0 6px;
+  color: var(--cs-text);
+  font-size: 12px;
+  white-space: nowrap;
+}

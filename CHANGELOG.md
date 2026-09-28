@@ -1,0 +1,951 @@
+# Changelog
+
+本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
+
+## 2026-09-27 — 磁盘交付缓存（第二次打开/回看旧页秒开）+ 缓存上限设置
+
+- **背景**：内存交付缓存只活在进程里，冷启动全空；同一本书第二次打开仍要重新解码再编码。
+- **实现**（`docs/04` 第 7.4 节，READ-31）：
+  - 渲染成功后把交付字节落盘到 `~/Library/Caches/ComicSuite/reader/pages/<sha1 前 2 位>/<sha1>`，
+    索引是同目录的 SQLite（key / file / bytes / content_type / used_tick）。
+  - 内存缓存未命中时先查磁盘，命中即回填内存并**跳过解码/缩放/编码**；写入走后台线程（先写
+    `.tmp` 再原子改名），渲染路径只做一次 channel send。
+  - 预算按设置 `pageCacheMb`（0–8192 MB，默认 1024；**0 = 关闭并清空**）。超出预算按自增的
+    `used_tick`（不是墙钟，同一秒内连续翻页也能排出确定顺序）**只淘汰刚好够的条目**。
+  - 阅读器设置 →「性能」新增「磁盘缓存」滑杆 +「已用 / 上限 / 条数」+「清空缓存」按钮；
+    IPC `reader_page_cache_stats` / `reader_clear_page_cache` / `reader_set_page_cache_mb`。
+    索引打不开时自动降级为「没有磁盘缓存」，不影响阅读。
+- **验证**：单测覆盖落盘/命回、LRU 只淘汰必要条目、预算调小后裁剪、容量 0 关闭、文件被系统清理后
+  索引自愈、重启保留；渲染器集成测试验证「清空内存缓存后仍能从磁盘命中且不重新解码」。
+  真机日志：第二次打开同一本书从「渲染 256–526 ms」变成**命中磁盘缓存 elapsed_ms = 0–1 ms**。
+
+## 2026-09-27 — 解码/编码上 macOS 原生 ImageIO（WebP 解码与 JPEG 编码）
+
+先量后改：纯 Rust 侧继续压榨的收益很小（改成 RGB8 只省 ~11ms/页、去掉跨页 73MB 中间图
+只省 ~14ms），而 ImageIO 有两条实测更快的路：
+
+- **WebP 解码**：2560×3560 一页 纯 Rust 130ms → ImageIO 74ms（1.8×）；
+- **JPEG 编码**：2659×1846 我 53ms → ImageIO ~25ms（2×，默认质量 PSNR 44dB 还比我们 q88 的 41dB 高）。
+
+实现（`imageio` crate = ImageIO 的安全封装，本仓库仍不写 unsafe）：
+
+- 解码：**有损 VP8、无 alpha、无 EXIF 方向**的 WebP 走 ImageIO，其余（带 alpha 的 WebP、
+  JPEG、PNG……）保持纯 Rust —— 实测 JPEG 30 vs 27ms、PNG 30 vs 64ms，我们并不吃亏。
+- 编码：只有标准交付质量 **q88** 走 ImageIO（它不暴露质量参数）；拖动预览 q60、瓦片 q92
+  继续用纯 Rust 编码器。
+- **首次调用要付约 0.9s 的框架初始化**（按子格式懒加载：1×1 VP8L 0ms → 首个大 VP8 890ms →
+  之后 85ms）。两个应用改成启动时在后台线程 `prewarm_image_codecs()`（内联 278 字节有损
+  WebP 热身），用户打开第一本书不会莫名卡一下。
+
+实测（同一本 2560×3560 WebP × 50 页，debug；探针 `heavy_archive_render_timings`）：
+单页冷 288 → 155-183ms、跨页冷 410 → 232-244ms、**连翻 8 屏平均 394 → 216-226ms（-44%）**、
+换尺寸 100 → 54-60ms；release 连翻 203ms。真机：预热后第一屏 334ms、稳态每屏 234ms
+（改前 317/607ms）。
+
+代价与边界：仅 macOS（其它平台/带 alpha/带 EXIF 的都自动回退纯 Rust）；交付 JPEG 体积约大 10%；
+构建需要 Swift 工具链（Xcode Command Line Tools，本来构建 Tauri 就需要）。
+
+## 2026-09-27 — 书库去掉重复悬浮窗；阅读器加快「翻到没缓存的页」
+
+- **书库悬浮窗重复**：漫画卡片上既有自定义悬停信息卡，又有原生 `title` 提示（只显示文件名，
+  是「双击用阅读器打开」那一条），鼠标停住会同时冒出两个窗。删掉卡片的 `title`，
+  只保留信息卡（封面/系列/页数/体积/标签/进度）。
+- **阅读器翻页跟不上手速**，三处原因一起改：
+  1. **dev 构建的整数溢出检查拖慢图像热循环**：`[profile.dev.package."*"]` 关掉
+     `debug-assertions` / `overflow-checks`（dev 默认开启，检查被插进 image-webp /
+     fast_image_resize 的逐像素循环）。本项目自身代码仍保留断言与溢出检查。
+  2. **跨页两页串行解码**：改为两页并行解码（当前屏渲染时线程池是空闲的，见下一条）。
+  3. **预取和当前屏抢线程池**：预取原先在翻页瞬间就排 2 个 500 ms 的任务，当前屏反而排在后面。
+     现在预取要等**当前屏真正上屏**、再防抖 300 ms 才调度，且队列并发 = 1（永远留一个空闲 worker），
+     翻页时未开始的预取直接丢弃。
+- **实测**（你这本 2560×3560 WebP × 50 页，debug 构建；探针 `heavy_archive_render_timings`）：
+  单页冷 288 → 231 ms、跨页冷 410 → 328 ms、换尺寸 220 → 176 ms；
+  **连翻 8 屏（每屏都冷解码）平均 394 → 272 ms**（单屏 294–338 ms），回翻仍是 0 ms（缓存命中）；
+  release 构建同样口径 249 ms。真机日志确认：当前屏渲染期间不再有并发预取，预取在当前屏上屏后
+  330 ms 才发出、且串行执行。
+
+## 2026-09-27 — 修全屏看不清（交付像素与显示框 1:1）
+
+- **现象**：全屏时漫画网点/细线发虚，右键弹出菜单后才变清晰。
+- **根因**：`comic://page|spread` 的 `w`/`h` 传的是**整个视口**，并且按 256 设备像素向上量化，
+  于是交付图比 `<img>` 实际显示框大 9–12%；WebKit 只能用双线性把交付图缩回显示框，
+  网点/细线被糊掉。全屏时更明显：旧管线在屏幕上只画出「半分辨率」栅格（实测页图区域边缘能量
+  18.0，而它自己的交付数据是 49.5），任何重绘（例如弹出右键菜单）才重新栅格化成清晰版本。
+- **实现**：目标尺寸改为 `<img>` 的实际显示框（视口 − 24 px 留白）× dpr，服务端 contain 适配后
+  交付像素与显示框 1:1（`READER_PAGE_INSET` 同时用于 CSS 的 maxWidth/maxHeight 与 URL 计算）；
+  去掉 256 px 量化（保留 120 ms 视口防抖），连续滚动模式的交付宽度同样按 `columnWidth × dpr`。
+  交付像素随之下降（同一屏 3319×2304 → 3042×2112，渲染耗时 344 ms → 204 ms）。
+- **验证**：真机 4K（dpr=2，全屏 1920×1080）——请求 `w=3792&h=2112` 交付 `3042x2112`，
+  显示框 `1521x1056` CSS = `3042x2112` 设备像素，屏上截图与交付图逐像素一致（边缘能量 35.2 vs 34.9，
+  平均绝对差 26/255）；同内容模拟旧管线（3319 缩到 3042）边缘能量 24.9 → 精确交付 34.9，**清晰度 +40%**。
+
+## 2026-09-27 — 书库与阅读器启动时铺满显示器可用区域
+
+- **背景**：两个应用的窗口都按配置尺寸（书库 1440×900、阅读器 1280×860）居中打开，
+  每次都要手动双击标题栏放大。
+- **实现**：新增 `comic_desktop::window::apply_work_area`——取当前显示器的 `work_area`
+  （已扣掉菜单栏与 Dock）设置窗口位置与尺寸，两个应用的 `setup` 在首次显示主窗口时调用；
+  库的「启动时隐藏」仍只摆位置不显示。
+  没有用 `maximized: true`：macOS 的 zoom 会沿用窗口上次的「标准框」，与 `center` 组合时
+  会把窗口推出屏幕（实测 `X=203 + 宽 1846 > 屏宽 1920`）；按 `work_area` 定位是确定性的，
+  用户之后仍可自由缩放或双击标题栏 zoom。
+- **验证**：真机（1920×1080、Dock 在右侧）日志 `主窗口铺满显示器可用区域 x=0 y=60
+  width=3692 height=2100` + `主窗口已显示 visible=true`，即 1846×1050 逻辑像素 = 可见区域；
+  两个应用的窗口截图均为 1846×1050。
+
+## 2026-09-27 — 修大文件打开/翻页/全屏切换的卡顿（主线程渲染 + 缓存抖动 + 重复解码）
+
+- **根因（三条，均有实测日志）**：
+  1. **渲染跑在 WebKit 主线程上**：WKWebView 在**主线程**回调 `startURLSchemeTask`（wry `start_task`），
+     Tauri 的异步协议处理器就在该回调里同步完成整页渲染。实测一页 550–690 ms，期间全屏动画、输入、
+     滚动、布局全部停摆；上一张没交付完 WebKit 也无法发起下一张（日志里请求严格串行）。
+  2. **缓存键抖动**：`comic://` 交付缓存以完整 URL（含 `w`/`h`）为键，窗口尺寸差 1–2 px 就整屏重渲染。
+     真实日志里同一屏在 14 秒内被 `h=2010/2160/2100/2044/1896/1894` 重渲染了 6 轮（每轮 3 页 ≈ 1.9 s）。
+  3. **解码没有复用**：解码 LRU（READ-28）只接在瓦片路径上，单页/跨页每次重新解码
+     （日志 `decoded_bytes=0 decoded_entries=0`；样本页 2560×3560，一页解码约 200 ms）。
+- **实现**：
+  - `protocol::RenderPool`：2 个渲染工作线程，主线程只搬运 URL/请求头；渲染 panic 也回 500，
+    不会让 WebView 的请求悬着。
+  - 单页/跨页接入解码 LRU（`DecodedPageCache` + `render_page_cached` / `render_spread_cached`），
+    解码在缓存锁外执行（多个渲染线程不再排队等锁），EXIF 方向在解码时一次性烘焙。
+  - 前端 `quantizeTarget`（256 设备像素）把目标尺寸向上取整，视口变化防抖 120 ms
+    （`VIEWPORT_DEBOUNCE_MS`）：全屏动画/拖动窗口只在尺寸稳定后换目标像素；连续滚动模式的交付宽度同样量化。
+  - 交付缓存 ≥80% 才提示"内存接近上限"并停预取；解码 LRU 自淘汰，被大页填满不再触发降级
+    （否则大页漫画一打开就停预取，翻页反而变冷）。
+- **验证**：真实样本（2560×3560 WebP × 50 页）探针 `heavy_archive_render_timings`——
+  debug 构建单页冷 292 ms / 换尺寸 102 ms，跨页冷 411 ms / 换尺寸 220 ms
+  （修复前日志：每屏 550–690 ms 且每次都重解码）；真机日志首次出现两个请求并行交付、
+  解码缓存 6 项 218 MB（此前恒为 0）；`cargo test --workspace`、`clippy -D warnings`、
+  `pnpm -r typecheck/lint/test` 全绿。
+
+## 2026-09-27 — 删除漫画类型（LIB-12/13 的类型子项）
+
+- **根因**：`comic_info.type`（comic / manga / western manga / webcomic / 4koma）是照搬 YACReader
+  `FileType` 的产物，但我们的阅读方向本来就是独立设置，类型实际只承担标签、`type:` 搜索与一个统计图，
+  收益不足以维护一套枚举（含目录继承、别名归一与写回规则）。
+- **实现**：迁移 `0013` 删除 `comic_info.type` 列（新库按 0004 → 0013 走同一条链）；
+  删除 `library_set_type` 命令、`ComicRowDto/ComicMetadataDto/ComicMetadataPatchDto.typeId`、
+  `LibrarySetTypeRequest`、`set_metadata_type`、搜索字段 `type` / `foldertype`（白名单 49 → 47）、
+  统计的「按类型分布」、ComicInfo 的 `Manga` 解析与写回；前端删除卡片类型下拉、批量「设类型…」、
+  信息面板与编辑器的类型行、统计面板的类型区块；`.ydb` 导出不再含 `type` 列（导入仍忽略该列）。
+- **验证**：`cargo test --workspace` 全绿（library-core 215 条）、`cargo clippy -D warnings`、
+  `pnpm -r typecheck/lint/test`（5 包 199 条）、`./scripts/check-i18n.sh` 通过并下调基线
+  （BatchBar 15→13、ComicGrid 10→9、Inspector 63→61、MetadataEditor 34→33、library-view 16→10）。
+
+## 2026-09-27 — 阅读器渲染不再持锁（翻页卡顿修复）+ 右键菜单加「在访达中显示」
+
+- **阅读器性能 · 根因**：`comic://` 处理器在**整个解码/缩放/编码期间持有会话锁**
+  （源码注释写着「渲染期间持有会话锁」）。翻页与预取共用同一把锁，于是快速翻页时新页要排队等
+  前面所有预取页渲染完（每页 150–300ms），越翻越卡。
+- **修复**：会话的页来源改为 `Arc<dyn PageSource>`；新增 `RenderTarget` / `render_page_on` /
+  `render_spread_on`（含阅读方向，保持 RTL 跨页顺序不变），渲染方只在取「页来源 + 页数 + 方向」时短暂持锁，
+  解码与编码全部在锁外执行。快速翻页不再被预取阻塞，多个渲染可并行（图像管线自身的并发上限仍在）。
+- **开发构建提速**：把 `comic-archive` / `comic-reader` / `comic-desktop` 也加进 dev profile 的
+  `opt-level = 2`（与 `comic-imaging` / `comic-reader-core` 一致）——日常跑的就是 debug 版，
+  打开大文件与翻页都直接受益。
+- **书库右键菜单**：文件分组新增「在访达中显示」（macOS `open -R`：打开 Finder 并选中该文件），
+  复用已有的 `library_reveal_in_finder`。
+- **验证**：`cargo test --workspace` 25 个测试目标全绿（reader-core 54 / reader 19）、
+  `cargo clippy -D warnings`、library-app 91 条、两个应用 `tauri build --debug` 通过。
+
+## 2026-09-27 — 网格卡片瘦身（去掉重复页数）与阅读器页面填满可用高度
+
+- **书库网格卡片**：原先每张卡片的勾选行、收藏/评分、类型下拉、阅读状态各占一行，
+  且**页数显示两次**（勾选行一次、信息行一次），卡片高度远超封面本身。
+  现在卡片 = 封面 + 标题 + 一行信息（`12 页 · 作者 · 读到 6 页 · ★4.5 · 缺失`），
+  勾选（含列表序号角标）叠在封面左上角、收藏/评分/类型叠在封面底部，**悬停或键盘聚焦时才浮现**；
+  列表视图的序号从勾选行移到封面角标，信息行不再重复。
+  行高改为按列宽推导（`gridRowHeight`：封面 2:3 + 标题与信息两行）——
+  早前固定 264px，列宽变大时封面会高出该行、相邻行互相叠。
+- **阅读器页面填满**：阅读区高度原先写死 `window.innerHeight - 96`（拍脑袋的 chrome 高度），
+  非全屏多减、**全屏白白少 96px**；而且容器用了 `flex:1` 但 AppShell 的 `<main>` 不是 flex 容器，
+  该值不生效——容器只剩内容高度（实测仅 240px），图片请求因此变成 `h=480`、显示框 140×200。
+  现在改为：容器 `height:100%` 吃满 `<main>`，用 `ResizeObserver` 实测阅读区尺寸并据此请求"够用"的像素，
+  全屏/非全屏都按真实可用高度计算。
+- **验证**：library-app 91 条（含网格回归用例）、reader-app 76 条、`pnpm -r typecheck/lint/test`（5 包 199 条）、
+  两个应用 `tauri build --debug` 通过；真机截图确认卡片只剩封面+两行、悬浮控件正常；
+  阅读器日志从「显示框 140×200」变为「显示框 513×733」（窗口 1282×862），页面上下填满。
+- **i18n**：卡片新文案进 `library.card.*` 命名空间，基线从 714 降到 710。
+
+## 2026-09-27 — 书库与阅读器的工具栏/布局整理（控件不再互相挤兑，阅读器内容最大化）
+
+- **书库 · 工具栏单行不换行**：高频动作留在行内（库选择器 / 更新库 / ← 后退 / 前进 → / 搜索 / 排序 / 升序），
+  低频动作（新建库、打开库、重命名、重新定位、从库列表移除、同步进度、查找重复项、库维护、统计、
+  导出/导入漫画信息）收进「更多 ▾」菜单；库选择器定宽省略、搜索框是唯一弹性区，
+  所以窗口变窄时先压搜索框，不会出现控件互相顶。后端状态从工具栏移到状态栏右侧。
+- **书库 · 信息面板两行制**：语言 / 背景图 / 服务器等设置改为「标签在上、控件在下」，
+  滑块与数值不再挤在同一行；长 URL 允许断行；二维码固定尺寸。
+- **阅读器 · 内容最大化**：三行工具栏压成**单行**——版式（单页/双页/连续）与适配（整页/宽度/高度/原始）
+  改成两个下拉，旋转/应用到全部页/自动滚动/缩略图流/预设/条漫模式/图像调整/放大镜/保存当前页/
+  导出页码范围/快捷键全部收进「更多 ▾」；缩放与上一部/下一部/全屏留在行内。
+- **阅读器 · 全屏与非全屏两套布局**：非全屏 = 单行工具栏 + 状态栏；
+  **全屏 = 隐藏工具栏与状态栏，阅读区占满整块高度**，只在鼠标移动时出现一条圆角悬浮条
+  （‹ 页码 › / 上一部 / 下一部 / 退出全屏），2.5 s 后自动隐藏；全屏状态订阅窗口 resize 事件，
+  用 Esc / 绿灯退出全屏时 UI 也能跟上。
+- **共用**：新增 `@comic-suite/ui` 的 `ToolbarMenu`（书库与阅读器共用「更多」下拉；
+  支持数据驱动菜单项或直接收纳现成按钮，处理器与快捷键提示保持不变）。
+- **验证**：书库 91 条、阅读器 76 条（4 条用例改走下拉/菜单）、`pnpm -r typecheck/lint/test`（5 包 199 条）、
+  `pnpm i18n:check`（新增文案全部进 `library` / `reader` 命名空间，基线从 715 降到 714）、
+  两个应用的 `tauri build --debug` 均通过；真机截图确认书库工具栏单行、阅读器单行工具栏 + 大画幅页面。
+
+## 2026-09-27 — 修复阅读器全屏：改用原生窗口全屏，且报错不再顶掉漫画
+
+- **根因（两个叠加）**：
+  1. 全屏按钮调用的是浏览器 `document.documentElement.requestFullscreen()`，而 WKWebView 不提供 Web Fullscreen API，
+     必然抛错——所以永远进不了全屏；
+  2. 阅读区渲染是 `error ? 提示 : 页面` 的三元分支，全屏失败设了 `error`，于是**整页漫画被一行错误文字替换**
+     （用户看到的「漫画没有了」）。
+- **实现**：全屏改走 Tauri 原生窗口 API（`getCurrentWindow().isFullscreen()` / `setFullscreen()`），
+  并在阅读器能力声明里补上 `core:window:allow-set-fullscreen` 与 `core:window:allow-is-fullscreen`；
+  浏览器 / 单测环境回落到 Web 全屏，两者都不可用时只提示「全屏不可用…」（文案走 i18n）。
+  错误改为顶部横幅，**不再替换阅读区**。
+- **验证**：新增回归用例「全屏失败只给提示，不把漫画顶掉」（jsdom 里两条全屏路径都会失败 → 断言错误横幅出现
+  且 `page-image` 仍在）；reader-app 76 条、`pnpm -r typecheck/lint/test`（5 包 199 条）、`pnpm i18n:check`、
+  `tauri build --debug` 全部通过（能力标识由 tauri-build 校验，写错会直接构建失败）。
+- **仍待人工确认**：真机点一次「全屏」应进入 macOS 原生全屏并可用 F11 / Esc 退出。
+
+## 2026-09-27 — 修复小库封面缩成指甲盖大小
+
+- **根因**：M3-15 引入网格虚拟化时，非虚拟化路径（≤ 200 本）把每一行 `.gridRow` 放进了外层
+  `.grid`（`display: grid; repeat(auto-fill, minmax(140px, 1fr))`）。行因此只是**外层网格的一个格子**
+  （≈150 px 宽），行内再按 8 列切分 → 每张卡片只剩十几像素，封面、标题、评分全部挤成竖条。
+  大库（> 200 本）走虚拟化分支没有这层外层网格，所以一直正常——这个 bug 只在「小库」下暴露。
+- **实现**：非虚拟化时的行容器改为普通流（`styles.gridRows`：`display: flex; flex-direction: column; gap: 16px`），
+  行内列数仍由 `columnsForWidth(容器宽度)` 决定；`.grid` 这个 auto-fill 网格样式随之删除。
+- **验证**：新增回归用例「keeps grid rows full-width when not virtualized」断言行容器不是 auto-fill 网格
+  且行内是 `repeat(N, minmax(0, 1fr))`；用真实库（4 本）重建应用后截图确认封面恢复正常尺寸
+  （修复前同一窗口每张卡片 ≈20 px，修复后铺满整行）；library-app 91 条、`pnpm -r typecheck/lint/test` 全绿。
+
+## 2026-09-27 — 外部 7z/unrar 后备后端（M8-3）
+
+- **实现**：`comic-archive::external` 在 PATH 与 `/opt/homebrew/bin`、`/usr/local/bin`、`/usr/bin`、`/bin`
+  里找 `7z`/`7zz`/`7za`（7z/CB7）与 `unrar`/`unar`（RAR/CBR），解压到临时目录后按「目录即漫画」读取；
+  临时目录所有权挂在页来源上，来源释放即清理。`open_path_with_fallback(path, true)` 在内置后端失败时改用外部工具，
+  两者都失败时报外部工具的 stderr 摘要（≤300 字符）；只会对 7z/RAR 尝试外部工具，ZIP/目录不走这条路。
+  设置 `externalArchiveFallback`（默认关闭）→ 阅读器每次打开漫画前同步给会话管理器，设置面板新增开关。
+- **验证**：`cargo test -p comic-archive external` 3 条 —— 用脚本冒充外部工具（校验 `-o` 参数解析、解出两页并读回）、
+  失败时带出 stderr 摘要、ZIP/目录格式不参与外部回落；`cargo test --workspace` 25 个测试目标全绿；
+  `clippy -D warnings`、`fmt`、`pnpm -r typecheck/lint/test`（5 包 197 条）全绿。
+
+## 2026-09-27 — TAR/CBT 后端（M8-1）与 EPUB 收尾确认（M8-2）
+
+- **实现**：新增 `comic-archive::tar::TarPageSource`：打开时扫一遍 tar 条目表（只记名字与偏移，不读内容），
+  `read_page` 按需 seek 读取，因此大归档也不会一次性进内存；支持 USTAR 前缀拼接、GNU base-256 长度字段、
+  自然序排序与 `__MACOSX`/非图片过滤，单页大小上限与 ZIP 共用（`MAX_PAGE_BYTES`）。
+  `open_path` 接上 `ArchiveFormat::Tar`（`.tar` / `.cbt` 之前只有识别、没有实现）。
+- **验证**：`cargo test -p comic-archive tar` 2 条（自然序与过滤、超限拒绝）+ 全量 66 条通过；
+  `clippy -D warnings` 通过。
+- **EPUB（M8-2）**：`EpubPageSource` 早已实现（固定版式 / 图片型按 spine 读图，可重排文本给出明确原因），
+  本次确认 4 条用例通过并把它在路线图上标为完成。
+
+## 2026-09-27 — 移动端手势与服务器设置面板（M7-6 / M7-7）
+
+- **手势（M7-6）**：WebUI 阅读器支持滑动翻页（横向位移 > 屏宽 1/5 且横向占优）、点击左/中/右分区
+  （上一页 / 唤出工具栏 / 下一页）、双击在 1× 与 2× 之间切换、双指捏合缩放到 5×（`pinchScale` / `clampScale` / `toggleScale` 纯函数 + 单测）。
+- **服务器面板（M7-7）**：信息面板新增「服务器（手机阅读）」区块 —— 监听地址、端口、是否要求配对码三个设置，
+  局域网地址推断（WebRTC ICE 候选里的私网地址，拿不到回落 `127.0.0.1`），本地生成访问二维码（`qrcode`，不联网），
+  以及「配对码在服务器终端」的提示。服务器新增 `GET /api/server` 自述端点（版本 / 配对开关 / 当前会话数）。
+- **验证**：`pnpm --dir web/packages/web-ui test` 4 条（新增捏合与双击）、
+  `pnpm --dir web/packages/library-app test` 90 条（新增服务器面板 2 条：地址推断与二维码渲染）、
+  `cargo test -p comic-server` 11 条（`/api/server` 断言）、`pnpm -r typecheck/lint`（5 个包）、
+  `pnpm i18n:check`、`tauri build --debug` 全部通过。
+- **仍待补**：桌面面板尚未轮询 `/api/server` 显示实时连接数（当前由 WebUI/调试使用）；手势真机手感需人工确认。
+
+## 2026-09-27 — WebUI 与 HTTP 适配层（M7-5）
+
+- **实现**：`@comic-suite/ipc` 新增 `createHttpAdapter`（HTTP 适配层）：配对换 token、ping、库信息、
+  漫画列表、进度读写、封面/页面 URL 构造（图片 URL 带 `?token=`，因为 `<img>` 不能带 header），
+  token 存 `localStorage`。新包 `web/packages/web-ui`（Vite + React）：
+  配对页 → 封面网格 → 全屏阅读器（点击左右分区/滑动翻页、页码 HUD）→ 翻页自动回写进度，
+  服务端返回 `accepted=false` 时提示「另一处已读到第 N 页」；文案走 i18n 的 `web` 命名空间（zh-CN/en）。
+  `comic-server` 用 `tower-http` 托管 WebUI 静态资源（`--webui <dir>`，默认 `web/packages/web-ui/dist`），
+  SPA 路径回退到 `index.html`；没有构建产物时 `/` 返回中文说明页而不是 404。
+- **验证**：`pnpm --dir web/packages/ipc test` 10 条（新增 2 条：配对与 Bearer/`?token=`、错误提示与进度合并结果）、
+  `pnpm --dir web/packages/web-ui test` 3 条（点击分区、页码钳制、滑动判定——M7-6 的手势基础）、
+  `cargo test -p comic-server` 11 条（新增静态资源与 SPA 回退 + 无产物时的说明页）；
+  `pnpm -r typecheck/lint/test`（ipc 10 / ui 18 / web-ui 3 / reader 75 / library 88 = 194）与
+  `cargo clippy -D warnings`、`pnpm i18n:check` 全绿。
+- **仍待补**：`ComicGrid`/阅读器组件跨包下沉（当前 WebUI 用自己的网格与阅读视图，复用 DTO 与 ui 原语）、
+  移动端手势细化（M7-6）、服务器设置面板与二维码（M7-7）。
+
+## 2026-09-27 — 服务器配对码与限流（M7-4）
+
+- **实现**：服务器启动时生成 6 位配对码（打印到终端并记日志），`POST /api/pair` 用码换 32 字符 token；
+  除 `/api/ping` 与 `/api/pair` 外都要 `Authorization: Bearer <token>`，图片端点也支持 `?token=`（`<img>` 带不了 header）。
+  会话 TTL 12 小时、上限 8 个（超出丢最旧）；限流按 IP 滑动窗口：普通 API 240 次/10 s、配对尝试 5 次/60 s，
+  超限返回 429 + `Retry-After`。设置 `serverPairingRequired`（默认开）可关掉配对，仅建议绑定 127.0.0.1 时使用。
+- **验证**：`cargo test -p comic-server` 10 条 —— 新增配对码正确/错误、token 鉴权、`?token=` 图片访问、
+  配对限流 429、会话过期与上限淘汰、限流窗口滑过后恢复、关闭配对时直接放行；
+  `cargo clippy -D warnings` 与 `cargo fmt --check` 通过，`cargo test --workspace` 25 个测试目标全绿。
+- **仍待补**：WebUI（M7-5）、手势（M7-6）、设置面板与二维码（M7-7）。
+
+## 2026-09-27 — 进度回写与冲突策略（M7-3）
+
+- **实现**：核心新增 `progress_of` 与 `merge_remote_progress`：远端回写时**页码取较大值、已读标记取或**，
+  不做时间戳覆盖（手机与桌面谁读得更靠后就以谁为准，谁都不会把对方往回拖）；
+  返回 `accepted` 与 `reason`（`applied` / `kept_newer`），界面可提示「另一处已读到第 N 页」。
+  HTTP：`GET /api/progress/<comicId>`（返回页码 / 已读 / 总页数）与
+  `POST /api/progress`（`{comicId,page,read}` → 合并后的进度 + 是否采纳）。
+- **验证**：`cargo test -p comic-library-core remote_progress` 1 条（12↔5 保留 12、12→15 采纳、已读取或）、
+  `cargo test -p comic-server` 5 条（含新增的进度回写/冲突/GET 读回用例）；
+  `cargo clippy -D warnings` 与 `cargo fmt --check` 通过。
+- **仍待补**：配对与限流（M7-4）、WebUI（M7-5）、手势（M7-6）、设置面板（M7-7）。
+
+## 2026-09-27 — 页面与封面 HTTP 端点（M7-2）
+
+- **实现**：新增 `comic-desktop::page_service::PageService`（封面缩略图、页数、按页取图），
+  把「一页图从哪来」从传输层剥离出来；书库应用的 `cover://` 协议改为复用它（同一份实现与缓存口径）。
+  HTTP 端点：`GET /api/cover/<comicId>`（JPEG 缩略图）与 `GET /api/page/<comicId>/<index>?width=1600`
+  ——不传 `width` 原样交付原始字节（不解码、不重编码），传了按最长边缩放并重编码为 JPEG（宽度钳在 64–4096）；
+  越界页与缺封面返回 404，响应带 `Cache-Control: private, max-age=3600`。
+- **验证**：`cargo test -p comic-desktop page_service` 2 条（封面/原样交付/按宽度重编码/越界与页数/魔数识别）、
+  `cargo test -p comic-server` 4 条（含新增的封面与页面端点交付真实 JPEG 字节 + 越界 404）；
+  `cargo test --workspace` 全绿（25 个测试目标全绿）、`cargo clippy -D warnings` 与 `cargo fmt --check` 通过。
+- **仍待补**：进度回写（M7-3）、配对与限流（M7-4）、WebUI（M7-5）、手势（M7-6）、设置面板（M7-7）。
+
+## 2026-09-27 — 库服务器骨架（M7-1）
+
+- **实现**：新增 `rust/apps/server`（`comic-server`）：axum 服务，复用 `comic-library-core` 的查询路径。
+  现有端点 `GET /api/ping`（应用名 + 版本）、`GET /api/library`（库信息）、
+  `GET /api/comics?limit&offset&sort&direction`（默认 200、上限 1000，排序键与方向与桌面端同一套枚举）。
+  监听地址与端口来自应用设置 `serverBind`（默认 `127.0.0.1`）与 `serverPort`（默认 8737），
+  启动参数可给一个库目录，否则用注册表里最近打开的库；绑定失败给出中文提示。
+  顺带把「库领域对象 → IPC DTO」的映射收敛到 `comic-desktop::dto`（书库应用与服务器共用一份）。
+- **验证**：`cargo test -p comic-server` 3 条 —— `/api/ping` 返回应用名与版本、
+  `/api/library` 与 `/api/comics` 复用核心查询（tower `oneshot` 直连 Router，不占端口）、
+  监听地址解析（空绑定回落 `127.0.0.1`、`0.0.0.0` 可用于局域网、非法地址报错）；
+  `cargo test --workspace` 全绿（library-core 218 条 + server 3 条）；`cargo clippy -D warnings`、`cargo fmt --check` 通过。
+- **仍待补**：页面/封面 HTTP 端点（M7-2）、进度回写（M7-3）、配对与限流（M7-4）、WebUI（M7-5）、手势（M7-6）、设置面板（M7-7）。
+
+## 2026-09-27 — 性能复测（M6-9，核心层全绿；GUI 两项待真机）
+
+- **实现**：无代码改动，做门槛复测与记录。新增 `bench-results/m6-perf-2026-09-27.json`
+  （criterion，2 s 测量 / 1 s 预热）与 `docs/08` 第 10.1 节的复测表 + 10.2 节的真机验收清单。
+- **实测**：10,000 项裸文本查询 12.41 ms（门槛按 20k 口径 150 ms）、复合语法查询 1.34 ms（250 ms）、
+  打开到首个列表 12.05 ms（2 s，不含 WebView）、扫描 2,000 文件 417 ms 且 200 张封面 1.14 ms（≥20 张/s）、
+  冷翻页 4000×6000→1600×2400 134.45 ms（400 ms）、20,000 项统计 22.75 ms（500 ms）。
+- **仍待真机**：网格滚动 ≥60 fps（`VITE_PERF_PROBE=1` 的滚动帧率探针）与连续翻阅 5 分钟内存 ≤1.5 GB
+  ——两项都依赖打开的窗口与真实解码器，命令与记录方式写在 `docs/08` 第 10.2 节；数字回填后 M6-9 才能收尾。
+
+## 2026-09-27 — 统计面板（M6-6 / LIB-43）
+
+- **实现**：核心 `stats` 模块一次给出总量（漫画/目录数、总体积、总页数，索引精确聚合）、
+  阅读状态（未打开/在读/已读/收藏）、类型分布、评分分档、出版社分布（Top 10 + 「其它」+「未知」）、
+  年代分布（无年份归「未知」）、最近 30 天每日阅读量（按 `last_time_opened` 归日并补齐空日期）、体积最大的 10 部；
+  缺失字段一律进「未知」分桶，不丢行。超过 50,000 条时分布类查询按 `id % step` 等距采样并标记，
+  界面显示「近似统计：按 1/N 采样，总数与体积仍是精确值」。
+  IPC `library_stats`；工具栏「统计」打开面板（两行汇总 + 各维度条形图 + 最大 10 部 + 采样标注），文案走 i18n。
+- **验证**：`cargo test -p comic-library-core stats` 3 条（总量与直接 SQL 一致、未知分桶保留行、
+  阅读状态与 30 天窗口）；`--ignored` 性能样本 `stats_on_20k` 实测 **22.7 ms**（门槛 500 ms）；
+  `cargo test --workspace` 全绿（library-core 218 条）；`cargo clippy -D warnings`、`cargo fmt --check`、
+  `pnpm -r lint/typecheck/test` 全绿（ipc 8 / ui 18 / reader 75 / library 88 = 189）；`pnpm i18n:check` 通过。
+
+## 2026-09-27 — 托盘图标与后台常驻（M6-5 / LIB-35）
+
+- **实现**：书库新增托盘（Tauri `TrayIconBuilder` + `tray-icon` feature，macOS 模板图标自动适配深浅色）。
+  菜单：打开书库、继续阅读（在读且最近打开的前 5 部，点击用阅读器打开）、暂停/恢复自动更新、退出；
+  菜单在建立时、扫描结束、进度变化后重建，点图标也会刷新，因此「继续阅读」跟随最新进度。
+  新增两个设置 `closeToTray`（关闭窗口 → 留在托盘）与 `startHidden`（启动即隐藏主窗口），信息面板「后台与托盘」可切换；
+  托盘不可用时降级为 Dock 模式（关闭窗口即退出）。
+  「暂停自动更新」是托盘与界面共用的开关：`library_scan` / `library_scan_start` 直接拒绝，前端定时扫描也跳过，
+  切换广播 `library-scan-paused` 事件双向同步；退出前先取消正在进行的扫描并最多等 2 s 收尾。
+- **验证**：`cargo test -p comic-library` 2 条（新增「继续阅读」菜单文案拼装）；`cargo test --workspace` 全绿
+  （library-core 215 条）；`cargo clippy -D warnings`、`cargo fmt --check`、`pnpm -r lint/typecheck/test` 全绿
+  （ipc 8 / ui 18 / reader 75 / library 86 = 187）；`pnpm i18n:check` 通过；`tauri build --debug --no-bundle` 构建成功。
+- **仍待补**：真机手动验收「关闭窗口后进程仍在、托盘菜单可用、退出后无残留进程与锁文件」。
+
+## 2026-09-27 — i18n 基础设施与错误文案（M6-4 / INF-06，部分）
+
+- **实现**：`i18next` + `react-i18next` 落在 `@comic-suite/ui`；`createI18n` 返回**同步初始化**的实例
+  （`initAsync: false`，避免首帧渲染出 key），`nsSeparator` 取 `.` 以保持 docs/07 规定的
+  `<模块>.<区域>.<语义>` key 形式；共享命名空间 `common` / `errors` 放 ui 的 locales，应用命名空间放各 app；
+  `resolveLanguage` 把 `system` 映射到系统语言（非中文回落英文），语言设置走 `SettingKey::Language`，
+  书库信息面板「外观 → 语言」可切换并持久化。
+  错误文案：Rust 的 13 个 `messageKey` 现在由前端 `describeError` 经 `setErrorMessageTranslator` 翻译
+  （未接入 i18n 时用内置中文兜底），书库外壳（工具栏、状态栏、空态、侧栏默认列表）已迁入 `library.json`。
+- **验证**：新增 3 条前端用例 —— zh-CN/en 三个命名空间 key 集合完全一致、Rust 13 个错误 key 在两套文案里都存在
+  且非空、`describeError` 在英文实例下给英文并保留 detail（移除翻译器后回落中文）。
+  `pnpm -r test` 全绿（ipc 8 / ui 18 / reader 75 / library 85 = 186）；`pnpm -r typecheck/lint` 全绿。
+- **基线守卫**：新增 `scripts/check-i18n.sh`（`pnpm i18n:check`）统计尚未迁移的硬编码中文行并与
+  `scripts/i18n-baseline.json` 比对，**只降不升**；当前基线 40 个文件 / 718 行，迁移后 `--update` 下调。
+- **仍待补**：剩余界面文案（书库各对话框、阅读器全部界面）继续按基线迁移；文案长度检查（英文最长）
+  与 `Intl` 日期/数字格式化尚未接入。
+
+## 2026-09-27 — 第三方阅读器集成（M5-13 / LIB-34）
+
+- **实现**：核心 `third_party` 模块把命令模板切成**参数数组**再 `Command::spawn`（不经 shell，
+  `;` `|` `$(...)` 只会作为普通字符留在同一个参数里），支持双引号包裹与 `\"` 转义；
+  `{comic_file_path}` / `{page}` / `{library_root}` 在每个参数里替换；模板非空、含 `{comic_file_path}`、
+  引号闭合、程序段非空四项校验；程序不存在报「找不到第三方阅读器: …」，启动后 500 ms 内非零退出报
+  「退出码 + stderr 摘要（≤500 字符）」，仍在运行则视为启动成功并交给后台线程回收。
+  设置键 `thirdPartyReaderCommand`；IPC `library_check_third_party`（校验 + 报告程序是否存在）与
+  `library_open_third_party`；信息面板新增「第三方阅读器」区块（输入 + 占位符提示 + 本地校验即时提示 + 保存结果），
+  右键菜单「用第三方阅读器打开」仅在配置后显示。
+- **验证**：`cargo test -p comic-library-core third_party` 6 条 —— 模板校验（空 / 缺占位符 / 引号未闭合）、
+  引号切分与三占位符替换、**shell 元字符留在单个参数内**、`/usr/bin/true` 启动成功 + 不存在程序报错、
+  脚本记录到的参数数组逐项一致、立刻失败的脚本带出 stderr 摘要。
+  `cargo test --workspace` 全绿（library-core 215 条）；`cargo clippy -D warnings`、`cargo fmt --check`、
+  `pnpm -r lint/typecheck/test` 全绿（ipc 8 / ui 18 / reader 75 / library 82 = 183 条）；`gen-ipc.sh` 无漂移。
+
+## 2026-09-27 — 导航前进/后退与状态恢复、封面背景图（M5-12 / LIB-38、LIB-37）
+
+- **导航历史（LIB-38）**：工具栏「← 后退 / 前进 →」+ `⌘[` / `⌘]`（越界禁用）。
+  前端维护最多 50 层的导航栈：范围变化（默认列表 / 标签 / 阅读列表 / 目录 / 收藏）压入新层，
+  搜索词与排序就地替换当前层；每层记录视图、选中项、活动漫画、网格滚动位置与目录相对路径，
+  切换时恢复滚动与选中；目录被删除/改名后按路径回退到最近可用父目录并提示（都找不到则回「全部漫画」）。
+  栈持久化到库级设置 `lastNavigationState`（去抖 500 ms 写入、上限 64 KB），重开应用回到退出前的位置。
+- **背景图（LIB-37）**：设置键 `libraryBackgroundFromCover` / `libraryBackgroundOpacity` / `libraryBackgroundBlur`，
+  信息面板「外观」提供开关与两条滑块；背景复用 `cover://thumb` 缩略图，两层 300 ms 交叉淡入淡出
+  （`prefers-reduced-motion` 关闭动画），封面缺失时中性渐变兜底，主题色遮罩保证前景可读；
+  开启后用 rAF 采样帧率，连续 2 s 平均低于 50 fps 会在本次会话自动关闭并提示（设置不变）。
+- **验证**：前端新增 14 条 —— 导航栈压栈/后退/前进/丢弃前进分支/50 层上限/越界不动、
+  搜索与排序就地替换、序列化往返与非法 JSON 拒绝（含索引夹取）、目录回退三种情形；
+  背景 URL（缺封面/缺失记录返回 null）、背景栈两层上限、参数收敛、帧率保护判定；
+  App 集成（标签视图往返后退前进、打开时按存储状态恢复并滚到 120、勾选背景后出现背景层且写入设置）。
+  `cargo test --workspace` 全绿（desktop 39 条含新设置校验）；`cargo clippy -D warnings`、`cargo fmt --check`、
+  `pnpm -r lint/typecheck/test` 全绿（ipc 8 / ui 18 / reader 75 / library 79 = 180 条）；`gen-ipc.sh` 无漂移。
+- **仍待补**：「开启背景后网格滚动 ≥ 58 fps」需要在真机用 `VITE_PERF_PROBE=1` 的滚动帧率探针实测。
+
+## 2026-09-26 — 漫画信息包导出/导入（M5-11 / LIB-31）
+
+- **实现**：核心 `ydb` 模块。导出写 `db_info(version, app, exported_at)` + `comic_info`
+  （本项目 snake_case 子集 + `labels`/`lists`/`favorite`），同哈希副本只导一条，目标文件已存在时拒绝覆盖；
+  导入先整包校验（`quick_check`、必须有 `comic_info` 表、每行必须有 hash、整数版本高于当前则提示更新应用），
+  再整批一个事务写入、任何错误回滚；按哈希匹配库内记录，未匹配计入统计；
+  默认只填空白字段（可选「覆盖已有元数据」），进度/评分/最近打开取较大值、`read`/`has_been_opened` 取或、
+  `added` 取较早、标签/列表取并集（缺的按名字补建）、收藏取或；读取同时接受 YACReader 的 camelCase 列名
+  （`genere`/`synopsis`/`date`/`coverPage`/`lastTimeOpened` 等），未知列忽略、缺失列取默认值；
+  `ydb_preview` 先给匹配/未匹配结果。IPC `library_export_ydb` / `library_ydb_preview` / `library_ydb_import`；
+  UI 工具栏「导出漫画信息…」（默认 `<库名>-info.ydb`，有选中导选中、否则导当前视图）与
+  「导入漫画信息…」（预览 + 覆盖开关 + 导入）。
+- **验证**：`cargo test -p comic-library-core ydb` 6 条 —— 导出→清库→导入后元数据与用户状态（评分/已读/标签/列表/收藏）完全一致；
+  预览匹配/未匹配计数与拒绝覆盖已存在文件；默认不覆盖、开启覆盖后写入；
+  未知表/未来版本被拒；YACReader 风格包（TEXT 版本 + camelCase 列 + 未知列）按别名导入成功；
+  含空 hash 的坏包在写入前整体拒绝。`cargo test --workspace` 全部通过（library-core 209 条）；
+  前端新增 2 条（预览与覆盖开关、无匹配时禁用），library-app 测试 65 条、前端合计 166 条。
+- **仍待补**：反向互通（我们的包给 YACReader 读）未验证；M8-4 的 YACReader 库导入会复用这里的列名别名表。
+
+## 2026-09-26 — 库维护：备份/恢复/修复/重建 + 损坏向导（M5-9 / LIB-30）
+
+- **实现**：迁移 0012 建 `backup_history`；`maintenance.lock` 用独占文件锁（最多等 10 s，超时提示关闭阅读器）。
+  备份走 SQLite Online Backup API，写 `.comiclibrarian/backups/<时间戳>.db`，按类型保留（自动 5 / 手动 10 / 迁移前 3），
+  打开库时每日首次自动备份；恢复先校验备份（可打开 + `quick_check` + 含 `library_info`）并把当前库隔离到 `recovery/`，
+  再覆盖当前连接并补跑迁移；修复 = `quick_check`（可选 `integrity_check`）+ `REINDEX` + 清理孤儿元数据 + `VACUUM`；
+  重建先导出 `rebuilt-state.json`，清空 `folder`/`comic` 后重扫并按哈希回放元数据、评分/进度、封面与标签/列表/收藏；
+  `diagnose_library`/`repair_library`/`restore_library` 不依赖已打开的库，`library_open` 报 `databaseCorrupt` 时
+  自动进入「库受损」向导（尝试修复 / 从备份恢复 / 重新打开）。IPC `library_maintenance_*`；
+  UI 新增工具栏「库维护」对话框（立即备份、备份历史恢复/删除、快速与深度检查、重建）。
+- **验证**：`cargo test -p comic-library-core maintenance` 9 条 —— 备份是可打开的完整副本且登记历史、自动备份按保留份数清理、
+  恢复隔离当前库并还原数据与评分、坏备份被拒、修复清理孤立元数据、破坏文件头后体检报错、重建保留元数据/评分/标签/列表/收藏、
+  维护锁互斥、时间戳格式；`cargo test --workspace` 全部通过（library-core 203 条）；
+  前端新增 3 条（备份→恢复、检查失败提示、损坏向导修复与恢复），library-app 测试 63 条、前端合计 164 条。
+- **仍待补**：设置里的自动备份开关、备份历史的「在访达中显示」。
+
+## 2026-09-26 — 重复漫画检测与同哈希记录合并（M5-8 / LIB-29，收口 M5-2）
+
+- **根因**：写回元数据会改变文件内容哈希；此前新哈希与库里另一条记录相同时只能保留旧哈希并提示（M5-2 遗留），
+  且用户没有入口找出并清理同一部漫画的多个副本。
+- **实现**：核心 `duplicates` 模块按内容哈希分组（可设每组副本数下限），每组列出路径/体积/页数/修改时间/阅读状态
+  并给出差异摘要（页数、体积、修改时间），默认保留项 = 最近打开优先、其次路径最短；
+  `delete_duplicate_copies(keep, deletes)` 后端强制「保留项不在删除列表、待删项与保留项同哈希」，逐条移入废纸篓并返回失败明细；
+  忽略列表存 `library_settings.duplicateIgnores`（JSON 哈希数组），检测默认略过、可主动显示；
+  `export_duplicates_csv` 写 `<目录>/duplicates.csv`；
+  `merge_comic_info_into_hash` 收口写回后的哈希登记——空闲则更新，被占用则把本记录并入对方
+  （进度/评分取较大值、`read`/`has_been_opened` 取或、`last_time_opened` 取较晚、`added` 取较早、元数据空值补齐、
+  `comic.comic_info_id` 重指向、删除被并记录并记审计），`WritebackOutcome.merged_into` 返回存活记录 id；
+  `remove_comic` 顺带清理无人引用的 `comic_info`；IPC `library_duplicates` / `_ignore` / `_delete` / `_export`；
+  工具栏「查找重复项」对话框支持逐组选保留项与待删副本、二次确认显示将释放的空间、忽略/取消忽略与导出报告。
+- **验证**：`cargo test -p comic-library-core duplicates` 7 条 —— 分组与保留项规则、差异摘要、忽略列表开关、
+  CSV 报告的列与行数、删除校验（保留项不可在删除列表、跨哈希拒绝、删除后只剩一份即不再成组）、
+  孤儿记录清理、同哈希合并（副本重指向 + 进度/评分取并集 + 合并后成为一组 + 空闲哈希直接登记）；
+  `cargo test --workspace` 全部通过（library-core 194 条）；前端新增 2 条（默认保留项/改选后删除、忽略后刷新），
+  library-app 测试 60 条、前端合计 161 条。
+
+## 2026-09-26 — 按当前顺序分配期号（M5-7 / LIB-28）
+
+- **实现**：迁移 0011 给 `organize_journal` 补 `run_id`（编号批次按批次精确回放）。核心 `assign_numbers` 模块：
+  `assign_numbers_preview` 按传入顺序（当前视图/拖拽顺序）生成新期号，参数为起始编号 / 步长 / 只处理未编号项（跳过的行不占号）；
+  新期号与同系列、且不在本批改写范围内的已有期号冲突时标 `conflict` 并列出占用者（同批一起分配时被改写的行会腾出旧期号，不算冲突）；
+  `assign_numbers_apply` 只写 `will_change` 行、整批一个事务，同步 `edited` / `last_time_metadata_set`，旧值写 JSON 快照；
+  `assign_numbers_undo` 按每份元数据最早的快照恢复（已撤销的批次拒绝再撤销），`last_assign_numbers_run` 供「撤销上一次批量编号」。
+  IPC `library_assign_numbers_preview` / `_apply` / `_undo` / `_last`；右键「按当前顺序分配期号…」对话框提供参数 → 预览（含冲突清单）→ 应用汇总 → 撤销，
+  底部另有「撤销上一次批量编号（N 部）」。阅读列表内的拖拽排序继续写 `comic_reading_list.ordering`。
+- **验证**：`cargo test -p comic-library-core assign_numbers` 7 条 —— 参数校验、只处理未编号项时跳过的行不占号、
+  同系列冲突（含「整批分配不算冲突」）、应用后 `edited=1` + 撤销恢复原值 + 二次撤销报错、无改动时不建批次、
+  冲突行跳过且步长生效、20 部按分配顺序与 `series+number` 自然序一致（LIB-28 验收）；
+  `cargo test -p comic-library-core versioned_migrations_are_applied_once` 覆盖迁移 0011；前端新增 3 条（对话框两步流程 + 右键入口），library-app 测试 58 条、前端合计 159 条。
+
+## 2026-09-26 — 重命名 / 整理对话框（M5-5、M5-6 UI 收尾）
+
+- **实现**：右键「重命名文件…」与「整理到文件夹…」各开一个对话框，共用预览表组件：格式模板输入（默认 `{series} {number:000}` / `{series}/Vol.{volume}/`）、300ms 防抖实时预览、「只显示需要变更的项」、逐行手改目标名（转 `manual_change`）、逐行移出/移回列表、应用后汇总 `N 已处理 / M 跳过 / K 失败` 并提供「撤销本次操作」与「复制失败明细」；整理模式在行内显示「新目录: …」。
+- **验证**：前端新增 2 条（预览→手改→应用（手改值随之回传）→撤销 42 号批次；整理模式默认模板与移出列表后按钮禁用），library-app 测试 55 条、前端合计 156 条。
+- **仍待补**：`organize_run` 的「上次未完成」界面提示（命令已就绪）、空目录自动清理、重命名/整理同屏切换。
+
+## 2026-09-26 — 按元数据整理到文件夹（M5-6 / LIB-27，核心 + IPC）
+
+- **实现**：`render_path_template`（`/` 分层、逐段套用 LIB-26 语法、可选段内可含分隔符、以 `/` 结尾表示只给目录并沿用原文件名）；`organize_folder_preview`（复用六类状态，库外/`..` 路径判 conflict，需要建目录时在行内标注「新目录: …」）；`organize_folder_apply`（建目录 → `rename`，失败回退「复制 + 校验大小 + 删除」→ 同步 `comic.path`/`parent_id` 并逐步 upsert `folder` 表 → 写 `organize_journal`）；撤销复用 `organize_undo`（日志改为记录**相对路径**，跨目录也能还原到原位置）；IPC `library_organize_folder_preview/_apply` + `library_organize_unfinished`（崩溃后「上次整理未完成」入口）。
+- **验证**：`cargo test -p comic-library-core organize` 9 条 —— 路径模板（含可选段消失、以 `/` 结尾）、`safe_relative` 拒绝 `..`/绝对/空段、真实整理进 `Starfall/` 并建立 `folder` 记录 + `parent_id` 同步、撤销后文件回到库根、以及既有的六类状态/改名/大小写/失败明细用例。
+- **仍待补**：整理对话框 UI、空目录自动清理与汇总提示。
+
+## 2026-09-26 — 按元数据重命名文件（M5-5 / LIB-26，核心 + IPC）
+
+- **实现**：迁移 0010 `organize_run`（批次状态，崩溃后可提示「上次整理未完成」）；模板引擎支持 `{field}`、`{field:000}`（数字补零、非数字原样）、`<可选段>`（段内全空整段消失）、文件名禁 `/`；
+  名称清洗处理 `:` `/`、前导 `.`、255 字节上限；预览六类状态齐全（含 `manual_change` 手改行与目标占用降级 conflict）；应用逐行改名 + 同步 `comic.path/file_name` + `organize_journal` 记账（仅大小写变化走临时名两步）；撤销按相反顺序还原、单行失败只记明细不影响其它行；IPC `library_organize_preview/_apply/_undo`。
+- **验证**：`cargo test -p comic-library-core organize` 7 条 —— 文档三个示例（含 `< ({year})>` 消失）、Unicode/空格/`#`/`&`/前导零、非法 `/` 与未闭合 `<`、清洗与截断、六类状态、真实改名 + 撤销后「文件名 + 体积」逐项一致、仅大小写改名、撤销时文件被删的失败明细。
+- **仍待补**：重命名对话框 UI（预览表 / 只显示需变更 / 逐行手改 / 移出列表）、`organize_run` 的「上次未完成」提示入口。
+
+## 2026-09-26 — Comic Vine 抓取后端与命令（M5-4 / LIB-24，部分）
+
+- **实现**：
+  - 核心 `comicvine` 模块：`ComicVineClient` 实现官方限流与容错 —— 请求间隔 1200 ms；5xx 与网络错误按 **1s/4s/12s** 指数退避重试 3 次；**420/429 暂停 60 s** 后重试一次并标记（供 UI 提示）；401/403 提示「API Key 无效或权限不足」；空 Key 直接提示去设置里配置。
+  - 解析 `/volumes/?filter=name:<关键词>`（名称/起始年/出版社/期数/简介/封面）与 `/issues/?filter=volume:<id>`（期号/标题/发行与铺货日期/简介/编剧/线稿/角色/队伍/地点/故事线/封面），关键词按百分号编码（中文与空格）。
+  - `apply_comicvine_issue`：默认**只填空字段**（`overwrite = true` 才覆盖），字段映射到库内已有列（series/number/title/summary/year/writer/penciller/publisher），返回写入字段数。
+  - 传输层抽象：测试用 mock 传输 + 录制 fixture（断言节流、退避、420 暂停、URL 编码与字段映射，**不发真网络请求**）；真实实现 `CurlTransport` 走系统 `curl`，避免为一次抓取引入 Rust TLS 依赖（可替换）。
+  - IPC：`library_comicvine_search_volumes` / `_list_issues` / `_apply`（apply 可顺带把抓到的封面写成自定义封面，不改原文件）；API Key 存设置键 `comicVineApiKey`。
+- **验证**：`cargo test -p comic-library-core comicvine` 5 条（fixture 解析与字段映射、5xx 退避 1s/4s、420 暂停 60s、空/无效 Key 提示、URL 编码与 api_key 传递、只填空 vs 覆盖 + 空结果不写库）。
+- **三步向导 UI（同日补齐）**：右键「从 Comic Vine 获取…」→ 配置 Key（保存即用预填关键词测试连通性）→ 选卷（名称/起始年/出版社/期数）→ 匹配期号（按期号精确匹配、缺失按顺序回退、可手工改或选「不写入」）；「覆盖已有值」默认关闭、「写为自定义封面」默认开启；完成提示写入字段数并刷新网格。前端新增 2 条用例（全流程写入 10 个字段 + Key 无效停留）与 3 条封面导出补充。
+- **仍待补**：Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、characters/teams/locations/story arc 字段（依赖 M5-1 全量字段）、拖拽对齐（现为下拉）。
+
+## 2026-09-26 — 封面批量导出（M5-3 / LIB-23，部分）
+
+- **实现**：
+  - 迁移 0009 新增 `cover_is_custom`：`set_cover_page` / `set_custom_cover` 各自维护，导出处据此区分「默认封面页」与「自定义封面」。
+  - `library_export_covers`：命名 `系列 期号.ext`（缺失时回退文件名），重名追加 ` (2)`、` (3)`…（50 部不重名覆盖）；格式 `jpg`（q92）/ `png` / `original`；`maxSize` 为最长边上限（0 = 不缩放）。
+  - 默认封面导出自漫画文件 `cover_page` 页（原图解码，可保原尺寸）；自定义封面导出库内缓存文件；目标目录不可写时先报错（探测写），单部失败计入 `skipped` 不中断。
+  - 入口：右键「保存封面为图片…」（多选导出全部选中，完成提示数量与目录）。
+- **验证**：`cargo test -p comic-library-core cover_export` 4 条（重名追加序号 + 原尺寸导出、最长边缩放、自定义封面导出与标记清除、空选择/不可写目录报错）；`cargo test -p comic-library-core versioned_migrations_are_applied_once` 覆盖新列。
+- **仍待补**：导出进度与取消、LIB-22 的缩略图页选择器（当前为页号输入框）。
+
+## 2026-09-26 — 元数据写回 ComicInfo.xml（M5-2 / LIB-21，部分）
+
+- **实现**：
+  - 设置键 `metadataWritebackMode`：`sidecar`（默认；ZIP 原地写回、其它格式同目录写 `<文件名>.xml`）/ `skip`（从不写回）。
+  - 写回流程遵循 `docs/03` 第 4.3 节：写前校验可写 + 剩余空间 ≥ 文件大小 × 1.2；ZIP 通过「重建到 `<文件名>.tmp` → flush + fsync → 原子替换」完成，保留条目顺序与压缩方式，替换或新增 `ComicInfo.xml`（根目录优先、忽略 `__MACOSX`），条目被占用时重试 2 次后报错且库内数据不变。
+  - XML 生成固定字段顺序、省略空字段、转义 `& < > "`、由类型推导 `<Manga>`；同输入两次生成完全一致（幂等）。
+  - 写回后重算内容哈希：更新 `comic_info.hash` 时**保留 `comic_info.id` 与进度/评分/标签**；新哈希与另一条记录冲突时保留旧哈希并提示（记录合并留给 M5-8 去重）。
+  - 迁移 0008 新增 `organize_journal`，写回成功记 `action = 'metadata_writeback'`（M5-5/M5-6 的撤销也会复用）。
+  - IPC：`library_writeback_metadata`、`library_export_metadata`（右键「导出元数据到文件…」选择目录，为每部生成 XML，不改原文件）。
+- **验证**：`cargo test -p comic-library-core metadata_writeback` 6 条（XML 转义与幂等、ZIP 原地重建保留条目顺序且哈希变化、写回后用户状态与 `comic_info.id` 保留 + 审计 1 条、连续两次写回哈希不变、非 ZIP 走侧车 + skip 模式不写、导出目录）；前端 4 条（单条/批量只提交脏字段、后端报错保留对话框、写回失败提示「已保存到库内」）。
+- **仍待补**：写回后哈希冲突时的记录合并（M5-8）、把逐页尺寸/宽页标记写入 `<Pages>`（需要逐页索引表）。
+
+## 2026-09-26 — 元数据编辑器（M5-1 / LIB-20，部分）
+
+- **实现**：
+  - 迁移 0007：`comic_info.edited`（用户是否手工改过）与 `last_time_metadata_set`（乐观锁时间戳）。
+  - 书库核心新增 `metadata_edit`：`MetadataPatch` 只写用户触碰过的字段（`None` = 不动；数字字段 `Some(None)` = 清空），校验 Year 1800–2100 / 册数 0–100000 / 类型 0–4；单条带乐观锁（时间戳不一致报「已被其他窗口修改」）、批量不做锁但要求非空。
+  - 扫描保护：`edited = 1` 的记录在重扫时只刷新页数与封面，不再用文件内 ComicInfo 覆盖用户编辑。
+  - IPC：`library_comic_metadata` / `library_comic_update_metadata` / `library_comic_update_metadata_batch`（4 个新 ts-rs 类型）。
+  - 前端：⌘E 或信息面板「编辑信息…」打开编辑器，按 常规 / 创作 / 出版 / 剧情 分组；脏字段高亮、保存按钮显示改动字段数、后端校验失败时保留对话框并提示；多选时进入批量模式（只提交触碰字段）。
+- **验证**：`cargo test -p comic-library-core metadata_edit` 5 条（只写触碰字段并标记 edited、乐观锁拒绝过期写入、批量更新、范围校验与清空、重扫保留用户编辑）；`cargo test -p comic-library-core store::tests::versioned_migrations_are_applied_once` 覆盖新列；前端 4 条（单条只提交脏字段并带时间戳、批量 null 清空、错误不关闭、App ⌘E 端到端）。
+- **仍待补**：`docs/03` 第 4 节的全量字段（Age Rating / Language / Imprint / Format / Color / Month / Day / Story Arc / Characters / Teams / Locations / Review / Tags / Series Group）与写回 ComicInfo.xml（M5-2）。
+
+## 2026-09-26 — 低性能模式与设置面板分组（M4-12）
+
+- **实现**：
+  - 新增设置：`imageScaling`（nearest / bilinear / lanczos3）、`imageVsync`、`lowPerformanceMode`（后端校验并持久化）。
+  - `comic://` 新增 `algo=` 参数（page/tile/spread），渲染管线按设置选择缩放算法；切换算法时前端清空交付缓存，缓存键含 `algo` 因此不会命中旧算法的结果。
+  - 前端新增「选项」面板（⌘,）：显示（主题、阅读区背景）、图像（缩放算法、低性能模式、默认调整）、性能（预取页数、内存预算、合成层滚动）、阅读（连续滚动模式、缩略图流预设/软件渲染）、快捷键入口；改动即时生效，写入失败有提示且不静默。
+  - 低性能模式：交付分辨率 ×0.7（面积 49%）、关闭全部过渡与动画、缩略图流强制软件渲染、自动滚动禁用；预取页数改为按设置（0 = 关闭）。
+  - `image.vsync` 关闭时连续滚动不做合成层提升（合成层 = `translateZ(0)` + `will-change`）。
+- **实测**：4K 页（4000×6000）交付 **787,985 → 468,309 字节（-40.6%）**，达到 READ-19「内存峰值下降 ≥ 20%」门槛；`algo=lanczos3` 与 `algo=nearest` 同页交付字节不同。
+- **验证**：`cargo test -p comic-desktop`（URL 解析含 `algo` 与非法值拒绝）、`cargo test -p comic-reader`（算法切换产生不同字节 + 缓存键不同）；前端新增设置面板 2 条与 App 2 条（⌘, 打开面板、低性能模式把交付宽度降到 70%、`algo=` 出现在图片 URL）。
+
+## 2026-09-26 — 性能打磨与 WebP 评估（M4-11）
+
+- **实现**：
+  - **跨页预取**：连续滚动/条漫在可见页变化时预取后面 2 页（有界并发 2、去重、离开视图即取消），预取 URL 与主视图完全一致，因此命中交付缓存并预热解码缓存 —— 滚动到下一屏时不再现解码。
+  - **解码缓存复用**：800×25000 长图这类页面只解码一次（M4-8 引入的 `comicKey:page` LRU），配合并发请求实现「多页并行编码」（Tauri 协议处理器在线程池上并发执行）。
+  - **WebP 评估并启用**：`fmt=webp` 与导出格式新增 WebP（`image` 自带无损 VP8L 编码）；`auto` 保持「照片→JPEG、线稿→PNG」不变。
+  - 新增基准 `cargo bench -p comic-imaging --bench encoding`（照片/线稿 × JPEG/PNG/WebP 的体积与耗时）。
+- **实测**（`bench-results/imaging-encoding.json`，1600×2400）：照片 JPEG q88 1.17 MB / 35.0 ms、无损 WebP 1.34 MB / 15.7 ms、PNG 7.82 MB；线稿 PNG 253 KB / 6.8 ms、无损 WebP **53 KB** / 11.9 ms、JPEG 669 KB。结论：WebP 在线稿上小 4.7×，照片上略大于 JPEG 但比 PNG 小 5.8×，编码耗时低于 JPEG。
+- **验证**：`cargo test -p comic-imaging` 新增无损 WebP 往返（逐像素一致）与 alpha 保留用例；`cargo test -p comic-reader-core` 导出格式键含 webp；前端新增预取队列 3 条（并发上限、去重、取消）与组件预取 1 条（可见页变化即预取后两页），并修正「打开后第一下按键丢失」的监听器注册竞态。
+
+## 2026-09-26 — 文件问题报告与跳过损坏页（READ-30 / M4-10）
+
+- **实现**：
+  - 会话层新增问题清单：渲染失败时按错误登记（加密 / 损坏 / 截断 / 格式不支持 / 未知），同一页只保留一条并更新原因；原因**脱敏**（去掉绝对路径片段）并截断到 160 字。
+  - 渲染失败不再只报错：`comic://` 记录问题页后返回错误，前端浮层提示「检测到 N 页问题（点击查看）」；面板列出页号、类型与原因，提供「复制详情」（不含完整路径）与「跳过此页 / 跳过损坏页继续阅读」。
+  - 跳过后该页由 `comic://` 交付占位图（200 + PNG），不再重试也不会中断滚动；`reader_skip_problem` 同时返回下一可读页，前端直接跳过去。
+  - 新增 IPC `reader_problems` / `reader_skip_problem` 与 3 个 ts-rs 类型；验收样本由 `test_support::write_corrupt_cbz` 生成（仓库不存二进制 fixture）。
+- **验证**：`cargo test -p comic-reader-core` 新增 3 条（错误→类型映射、去重排序与脱敏、跳过返回下一可读页）；`cargo test -p comic-reader` 新增「损坏页登记 → 跳过 → 占位交付 → 继续读下一页」端到端用例（此前的死锁问题通过「先释放会话锁再记账」修正）；前端新增 2 条（面板列表与复制详情脱敏、跳过回调与已跳过态）。
+
+## 2026-09-26 — 快捷键可自定义（M4-9 / docs/07 第 5 节）
+
+- **实现**：
+  - 共享 UI 包新增快捷键模型：键位规范形式（修饰键固定顺序 `⌃⌥⇧⌘`）、键盘事件录制、冲突检测（含默认值参与比较）、系统保留键位（`⌘Q/⌘H/⌘M/⌘Tab/⌃方向键`）、持久化只写覆盖项，以及外部输入边界的收窄解析（坏 JSON/未知动作/非法键位一律忽略并记日志）。
+  - 新增 `ShortcutEditor`（`@comic-suite/ui`）：按功能分组列出键位、点击录制（Esc 取消）、冲突即时提示并禁用保存、单项「恢复默认」与「全部恢复默认」。
+  - 阅读器：30 个动作全部走可配置键位表（翻页/缩放/适配/主题/书签/缩略图/放大镜/自动滚动/保存导出/上一部下一部/全屏/快捷键设置），`⌘⌥,` 或工具栏「快捷键…」打开编辑器；`⌘⇧S` 现在打开「导出页码范围…」。`↓/↑/Space/PageUp/PageDown/=/ _` 作为等价别名保留（不占用可配置键位）。
+  - 设置键 `shortcuts`：保存「动作 id → 键位」的覆盖 JSON（空串 = 全部默认），后端校验结构与体积；键盘分发改为读取该映射，改键即时生效。
+- **验证**：`@comic-suite/ui` 新增 18 条（格式化/解析/录制/保留键位/冲突含默认值/覆盖序列化/恢复默认/反查表/编辑器录制与保存）；阅读器新增 3 条（⌘⌥, 打开编辑器并保存录制键位、改键后旧键位不再触发、Webtoon 相关用例回归）；`cargo test -p comic-desktop` 新增 1 条设置校验（非法 JSON、非对象、空键位、超大值）。
+
+## 2026-09-26 — 阅读器新增条漫模式（READ-28 / M4-8）
+
+- **实现**：
+  - 设置键 `continuousMode`（`normal` / `webtoon`，重启后保持）；工具栏「条漫模式」一键切换并自动进入连续滚动。
+  - 交付计划：按列宽适配（`fit=width`），交付高度超过单图上限 8192 px 或源图高于 30000 px 时按 **2048 px** 纵向切片（`comic://tile` 带 `y`/`scale`）；页间无间距、无页码浮层边框，右下角显示滚动百分比。
+  - 渲染器新增**已解码源图缓存**（按 `comicKey:page`，LRU，预算 = 内存预算的 1/3，夹在 64–384 MB）：800×25000 的长页解码一次后逐片复用，避免 25 个切片各解码一次。
+  - 解码保护放宽（`decode_wide`）：`comic://tile` 切片路径单边上限 65536（像素上限仍为 1.5 亿），`comic://page` 整图仍按 12000 拒绝并提示；内存快照把解码缓存一并纳入降级判断。
+  - 条漫滚动时工具栏自动隐藏，停手 900ms 恢复；连续滚动按页解析旋转（READ-10）并按旋转后的宽高占位。
+- **验证**：`cargo test -p comic-imaging` 新增长边解码放行用例；`cargo test -p comic-reader` 新增切片尺寸/解码缓存复用用例；`cargo test -p comic-reader -- --ignored` 跑通 **800×25000 验收样本**（首/中/末切片 1600×2048/2096 交付、25 片只缓存一份源图）；前端新增切片计划（含 25000 px → 13 片）与组件渲染用例、工具栏切换与设置持久化用例。
+- **待接入**：书库 `type = webcomic` 自动启用需书库通过打开通道传类型（已记入 `docs/06` READ-28）。
+
+## 2026-09-26 — 阅读器支持上一部 / 下一部漫画（READ-03 / M4-7）
+
+- **实现**：
+  - 会话层新增 `queue` 模块：队列来源优先级为「多选打开的顺序 → 已有队列里包含该文件（按队列继续）→ 同目录自然序推断」（文件取同目录受支持的漫画文件，图片目录取同级目录；`第2卷` 排在 `第10卷` 前）。
+  - `open_comic` 新增可选 `queue`（多选顺序）；`reader_queue_info` 返回 `position/total/hasPrevious/hasNext/前后一部标题`；`reader_open_adjacent` 打开相邻一部，队列两端返回 `null`，打开失败保持当前漫画（索引只在打开成功后移动）。
+  - 前端：`⇧⌘←` / `⇧⌘→` 与工具栏「上一部 / 下一部」（两端禁用，标题显示相邻文件名）；系统文件对话框与拖放改为支持多选/多文件并按顺序建队列。
+  - 末尾提示：最后一屏继续往后翻时提示「已到末尾 · 下一部：XXX，再按一次继续」，再按一次才切换；横幅带「打开下一部」与关闭按钮（`⇧⌘→` 可直接切换）。
+  - 切换成功后关闭旧会话，避免连续阅读时堆积压缩包句柄。
+- **验证**：`cargo test -p comic-reader-core` 新增 10 条（多选顺序、缺失当前项补队首、自然序推断、目录邻居、索引移动与未命中、空队列、标题去扩展名、多选会话队列、下一部索引推进、单文件回退）；前端新增 3 条（`⇧⌘→` 切换并禁用「上一部」、末尾需二次确认才切换、关闭末尾提示）。
+
+## 2026-09-26 — 阅读器支持保存当前页与导出页码范围（READ-22 / M4-6）
+
+- **实现**：
+  - 会话层新增 `export` 模块：范围表达式（`5-12` / `1,3,5-9`，去重排序，非法值报「页码范围非法（示例：5-12 或 1,3,5-9）」）、**原始分辨率**渲染（与当前显示尺寸无关）、可选套用当前图像调整与逐页旋转、JPG/PNG 编码。
+  - 每页先写 `文件名.part` 再 `rename`，失败或取消时清理临时文件；写盘前用 `fs4` 检查目标目录可用空间（估算输出体积 ×1.5 + 32 MiB 余量），空间不足直接报错不写半个文件。
+  - 导出可取消：`reader_export_pages` 立即返回并推送 `reader-export-progress`（done/total/page）、`reader-export-done`（written/skipped/failed/cancelled/pages/dir）、`reader-export-failed`；`reader_export_cancel` 停止后续页，已完成的部分保留。
+  - 同名文件先经 `reader_export_conflicts` 预检，前端提示「覆盖 / 全部覆盖 / 跳过 / 取消」（覆盖与全部覆盖在批量导出中等价）。
+  - 前端：`⌘S` 走系统保存对话框（默认名 `系列 期号 - 第N页.jpg`、默认目录 = 系统图片目录）另存当前页，用户改过的文件名原样使用；工具栏「导出页码范围…」提供范围/目录/格式/质量/「应用当前图像调整与旋转」开关与进度面板。
+  - 依赖新增 `fs4`（跨平台可用空间查询，避免 `unsafe`）。WebP 暂不可选：成像层编码未启用（见 `docs/04` 第 6 节）。
+- **验证**：`cargo test -p comic-reader-core` 新增 9 条（原始分辨率 JPG 宽高比对、同名跳过/覆盖、非法范围不写盘、取消后无 `.part` 残留、逐页旋转宽高互换、多页另存为报错、空间不足报错、预检命中）；`cargo test -p comic-reader` 新增 3 条 DTO 映射；前端新增 8 条（默认文件名/路径拆分/范围校验、无冲突直接导出、冲突提示与跳过、非法范围禁用、⌘S 立即导出与汇总、取消、App 入口）。
+
+## 2026-09-24 — 修复 `pnpm dev:reader` 静默卡住
+
+- **根因**：根 `package.json` 的 `packageManager` 固定为 `pnpm@11.19.0`，而本机 Homebrew 装的是 pnpm 12.6.0；pnpm 启动时会先去 registry 下载 11.19.0 再切换（实测单请求 23–33 秒），表现为无输出、无报错、永不结束。另外当时后台还挂着一条同命令的残留进程。
+- **实现**：`packageManager` 对齐为 `pnpm@12.6.0`（不再触发版本切换）；另提供 `scripts/dev-reader.sh`——不依赖全局 pnpm，自动补齐 PATH，自行拉起 Vite 后再启动 Tauri。
+  - 注：`.npmrc` 的 `manage-package-manager-versions=false` 经隔离实验证明 pnpm 12 不采纳，故**未**写入仓库，避免留下无效配置。
+- **验证**：清理残留进程后，仓库内 `pnpm -v` 立即返回 12.6.0；`pnpm install --frozen-lockfile` 报告 "Lockfile is up to date"（无需改锁文件）；`pnpm dev:reader` 可拉起 Vite 与 Tauri 并写入启动日志。
+
+## 2026-09-24 — 阅读器可用性补强
+
+- 新增系统文件对话框（带格式过滤器）与窗口拖放打开；ZIP 支持顶层目录包裹的发布包，并对未标 UTF-8 的 GBK/GB18030 中文条目名做回退解码。
+- 新增缩放（0.5–8×，高倍自动切瓦片）、适配模式轮换（整页/宽度/高度/原始）、下一屏预取、F11 全屏与工具栏自动淡出、深色/纸张/浅色主题切换。
+
+## 2026-09-25 — 阅读器界面重排与“打开无反应”可诊断化
+
+- **根因**：工具栏把 12 个控件塞进 48px 单行，窗口稍小即挤压变形；阅读区图片所在容器没有固定视口约束，图片会被拉伸；打开失败时界面只显示错误码（如 `unsupportedFormat: errors.archive.unsupported_format`），用户看不出发生了什么。
+- **实现**：工具栏改为自适应高度 + 自动换行、按钮加 hover 与不换行约束；阅读区改为视口内居中、加内边距与投影、主区 `overflow-hidden` 防止压缩变形；空状态改为分层引导文案；新增 `reader_cli_path`（启动参数带路径自动打开，支持双击文件/命令行）；`open_comic` 失败写 warn 日志；前端新增 `describeError` 把错误码翻译成中文（含当前支持的格式清单）。
+- **验证**：用真实 zip（中文名 + 顶层目录 + `__MACOSX`）走命令行打开，日志依次出现 `已打开漫画 pages=3`、`comic://page 交付 2793 bytes (0ms)`、`comic://spread 交付 89520 bytes`；前端 36 测试、Rust 239 测试、clippy/lint/typecheck 全绿。
+
+## 2026-09-25 — 修复“打开后界面空白”：开发构建图像管线未优化 + 预取风暴
+
+- **根因（两条）**：
+  1. `tauri dev` 使用未优化的 debug 构建，图像逐像素热路径极慢——同一跨页 `compose+resize` 实测 **1689ms**、整页交付 3.6–4.6 秒；界面在渲染完成前没有任何反馈，看起来就是"什么都没有"。用户日志显示每页交付都要 4.5 秒。
+  2. 预取 effect 的依赖里放了每次渲染都新建的 `target` 对象，导致 effect 每次渲染都重跑并不断发起预取请求（日志里 2/3 → 4/5 → 6/7 连续请求即为该现象）。
+- **实现**：
+  - `Cargo.toml`：`[profile.dev.package."*"] opt-level = 2`，并对 `comic-imaging`、`comic-reader-core` 单独开优化（自身应用代码仍保留完整调试信息）。
+  - 服务端新增交付缓存（按 `comic://` URL 缓存已编码字节，上限 24 条）；预取改为与主视图同一 URL，可直接命中缓存。
+  - 预取 effect 依赖改为原始数值（`targetWidth`/`targetHeight`），消除无限预取。
+  - 加载态：地址变化时显示"正在渲染第 N 页…"，图片加载失败时明确提示。
+- **验证**：同一跨页渲染 `1735ms → 53ms`（解码 46→2ms，合成+缩放+编码 1689→50ms）；静置 25 秒内请求数 2 次（此前为每 4.5 秒一次不停）；Rust 239 测试、前端 36 测试、clippy/typecheck 全绿。
+
+## 2026-09-25 — 修复“图片已渲染但界面全黑”：阅读区尺寸塌陷为 0
+
+- **根因**：阅读区尺寸依赖「`h-full` / `h-screen` / `flex-1` / `min-h-0` + workspace 包内 Tailwind 类名」这一长串条件。实测图片的 `getBoundingClientRect()` 为 **0×71 / 0×0 / 24×36**（多次尝试），即图片元素确实加载成功但显示盒被压成 0 像素，视觉上只剩深色背景；浏览器不会对此报任何错。
+- **实现**：关键布局改为**内联样式 + 由 `window.innerWidth/innerHeight` 推导出的像素尺寸**（阅读区宽高、图片 `maxWidth/maxHeight` 均不再依赖百分比或 Tailwind 类名）；`AppShell` 的 `main` 定位/裁剪也改为内联；新增诊断日志（原始尺寸 / 显示框尺寸 / 可见性），后续同类问题可直接从日志判定。
+- **验证**：同一张页面 `显示框 0×0 → 475×712`；前端 20 项阅读器测试、Rust 239 测试、typecheck/lint 全绿。
+
+## 2026-09-25 — 两个应用各自独立的 UI 布局（阅读器沉浸式 / 书库三栏式）
+
+- **根因**：两个应用此前共用同一套基于 Tailwind 类名拼接的外壳（阅读器还挂了常驻侧栏），既挤占画面又依赖类名生成，是上一轮 0 像素问题的土壤。
+- **实现**：
+  - 组件样式统一改为 **CSS Modules**（`AppShell.module.css`、`Toolbar.module.css`、`reader.module.css`、`library.module.css`），不再依赖 Tailwind 扫描范围；新增 `ToolbarGroup` / `ToolbarLabel` / `ToolbarField` 三个构件，工具栏按功能分组。
+  - **阅读器**：去掉常驻侧栏（页面区域变宽），"最近打开"改为可收起浮层；工具栏按「打开 / 翻页 / 模式与适配 / 缩放 / 全屏与主题」分组；空状态、错误、加载提示分别改为卡片与浮标，不再与页面内容混排。
+  - **书库管理**：改为标准三栏——左侧「图书馆（继续阅读/收藏/最近/未读/在读）+ 标签 + 阅读列表 + 文件夹」，中间面包屑 + 封面网格（占位卡显示布局），右侧信息面板（当前视图/应用/版本/平台/数据库），底部状态条显示库统计与 M3 范围。
+- **验证**：阅读器实机日志 `显示框=475x712`（单页）、`956x712`（跨页），不再出现 0 像素；书库应用启动正常并写入 `前端已连接（app_info）`；前端 36 测试、typecheck/lint 全绿，两个应用均构建成功。
+
+## 2026-09-25 — M3 第一步：书库可建库、扫描、出封面并打开阅读器
+
+- **新增 `comic-library-core`**：`LibraryStore`（建库/打开/库信息，`.comiclibrarian/library.db`）、`scan_library`（递归扫描、按扩展名过滤、内容哈希去重、页数入库、坏文件跳过并计数）、`extract_cover`（首页 → 320×480 内适配 JPEG 落盘）、`list_comics`/`counts`。
+- **书库应用命令**：`library_create` / `library_open` / `library_info` / `library_scan` / `library_comics` / `library_open_in_reader`（同目录 `comic-reader` 直接拉起，缺失时回退 `open -a`），并新增 `cover://thumb/<comicId>` 协议提供封面字节；带目录启动参数时自动建库并首扫。
+- **书库 UI**：工具栏（新建库/打开库/更新库/搜索/视图）＋三栏布局＋真实封面网格（`cover://` 图片、页数、双击用阅读器打开）＋信息面板（库名/路径/计数/最近扫描结果）。
+- **验证**：临时库实测——`已创建库 path=/tmp/...`、`库扫描完成 added=2 skipped=0 failed=0`、`cover://thumb/1` 与 `/2` 均返回 200（4829 字节）；SQLite 中 `comic` 计数 2、`comic_info.num_pages=3` 且 `cover_file` 落盘。Rust 254 测试、前端 38 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：文件夹树与分类计数、ComicInfo.xml 元数据解析、增量更新与定时扫描、搜索语法、标签/阅读列表、排序与 Info 面板字段、批量操作。
+
+## 2026-09-25 — M3 第二步：ComicInfo.xml 元数据 + 搜索与排序
+
+- **新增 `metadata.rs`**：从压缩包读取 `ComicInfo.xml`（大小写不敏感、忽略 `__MACOSX`），解析 Title/Series/Number/Volume/Writer/Publisher/Year/Genre/Summary，含实体解码与缺失字段处理；解析失败不阻断入库。
+- **入库链路**：`comic_info` 新增元数据列（title/series/number/volume/writer/publisher/year/genre/summary），由 `scan_library` 唯一写入；重新扫描时按内容哈希更新元数据但不覆盖用户字段（当前阶段元数据列即为扫描结果）。
+- **查询能力**：`search_comics(query, sort, limit)`——命中文件名/标题/系列/作者/出版社；排序键白名单（文件名/系列/年份/页数/新增），SQL 用参数绑定，禁止拼接用户输入。
+- **界面**：搜索框实时走 `library_search`；工具栏新增排序按钮（文件名/系列/年份/页数/新增，当前键显示 ▾）；封面卡片改为优先显示「系列 #期号」与作者，无元数据时回退文件名。
+- **验证**：含 ComicInfo.xml 的两个样本库实测——`库扫描完成 added=2`，SQLite 中读出 `星落纪年|1|张三|2021`、`海畔纪事|2|李四|2021` 且封面已生成；Rust 265 测试、前端 39 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：文件夹树与分类计数、增量更新与定时扫描、阅读状态/评分与筛选预设、标签与阅读列表、批量操作、信息面板完整字段。
+
+## 2026-09-25 — M3 第三步：阅读状态、评分、侧栏筛选与阅读器进度回同步
+
+- **状态层 `state.rs`（唯一写入方）**：`set_progress`（页码钳制到 [1,总页数]，读完自动标记已读）、`set_rating`（0–5，含校验）、`set_read`（标记未读不清空进度）、`reading_state` 查询。
+- **阅读器联动**：`sync_from_reader_state` 读取阅读器独立状态库（按内容哈希），把进度/已读合并进库并取更靠后的页码，返回更新条数；库界面新增"同步进度"按钮。
+- **筛选**：`LibraryFilter`（全部/未读/在读/高评分/最近添加）以白名单 SQL 片段实现；侧栏条目直接驱动筛选。
+- **网格卡片**：显示「☑ 已读 / ▶ 读到 N 页 / ○ 未读」与 ★评分。
+- **验证**：核心层新增 4 项状态测试（含阅读器状态库回同步）；Rust 272 测试、前端 39 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：标签与阅读列表、批量操作、文件夹树与分类计数、增量更新与定时扫描、信息面板完整字段、星级的手动打分入口（目前评分由接口写入，界面只读展示）。
+
+## 2026-09-26 — M3 第四步：标签、阅读列表与手动评分入口
+
+- **核心层 `taxonomy.rs`（唯一写入方）**：`label` / `comic_label` / `reading_list` / `comic_reading_list` 四张表（随建库一起创建）；`create_label`（重名与非法颜色校验、名称长度上限、颜色从调色板轮换）、`list_labels`（带计数）、`delete_label`（只删标签与关联）、`set_comic_label`（幂等）、`labels_of_comic`；阅读列表同构（`create_reading_list` / `list_reading_lists` / `delete_reading_list` / `set_comic_in_list`，加入时追加 ordering）。
+- **查询范围**：`search_scoped(query, sort, filter, labelId, listId, limit)` —— 标签与列表用 `EXISTS` 子查询限定，参数全部绑定；`search_filtered` 保持向后兼容。
+- **应用命令**：`library_labels` / `library_create_label` / `library_delete_label` / `library_set_label` / `library_reading_lists` / `library_create_list` / `library_delete_list` / `library_set_list`；`library_search` 支持 `labelId` / `listId`。
+- **界面**：侧栏新增「标签」「阅读列表」两节（彩色标签、计数、当前范围高亮、＋新建入口），点击即按该标签/列表过滤网格；网格卡片新增**五星评分按钮**（点击写入，再次点击同一星取消为未评分）。
+- **验证**：核心层新增 5 项测试（标签幂等与重名校验、列表成员计数、名称/颜色校验、删除标签不删漫画、按标签/列表范围查询）；Rust 281 测试、前端 39 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：标签/列表的右键分配与“Add to…”菜单（当前通过 API 可写，界面只做了筛选与新建）、拖拽排序、批量操作、文件夹树与分类计数、增量更新与定时扫描、信息面板完整字段。
+
+## 2026-09-26 — M3 第五步：多选与批量操作（标签/列表在界面闭环）
+
+- **新增命令**：`library_set_read(comicId, read)`（标记未读不清空进度）。
+- **多选**：网格卡片左上角复选框（`aria-label="选择 <文件名>"`），选择集合由组件唯一维护；批量条显示"已选 N 部"并提供"清除选择"。
+- **批量操作**：标记已读 / 标记未读 / 加入标签…（下拉选择标签）/ 加入列表…（下拉选择列表）；每次批量后刷新网格与标签计数。
+- **修复**：打开已有库时未加载标签与阅读列表（只在建库/扫描后加载），导致侧栏与批量下拉为空 —— 由新增的前端测试暴露并修复。
+- **验证**：新增 2 项前端测试（批量标记已读逐个调用、批量打标签调用目标标签）；Rust 281 测试、前端 41 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：右键菜单（当前通过批量条与下拉完成同等操作）、拖拽排序、文件夹树与分类计数、增量更新与定时扫描、信息面板完整字段。
+
+## 2026-09-26 — M3 第六步：右键菜单与删除/移除（LIB-18）
+
+- **新增 `remove.rs`（唯一写入方）**：`delete_comic`（文件移入**系统废纸篓**，可恢复；废纸篓失败则不删记录，避免库与磁盘不一致）、`remove_comic`（只删 `comic` 记录，磁盘文件保留）、`comic_absolute_path`（相对库根解析）。新增 `trash` 依赖（docs/02 选型表内）。
+- **命令与客户端**：`library_remove_comic(comicId, deleteFile)`；前端 `removeComic(comicId, deleteFile)`。
+- **界面**：卡片右键菜单（打开 / 标记已读 / 标记未读 / **移入废纸篓…** / **从库中移除…**），删除前用确认框明确区分两种语义；点击空白处关闭菜单。
+- **验证**：核心层新增 3 项测试（移除保留文件、删除进废纸篓且原路径消失、绝对路径解析）；前端新增 1 项右键菜单测试（确认后调用 `removeComic(id, false)`）；Rust 284 测试、前端 42 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：拖拽排序、文件夹树与分类计数、增量更新与定时扫描、信息面板完整字段、自定义封面与批量删除。
+
+## 2026-09-26 — M3 第七步：信息面板完整字段 + 封面管理（LIB-14 / LIB-22）
+
+- **封面层（唯一写入方 `cover_ops.rs`）**：`set_cover_page`（把第 N 页设为封面并**重新生成缩略图**）、`set_custom_cover`（任意图片 → 320×480 JPEG）、`reset_cover`（按 `cover_page` 恢复默认）；`cover.rs` 新增 `extract_cover_at` 与 `cover_path`。
+- **命令与客户端**：`library_set_cover_page` / `library_set_custom_cover`（读本地图片文件）/ `library_reset_cover`；`ComicRowDto` 增加 `coverPage`。
+- **界面**：单击卡片 → 信息面板显示完整字段（标题/文件名/作者/出版社/年份/页数/**封面页**/阅读状态/评分）与三个封面操作（设为封面页… / 自定义封面… / 重置封面）。
+- **验证**：核心层新增 3 项测试（换封面页后缩略图内容变化且查询返回新页码、自定义封面覆盖且库标记有封面、重置后回到第 1 页）；Rust 287 测试、前端 42 测试、clippy/typecheck/lint 全绿。
+- **尚未做（M3 剩余）**：拖拽排序、文件夹树与分类计数、增量更新与定时扫描、批量删除、拖放图片设封面（当前通过文件对话框）。
+
+## 2026-09-26 — M3 第八步：图片型 EPUB 支持 + 增量更新与定时扫描
+
+- **EPUB（图片型 / 固定版式，`archive/epub.rs`）**：解析 `META-INF/container.xml` → OPF → spine 顺序 → 每页图片路径（XHTML 内 `<img src>`/`<image xlink:href>`），之后复用既有图像管线；**可重排文本的 EPUB 明确拒绝**并提示"这不是漫画型 EPUB"；缺 container / 无图片型内容同样给出明确原因。`open_path` 已接入，阅读器可直接打开 `.epub`。
+- **增量更新**：`comic` 表新增 `mtime` / `missing`；扫描结束后把磁盘上已消失的漫画标记 `missing=1`（**保留记录**，便于文件恢复后自动复位），`ScanSummary` 增加 `missing` 计数。
+- **定时扫描**：书库应用打开库时每 10 分钟做一次增量扫描并刷新网格（失败静默，手动"更新库"仍可看具体错误）。
+- **界面**：卡片对缺失文件显示红色"⚠ 文件缺失"；信息面板的扫描结果里显示缺失数量。
+- **验证**：新增 EPUB 4 项测试（spine 顺序与页读取、拒绝可重排、缺 container、路径归一化）与增量更新测试（删除文件后重扫标记 missing 且记录保留）；Rust 292 测试、前端 42 测试、clippy/typecheck/lint 全绿。
+- **尚未做**：modified 文件的自动重扫（改文件后仍按路径跳过，需要再点"更新库"才会刷新）、拖拽排序、文件夹树与分类计数、批量删除。
+
+## 2026-09-26 — 增量更新补完：按 size/mtime 检测文件变化并自动重扫
+
+- **变更检测（`scan.rs`）**：入库时比对磁盘 `size_bytes` 与 `mtime`，两者都没变则跳过；任一变化则 `refresh_comic` 重新计算页数/元数据/封面并更新 `size`/`mtime`，同时**保留用户状态**（阅读进度、评分、书签、封面页选择）。`ScanSummary` 增加 `updated` 计数，界面显示"更新 N"。
+- **语义区分**（与 docs/05 LIB-03 对齐）：路径不存在 → `missing`（记录保留）；内容变化 → `updated`（原记录刷新，不产生重复项）。
+- **验证**：新增测试"改文件后重扫"——把样本从 2 页改成 5 页，断言 `updated=1`、`page_count` 刷新为 5、评分 4.5 与阅读进度第 2 页均保留；Rust 293 测试、前端 42 测试、clippy/typecheck/lint 全绿。
+- **尚未做**：拖拽排序、文件夹树与分类计数、批量删除与清理缺失记录、`mtime` 相同但内容不同的极端情况（当前按"未变化"处理）。
+
+## 2026-09-26 — M3 第九步：批量删除与清理缺失记录
+
+- **核心层（`remove.rs`）**：`delete_many(ids, delete_file)`（逐条执行，单条失败只记日志不中断，返回成功条数）、`purge_missing()`（删除 `missing = 1` 的记录）、`count_missing()`。
+- **应用与客户端**：`library_delete_many` / `library_purge_missing` / `library_missing_count`；客户端 `deleteMany` / `purgeMissing` / `missingCount`。
+- **界面**：批量条新增「移入废纸篓…」（确认框写明数量与可恢复）；信息面板在存在缺失记录时显示数量与「清理缺失记录」入口。
+- **验证**：核心层新增"批量移除保留文件 → 重扫 → 删文件标记缺失 → 清理缺失"的完整用例；前端新增批量删除用例（确认后调用 `deleteMany([11,12], true)`）；Rust 294 测试、前端 43 测试、clippy/typecheck/lint 全绿。
+- **M3 剩余（供后续会话继续）**：文件夹树与分类计数（`folder` 表已建但扫描未填充目录层级）、拖拽排序（`ordering` 字段已就绪）、标签/列表的右键分配入口、阅读列表详情视图、`mtime` 相同但内容不同的强制重扫入口。
+
+## 2026-09-26 — M3 第十步：文件夹树、列表拖拽排序与强制重扫
+
+- **文件夹层级（新增 `folder.rs`，唯一写入方）**：扫描时按 `comic.path` 的父目录链 `ensure_folder` 写入 `folder`（`parent_id` 逐级串联）并设置 `comic.parent_id`；`list_folders()` 返回扁平节点 + 直属/含子目录漫画数与子目录数；磁盘上消失且不含漫画与子目录的空目录行会被清理（空目录仍在磁盘时保留）。
+- **分类计数**：新增 `view_counts()`（全部/未读/在读/高评分/最近添加/缺失），侧栏默认列表不再是占位 0。
+- **目录导航**：查询层新增 `folder_id` 范围（递归 CTE，含全部子目录）；界面侧栏新增文件夹树（展开/折叠持久化到 `localStorage`、↑↓←→ 键盘导航），顶部面包屑可点击跳转并显示当前目录的漫画数与子目录数。
+- **阅读列表**：`reorder_reading_list(list_id, comic_ids)` 在事务内写入 `ordering`，列表视图按 `ordering` 排序（不受排序键影响）；界面支持拖拽重排（乐观更新 + 落库）并显示序号；新增列表详情头（名称/数量/重命名/删除）与“从该列表移除”。
+- **“添加到…”右键菜单**：`taxonomy_of_comic(comic_id)` 提供勾选态，菜单按“标签 / 阅读列表 / 当前视图 / 维护 / 文件”分组，勾选即加入/移出（LIB-15/LIB-16/LIB-17）。
+- **强制重扫**：`rescan_comic(comic_id)` 忽略 `size`/`mtime` 直接按磁盘现状刷新；文件已消失时标记 `missing` 并报 `NotFound`。刷新内容时同步更新 `comic_info.hash`（阅读器进度按哈希回写；同哈希被多本共享时保持不动，内容级去重留 M5）。
+- **结构整理（仓库规约）**：`scan.rs` 拆出 `ingest.rs`（单本入库/刷新），`apps/library/src/lib.rs` 与前端 `App.tsx`（原 854 行，超 800 冻结线）拆为 `useLibraryData`（状态与加载）/`useLibraryCommands`（动作）/`App`（渲染）+ `Sidebar`/`FolderTree`/`ComicGrid`/`ComicContextMenu`/`Inspector`/`BatchBar`/`ReadingListHeader`，并把卡片由嵌套 `<button>` 改为 `role="button"` 容器（修复浏览器报 `<button> cannot contain a nested <button>`）。
+- **验证**：`cargo test --workspace` 310 通过（library 单元 48 + 新增集成测试 `tests/m3_library_flow.rs` 覆盖 建库→扫描→目录树→目录/标签/列表查询→拖拽顺序持久化→强制重扫→清理缺失）；`pnpm -r test` 54 通过（新增目录树/面包屑、列表详情与拖拽、右键分配标签与强制重扫、批量移出列表、`searchRequestFor` 范围互斥、IPC 命令映射用例）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 39 个类型（新增 `FolderNodeDto`/`ViewCountsDto`/`ComicTaxonomyDto`/`RenameRequest`/`ReadingListReorderRequest`）。
+- **实机（dev 窗口 + 临时库 4 本）**：日志 `已创建库` → `库扫描完成 added=4` → `返回目录树 folders=3` → 4 张封面 200；SQLite 中 `folder` 为 `连载 → 第一卷` 两层且 `comic.parent_id` 与路径一致。
+- **M3 剩余（供后续会话继续）**：搜索语法（词法/AST/SQL + 预设 + 帮助对话框）、网格与目录树虚拟化及 10,000/20,000 项性能基准、打开阅读器的 socket 通道、目录右键操作与“删除元数据”（均随 M5/M7 对应任务实现）。
+
+## 2026-09-26 — M3 第十一步：搜索语法（词法 / AST / 参数化 SQL + 预设与帮助）
+
+- **搜索引擎（新增 `search/`，纯逻辑、无时钟无 IO）**：`fields.rs` 字段白名单（`docs/05` LIB-10 的 49 个字段闭集 + `label` / `list` 特殊字段，未接入的字段标 `supported = false`）；`lexer.rs` 分词（运算符、引号转义、`AND`/`OR`/`NOT`/`-`、括号、1 起字符位置、1,000 字符上限）；`parser.rs` 递归下降（`or → and → not → primary`，空格等同 AND，错误带位置与期望值）；`sql.rs` 编译成参数化 SQL（`:` 子串 / `=` 相等 / 数值比较 / 布尔别名 / 日期“距今天数”语义 / `label:` `list:` 走 `EXISTS` 子查询），`LIKE` 的 `%` `_` `\` 由输入转义并显式 `ESCAPE '\'`。
+- **查询层接入**：`LibraryStore::search` 用 `compile_query` 生成 WHERE 片段，参数与标签/列表/目录/分页绑定统一编号（`params_from_iter`，无字符串拼接）；语法错误返回新的 `LibraryError::Search`，映射为 `invalidInput` + “第 N 个字符：…”的 detail；日期字段的“今天”由 IO 边界传入（`SystemClock`）。
+- **界面（LIB-10）**：搜索框去抖 180ms 提交、`⌘F` 聚焦、`Esc` 清空；语法错误显示在搜索框下方并**保留上一次结果**；右侧快捷预设（未读/在读/高评分/最近添加/已读完，直接写入等价查询串）；新增语法帮助对话框——字段表来自后端 `library_search_fields`（唯一来源，未接入字段标注“计划 M5”），示例与字段示例可点击复制；状态条显示“找到 N 部漫画 / M 个目录”。
+- **行为变化**：搜索框从“文件名/元数据的模糊匹配”升级为语法查询，裸文本仍覆盖文件名/标题/系列/作者/出版社/类型/摘要（含 CJK，统一走 `LIKE`；FTS 排序优化待性能项）。`docs/03` 第 2.5 节已标注当前未建 `comic_fts`。
+- **验证**：`cargo test --workspace` 375 通过，其中搜索语法 60 条（词法 15 / 解析 12 / SQL 编译 16 / 字段表 3 / 错误输入 14，含 `rating>=abc`、未闭合引号、悬空 `AND`、通配符转义、日期语义等）＋ 查询层 4 条端到端语法用例（字段/状态、`label:` `list:`、错误不破坏数据、通配符转义）；`pnpm -r test` 60 通过（新增去抖查询与结果计数、语法错误保留旧结果、预设、帮助对话框、IPC 命令映射）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 40 个类型（新增 `SearchFieldDto`）。
+- **实机（dev 窗口 + 4 本临时库）**：默认搜索串临时切到 `series:连载` 后日志出现 `库搜索完成 rows=2 query=series:连载`（命中 `连载` 系列 2 本），恢复空查询后 `rows=4`。
+- **M3 剩余（供后续会话继续）**：FTS 命中集与排序优化、`list:favorites`（需 `default_list`，随 M5）、网格与目录树虚拟化及 10,000/20,000 项性能基准（含 LIB-10 的查询耗时门槛）、打开阅读器的 socket 通道（随 M7）、目录右键操作与“删除元数据”（随 M5）。
+
+## 2026-09-26 — M3 第十二步：库查询基准（10,000 部 / 10,000 目录）与目录树提速
+
+- **性能修复（`folder::list_folders`）**：原来每个目录执行一次相关子查询统计漫画数/子目录数，1,000 目录 × 10,000 漫画时 **159 ms**；改为一次 `GROUP BY` 关联（目录计数 + 直属漫画计数）后 **1.33 ms**（约 120×），10,000 目录的树也只需 8.8 ms。查询语义与单测不变。
+- **基准（新增 `rust/crates/library/benches/query.rs`）**：直接写 SQLite 造 10,000 部漫画 / 1,000 目录的库，覆盖全量列举、裸文本（CJK）、复合语法、目录范围、目录树、默认列表计数、“打开库 + 首次列举”以及 10,000 目录的树场景；结果记入 `bench-results/library-query.json`。
+- **实测（release，Apple Silicon）**：10,000 部库——全量列举 **9.2 ms**、裸文本 `星落` **7.8 ms**（LIB-10 门槛 ≤150 ms）、复合 `rating>=4 星落 added<30` **1.0 ms**（≤250 ms）、目录范围 **0.4 ms**、打开并首次列举 **7.7 ms**（M3 门槛 ≤2 s 的存储侧）；10,000 目录——目录树 **8.8 ms**、叶子目录查询 **2.2 ms**。
+- **仍未做**：网格与目录树尚未虚拟化，`20,000 项滚动 60 fps` 与“含 WebView/IPC 的启动 ≤2 s”需要在接入 `@tanstack/react-virtual` 后用真实窗口采样（已登记在 `docs/08` 的 M3 剩余项）。
+
+## 2026-09-26 — M3 第十三步：收藏（LIB-17）与“删除元数据”（LIB-18）
+
+- **收藏（系统默认列表）**：新增 `favorites.rs`（唯一写入方）落地 `default_list` / `comic_default_list`（键沿用现有的 `comic.id`，`docs/03` 的 `comic_info_id` 在 M5 收敛），建库时种下 `kind = 'favorites'`；`set_comic_favorite` / `is_favorite` / `favorites_count`。
+- **查询与语法**：`ComicRow` 增加 `favorite`（SELECT 用 `LEFT JOIN comic_default_list`，不做逐行子查询）；`SearchQuery.favorites_only` 与侧栏计数（`ViewCounts.favorites`）；搜索语法 `list:favorites` 直接落到系统列表（绑定前返回，避免占位符错位）。
+- **界面**：侧栏「图书馆」新增 **收藏** 入口与计数；卡片新增心形收藏按钮；右键菜单新增「收藏/取消收藏」与「删除漫画信息…」；`⌘D` 收藏/取消收藏当前选中项（无选中时作用于信息面板里的漫画）；信息面板显示收藏状态；搜索预设新增「已收藏」(`list:favorites`)。
+- **删除元数据（LIB-18）**：新增 `metadata_ops.rs`，`delete_metadata` 清空标题/系列/期号/卷/作者/出版社/年份/类型/摘要，**保留**阅读进度、评分、阅读状态、标签/列表与封面；命令 `library_delete_metadata` + 客户端 `deleteMetadata`。边界：尚无 `edited` 标记（随 M5），清空后再次“更新库”会从文件内 ComicInfo.xml 重新读入，已在代码与确认文案中说明。
+- **验证**：`cargo test --workspace` 382 通过（新增收藏 3 条：幂等切换/未知漫画与范围查询/语法 `list:favorites`；删除元数据 3 条：字段清空且用户状态保留/未知漫画/扫描重新读入）；`pnpm -r test` 65 通过（新增收藏侧栏范围、卡片与右键收藏、⌘D、删除元数据确认、视图互斥与 IPC 命令映射）；clippy/fmt/typecheck/lint 全绿；`./scripts/gen-ipc.sh` 导出 40 个类型（`ComicRowDto.favorite`、`LibrarySearchRequest.favoritesOnly`、`ViewCountsDto.favorites`、`ComicTaxonomyDto.favorite`）。
+
+## 2026-09-26 — M3 第十四步：阅读器本机打开通道（socket 优先）
+
+- **共享协议（`comic_core::open_channel`）**：`reader/open.sock`（应用数据目录内）走 Unix domain socket；客户端写一行 UTF-8 绝对路径；服务端 `bind_open_listener` 会清理上次崩溃留下的陈旧 socket（先探测，连不上才删），已有监听者时报 `AddrInUse`；非 Unix 平台返回 `Unsupported` 让调用方走参数兜底。
+- **阅读器**：启动时（`setup`）监听打开通道，收到请求后写入 `pending_open` 并发 `reader-open-request` 事件；新增命令 `reader_take_pending_path`——前端挂载比事件晚时仍能取到请求。前端新增事件监听 + 挂载后取待打开路径兜底（浏览器/单测环境静默跳过）。
+- **书库**：`library_open_in_reader` 改为 **socket 优先**（成功即复用已运行窗口），失败才回退到同目录 `comic-reader` 参数拉起 / `open -a`，日志区分两条路径。
+- **验证**：`cargo test -p comic-core open_channel` 4 条（发送/接收、无监听者返回错误便于回退、陈旧 socket 回收、重复监听拒绝）；实机同时启动阅读器与 Vite，`AF_UNIX` 发送真实 CBZ 路径后日志依次为 `打开通道已监听` → `收到 socket 打开请求` → `已打开漫画 pages=3` → `页面已渲染 … 可见=true`；`pnpm -r test` 65 通过（含 `reader_take_pending_path` 命令映射）。
+
+## 2026-09-26 — M3 第十五步：网格与目录树虚拟化 + 20,000 项性能采样
+
+- **虚拟化**：新增自研 `use-virtual-rows.ts`（固定行高 + 2 行 overscan + ResizeObserver 测视口；docs/02 的 `@tanstack/react-virtual` 因 pnpm 12 supply-chain 校验在本机阻塞安装，先把等价实现落地并把替换点收敛到该文件）。网格按漫画数 > 200 行虚拟化、列数随容器宽度 3–10 列自适应；目录树 > 200 行虚拟化，键盘 ↑↓←→ 在虚拟化窗口边界会自动把目标行滚入视口后聚焦。
+- **开发期性能探针（`perf-probe.ts`，`VITE_PERF_PROBE=1` 才启用）**：等首屏出现后采样「挂载→首批卡片」「卡片/树 DOM 数」「3 秒滚动帧率与 p95 帧耗时」「目录树展开耗时」，同时写 DOM 面板、浏览器 console 与（新增的书库 `frontend_log` 命令）Rust 日志。
+- **合成大库（mock 扩展）**：`VITE_IPC_MOCK=1` 下可用 `VITE_MOCK_COMICS` / `VITE_MOCK_FOLDERS` 让浏览器里的 mock 库返回合成漫画与目录，用于网格/目录树性能采样。
+- **顺手修掉的真实 bug**：`shouldUseMock()` 通过 `const meta = import.meta` 间接取 env，Vite 只做 `import.meta.env` 的静态替换 → 浏览器里 `VITE_IPC_MOCK=1` 静默失效、页面报“内部错误”。改为直接读 `import.meta.env` 后浏览器开发模式恢复可用。
+- **实测（可见浏览器 + 20,000 项 / 10,000 目录合成库）**：首屏 252–301 ms；卡片 DOM 仅 20 个、树行 DOM 100–199 个（虚拟化生效）；滚动 3 秒 180–182 帧 = **59.7–60.3 fps**，p95 帧耗时 17.1–17.4 ms；目录树展开 22–64 ms。WKWebView 实机（20,000 项真实 SQLite 库）：首屏 585–1683 ms（含首次扫描把 20,000 条标记 missing）、卡片 DOM 25–36 个；WKWebView 被遮挡时 rAF 被系统节流，帧率改由可见浏览器采样（同一前端构建）。
+- **测试**：`pnpm -r test` 67 通过（新增“大网格虚拟化只渲染部分卡片 + 内容高度撑起滚动条”“大目录树虚拟化”两条）；`cargo test --workspace` 386 通过；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 第十六步：迁移框架、ComicInfo 20 字段映射与 FTS 相关度排序
+
+- **迁移框架（M3-1 交付）**：新增 `migrations/0002_metadata_fields.sql` 与 `migrate_versioned`（按 `PRAGMA user_version` 递增、只增不改、`include_str!` 内嵌），建库/打开库时自动应用；`0001` 仍是 `store::migrate` 的建表基线。
+- **ComicInfo 20 字段映射（M3-4 交付）**：`ComicMetadata` 扩展到 20 个字段（新增 Count/AlternateSeries/AlternateNumber/AlternateCount/Notes/Penciller/Inker/Colorist/Letterer/CoverArtist/Editor），`ingest` 入库与刷新都写这些列（刷新时顺带补上原先漏掉的 summary），`delete_metadata` 一并清空。黄金样本单测逐字段断言（含 `&amp;` 实体解码、非法数字按缺失处理）。
+- **搜索**：新增字段全部接入搜索语法（`penciller:` / `count>=` / `alternateseries:` …），裸文本扫描字段同步扩大；字段表里这些字段从“计划 M5”变为已接入。
+- **FTS（LIB-10 排序优化）**：新增 `comic_fts`（内容表 `comic_info`、unicode61、触发器同步、首次创建 rebuild），非 CJK 单关键词的裸文本查询按 `bm25` 相关度优先排序；**过滤仍走 `LIKE`**，因为 FTS 分词会把 `starfall` 里搜 `fall` 这类子串漏掉（原因写进 `docs/03` 第 2.5 节）。
+- **实测（10,000 部）**：ASCII 裸文本（FTS 相关度）1.9 ms、中文裸文本（LIKE）8.0 ms、复合语法 1.0 ms，均在 LIB-10 门槛（150/250 ms）内；`bench-results/library-query.json` 已更新。
+- **验证**：`cargo test --workspace` 394 通过（新增迁移幂等/列存在、黄金样本 20 字段、新字段搜索、FTS 同步与相关度排序等 12 条）；集成测试 `m3_library_flow` 增加 20 字段端到端搜索；clippy/fmt 全绿。
+
+## 2026-09-26 — M3 第十七步：12 个排序键（自然序）、扫描/封面基准与并发写单测
+
+- **排序（LIB-11 / M3-6）**：排序键从 5 个扩到 12 个——文件名、标题、系列+期号、期号、卷、出版社、年份、评分、页数、体积、添加时间、最近打开；SQL 侧注册 `natural_key()` 标量函数（与 `comic_archive::natural_sort` 同一套“数字按数值比较”的语义），期号 `1, 2, 10` 不再按字典序排。工具栏排序改为 12 项下拉。
+- **基准（M3-3 / M3-5）**：新增 `benches/scan.rs`——2,000 个文件扫描入库 **364 ms**（≈5,500 文件/s，不含封面）；单张封面缩略图 **1.10 ms**（≈900 张/s，LIB-07 门槛 ≥20 张/s）。
+- **并发写（M3-1）**：新增 8 线程 × 25 次评分/进度写入的单测，验证单写者（Mutex 单连接）不会死锁或丢写。
+- **验证**：`cargo test --workspace` 397 通过；clippy/fmt 全绿；基准数字记入下一轮 `bench-results`。
+
+## 2026-09-26 — M3 第十八步：多库注册表、进度自动回同步与完成门槛核对
+
+- **多库注册表（M3-2 / LIB-36）**：新增 `registry.rs` 落地 `libraries.json`（按最近打开排序；重命名只改显示名；从列表移除不删磁盘；重新定位先校验目标含 `.comiclibrarian/`；文件损坏时备份 `.bak` 并按空表重建）。建库/打开库都会刷新最近打开时间；新增 `library_registry*` 命令与客户端方法，工具栏加「切换库」下拉与「重命名库 / 重新定位 / 从库列表移除」。
+- **进度自动回同步（M3 完成门槛 ≤300 ms）**：阅读器写进度后通过本机通道（`library/progress.sock`）把内容哈希通知书库；书库监听后 emit `library-progress`，前端立即 `syncReaderState` 并刷新网格与侧栏。前端事件订阅统一收进 `@comic-suite/ipc` 的 `subscribe()`（前端访问 Tauri 的唯一入口），阅读器前端同步改用该入口。
+- **实机验证**：向运行中的书库发送哈希通知 → 日志 `收到阅读进度通知` → `已同步阅读器进度 updated=1`，**通知到同步完成 2 ms**；库内 `comic_info.current_page` 由 1 变 3。同一轮日志还确认既有库自动迁移（`已应用库结构迁移 version=2`）与 FTS 重建（`已为现有元数据重建 comic_fts 全文索引`）。
+- **测试**：`cargo test --workspace` 405 通过（新增注册表 6 条、进度通道 2 条、会话 key 解析 1 条等）；`pnpm -r test` 69 通过（新增切换库、从库列表移除、注册表命令映射）；clippy/fmt/lint/typecheck 全绿。
+- **M3 完成门槛核对**：LIB-01~18、36 的实现与单测/组件测试已覆盖；10,000 项库启动与 20,000 项滚动 60 fps 已采样（见第十五步）；进度同步 ≤300 ms 已实测。
+
+## 2026-09-26 — M3 里程碑完成（状态更新）
+
+- `docs/08` 的 M3 状态改为 ✅ 已完成（2026-09-26）：M3-1~M3-16 全部交付，10,000 项启动、20,000 项滚动 60 fps、进度同步 ≤300 ms 三项门槛均有实测证据。
+- 两条尾项单独登记（不阻塞完成）：`@tanstack/react-virtual` 依赖替换（本机 pnpm 供应链校验阻塞安装，已用等价实现并在 `docs/02` 备注）；WKWebView 前台可测时补一次原生帧率采样。
+
+## 2026-09-26 — M3 补漏①：封面缓存布局、`v=coverStamp` 失效、缓存管理与重试上限（LIB-07）
+
+- **缓存布局**：缩略图改为 `cache/thumbs/<hash 前 2 位>/<hash>-<coverStamp>.jpg`（规格要求 WebP，`comic-imaging` 暂只支持 JPEG/PNG 输出，格式差异登记在 `docs/04`/`docs/08`）；`comic_info` 新增 `cover_stamp` / `cover_attempts`（迁移 0003）。
+- **缓存失效**：换封面页 / 自定义封面 / 重置封面都会递增 `cover_stamp`、写新文件并删除同哈希的旧版本；`ComicRowDto` 增加 `coverStamp`，网格封面 URL 改为 `cover://thumb/<id>?v=<coverStamp>`——修掉“换封面后因 `Cache-Control: immutable` 仍显示旧图”的真实问题。
+- **缓存管理**：新增 `cover_cache_stats()`（文件数 + 字节数）与 `clear_cover_cache()`（删缓存并把 `cover_file` 置空、`cover_attempts` 归零，下次扫描重建），命令 `library_cache_stats` / `library_clear_cache`，信息面板显示占用并可一键清理（带体积确认）。
+- **重试上限**：封面生成失败计 1 次；扫描对“未变化但缺封面”的漫画会补生成，累计失败 3 次后不再自动重试（手动“设为封面页”会重置计数）。
+- **验证**：`cargo test --workspace` 408 通过（新增分桶+版本号命名、换页递增并清理旧文件、自定义/重置各自递增、缓存统计与清理、补生成与三次上限等 5 条）；`pnpm -r test` 70 通过（封面 URL 带 `v=0`、缓存占用显示与清理确认）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏②：网格悬停信息卡与多选/键盘交互（LIB-08）
+
+- **悬停信息卡**：鼠标停留 600 ms 弹出简要信息卡（标题 / 文件名 / 页数 · 体积 · 添加时间 / 阅读状态 · 评分 · 收藏 / 标签），标签按需拉取；离开立即收起。`ComicRowDto` 增加 `sizeBytes` / `addedAt`（信息面板与悬停卡共用）。
+- **选择**：单击=单选并设为活动项、`⌘`/`Ctrl` 点击=切换、`⇧` 点击=从锚点范围选择、`⌘A`=全选当前网格、`Esc`=清空；选中项在底部状态条与批量条同步显示。
+- **键盘**：卡片支持 `← → ↑ ↓` 移动焦点（虚拟化时自动把目标行滚入视口）、`Enter` 打开、`空格` 切换选中（空格预览属 P2，暂未做）。
+- **验证**：`pnpm -r test` 74 通过（新增 ⌘/⇧ 多选与 ⌘A、方向键 + 回车打开、600 ms 悬停卡含体积与添加时间 3 条）；`cargo test --workspace` 408 通过；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏③：类型字段、半星/批量评分与信息面板补字段（LIB-12/13/14）
+
+- **类型（LIB-12）**：`comic_info` 新增 `type`（迁移 0004：0 comic / 1 manga / 2 western / 3 webcomic / 4 yonkoma）；入库时由 ComicInfo 的 `<Manga>` 推导（`Yes` / `YesAndRightToLeft` → 漫画），**用户改过的类型不会被重新扫描覆盖**；搜索语法 `type:` 从“计划 M5”变为可用（支持 `comic/manga/westernmanga/webcomic/yonkoma` 及别名，非法取值给出明确错误）；卡片上有类型下拉、批量条可批量设类型、多选面板显示类型分布。
+- **半星与批量评分（LIB-13）**：星级按钮支持 `⌥` 点击设半星（`⯪` 显示半星态）、再点一次清除；批量条新增「设评分…」（0–5，0.5 步进）与「设类型…」。
+- **信息面板补字段（LIB-14）**：新增类型、体积、添加时间、阅读进度（`x/y（百分比）`）、路径展示 + 「复制路径」+「在该目录中显示」（新命令 `library_reveal_in_finder`，macOS `open -R`）；多选时显示数量 / 总体积 / 总页数 / 平均评分 / 类型分布。
+- **验证**：`cargo test --workspace` 413 通过（新增类型设置校验、`type:` 语法别名与非法值、按类型检索等 4 条）；`pnpm -r test` 75 通过（新增半星评分与类型下拉、多选聚合面板与在访达中显示 2 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏⑤：目录右键、搜索计数缓存与继续阅读横幅（LIB-09/10/17）
+
+- **目录右键（LIB-09）**：文件夹树条目支持右键 → 「更新此文件夹」（选中该目录并触发一次库更新）与「在访达中显示」（新命令 `library_reveal_folder`）。
+- **搜索计数（LIB-10）**：新增 `search_count`（与列表同一套 WHERE 的 `COUNT(*)`）与命令 `library_search_count`，应用侧带 **5 秒缓存**；状态条「找到 N 部」改用计数（虚拟滚动替代每页 200 条的分页，已在 docs/08 说明）。
+- **继续阅读（LIB-17）**：新增 `library_continue_reading`（在读 + 最近打开倒序）与顶部横幅（最近 3 部，点击直接续读，可收起），搜索时自动隐藏。
+- **验证**：`cargo test --workspace` 417 通过；`pnpm -r test` 77 通过（新增继续阅读横幅与目录右键 1 条、IPC 命令映射 3 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏⑦：文件系统监听（M3-15）
+
+- **监听（`apps/library/src/watch.rs`）**：用 `notify` 递归监听库根目录；忽略 `.comiclibrarian/` 内的事件（库自身的数据库/缓存会持续写），事件按 1.5 s 去抖后触发一次**增量扫描**（跳过未变化文件），完成后 emit `library-changed`，前端刷新网格、侧栏与库信息。监听在打开/新建库时启动并替换旧句柄；启动失败只记日志（10 分钟定时扫描仍然兜底）。
+- **实测**：库已打开时向子目录写入一本新 CBZ → 约 2.2 s 后日志 `检测到库内容变化，开始增量扫描` → `监听触发的扫描完成 added=1` → 前端列表由 `rows=4` 变为 `rows=5`。
+- **验证**：`cargo test --workspace` 419 通过（新增“忽略元数据目录事件”用例）；`pnpm -r test` 78 通过；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏⑧：扫描进度与取消（M3-3）
+
+- **核心层**：`ScanOptions` 增加 `cancel`（`Arc<AtomicBool>`）与 `on_progress` 回调；扫描改为两阶段——先枚举文件（拿到总数），再逐个入库并按文件推送 `ScanProgress`；取消在当前文件结束后生效，**已入库部分保留**，重新扫描即续做（增量跳过未变化文件）；取消时不执行 missing 标记。`ScanSummary` 增加 `cancelled`。
+- **应用**：新增 `library_scan_start`（后台线程 + `library-scan-progress` 进度事件 + `library-scan-done` 汇总 + `library-scan-failed`）与 `library_scan_cancel`；同步的 `library_scan` 保留给定时任务与首扫。
+- **界面**：工具栏「更新库」在扫描中变成「取消扫描（x/y）」，状态条显示 `正在扫描 x/y（新增 n）`；完成事件后自动刷新网格、侧栏、缓存与库信息。
+- **验证**：`cargo test --workspace` 421 通过（新增“进度首个回调带总数、最后回调=x/y”与“取消后不入库、不标 missing”用例）；`pnpm -r test` 79 通过（新增启动/取消命令与映射用例）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 补漏⑨：拖入导入与拖图片设封面（LIB-08 / LIB-22）
+
+- **导入（核心层 `import.rs`）**：拖入的文件/目录**复制**进当前目录（无选中目录时进库根），只接受受支持的漫画扩展名，同名追加 ` (2)`/` (3)` 且绝不覆盖已有文件；目录递归导入（忽略无关文件）；随后立即做一次增量扫描。命令 `library_import_paths`。
+- **界面**：订阅 Tauri 窗口拖放事件（统一收进 `@comic-suite/ipc` 的 `subscribeDragDrop`，前端仍只依赖 ipc 包）——拖到卡片上的单张图片 = 设为该漫画自定义封面；其余拖放 = 导入到当前目录，完成后刷新网格/侧栏并提示导入与跳过数量。
+- **验证**：`cargo test --workspace` 425 通过（新增“同名改序不覆盖、txt 跳过、目录递归导入”2 条）；`pnpm -r test` 80 通过（新增导入命令链路与拖放决策用例）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M3 规格补漏收口
+
+- `docs/08` 增补「M3 规格补漏」表：LIB-07~17 与 M3-3/M3-15 的验收细节逐条对照当前实现，明确：
+  - 已完成：封面上限/失效/缓存管理、网格悬停与多选键盘、目录右键、搜索计数缓存、12 排序键 + 方向持久化、类型/半星/批量、信息面板字段与多选聚合、标签颜色与重命名、继续阅读横幅、扫描进度与取消、文件系统监听。
+  - 仍留给后续里程碑：LIB-33 目录新建/重命名/删除（M5-10）、拖动单元格到目录与整理（LIB-27）、`comic_label.ordering` 与 `default_list` 其余 kind（M5）、FTS 索引扩列（M5）、空格预览（P2）、WebP 封面（待 imaging）、`@tanstack/react-virtual` 替换与 WKWebView 原生帧率复采（环境受限）。
+- 验证：`cargo test --workspace` 425 通过、`pnpm -r test` 80 通过、clippy/fmt/lint/typecheck 全绿、`gen-ipc` 无漂移。
+
+## 2026-09-26 — M2 补漏①：连续滚动与内存降级提示（M2-5 / M2-15）
+
+- **连续滚动（M2-5）**：新增 `ContinuousView`——按 `reader_page_info` 的逐页尺寸算出行高与前缀和，用二分定位可视区间做**可变高度虚拟化**（页图绝对定位、`loading="lazy"`），滚动时把顶部可见页回报给 `App` 走原有的 800ms 防抖进度写回；工具栏与快捷键 `C` 进入连续模式，切换模式/跳页会自动对齐到目标页。
+- **虚拟化 hook 复用**：`use-virtual-rows` 从书库应用移到 `@comic-suite/ui` 并导出（书库网格/目录树改从 ui 引入），供两个应用共享。
+- **内存降级（M2-15）**：阅读器的交付缓存从"条目数上限 24"改为**按字节预算**（内存预算的 1/4，夹在 32–256 MB），新增 `renderer.memory_info()`（占用/预算/条目数/是否 ≥80%）与命令 `reader_memory_info` / `reader_clear_cache`；前端每 10 秒轮询，降级时显示横幅（不可点击穿透）并**暂停预取**，可一键「释放缓存」。
+- **验证**：`cargo test -p comic-reader` 13 通过（新增预算换算、占用统计与释放、≥80% 降级 3 条）；`pnpm --dir web/packages/reader-app test` 22 通过（新增 `C` 进入连续滚动并渲染页图、内存横幅与释放缓存 2 条）；typecheck/lint 全绿。
+
+## 2026-09-26 — M5 先行：库内文件夹操作（LIB-33 / M5-10）
+
+- **核心层 `folder_ops.rs`**：`create_folder`（校验名称并落盘 + 建行）、`rename_folder`（磁盘 rename + **同一事务**更新自身/子孙目录与 `comic.path` 前缀）、`delete_folder`（整棵目录树移入废纸篓 + 递归删库记录）与 `remove_folder_records`（只删记录，便于测试与后续复用）；名称校验禁止 `/`、`:`、`.` 开头与重名。
+- **命令与界面**：`library_create_folder` / `library_rename_folder` / `library_delete_folder`；目录右键菜单新增「新建文件夹… / 重命名… / 移入废纸篓…」，删除要求**输入目录名**二次确认（LIB-18 的目录删除语义）。
+- **验证**：`cargo test --workspace` 432 通过（新增名称校验与新建、重命名后子孙目录与漫画路径同步、递归删记录 3 条）；`pnpm -r test` 83 通过（新增目录新建/重命名/删除确认 1 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M5 先行②：系统默认列表补齐与 FTS 索引扩列
+
+- **默认列表（LIB-17）**：`default_list` 种下全部 5 个 kind（favorites / continue_reading / recent / unread / in_progress）；搜索语法支持计算型系统列表——`list:unread`、`list:in_progress`、`list:continue_reading`（=在读）、`list:recent`（最近 7 天），`list:favorites` 仍走收藏表。
+- **FTS 扩列（LIB-10）**：迁移 0006 重建 `comic_fts`（含触发器与 rebuild），索引从 6 列扩到 15 列（新增期号/画师/墨线/上色/字效/封面绘/编辑/备注/副系列），裸文本的相关度排序随之覆盖这些字段。
+- **验证**：`cargo test --workspace` 435 通过（新增系统默认列表 5 个 kind 的种子、4 个 `list:` 查询、FTS 画师列命中 3 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M2 补漏②：PDF 打开与基本翻页（M2-14，原生查看器过渡方案）
+
+- **背景**：`pdfjs-dist` 及其可选的 `@napi-rs/canvas` 原生包共约 21 MB，本机 registry 实测 4–100 KB/s，多次尝试（含 `--no-optional`）都无法在合理时间内完成安装；先把 PDF 打开与基本翻页落地。
+- **实现**：`PageSource` 增加 `is_raw_only()`（默认 false）；PDF 走新增的 `RawOnlySource`（页数 0、页面流不可用），`OpenedComic` / `OpenComicResult` / `ReaderStateDto` 增加 `rawOnly`；前端遇到 rawOnly 会话时用 `<embed type="application/pdf" src="comic://raw/<key>">` 交给 WebView 原生 PDF 查看器（自带翻页与文本选择），并跳过页面流渲染与预取。
+- **实测**：`comic-reader /tmp/m3-sample.pdf`（3 页 PDF）→ 日志仅出现 `comic://raw` 请求并交付 26,576 字节（第二次命中交付缓存），页面流错误消失。
+- **验证**：`cargo test -p comic-reader-core` 30 通过（新增 raw-only 会话与 `raw_bytes` 用例）；`pnpm --dir web/packages/reader-app test` 23 通过（新增原生育 PDF 查看器用例）；clippy/fmt/lint/typecheck 全绿。
+- **未完成（依赖受限）**：pdf.js 渲染（页数/页跳转/进度与选词层）待依赖可下载后接入，见 `docs/02` 选型表备注与 `docs/08` 的 M2 待办。
+
+## 2026-09-26 — 依赖受限项解封：pdf.js 渲染、HTTP Range 与 tanstack 虚拟化
+
+- **网络恢复（镜像源）**：本机 `registry.npmjs.org` 仍只有 ~25 KB/s，改用 `registry.npmmirror.com`（2.2 MB/0.3 s）安装依赖；lockfile 只记录 `integrity`，未写入镜像地址。
+- **M2-14 pdf.js 接入**：新增 `PdfView`——pdf.js 渲染当前页到 canvas（按容器 contain 适配、devicePixelRatio 缩放、翻页取消上一帧渲染），文档加载后回报总页数；`App` 为 raw-only 会话维护页码（←/→、空格、PageUp/Down、Home/End 与工具栏 ‹ ›），页码变化 800ms 防抖写回进度；pdf.js 不可用时自动回退 WebView 原生查看器。
+- **`comic://raw` 支持 HTTP Range**：单段 `bytes=start-end` / 开放段 / 后缀段返回 206 + `Content-Range`，越界 416，多段回退 200；pdf.js 的分段拉取不再整文件重复下载。
+- **`@tanstack/react-virtual` 接入**：书库网格与目录树 > 200 项时改用 `useVirtualizer`（固定行高估计 + overscan；目录树键盘导航用 `scrollToIndex` 把目标行滚入视口），删除自研 `use-virtual-rows.ts` 与 ui 包导出；`docs/02` 选型表恢复为“已接入”。
+- **验证**：`cargo test --workspace` 439 通过（新增 Range 解析 1 条）；`pnpm -r test` 88 通过（新增 PdfView 4 条 + 阅读器 PDF 翻页 1 条，虚拟化用例补 `offsetWidth/offsetHeight` 视口打桩）；实机 3 页 PDF：`comic://raw` 交付 26,576 字节，pdf.js 分段请求正常；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — WKWebView 前台性能复采（bench-results/ui-perf.json）
+
+- **方法**：`VITE_PERF_PROBE=1` 构建前端 + `tauri build --debug` 产出 `.app`，用 `open` 启动（窗口前台）并打开 20,000 项 / 10,000 目录的合成库；探针通过 `frontend_log` 把采样写入 Rust 日志。
+- **结果（WKWebView）**：首屏 **1255 ms**（含首扫把 20,000 条标 missing）；卡片 DOM **25 个**（虚拟化生效）、树行 DOM 100 个；滚动 3 s 冷 **56.1 fps** / 热 **60.2 fps**（p95 18.0 ms）；10,000 节点首次展开 232 ms。
+- **对照（Chromium，同前端构建）**：首屏 252 ms、滚动 60.3 fps、树展开 22 ms。
+- 数据落盘 `bench-results/ui-perf.json`；M3 门槛“20,000 项滚动 ≥58 fps”在 WKWebView 前台达标（热态）。
+
+## 2026-09-26 — M4 第一步：放大镜（READ-20）
+
+- **实现**：`reader-view` 新增放大镜纯函数（尺寸 120–420 步进 40、倍数 1.5–8 步进 0.5、默认矩形 220×160 @2×、URL 以源坐标×倍数居中、越界翻转、光标→原始像素映射）；`Magnifier` 组件用 `comic://tile/...&scale=<factor>&q=92` 拉渲染图（与主视图共用同一渲染管线）；`⌘Y` 开关、`[`/`]` 尺寸、`⌥[`/`⌥]` 倍数、`⌘0` 重置、工具栏按钮；低内存降级时初始尺寸减半并提示一次；PDF（raw-only）下按钮禁用。
+- **验证**：`pnpm --dir web/packages/reader-app test` 32 通过（新增放大镜 URL/尺寸/倍数/翻转/坐标映射 4 条 + App 级 `⌘Y`+跟随光标 1 条）；typecheck/lint 全绿。
+
+## 2026-09-26 — M4 第二步：图像调整面板（READ-19）
+
+- **后端**：`Filters` 解析抽出 `parse_filters_str`（`comic://` 的 `g=` 与设置校验共用）；阅读器状态库新增 `image_filters`（旧库自动补列），会话状态与 `ReaderStateDto` 带上 `imageFilters`；新增命令 `reader_set_filters`（校验 `b{..}c{..}g{..}`，逐条记忆并按内容哈希持久化）；设置新增 `imageFiltersDefault`（新漫画首次打开套用默认值，非法值在设置层拒绝）。
+- **前端**：新增 `FiltersPanel`（亮度/对比度/伽马 -100..100、重置、设为默认）；拖动时用 ≤1200px 低分辨率预览 + q=60，松手回到正常尺寸/质量；URL 构造（`spreadUrl`/`tileUrlForPage`/`continuousPageUrl`/`magnifierTileUrl`）统一支持 `g=`，**放大镜与主视图共用同一套调整**；改动 400ms 防抖写回，重启后保持。
+- **验证**：`cargo test --workspace` 439 通过（新增 filters 字符串解析 1 条、逐条记忆持久化 1 条、设置校验 1 条）；`pnpm -r test` 97 通过（新增编码/解码/预览尺寸/URL 带参 3 条 + App 级「拖动 → URL 带 g= → 防抖落库 → 重置」1 条）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M4 第三步：缩略图流（READ-13）
+
+- **交互**：`⌘F` / 工具栏打开底部横向缩略图流，当前页高亮并自动居中，点击缩略图跳转（双页模式下跳到该页所在屏），`Esc` 关闭；点击不冒泡到「左右半屏翻页」。
+- **两套预设 + 软件渲染降级**：`stripe`（默认平铺）与 `overlapped`（叠层倾斜、悬停展开）；「软件渲染」开关改为只显示页码占位（低性能设备不请求图片），两项偏好写入设置（`thumbnailFlowSoftware` / `thumbnailFlowPreset`，重启后保持）。
+- **懒加载**：只渲染当前页 ±20 张，缩略图走 `comic://thumb/<key>/<page>?w=160&h=240`（复用缩略图管线），并与主视图共用同一套图像调整 `g=`。
+- **验证**：`pnpm --dir web/packages/reader-app test` 37 通过（新增 `⌘F` 打开、点击跳页、切软件渲染、`Esc` 关闭 1 条）；`cargo test --workspace` 439 通过（设置新增两项并在 desktop 层校验预设取值）；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M4 第四步：自动滚动（READ-21）
+
+- **纯逻辑 `auto-scroll.ts`**：方向循环（下/上/右/左）、轴序策略（先竖后横 / 先横后竖，主轴到头自动换轴）、速度 0.5–8（步进 0.5，`⌥↑`/`⌥↓` 调整）、每帧位移与「到末尾」判定、低性能模式禁用（可强制开启）。
+- **交互**：`⇧⌘↓` 启停（再次触发暂停/继续），工具栏按钮显示当前方向与倍率；滚轮立即暂停并提示（再按 `⇧⌘↓` 继续）；到底且无可换轴时自动停止并提示「已到末尾」。
+- **驱动**：`requestAnimationFrame` 循环滚动连续滚动容器（单页放大模式同样作用于视口），自动滚动中翻页由容器重新定位后继续。
+- **验证**：`pnpm -r test` 102 通过（新增自动滚动方向/速度/轴序/末尾/低性能 4 条）；`cargo test --workspace` 439 通过；clippy/fmt/lint/typecheck 全绿。
+
+## 2026-09-26 — M4 第五步：旋转（READ-10）
+
+- **后端**：`comic://` 新增 `r=` 参数（0/90/180/270，非法值报错），Page/Spread/Tile 三类请求都带上旋转并交给成像层（`Rotation`）；阅读器状态库新增 `rotation`（全部页）与 `page_rotation`（逐页覆盖 JSON，旧库自动补列），新增命令 `reader_set_rotation`（`page=null` 应用到全部页并清空逐页覆盖，否则只覆盖该页）。
+- **前端**：`rotationForPage`（逐页优先，其次全局）与 `rotationParam`；工具栏「↺ 旋转 / ↻ / 应用到全部页」；旋转进入渲染 URL，**放大镜与缩略图同步**；重启后保持。
+- **验证**：`cargo test --workspace` 441 通过（新增旋转持久化与逐页/全部页语义用例）；`pnpm -r test` 105 通过（新增 `r=` 参数与逐页解析、URL 带旋转 2 条）；clippy/fmt/lint/typecheck 全绿。

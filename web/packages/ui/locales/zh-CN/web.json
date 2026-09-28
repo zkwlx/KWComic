@@ -1,0 +1,22 @@
+{
+  "title": "Comic Library Web",
+  "pairing": {
+    "hint": "在桌面端的库维护里查看配对码，然后输入：",
+    "code": "配对码",
+    "submit": "配对"
+  },
+  "library": {
+    "comics": "{{count}} 部",
+    "read": "已读",
+    "page": "第 {{page}} 页"
+  },
+  "reader": {
+    "back": "返回",
+    "page_indicator": "{{page}} / {{total}}",
+    "page_alt": "第 {{page}} 页",
+    "kept_newer": "另一处已读到第 {{page}} 页，进度保留为它"
+  },
+  "error": {
+    "pair_failed": "配对失败：{{reason}}"
+  }
+}

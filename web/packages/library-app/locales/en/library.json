@@ -1,0 +1,96 @@
+{
+  "toolbar": {
+    "switch_library": "Switch library",
+    "choose_library": "Choose library…",
+    "new_library": "New library",
+    "open_library": "Open library",
+    "rename_library": "Rename library",
+    "relocate_library": "Relocate",
+    "remove_library": "Remove from list",
+    "update": "Update library",
+    "cancel_scan": "Cancel scan ({{scanned}}/{{total}})",
+    "sync_progress": "Sync progress",
+    "duplicates": "Find duplicates",
+    "maintenance": "Maintenance",
+    "stats": "Statistics",
+    "export_ydb": "Export info…",
+    "import_ydb": "Import info…",
+    "back": "← Back",
+    "forward": "Forward →",
+    "more": "More ▾",
+    "back_title": "Back (⌘[)",
+    "forward_title": "Forward (⌘])",
+    "sort": "Sort",
+    "sort_asc": "↑ Ascending",
+    "sort_desc": "↓ Descending",
+    "sort_asc_title": "Ascending (click for descending)",
+    "sort_desc_title": "Descending (click for ascending)",
+    "scanning": "Scanning the library and generating covers…",
+    "scanning_progress": "Scanning {{scanned}}/{{total}} (added {{added}})"
+  },
+  "status": {
+    "found": "{{count}} comics in {{folders}} folders",
+    "comics": "{{count}} comics",
+    "double_click_hint": "Double-click a cover to open it in the reader",
+    "selected": "{{count}} selected",
+    "busy": "Scanning…"
+  },
+  "empty": {
+    "no_comics_title": "No comics here yet",
+    "no_comics_hint": "Pick another folder, clear the search box, or run “Update library” to scan for new files.",
+    "no_library_title": "No library yet",
+    "no_library_hint": "Choose a comics root folder to create a library. Comic Library scans its subfolders and archives to build the cover grid and page counts (your files are never moved or renamed).",
+    "back_to_all": "Back to all comics"
+  },
+  "sidebar": {
+    "all": "All comics",
+    "favorites": "Favorites",
+    "unread": "Unread",
+    "in_progress": "In progress",
+    "highly_rated": "Highly rated",
+    "recent": "Recently added"
+  },
+  "card": {
+    "pages": "{{count}} pages",
+    "reading": "Page {{page}}",
+    "read": "Read",
+    "unread": "Unread",
+    "missing": "⚠ Missing"
+  },
+  "background": {
+    "section": "Background & tray",
+    "close_to_tray": "Minimize to tray when closing the window",
+    "start_hidden": "Start without showing the main window",
+    "pause_updates": "Pause automatic updates",
+    "paused_hint": "Paused: scheduled scans and “Update library” are skipped; resume from the tray menu",
+    "tray_unavailable": "No tray host on this system; closing the window quits the app"
+  },
+  "stats": {
+    "title": "Statistics",
+    "loading": "Crunching numbers…",
+    "totals": "{{comics}} comics · {{folders}} folders · {{size}} total · {{pages}} pages",
+    "reading": "Read {{read}} · In progress {{inProgress}} · Unread {{unread}} · Favorites {{favorite}}",
+    "sampled": "Approximate: distributions sampled at 1/{{step}}; totals and sizes stay exact",
+    "by_publisher": "By publisher (top 10 + other/unknown)",
+    "by_decade": "By decade",
+    "by_rating": "Rating distribution",
+    "recent_days": "Pages read in the last 30 days",
+    "largest": "10 largest comics",
+    "no_data": "No data",
+    "pages_unknown": "Page count unknown",
+    "pages": "{{count}} pages"
+  },
+  "server": {
+    "section": "Server (read on your phone)",
+    "bind": "Bind address",
+    "port": "Port",
+    "pairing": "Require pairing code",
+    "url": "Open on your phone: {{url}}",
+    "hint": "Start comic-server in a terminal (or from the packaged app), then scan the code with your phone; the pairing code is printed in the server terminal.",
+    "copy": "Copy address",
+    "copied": "Address copied"
+  },
+  "context_menu": {
+    "reveal_in_finder": "Reveal in Finder"
+  }
+}

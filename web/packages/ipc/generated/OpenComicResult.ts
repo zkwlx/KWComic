@@ -3,4 +3,8 @@
 /**
  * 打开结果：会话建立后的基本信息。
  */
-export type OpenComicResult = { sessionId: string, title: string, pageCount: number, currentPage: number, };
+export type OpenComicResult = { 
+/**
+ * 纯原始字节会话（PDF：由 WebView 原生查看器渲染，页数未知）。
+ */
+rawOnly: boolean, sessionId: string, title: string, pageCount: number, currentPage: number, };

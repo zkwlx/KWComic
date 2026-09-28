@@ -3,7 +3,7 @@
 use crate::decode::ImagingError;
 use crate::encode::OutputFormat;
 use crate::filters::{Filters, Rotation};
-use crate::resize::FitMode;
+use crate::resize::{FitMode, ResizeAlgorithm};
 
 /// 交付模式：只交付"够用"的像素。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +31,8 @@ pub struct RenderOptions {
     pub allow_passthrough: bool,
     /// 当前缩放倍数（> 1.2 时改用瓦片交付，见 `docs/04` 第 6 节）。
     pub zoom: f32,
+    /// 缩放算法（设置 `image.scaling`；默认 Lanczos3）。
+    pub algorithm: ResizeAlgorithm,
 }
 
 impl Default for RenderOptions {
@@ -45,6 +47,7 @@ impl Default for RenderOptions {
             enlarge: true,
             allow_passthrough: true,
             zoom: 1.0,
+            algorithm: ResizeAlgorithm::Lanczos3,
         }
     }
 }
@@ -109,7 +112,7 @@ pub fn render(source_bytes: &[u8], options: &RenderOptions) -> Result<RenderOutc
         options.enlarge,
     );
     if (image.width(), image.height()) != fit {
-        image = crate::resize::resize_to(&image, fit, crate::resize::ResizeAlgorithm::Lanczos3)?;
+        image = crate::resize::resize_to(&image, fit, options.algorithm)?;
     }
 
     let format = match options.format {

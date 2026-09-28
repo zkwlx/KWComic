@@ -20,13 +20,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 ts-rs = { version = "12.0.1", features = ["serde-compat", "no-serde-warnings"] }
 dirs = "7.0.0"
-parking_lot = "0.12.5"
 nanoid = "0.5.0"
-uuid = { version = "1", features = ["v4"] }
 
 # 测试
 tempfile = "3"
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+# 测试夹具：内联一份有损 WebP 的 base64（见 comic-imaging 的解码测试）
+base64 = "0.22.1"
 
 # 格式与图像（见 docs/04）
 zip = { version = "8.6.0", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd", "lzma"] }
@@ -38,18 +38,24 @@ walkdir = "2.5.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 fast_image_resize = "6.1.0"
 kamadak-exif = "0.6.1"
+# macOS 原生解码（ImageIO，安全封装）：可按目标尺寸子采样解码，见 docs/04 第 5 节。
+# 仅 macOS 13+；构建需要 Swift 工具链（Xcode Command Line Tools）。
+imageio = "0.12.0"
 sha1 = "0.10.7"
+trash = "5.2.9"
+fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }
+rusqlite = { version = "0.40.2", features = ["bundled", "functions", "backup"] }
+encoding_rs = "0.8"
 
 # Tauri
-tauri = { version = "2.11.6", features = [] }
+# tray-icon：书库的托盘图标与菜单（LIB-35）
+tauri = { version = "2.11.6", features = ["tray-icon"] }
 tauri-build = "2.6.3"
 tauri-plugin-dialog = "2.7.3"
-tauri-plugin-opener = "2.5.5"
-tauri-plugin-store = "2.4.5"
-tauri-plugin-fs = "2.5.2"
-tauri-plugin-log = "2.9.2"
-tauri-plugin-window-state = "2.4.1"
-tauri-plugin-single-instance = "2.4.5"
+
+# M7 HTTP 服务器（apps/server）
+axum = "0.8.6"
+tokio = { version = "1.48.0", features = ["rt-multi-thread", "net", "macros", "signal"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -64,3 +70,37 @@ todo = "deny"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# 开发构建默认不优化，导致图像管线（image / fast_image_resize）比 release 慢一个数量级：
+# 实测同一张跨页 compose+resize 在 debug 下 1689ms、release 下约 100ms 量级。
+# 这里给依赖开 opt-level=2 并关掉调试信息：优化后的依赖 + 全量 DWARF 会让每个
+# 对象文件膨胀到几十 MB（实测依赖调试信息占了构建目录很大一块），而依赖内部基本不需要断点；
+# 本项目自身代码不受 package."*" 覆盖影响，仍保留完整调试信息与断点能力。
+# `debug-assertions` / `overflow-checks` 在依赖里也关掉：dev 默认开启的整数溢出检查
+# 会插进 image-webp / fast_image_resize 的逐像素热循环，实测拖慢约一倍
+# （同一张 2560×3560 的 WebP：开着溢出检查单页解码 ~190ms，关掉后 ~100ms）。
+# 本项目自身代码仍保留断言与溢出检查（`package."*"` 不覆盖 workspace 成员）。
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+debug-assertions = false
+overflow-checks = false
+
+# 图像/读取这两个 crate 在开发构建里也要优化：它们是逐像素热路径，
+# 未优化时同一张跨页的 compose+resize 实测 1256ms（优化后为百毫秒量级）。
+[profile.dev.package.comic-imaging]
+opt-level = 2
+
+[profile.dev.package.comic-reader-core]
+opt-level = 2
+
+# 归档与阅读器这几层也在逐页热路径上（解压在依赖里已优化，但我们的分页/过滤/编排代码不是）：
+# 开发构建（用户日常跑的就是 debug 版）下给它们开优化，打开大文件与翻页明显更快。
+[profile.dev.package.comic-archive]
+opt-level = 2
+
+[profile.dev.package.comic-reader]
+opt-level = 2
+
+[profile.dev.package.comic-desktop]
+opt-level = 2

@@ -17,6 +17,6 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["../../../web/testing/setup-jest-dom.ts"],
-    include: ["src/**/*.test.tsx"],
+    include: ["src/**/*.test.{ts,tsx}"],
   },
 });

@@ -27,6 +27,16 @@ pub fn reader_state_db_path(data_root: &Path) -> PathBuf {
     data_root.join("reader").join("reader-state.db")
 }
 
+/// 阅读器磁盘交付缓存的文件目录（系统缓存目录下，系统可在磁盘紧张时清理）。
+pub fn reader_page_cache_dir(cache_root: &Path) -> PathBuf {
+    cache_root.join("reader").join("pages")
+}
+
+/// 磁盘交付缓存的索引库（与页文件同目录，便于整体清空）。
+pub fn reader_page_cache_db_path(cache_root: &Path) -> PathBuf {
+    cache_root.join("reader").join("page-cache.db")
+}
+
 pub fn libraries_registry_path(data_root: &Path) -> PathBuf {
     data_root.join("library").join("libraries.json")
 }
@@ -87,6 +97,11 @@ mod tests {
         assert_eq!(
             reader_state_db_path(&root),
             root.join("reader/reader-state.db")
+        );
+        assert_eq!(reader_page_cache_dir(&base()), base().join("reader/pages"));
+        assert_eq!(
+            reader_page_cache_db_path(&base()),
+            base().join("reader/page-cache.db")
         );
         assert_eq!(
             libraries_registry_path(&root),

@@ -1,0 +1,27 @@
+{
+  "common": {
+    "not_found": "File not found, or the session is no longer valid",
+    "permission_denied": "No permission to read this file (check permissions or the volume)",
+    "invalid_input": "Invalid input"
+  },
+  "archive": {
+    "corrupt": "The archive is corrupt or cannot be parsed",
+    "encrypted": "The archive is encrypted (password input is not supported yet)",
+    "unsupported_format": "Unsupported format; CBZ / ZIP / CBR / CB7 / image folders are supported"
+  },
+  "database": {
+    "busy": "The database is busy, please retry",
+    "corrupt": "The reading database is corrupt"
+  },
+  "job": {
+    "conflict": "Another job is running, please retry",
+    "cancelled": "Job cancelled"
+  },
+  "system": {
+    "out_of_memory": "Out of memory, please close other apps",
+    "internal": "Internal error"
+  },
+  "network": {
+    "failed": "Network request failed"
+  }
+}

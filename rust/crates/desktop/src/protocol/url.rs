@@ -71,6 +71,10 @@ pub struct PageRequest {
     pub format: OutputFormat,
     pub filters: Filters,
     pub version: u64,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
+    /// 缩放算法（设置 `image.scaling`：`nearest` / `bilinear` / `lanczos3`）。
+    pub scaling: ScalingAlgorithm,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +86,9 @@ pub struct TileRequest {
     pub size: TargetSize,
     pub scale: f32,
     pub filters: Filters,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
+    pub scaling: ScalingAlgorithm,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +99,9 @@ pub struct SpreadRequest {
     pub size: TargetSize,
     pub quality: u8,
     pub filters: Filters,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
+    pub scaling: ScalingAlgorithm,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +109,8 @@ pub struct ThumbRequest {
     pub key: ComicKey,
     pub size: TargetSize,
     pub version: u64,
+    /// 旋转角度（0/90/180/270，见 READ-10）。
+    pub rotation: u16,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -108,6 +120,10 @@ pub enum ComicUrl {
     Tile(TileRequest),
     Spread(SpreadRequest),
     Thumb(ThumbRequest),
+    /// 原始文件字节（PDF 等交给前端渲染，见 docs/04 第 10 节）。
+    Raw {
+        key: ComicKey,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,7 +160,11 @@ impl ComicKey {
         let parts: Vec<&str> = raw.split(':').collect();
         let valid = match parts.first() {
             Some(&"l") => parts.len() == 4 && parts[1..].iter().all(|p| !p.is_empty()),
-            Some(&"f") => parts.len() == 2 && !parts[1].is_empty(),
+            // 独立文件：`f:<sha1>:<size>`（内容哈希本身含冒号，见 docs/03 第 2.4 节）；
+            // 兼容不带大小的 `f:<hash>` 形式
+            Some(&"f") => {
+                (2..=3).contains(&parts.len()) && parts[1..].iter().all(|p| !p.is_empty())
+            }
             _ => false,
         };
         if !valid {
@@ -193,6 +213,8 @@ impl ComicUrl {
                     quality: parse_quality(&params)?,
                     format: parse_format(&params)?,
                     filters: parse_filters(&params)?,
+                    rotation: parse_rotation(&params)?,
+                    scaling: parse_scaling(&params)?,
                     version: parse_version(&params)?,
                 }))
             }
@@ -207,6 +229,8 @@ impl ComicUrl {
                     size: parse_size(&params)?,
                     scale: parse_scale(&params)?,
                     filters: parse_filters(&params)?,
+                    rotation: parse_rotation(&params)?,
+                    scaling: parse_scaling(&params)?,
                 }))
             }
             "spread" => {
@@ -220,6 +244,8 @@ impl ComicUrl {
                     size: parse_size(&params)?,
                     quality: parse_quality(&params)?,
                     filters: parse_filters(&params)?,
+                    rotation: parse_rotation(&params)?,
+                    scaling: parse_scaling(&params)?,
                 }))
             }
             "thumb" => {
@@ -227,11 +253,22 @@ impl ComicUrl {
                 Ok(ComicUrl::Thumb(ThumbRequest {
                     key,
                     size: parse_size(&params)?,
+                    rotation: parse_rotation(&params)?,
                     version: parse_version(&params)?,
                 }))
             }
+            // comic://raw/<key>：返回原始文件字节（前端自渲染格式）
+            "raw" => {
+                let key = ComicKey::parse(&percent_decode(require_segment(args, 0, raw)?))?;
+                Ok(ComicUrl::Raw { key })
+            }
             other => Err(ComicUrlError::Unsupported(format!("/{other}"))),
         }
+    }
+
+    /// 稳定缓存键：由解析后的全部字段生成（同 URL 必然同键，不同 quality/尺寸则是不同键）。
+    pub fn to_cache_key(&self) -> String {
+        format!("{self:?}")
     }
 }
 
@@ -294,16 +331,64 @@ pub fn parse_quality(params: &Params) -> Result<u8, ComicUrlError> {
 }
 
 /// 解析滤镜参数 `g`（默认全 0）。
+/// 解析旋转角度（默认 0；只接受 0/90/180/270）。
+pub fn parse_rotation(params: &Params) -> Result<u16, ComicUrlError> {
+    match params.get("r") {
+        None => Ok(0),
+        Some("0") => Ok(0),
+        Some("90") => Ok(90),
+        Some("180") => Ok(180),
+        Some("270") => Ok(270),
+        Some(other) => Err(ComicUrlError::InvalidParam {
+            name: "r",
+            value: other.to_string(),
+            expected: "0 | 90 | 180 | 270",
+        }),
+    }
+}
+
+/// 缩放算法（设置 `image.scaling`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScalingAlgorithm {
+    Nearest,
+    Bilinear,
+    #[default]
+    Lanczos3,
+}
+
+/// 解析缩放算法参数 `algo`（默认 `lanczos3`）。
+pub fn parse_scaling(params: &Params) -> Result<ScalingAlgorithm, ComicUrlError> {
+    match params.get("algo") {
+        None | Some("lanczos3") => Ok(ScalingAlgorithm::Lanczos3),
+        Some("nearest") => Ok(ScalingAlgorithm::Nearest),
+        Some("bilinear") => Ok(ScalingAlgorithm::Bilinear),
+        Some(other) => Err(ComicUrlError::InvalidParam {
+            name: "algo",
+            value: other.to_string(),
+            expected: "nearest | bilinear | lanczos3",
+        }),
+    }
+}
+
 pub fn parse_filters(params: &Params) -> Result<Filters, ComicUrlError> {
     let Some(raw) = params.get("g") else {
         return Ok(Filters::NONE);
     };
-    let invalid = || ComicUrlError::InvalidParam {
+    parse_filters_str(raw).map_err(|_| ComicUrlError::InvalidParam {
         name: "g",
         value: raw.to_string(),
         expected: "形如 b-10c0g20，每项取值 -100..=100",
-    };
+    })
+}
 
+/// 解析单独给出的 filters 字符串（如 `b-10c0g20`）；空串表示不过滤。
+///
+/// 与 `parse_filters` 共用同一套语法，供设置校验与 `reader_set_filters` 使用。
+pub fn parse_filters_str(raw: &str) -> Result<Filters, String> {
+    if raw.is_empty() {
+        return Ok(Filters::NONE);
+    }
+    let invalid = || "形如 b-10c0g20，每项取值 -100..=100".to_string();
     let bytes = raw.as_bytes();
     let mut filters = Filters::NONE;
     let mut index = 0usize;
@@ -679,6 +764,16 @@ mod tests {
     }
 
     #[test]
+    fn accepts_standalone_key_with_size_suffix() {
+        // 独立文件 key 形如 f:<sha1>:<size>（内容哈希自带冒号）
+        let url = ComicUrl::parse("comic://page/f:abc123:4096/2?w=800&h=1200").expect("应解析");
+        let ComicUrl::Page(page) = url else {
+            panic!("应为 Page");
+        };
+        assert_eq!(page.key.as_str(), "f:abc123:4096");
+    }
+
+    #[test]
     fn rejects_invalid_filter_syntax_and_range() {
         let err = ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200&g=nope")
             .expect_err("非法滤镜应报错");
@@ -707,6 +802,37 @@ mod tests {
             ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200&fmt=bmp").expect_err("非法格式");
         assert!(
             matches!(err, ComicUrlError::InvalidParam { name: "fmt", .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn parses_scaling_algorithm_and_rejects_unknown() {
+        // M4-12：`algo=` 决定缩放算法，默认 lanczos3
+        let default = ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200").expect("解析");
+        let ComicUrl::Page(page) = default else {
+            panic!("应为 page 请求");
+        };
+        assert_eq!(page.scaling, ScalingAlgorithm::Lanczos3);
+
+        let nearest =
+            ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200&algo=nearest").expect("解析");
+        let ComicUrl::Page(page) = nearest else {
+            panic!("应为 page 请求");
+        };
+        assert_eq!(page.scaling, ScalingAlgorithm::Nearest);
+
+        let tile =
+            ComicUrl::parse("comic://tile/f:abc/1?x=0&y=0&w=64&h=64&algo=bilinear").expect("解析");
+        let ComicUrl::Tile(tile) = tile else {
+            panic!("应为 tile 请求");
+        };
+        assert_eq!(tile.scaling, ScalingAlgorithm::Bilinear);
+
+        let err = ComicUrl::parse("comic://page/f:abc/1?w=800&h=1200&algo=lanczos9")
+            .expect_err("未知算法应报错");
+        assert!(
+            matches!(err, ComicUrlError::InvalidParam { name: "algo", .. }),
             "{err:?}"
         );
     }
