@@ -3,17 +3,11 @@ yacreader/
 
 # 构建产物
 target/
-node_modules/
-dist/
 .DS_Store
 bench-results/2*.json
 
-# Rust / 前端构建中间产物
+# Rust 构建中间产物
 *.rs.bk
-.pnpm-store/
-web/packages/*/dist/
-rust/apps/*/gen/
-rust/apps/*/target/
 fixtures/generated/
 
 # 本地环境
