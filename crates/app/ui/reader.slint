@@ -216,6 +216,8 @@ export component ReaderWindow inherits Window {
     callback zoom-out();
     callback zoom-reset();
     callback rotate();
+    /// READ-10：把当前页的旋转应用到全部页（清空逐页覆盖）
+    callback apply-rotation-to-all();
     callback filters-changed();
     callback reset-filters();
     callback set-background(int);
@@ -459,6 +461,17 @@ export component ReaderWindow inherits Window {
                 shortcut: @keys(Control + "0");
                 enabled: root.has-comic;
                 activated => { root.fit-reset(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("旋转本页（R / ⇧R）");
+                enabled: root.has-comic;
+                activated => { root.rotate(); }
+            }
+            MenuItem {
+                title: @tr("把旋转应用到全部页");
+                enabled: root.has-comic;
+                activated => { root.apply-rotation-to-all(); }
             }
         }
         Menu {
@@ -814,6 +827,7 @@ export component ReaderWindow inherits Window {
             save-filters-default => { root.save-filters-default(); }
             set-direction(index) => { root.set-direction(index); }
             set-cover-single(single) => { root.set-cover-single(single); }
+            apply-rotation-to-all => { root.apply-rotation-to-all(); }
         }
 
         // 文件问题面板（READ-30）：失败页清单 + 跳转 + 跳过（跳过页交付占位图）

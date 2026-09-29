@@ -115,6 +115,12 @@ fn write_pattern_cbz(path: &Path) {
             canvas.put_pixel(x, y, image::Rgba([200, 60, 60, 255]));
         }
     }
+    // 左上角的红条：旋转前后位置不同（棋盘格对称，没它看不出转没转）
+    for y in 8..28u32 {
+        for x in 8..18u32 {
+            canvas.put_pixel(x, y, image::Rgba([200, 60, 60, 255]));
+        }
+    }
     let mut png = Vec::new();
     canvas
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -298,6 +304,21 @@ fn screenshots_match_baseline() {
         assert_matches_baseline("reader-magnifier", &snapshot);
         ui.invoke_toggle_magnifier();
         settle(100);
+
+        // 场景 2b2：逐页旋转（READ-10）—— 只转当前页，图案跟着转 90°
+        ui.invoke_rotate_by(1);
+        let rotated = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                rotated.get_rotation() == 90 && !rotated.get_page_loading()
+            }),
+            "当前页应旋转 90° 并重新渲染完"
+        );
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("旋转截图");
+        assert_matches_baseline("reader-rotation", &snapshot);
+        ui.invoke_rotate_by(-1);
+        settle(150);
 
         // 场景 2c：调整 / 设置面板（含放大镜区块）——面板用 `if` 实例化，顺手防止排版被改坏
         ui.invoke_toggle_settings();

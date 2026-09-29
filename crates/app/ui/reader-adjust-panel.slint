@@ -50,6 +50,8 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback save-filters-default();
     callback set-direction(int);
     callback set-cover-single(bool);
+    /// READ-10：把当前页的旋转应用到全部页
+    callback apply-rotation-to-all();
     /// 放大镜（READ-20）：开关 / 尺寸（±40px）/ 倍数（±5 = ±0.5×）/ 形状 / 边缘缓动
     in-out property <bool> show-magnifier: false;
     in-out property <length> magnifier-width: 220px;
@@ -142,6 +144,11 @@ export component ReaderAdjustPanel inherits Rectangle {
                     active: root.cover-single;
                     enabled: root.mode-index == 1;
                     clicked => { root.set-cover-single(!root.cover-single); }
+                }
+                ToolButton {
+                    text: @tr("把旋转应用到全部页（R 只转当前页）");
+                    enabled: root.has-comic;
+                    clicked => { root.apply-rotation-to-all(); }
                 }
 
                 Rectangle { height: 1px; background: Theme.border; }

@@ -1014,6 +1014,15 @@ msgstr "Set to current page"
 msgid "清除"
 msgstr "Clear"
 
+msgid "旋转本页（R / ⇧R）"
+msgstr "Rotate this page (R / ⇧R)"
+
+msgid "把旋转应用到全部页"
+msgstr "Apply rotation to all pages"
+
+msgid "把旋转应用到全部页（R 只转当前页）"
+msgstr "Apply rotation to all pages (R rotates only the current page)"
+
 msgid "自动滚动（⇧⌘↓）"
 msgstr "Auto-scroll (⇧⌘↓)"
 

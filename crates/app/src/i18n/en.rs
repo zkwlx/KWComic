@@ -662,6 +662,10 @@ static ENTRIES: &[(&str, &str)] = &[
     ("自动滚动速度：{}×", "Auto-scroll speed: {}×"),
     ("自动滚动：已到末尾", "Auto-scroll: reached the end"),
     ("这一屏没有可滚动的内容", "Nothing to scroll on this screen"),
+    (
+        "已把旋转应用到全部页（{}°）",
+        "Applied the rotation to all pages ({}°)",
+    ),
     ("书签 {}", "Bookmark {}"),
     ("导出页码范围", "Export page range"),
     ("将导出全部 {} 页", "Will export all {} pages"),

@@ -83,7 +83,9 @@ pub struct RenderSpec {
     /// true = 原始尺寸（1 逻辑像素对 1 源像素），忽略 fit 与 zoom。
     pub original: bool,
     pub filters: Filters,
-    pub rotation: Rotation,
+    /// 逐页旋转（READ-10）：`[0]` 是第一页、`[1]` 是双页模式的第二页（单页 / 连续只用 `[0]`）。
+    /// 每页可以有自己的角度，必须在双页拼接**之前**应用（否则拼出来的方向是错的）。
+    pub rotations: [Rotation; 2],
     pub direction: ReadingDirection,
     /// 缩放算法（设置 `image.scaling`，默认 Lanczos3）。
     pub algorithm: ResizeAlgorithm,
@@ -137,7 +139,8 @@ pub struct RenderKey {
     pub purpose: u8,
     pub zoom_milli: u32,
     pub filters: (i16, i16, i16),
-    pub rotation: u16,
+    /// 逐页旋转角度（READ-10）：第一页 / 第二页（单页渲染时第二项恒为 0）。
+    pub rotations: (u16, u16),
     pub direction: u8,
     /// 0 = nearest，1 = bilinear，2 = lanczos3。
     pub algorithm: u8,
@@ -156,7 +159,7 @@ impl RenderKey {
     /// 规范串本身（排障用：日志里能看到两次运行到底哪个字段不一样）。
     pub fn cache_canonical(&self) -> String {
         format!(
-            "content={}|pages={:?}|viewport={}x{}|scale={}|fit={}|original={}|continuous={}|purpose={}|zoom={}|filters={}-{}-{}|rotation={}|direction={}|algorithm={}|low_performance={}",
+            "content={}|pages={:?}|viewport={}x{}|scale={}|fit={}|original={}|continuous={}|purpose={}|zoom={}|filters={}-{}-{}|rotations={}-{}|direction={}|algorithm={}|low_performance={}",
             self.content_hash,
             self.pages,
             self.viewport.0,
@@ -170,7 +173,8 @@ impl RenderKey {
             self.filters.0,
             self.filters.1,
             self.filters.2,
-            self.rotation,
+            self.rotations.0,
+            self.rotations.1,
             self.direction,
             self.algorithm,
             self.low_performance,
@@ -203,7 +207,10 @@ impl RenderKey {
                 spec.filters.contrast,
                 spec.filters.gamma,
             ),
-            rotation: rotation_degrees(spec.rotation),
+            rotations: (
+                rotation_degrees(spec.rotations[0]),
+                rotation_degrees(spec.rotations[1]),
+            ),
             direction: match spec.direction {
                 ReadingDirection::LeftToRight => 0,
                 ReadingDirection::RightToLeft => 1,
@@ -512,7 +519,15 @@ fn render(
         images.push(image);
     }
 
-    // 2. 双页合成（RTL 时第一页在右）
+    // 2. 逐页旋转（READ-10）：每页可以有自己的角度，必须在拼接前应用
+    for (index, image) in images.iter_mut().enumerate() {
+        let rotation = job.spec.rotations.get(index).copied().unwrap_or_default();
+        if rotation != Rotation::None {
+            *image = Arc::new(apply_rotation(image.as_ref(), rotation));
+        }
+    }
+
+    // 3. 双页合成（RTL 时第一页在右）
     let composed: RgbaImage = match images.as_slice() {
         [only] => (**only).clone(),
         [first, second] => {
@@ -531,18 +546,13 @@ fn render(
         }
     };
 
-    // 3. 滤镜 + 旋转
+    // 4. 滤镜（合成后统一做：旋转已经逐页处理过了）
     let mut image = composed;
     if !job.spec.filters.is_none() {
         apply_filters(&mut image, &job.spec.filters);
     }
-    let image = if job.spec.rotation == Rotation::None {
-        image
-    } else {
-        apply_rotation(&image, job.spec.rotation)
-    };
 
-    // 4. 目标尺寸（逻辑尺寸 × 设备像素比，再做像素预算裁剪）
+    // 5. 目标尺寸（逻辑尺寸 × 设备像素比，再做像素预算裁剪）
     let viewport = (job.spec.viewport.0.max(32.0), job.spec.viewport.1.max(32.0));
     let zoom = job.spec.zoom.clamp(0.25, 8.0);
     let display = if job.continuous {

@@ -78,6 +78,8 @@ pub struct OpenedComic {
     pub session_id: String,
     /// 全部页旋转角度（0/90/180/270）。
     pub rotation: u16,
+    /// 逐页旋转覆盖（页 → 角度；未命中时用 `rotation`，见 READ-10）。
+    pub page_rotation: std::collections::HashMap<u32, u16>,
     /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
     pub image_filters: String,
     /// 会话键（独立文件为 `f:<hash>`；Slint 版用它做磁盘交付缓存的内容标识）。
@@ -262,6 +264,7 @@ impl SessionManager {
 
         let opened = OpenedComic {
             rotation: rotation_degrees(session.state.rotation),
+            page_rotation: session.state.page_rotation.clone(),
             image_filters: session.state.image_filters.clone(),
             session_id: id.clone(),
             key: session_key(&session.hash),

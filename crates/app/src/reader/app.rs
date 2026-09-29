@@ -180,6 +180,8 @@ struct Current {
     page_sizes: Vec<Option<(u32, u32)>>,
     /// 宽幅跨页页码（升序，1 起）：这些页在双页模式里独占一屏（READ-05 / R11 第①步）
     wide_pages: Vec<u32>,
+    /// 逐页旋转覆盖（READ-10）：页 → 角度；未命中时用整本的 `rotation`
+    page_rotations: std::collections::HashMap<u32, u16>,
 }
 
 impl Current {
@@ -199,6 +201,28 @@ impl Current {
             .get(index)
             .cloned()
             .unwrap_or_else(|| vec![page])
+    }
+
+    /// 某一页的有效旋转：逐页覆盖优先，否则用整本默认（与 `comic_reader_core` 的规则一致）。
+    fn rotation_for(&self, page: u32) -> Rotation {
+        self.page_rotations
+            .get(&page)
+            .map(|degrees| rotation_from_degrees(*degrees))
+            .unwrap_or(self.rotation)
+    }
+
+    /// 一屏的逐页旋转（READ-10）：顺序与 `pages` 一致（单页时第二项为空）。
+    fn rotations_for(&self, pages: &[u32]) -> [Rotation; 2] {
+        [
+            pages
+                .first()
+                .map(|page| self.rotation_for(*page))
+                .unwrap_or(self.rotation),
+            pages
+                .get(1)
+                .map(|page| self.rotation_for(*page))
+                .unwrap_or(Rotation::None),
+        ]
     }
 }
 
@@ -842,6 +866,9 @@ impl App {
         ui.on_rotate_by(move |steps| this.rotate_by(steps));
 
         let this = Rc::clone(self);
+        ui.on_apply_rotation_to_all(move || this.apply_rotation_to_all_pages());
+
+        let this = Rc::clone(self);
         ui.on_open_folder(move || this.open_folder());
         let this = Rc::clone(self);
         ui.on_save_current_page(move || this.save_current_page());
@@ -1366,6 +1393,7 @@ impl App {
                     spreads: Vec::new(),
                     page_sizes: page_sizes.clone(),
                     wide_pages: crate::reader::wide_pages::detect(&page_sizes),
+                    page_rotations: opened.page_rotation.clone(),
                 };
                 current.refresh_spreads();
                 let spreads = current.spreads.clone();
@@ -1395,7 +1423,13 @@ impl App {
                 ui.set_mode_index(mode_index(layout.mode));
                 ui.set_direction_index(direction_index(layout.direction));
                 ui.set_cover_single(layout.cover_single);
-                ui.set_rotation(opened.rotation as i32);
+                // UI 的 rotation 表示「当前页的有效旋转」（逐页覆盖优先，READ-10）
+                let current_rotation = opened
+                    .page_rotation
+                    .get(&opened.current_page)
+                    .copied()
+                    .unwrap_or(opened.rotation);
+                ui.set_rotation(i32::from(current_rotation));
                 ui.set_brightness(f32::from(filters.brightness));
                 ui.set_contrast(f32::from(filters.contrast));
                 ui.set_gamma(f32::from(filters.gamma));
@@ -1525,6 +1559,7 @@ impl App {
         ui.set_page_index(page as i32);
         ui.set_page_slider(page as f32);
         ui.set_at_end(page >= current.page_count);
+        ui.set_rotation(i32::from(rotation_degrees(current.rotation_for(page))));
         if current.layout.mode == ViewMode::Continuous {
             let width = page_width(self.spec_state());
             let gap = self.continuous_gap();
@@ -2122,36 +2157,64 @@ impl App {
     }
 
     /// R / ⇧R：顺时针 / 逆时针转 90°（逐页旋转覆盖仍是待办，这里整体旋转）。
+    /// 旋转当前页（READ-10：**逐页**状态，`R` 右旋 90°、`⇧R` 左旋 90°）。
+    ///
+    /// 与 core 的规则一致：该页角度与整本默认相同就删掉覆盖，否则写这一页的覆盖值；
+    /// 「应用到全部页」见 [`Self::apply_rotation_to_all_pages`]。
     fn rotate_by(self: &Rc<Self>, steps: i32) {
         let Some(mut current) = self.current() else {
             return;
         };
-        const ORDER: [Rotation; 4] = [
-            Rotation::None,
-            Rotation::Cw90,
-            Rotation::Cw180,
-            Rotation::Cw270,
-        ];
-        let index = ORDER
-            .iter()
-            .position(|rotation| *rotation == current.rotation)
-            .unwrap_or(0) as i32;
-        current.rotation = ORDER[(index + steps).rem_euclid(4) as usize];
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let page = ui.get_page_index().max(1) as u32;
+        let global_degrees = rotation_degrees(current.rotation);
+        let next = (i32::from(rotation_degrees(current.rotation_for(page))) + steps * 90)
+            .rem_euclid(360) as u16;
+        if next == global_degrees {
+            current.page_rotations.remove(&page);
+        } else {
+            current.page_rotations.insert(page, next);
+        }
+        if let Ok(mut slot) = self.inner.state.lock()
+            && let Some(stored) = slot.as_mut()
+        {
+            stored.page_rotations = current.page_rotations.clone();
+        }
+        ui.set_rotation(i32::from(next));
+        clear_image_cache();
+        persist_rotation(
+            Arc::clone(&self.inner),
+            current.id.clone(),
+            Some(page),
+            next,
+        );
+        self.rerender();
+    }
+
+    /// 把当前页的旋转应用到整本（清空逐页覆盖），菜单「旋转：应用到全部页」。
+    fn apply_rotation_to_all_pages(self: &Rc<Self>) {
+        let Some(mut current) = self.current() else {
+            return;
+        };
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let page = ui.get_page_index().max(1) as u32;
+        let degrees = rotation_degrees(current.rotation_for(page));
+        current.rotation = rotation_from_degrees(degrees);
+        current.page_rotations.clear();
         if let Ok(mut slot) = self.inner.state.lock()
             && let Some(stored) = slot.as_mut()
         {
             stored.rotation = current.rotation;
+            stored.page_rotations.clear();
         }
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_rotation(rotation_degrees(current.rotation) as i32);
-        }
+        ui.set_rotation(i32::from(degrees));
         clear_image_cache();
-        save_image_options(
-            Arc::clone(&self.inner),
-            current.id.clone(),
-            current.filters,
-            current.rotation,
-        );
+        persist_rotation(Arc::clone(&self.inner), current.id.clone(), None, degrees);
+        set_status_toast(&self.ui, crate::tr!("已把旋转应用到全部页（{}°）", degrees));
         self.rerender();
     }
 
@@ -2670,7 +2733,7 @@ impl App {
             zoom: 1.0,
             original: false,
             filters: current.filters,
-            rotation: current.rotation,
+            rotations: [current.rotation_for(page), Rotation::None],
             direction: current.layout.direction,
             // 缩略图小、数量多，双线性足够且更快
             algorithm: ResizeAlgorithm::Bilinear,
@@ -2794,6 +2857,8 @@ fn request_magnifier_render(ui: &ReaderWindow, inner: &Arc<Inner>) {
         return;
     }
     let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
+    let page = ui.get_page_index().max(1) as u32;
+    let pages = current.spread_of(page);
     let render_spec = RenderSpec {
         viewport: display,
         scale: spec_state.scale,
@@ -2801,13 +2866,11 @@ fn request_magnifier_render(ui: &ReaderWindow, inner: &Arc<Inner>) {
         zoom: spec.zoom,
         original: false,
         filters: current.filters,
-        rotation: current.rotation,
+        rotations: current.rotations_for(&pages),
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
     };
-    let page = ui.get_page_index().max(1) as u32;
-    let pages = current.spread_of(page);
     let key = RenderKey::new(
         inner.generation.load(Ordering::SeqCst),
         &current.id,
@@ -2896,7 +2959,7 @@ fn submit_unit(
         zoom: spec_state.zoom,
         original: spec_state.original,
         filters: current.filters,
-        rotation: current.rotation,
+        rotations: current.rotations_for(&pages),
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
@@ -2968,7 +3031,7 @@ fn request_continuous_page(
         zoom: 1.0,
         original: false,
         filters: current.filters,
-        rotation: current.rotation,
+        rotations: [current.rotation_for(page), Rotation::None],
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
@@ -3475,7 +3538,7 @@ fn request_tile_page(
         zoom: 1.0,
         original: false,
         filters: current.filters,
-        rotation: current.rotation,
+        rotations: [current.rotation_for(page), Rotation::None],
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
@@ -3655,6 +3718,15 @@ fn persist_progress_async(inner: Arc<Inner>, id: String, hash: String, page: u32
                 }
             }
             Err(error) => tracing::warn!(%error, "进度写入失败"),
+        }
+    });
+}
+
+/// 逐页旋转落库（READ-10）：`page = Some` 只写这一页的覆盖，`None` 应用到全部页并清空覆盖。
+fn persist_rotation(inner: Arc<Inner>, id: String, page: Option<u32>, degrees: u16) {
+    std::thread::spawn(move || {
+        if let Err(error) = inner.manager.set_rotation(&id, page, degrees) {
+            tracing::warn!(%error, "旋转写入失败");
         }
     });
 }

@@ -565,4 +565,75 @@ fn reader_flow_smoke() {
     // 关掉对话框；「无效书签」判定留给 unit/手工验证（需要替换文件才造得出来）
     ui.invoke_close_bookmarks_dialog();
     assert!(!ui.get_show_bookmarks());
+
+    // ── 逐页旋转（READ-10）：R 只转当前页，「应用到全部页」清空覆盖，重开后保持 ──
+    ui.invoke_goto_page(2);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_page_index() == 2
+    }));
+    assert_eq!(ui.get_rotation(), 0, "第 2 页初始不旋转");
+    ui.invoke_rotate_by(1);
+    assert_eq!(ui.get_rotation(), 90, "R 应把当前页右旋 90°");
+    // 别的页不受影响（逐页覆盖）
+    ui.invoke_goto_page(3);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_page_index() == 3
+    }));
+    assert_eq!(ui.get_rotation(), 0, "第 3 页不应被第 2 页的旋转影响");
+    ui.invoke_rotate_by(1);
+    assert_eq!(ui.get_rotation(), 90);
+    // 应用到全部页：以当前页角度为准并清空逐页覆盖
+    ui.invoke_apply_rotation_to_all();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_toast_text().contains("应用到全部页")
+        }),
+        "应用全部页应有提示，实际 {}",
+        ui.get_toast_text()
+    );
+    ui.invoke_goto_page(2);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_page_index() == 2 && ui.get_rotation() == 90
+    }));
+    // 重新打开同一本：旋转从阅读状态库读回来（逐页覆盖已清空，整本默认 90°）
+    ui.invoke_goto_page(7);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_page_index() == 7
+    }));
+    ui.invoke_rotate_by(1);
+    assert_eq!(ui.get_rotation(), 180, "第 7 页单独转到 180°");
+    // 旋转是后台线程落库的：等到状态库里出现这条覆盖再重开（否则会读到旧值）
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let store = ReaderStateStore::open(&state_db).expect("状态库");
+        let state = store
+            .recent(20)
+            .expect("最近列表")
+            .into_iter()
+            .find(|row| row.path.ends_with("平铺 009.cbz"))
+            .and_then(|row| store.load(&row.hash).expect("读状态"));
+        // 进度是 350ms 防抖写的：要等「当前页 = 7」与「逐页旋转」都落库
+        let persisted = state
+            .as_ref()
+            .map(|state| state.page_rotation.clone())
+            .unwrap_or_default();
+        let page_ok = state.as_ref().is_some_and(|state| state.current_page == 7);
+        if page_ok && (persisted.contains("\"7\":180") || persisted.contains("\"7\": 180")) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "第 7 页的进度与逐页旋转都应写进状态库，实际 page={:?} rotation={persisted}",
+            state.as_ref().map(|state| state.current_page)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    app.open_external_path(tile_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 9 && ui.get_page_index() == 7 && ui.get_rotation() == 180
+        }),
+        "重开后第 7 页应仍是 180°（逐页覆盖落库），实际 {}°",
+        ui.get_rotation()
+    );
 }
