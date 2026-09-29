@@ -7,6 +7,7 @@ pub mod pages;
 pub mod pdf;
 pub mod probe;
 pub mod tile;
+pub mod toolbar;
 pub mod wide_pages;
 
 use std::sync::Arc;

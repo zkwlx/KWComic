@@ -47,8 +47,6 @@ const CONTINUOUS_GAP: f32 = 8.0;
 const PAGE_WORKERS: usize = 3;
 /// 连续滚动的设备像素比上限（一屏多页，2× 的目标太大）。
 const CONTINUOUS_MAX_SCALE: f32 = 1.5;
-/// 工具栏 / 底栏自动隐藏的空闲门槛（GAP-P0-3；READ-14 的「延迟」设置两版都还没落地，先固定 2s）。
-const TOOLBAR_IDLE_MS: u64 = 2_000;
 
 thread_local! {
     /// 渲染好的页面：按字节预算淘汰（预算 = 设置里的 `memoryBudgetMb`）。
@@ -226,6 +224,59 @@ impl Current {
     }
 }
 
+/// 工具栏看门狗的会话状态（UI 线程读写；`reader/toolbar.rs` 只管纯状态迁移）。
+#[derive(Default)]
+struct ToolbarWatch {
+    visibility: crate::reader::toolbar::ToolbarVisibility,
+    /// 本次全屏是否已经提示过「怎么唤出工具栏」（只提示一次，避免打扰）。
+    hint_shown: bool,
+    /// 上一次轮询到的鼠标位置（点，屏幕坐标）；`None` = 还没采到。
+    last_mouse: Option<(f64, f64)>,
+}
+
+/// 当前鼠标位置（macOS：`NSEvent.mouseLocation`，屏幕坐标、单位是点、原点在左下角）。
+///
+/// 为什么要直接问 AppKit：Slint 的指针事件会被页面 / 面板的 `TouchArea` 命中，铺在最底层的
+/// 活动探针在正文上看不到 `move`，只靠 `ui-activity` 的话「移动鼠标唤出工具栏」不生效。
+/// 其它平台返回 `None`，退回 `ui-activity`（窗口模式本来就不会自动隐藏）。
+#[cfg(target_os = "macos")]
+fn mouse_location() -> Option<(f64, f64)> {
+    let point = objc2_app_kit::NSEvent::mouseLocation();
+    Some((point.x, point.y))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mouse_location() -> Option<(f64, f64)> {
+    None
+}
+
+/// 把状态机的结论写回界面（`show-toolbar` 的唯一写入口）。
+fn apply_toolbar_visibility(
+    ui: &ReaderWindow,
+    visibility: crate::reader::toolbar::ToolbarVisibility,
+) {
+    ui.set_show_toolbar(visibility.is_visible());
+}
+
+/// 记一次「有活动」：重置倒计时；自动隐藏的工具栏被唤回（手动收起的不会）。
+fn note_activity(inner: &Arc<Inner>, ui: &ReaderWindow) {
+    inner
+        .last_activity_ms
+        .store(now_millis(), Ordering::Relaxed);
+    let next = {
+        let Ok(mut slot) = inner.toolbar_watch.lock() else {
+            return;
+        };
+        let next = slot.visibility.on_activity();
+        slot.visibility = next;
+        next
+    };
+    if next.is_visible() && !ui.get_show_toolbar() {
+        tracing::debug!("工具栏因活动唤出");
+    }
+    apply_toolbar_visibility(ui, next);
+}
+
 struct Inner {
     manager: Arc<SessionManager>,
     data_root: PathBuf,
@@ -239,6 +290,8 @@ struct Inner {
     disk_cache: Option<Arc<DiskPageCache>>,
     /// 最近一次用户活动（Unix 毫秒）：工具栏自动隐藏的倒计时基准（GAP-P0-3）。
     last_activity_ms: AtomicU64,
+    /// 工具栏显隐状态机（READ-14）：唯一写入方是看门狗与 `⌘⇧T` / `⌃⌘F` 处理函数。
+    toolbar_watch: Mutex<ToolbarWatch>,
     /// 正在进行的导出（READ-22）：取消标记；`None` = 没有导出在跑。
     export_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// 平铺模式（READ-29）当前屏的起始页：窗口尺寸变化时按它重排
@@ -329,6 +382,7 @@ impl App {
             pages,
             disk_cache,
             last_activity_ms: AtomicU64::new(now_millis()),
+            toolbar_watch: Mutex::new(ToolbarWatch::default()),
             export_cancel: Mutex::new(None),
             tile_start: Mutex::new(1),
             magnifier: Mutex::new(MagnifierSpec::default()),
@@ -937,11 +991,19 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_toolbar(move || {
             if let Some(ui) = this.ui.upgrade() {
-                let show = !ui.get_show_toolbar();
-                ui.set_show_toolbar(show);
-                tracing::debug!(show, "手动切换工具栏");
+                // 手动切换：手动收起后不再被「有活动」自动唤出（docs/06 READ-14）
+                let next = {
+                    let Ok(mut slot) = this.inner.toolbar_watch.lock() else {
+                        return;
+                    };
+                    let next = slot.visibility.on_manual_toggle();
+                    slot.visibility = next;
+                    next
+                };
+                apply_toolbar_visibility(&ui, next);
+                tracing::debug!(show = next.is_visible(), "手动切换工具栏");
+                this.mark_activity();
             }
-            this.mark_activity();
         });
 
         let this = Rc::clone(self);
@@ -1141,14 +1203,19 @@ impl App {
         }
     }
 
-    /// 记一次用户活动（按键 / 指针移动 / 滚动 / 拖拽）：工具栏自动隐藏的倒计时从此重算。
+    /// 记一次用户活动（按键 / 指针移动 / 滚动 / 拖拽）：
+    /// 重算工具栏倒计时，必要时把自动隐藏的工具栏唤回来。
     fn mark_activity(self: &Rc<Self>) {
-        self.inner
-            .last_activity_ms
-            .store(now_millis(), Ordering::Relaxed);
+        // 自动滚动自己推进 `content-y` 也会走到这里（`auto_scroll_step` 标记）：
+        // 那不算用户活动——既不该唤出工具栏，也不该重置隐藏倒计时，否则全屏下永远收不起来。
+        if self.auto_scroll_step.get() {
+            return;
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            note_activity(&self.inner, &ui);
+        }
         // 自动滚动（READ-21）：用户的滚轮/按键/指针活动立即暂停；
-        // 程序自己推进 content-y 触发的 activity 不算（用 auto_scroll_step 标记区分）。
-        if self.auto_scroll.get() && !self.auto_scroll_step.get() {
+        if self.auto_scroll.get() {
             self.auto_scroll.set(false);
             tracing::info!("用户操作，自动滚动暂停");
             set_status_toast(&self.ui, crate::tr!("自动滚动已暂停"));
@@ -1163,14 +1230,20 @@ impl App {
         let entering = !ui.window().is_fullscreen();
         ui.window().set_fullscreen(entering);
         ui.set_fullscreen(entering);
-        // 进全屏时先让工具栏露一下（2s 后由看门狗自动隐藏），退出全屏则保持显示
-        ui.set_show_toolbar(true);
+        // 进全屏时先让工具栏露一下（2s 后由看门狗自动隐藏），退出全屏则保持显示；
+        // 手动收起状态也在这里清掉（docs/06 READ-14：进出全屏都回到「显示」）。
+        if let Ok(mut slot) = self.inner.toolbar_watch.lock() {
+            slot.visibility = slot.visibility.on_fullscreen_change();
+            apply_toolbar_visibility(&ui, slot.visibility);
+        }
         self.mark_activity();
         tracing::info!(fullscreen = entering, "切换全屏");
     }
 
-    /// 工具栏自动隐藏看门狗：全屏或连续滚动时，空闲 `TOOLBAR_IDLE_MS` 后隐藏工具栏；
-    /// 同时把系统的全屏状态（绿灯按钮 / 系统 Esc）同步回 UI。
+    /// 工具栏自动隐藏看门狗（READ-14）：
+    /// - **只有全屏**才自动收起（窗口模式一直显示），空闲 `toolbar::IDLE_MS` 后隐藏；
+    /// - 自动收起后，鼠标移动 / 按键 / 滚动 / 点击都会唤回（见 `note_activity`）；
+    /// - 同时把系统的全屏状态（绿灯按钮 / 系统 Esc）同步回 UI。
     fn start_toolbar_watchdog(self: &Rc<Self>) {
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
@@ -1190,28 +1263,66 @@ impl App {
                             tracing::debug!(fullscreen, "全屏状态由系统改变");
                             ui.set_fullscreen(fullscreen);
                         }
-                        let continuous = inner
-                            .state
-                            .lock()
-                            .ok()
-                            .and_then(|state| {
-                                state.as_ref().map(|current| {
-                                    matches!(
-                                        current.layout.mode,
-                                        ViewMode::Continuous | ViewMode::Tile
-                                    )
-                                })
-                            })
-                            .unwrap_or(false);
-                        // 连续滚动与平铺总览都会自动隐藏工具栏（都是「沉浸看内容」的场景）
-                        if !(fullscreen || continuous) || !ui.get_show_toolbar() {
-                            return;
+                        // 鼠标位置一变就算「有活动」：Slint 的指针事件会被正文里的 TouchArea 吃掉，
+                        // 光靠 ui-activity 唤不出工具栏（用户 2026-09-29 反馈）。
+                        let mouse_moved = {
+                            let Ok(mut slot) = inner.toolbar_watch.lock() else {
+                                return;
+                            };
+                            match mouse_location() {
+                                Some(current) => {
+                                    let previous = slot.last_mouse;
+                                    let moved =
+                                        crate::reader::toolbar::mouse_moved(previous, current);
+                                    if previous.is_none() {
+                                        tracing::debug!(
+                                            x = current.0,
+                                            y = current.1,
+                                            "鼠标位置轮询已就绪"
+                                        );
+                                    }
+                                    slot.last_mouse = Some(current);
+                                    moved
+                                }
+                                None => false,
+                            }
+                        };
+                        if mouse_moved {
+                            let was_hidden = !ui.get_show_toolbar();
+                            note_activity(&inner, &ui);
+                            if was_hidden && ui.get_show_toolbar() {
+                                tracing::debug!("鼠标移动唤出工具栏");
+                            }
                         }
                         let idle = now_millis()
                             .saturating_sub(inner.last_activity_ms.load(Ordering::Relaxed));
-                        if idle >= TOOLBAR_IDLE_MS {
-                            tracing::debug!(idle, fullscreen, continuous, "工具栏自动隐藏");
-                            ui.set_show_toolbar(false);
+                        let (previous, next, first_hide) = {
+                            let Ok(mut slot) = inner.toolbar_watch.lock() else {
+                                return;
+                            };
+                            let previous = slot.visibility;
+                            let next = previous.tick(fullscreen, idle);
+                            slot.visibility = next;
+                            let first_hide =
+                                previous.is_visible() && !next.is_visible() && !slot.hint_shown;
+                            if first_hide {
+                                slot.hint_shown = true;
+                            }
+                            (previous, next, first_hide)
+                        };
+                        // 状态机是唯一真相：可见性只由它推导（Slint 属性重复写同一个值没有副作用）
+                        apply_toolbar_visibility(&ui, next);
+                        if previous != next {
+                            tracing::debug!(idle, fullscreen, "工具栏自动隐藏");
+                        }
+                        if first_hide {
+                            // 第一次自动隐藏时告诉用户怎么唤回来（每次进全屏只提示一次）
+                            set_status_toast(
+                                &weak,
+                                crate::tr!(
+                                    "全屏下工具栏会自动隐藏：移动鼠标 / 按任意键 / ⌘⇧T 可以唤出"
+                                ),
+                            );
                         }
                     });
                     if sent.is_err() {
@@ -3314,7 +3425,6 @@ const AUTO_SCROLL_MAX_SPEED: f32 = 8.0;
 
 /// 平铺模式（`docs/06` READ-29）：两条带之间的间距与设备像素比上限。
 const TILE_GAP: f32 = 6.0;
-const TILE_MAX_SCALE: f32 = 1.5;
 
 /// 放大镜（`docs/06` READ-20）：镜片尺寸 / 倍数范围与步进（与 Tauri 版一致）。
 const MAGNIFIER_MIN_SIZE: f32 = 120.0;
@@ -3533,7 +3643,8 @@ fn request_tile_page(
     let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
     let spec = RenderSpec {
         viewport: (target.0.max(32.0), target.1.max(32.0)),
-        scale: spec_state.scale.clamp(1.0, TILE_MAX_SCALE),
+        // 平铺格子也要 1:1 交付（设备像素比，Retina 上 2×）；1.5 会把交付图放大 1.33× 发虚
+        scale: spec_state.scale.clamp(1.0, MAX_SCALE),
         fit: FitMode::Contain,
         zoom: 1.0,
         original: false,

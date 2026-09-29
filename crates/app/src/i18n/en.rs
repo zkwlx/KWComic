@@ -648,6 +648,10 @@ static ENTRIES: &[(&str, &str)] = &[
     ("第 {}–{} 页 · 共 {} 页", "Pages {}–{} of {}"),
     ("自动滚动已暂停", "Auto-scroll paused"),
     (
+        "全屏下工具栏会自动隐藏：移动鼠标 / 按任意键 / ⌘⇧T 可以唤出",
+        "The toolbar hides itself in full screen: move the mouse, press any key, or use ⌘⇧T to bring it back",
+    ),
+    (
         "自动滚动中（滚轮或按键暂停）",
         "Auto-scrolling (wheel or keys pause it)",
     ),
