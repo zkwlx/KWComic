@@ -59,6 +59,22 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
+# 「快速 release」：给「打完包自己先试一下」用的折中档（`./scripts/package.sh --fast`）。
+# 关掉 LTO、放开并行 codegen，首次全量构建约 1 分钟出头（release 要 4 分钟），
+# 代价是体积略大、运行慢几个百分点——看功能/效果够用；正式分发仍走上面的 release。
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+# 开发构建（用户日常跑的就是 debug 版）：
+# - `debug = 1`（行号表）而不是默认的 2（完整 DWARF）：断点/回溯仍有 `文件:行`，
+#   但我们的对象文件与增量缓存小一个量级、链接明显更快（实测 deps+incremental 曾到 26G+23G）；
+# - 增量编译显式打开（dev 默认就是 true，写出来避免被环境变量/包装脚本改掉）。
+[profile.dev]
+debug = 1
+incremental = true
+
 # 开发构建默认不优化，导致图像管线（image / fast_image_resize）比 release 慢一个数量级：
 # 实测同一张跨页 compose+resize 在 debug 下 1689ms、release 下约 100ms 量级。
 # 这里给依赖开 opt-level=2 并关掉调试信息：优化后的依赖 + 全量 DWARF 会让每个

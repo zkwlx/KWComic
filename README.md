@@ -51,6 +51,11 @@ open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
 
 其他命令（都走本地工具链）：`./scripts/run.sh build`、`./scripts/run.sh clippy --all-targets`、`./scripts/run.sh fmt -- --check`。
 
+**开发循环与构建速度**（实测见 `docs/13` §5.1）：验证功能一律用 debug——改代码先 `./scripts/run.sh check`，
+跑真机用 `./scripts/dev-app.sh reader <漫画>`（只编一个 bin、约 7 秒，包成独立 bundle id 的临时 .app），
+单测用 `./scripts/run.sh test -p comic-suite-desktop --lib`（约 6 秒）；`test --workspace` 留给提交前，
+release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts/package.sh --fast`。
+
 有用的环境变量：
 
 | 变量 | 作用 |

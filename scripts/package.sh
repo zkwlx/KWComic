@@ -2,6 +2,8 @@
 # 正式打包（GAP-P3-4 第一步）：release 构建 → 带图标与文件关联声明的 .app → DMG。
 #
 #   ./scripts/package.sh              # 两个 .app + 一个 DMG（内含 Applications 快捷方式）
+#   ./scripts/package.sh --fast       # 用 release-fast（无 LTO、并行 codegen）：重打包快 ~30%，
+#                                     # 产物名带 -fast，只用于「先自己试一下」
 #   ./scripts/package.sh --skip-dmg   # 只出 .app
 #
 # 产物：dist/Comic Suite/{ComicSuiteLibrary,ComicSuiteReader}.app 与 dist/ComicSuite-<version>.dmg
@@ -12,12 +14,25 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)"
 version="${version:-0.1.0}"
 dist="$root/dist"
-staging="$dist/Comic Suite"
 tmp="$(mktemp -d /tmp/comic-suite-package.XXXX)"
 trap 'rm -rf "$tmp"' EXIT
 
-echo "→ release 构建（version ${version}）"
-"$root/scripts/run.sh" build --release -p comic-library -p comic-reader
+profile="release"
+dmg_suffix=""
+staging_name="Comic Suite"
+build_args=(--release)
+if [ "${1:-}" = "--fast" ]; then
+    profile="release-fast"
+    dmg_suffix="-fast"
+    staging_name="Comic Suite (fast)"
+    build_args=(--profile release-fast)
+    shift
+    echo "⚠ 使用 release-fast（无 LTO）：仅用于自己试用，正式分发请不带 --fast 重跑"
+fi
+staging="$dist/$staging_name"
+
+echo "→ ${profile} 构建（version ${version}）"
+"$root/scripts/run.sh" build "${build_args[@]}" -p comic-library -p comic-reader
 
 echo "→ 生成 AppIcon.icns（源：assets/app-icon.png）"
 iconset="$tmp/AppIcon.iconset"
@@ -37,8 +52,9 @@ iconutil -c icns "$iconset" -o "$tmp/AppIcon.icns"
 make_app() {
     local app_name="$1" binary="$2" bundle_id="$3" display="$4" doc_types="$5"
     local app="$staging/$app_name.app"
+    rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cp "$root/target/release/$binary" "$app/Contents/MacOS/$binary"
+    cp "$root/target/$profile/$binary" "$app/Contents/MacOS/$binary"
     cp "$tmp/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
     {
         cat <<PLIST
@@ -107,14 +123,15 @@ PLIST
 }
 
 echo "→ 组装 .app"
-rm -rf "$dist"
+# 只清掉本次要写的这一份（`dist/` 里可能还留着另一次打包的 release / release-fast 产物）
+rm -rf "$staging"
 mkdir -p "$staging"
 make_app "ComicSuiteLibrary" "comic-library" "dev.kwcomic.library" "Comic Suite 漫画库" "none"
 make_app "ComicSuiteReader" "comic-reader" "dev.kwcomic.reader" "Comic Suite 漫画阅读器" "comics"
 ln -s /Applications "$staging/Applications"
 
 if [ "${1:-}" != "--skip-dmg" ]; then
-    dmg="$dist/ComicSuite-$version.dmg"
+    dmg="$dist/ComicSuite-$version$dmg_suffix.dmg"
     echo "→ 生成 DMG"
     hdiutil create -volname "Comic Suite" -srcfolder "$staging" -ov -format UDZO "$dmg" >/dev/null
     hdiutil verify "$dmg" >/dev/null
@@ -124,5 +141,5 @@ fi
 echo
 echo "完成："
 echo "  .app：$staging/ComicSuiteLibrary.app, $staging/ComicSuiteReader.app"
-[ "${1:-}" != "--skip-dmg" ] && echo "  DMG ：$dist/ComicSuite-$version.dmg"
+[ "${1:-}" != "--skip-dmg" ] && echo "  DMG ：$dist/ComicSuite-$version$dmg_suffix.dmg"
 echo "签名与公证（需要 Developer ID 证书）见 docs/09 的发布流程。"

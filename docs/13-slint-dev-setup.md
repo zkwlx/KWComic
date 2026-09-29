@@ -147,10 +147,12 @@ open target/ComicSuiteReader.app --args /绝对路径/漫画.cbz
 | 构建（两个二进制） | `./scripts/run.sh build` |
 | 跑书库 / 带库启动 | `./scripts/run.sh` / `./scripts/run.sh fixtures/demo/comics` |
 | 跑阅读器 | `./scripts/run.sh reader <路径> [--page N] [--mode single\|double\|continuous]` |
+| 快速跑单个应用（只编一个 bin + 独立 bundle id 的临时 .app） | `./scripts/dev-app.sh reader <漫画> [参数…]` / `./scripts/dev-app.sh library [库目录]` |
 | 静态检查（与主仓库同口径） | `./scripts/run.sh clippy --all-targets` |
 | 格式检查 / 自动格式化 | `./scripts/run.sh fmt -- --check` / `./scripts/run.sh fmt` |
 | 查看依赖特性（确认 Skia） | `./scripts/run.sh tree -p comic-suite-desktop -e features` |
-| 打包 `.app` | `./scripts/bundle.sh`（`./scripts/bundle.sh --release` 用 release 构建） |
+| 只编测试单测（最快，不链集成用例） | `./scripts/run.sh test -p comic-suite-desktop --lib` |
+| 打包 `.app` + DMG | `./scripts/package.sh`（先自己试用可加 `--fast`，重打包约 10 秒） |
 | 任意 cargo 子命令 | `./scripts/run.sh <子命令> …`（`build/check/clippy/fmt/test/doc/clean/update/tree/metadata/fetch` 直通 cargo） |
 
 **这些命令必须通过 `./scripts/run.sh` 走**：系统里没有 Rust，直接敲 `cargo` 会 `command not found`；
@@ -173,6 +175,36 @@ apps/
 ```
 
 改 `.slint` 或 Rust 之后都要重新 `./scripts/run.sh build`（没有 dev server / HMR，UI 是编译进二进制的）。
+
+### 5.1 构建速度：什么时候用什么命令（本机实测，2026-09-29）
+
+本机是 Apple Silicon、`.toolchain` 在仓库根、`target/` 单份，热缓存下：
+
+| 命令 | 无改动 | 改一行 Rust | 改一个 `.slint` | 说明 |
+|---|---|---|---|---|
+| `run.sh check --bin comic-reader` | 0.5 s | **4 s** | 4 s | 只做类型检查，迭代改代码先用它 |
+| `run.sh build --bin comic-reader` | 1.9 s | **6.5 s** | 6.9 s | 只编阅读器一个 bin（`--bins` 会连书库一起编） |
+| `run.sh test -p comic-suite-desktop --lib` | 1 s | **6.5 s** | 6.5 s | 单测（90 项），不链集成用例 |
+| `run.sh test -p comic-suite-desktop` | — | ~47 s | ~47 s | 含 `tests/*.rs`（每个都要链接 Skia 整套） |
+| `run.sh test --workspace` | — | 1–2 min | 1–2 min | 提交前跑一次即可 |
+| `run.sh build --release -p comic-reader` | — | ~1 min 40 s | ~1 min 40 s | LTO + 单 codegen-unit，重链慢 |
+| `package.sh --fast`（release-fast，无 LTO） | — | ~1 min 15 s | ~1 min 15 s | 重打包 DMG 场景；已热缓存时 8–10 s |
+| `package.sh`（正式 release） | — | ~2–4 min | ~2–4 min | 正式分发/让你试用时才跑 |
+
+经验规则：
+
+1. **验证功能一律用 debug 构建**（`run.sh` / `dev-app.sh` 默认就是 debug）——release 只在「要打包给你试」时跑；
+2. 改代码时先 `check` 看编译错误，再 `build --bin <一个>` 跑真机；用 `dev-app.sh` 一步到位（它只编一个 bin，
+   并把二进制包成 bundle id 为 `dev.kwcomic.<app>.dev` 的临时 `.app`，可以和正式包同时开）；
+3. 不要用 `bundle.sh` 做日常验证：它一次构建两个 bin 并覆盖 `target/*.app`；
+4. `.slint` 与 Rust 改动都在同一个 crate（`crates/app`），重编代价一样（约 7 s），不必刻意凑批；
+5. 正式打包前跑 `test --workspace`；只想试效果时 `package.sh --fast`（产物名带 `-fast`，`dist/` 每次打包都会重建）。
+
+开发 profile 已调过（`Cargo.toml`）：`[profile.dev] debug = 1`（行号表，断点/回溯仍有 `文件:行`，
+但对象文件与增量缓存小一大截）+ `incremental = true`；依赖在 `[profile.dev.package."*"]` 里
+`opt-level = 2 / debug = false`（图像解码与缩放是逐像素热路径，未优化会慢一个数量级）。
+如果还想更快、且愿意装工具：`sccache`（跨 target 复用编译结果）与更快的链接器（`lld`）是下一步选项，
+需要先 `brew install`——装之前先跟维护者确认。
 
 ---
 
