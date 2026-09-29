@@ -279,6 +279,9 @@ CREATE TABLE custom_cover (
 );
 ```
 
+> **状态（2026-09-29）**：上面 SQL 里的 `page_index` 表**当前代码没有建**（schema 里不存在，`is_double_page` 也没有任何读写）
+> ——旧 Tauri 版与 Slint 版都只停留在规格。要补的话见 `docs/12` **R11**（建议先做「识别 + 宽页独占」，再考虑落表与手动切换）。
+
 ### 2.4 内容哈希规则（必须与 YACReader 兼容）
 
 ```
