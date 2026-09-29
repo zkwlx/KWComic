@@ -4,7 +4,7 @@
 > **目标**：不改动系统环境、不污染 `~/.cargo` / `~/.rustup`，**全部依赖只装在 `slint-poc/` 目录内**，
 > 装完能编译、能跑、能改代码、能自检，删目录即可整体回退。
 >
-> 相关文档：`11`（迁移方案）、`12`（与 Tauri 版的功能差距与补齐路线）、`slint-poc/README.md`（原型说明）。
+> 相关文档：`11`（迁移方案，历史）、`12`（功能差距与补齐路线）、`14`（旧资产退役记录）、`slint-poc/README.md`。
 
 ---
 
@@ -199,9 +199,9 @@ slint-poc/
 
 ---
 
-## 7. 运行数据放在哪（与 Tauri 版共用）
+## 7. 运行数据放在哪（两个应用共用）
 
-Slint 原型沿用主仓库的数据目录（`docs/11` 第 8 节的兼容性约束），与 Tauri 版共用同一份数据：
+Slint 原型沿用主仓库约定的数据目录（`docs/11` 第 8 节），两个应用共用同一份数据：
 
 | 内容 | 路径（macOS） |
 |---|---|
@@ -213,7 +213,7 @@ Slint 原型沿用主仓库的数据目录（`docs/11` 第 8 节的兼容性约�
 两点注意：
 
 1. 原型启动时会**往共用注册表里写演示库路径**；不需要时编辑 `libraries.json` 删掉该条目或删掉 `demo/comics`。
-2. 库与阅读状态 schema 与 Tauri 版一致，两边可交替打开同一个库（不要同时在两边做维护类写操作）。
+2. 库与阅读状态 schema 由 `rust/crates/*` 统一定义（见 `docs/03`）。
 
 ---
 
@@ -345,7 +345,7 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 > `slint-poc/README.md`（原型现状）。**任务来源与验收口径以 `12` 为准。**
 
 1. **工作范围就是 `slint-poc/`**：不要改主仓库的 `Cargo.toml` / `Cargo.lock` / workspace 成员
-   （POC 是独立 workspace，改了会污染 Tauri 版构建）；不要动 `rust/crates/*` 的核心代码——
+   （POC 是独立 workspace）；核心 crate 的改动按 `docs/10` 的流程走——
    原型的目标是"核心一行不改"。确有必要时，先写进 `docs/12` 的风险项并说明理由。
 2. **不要用系统级工具链**：所有 `cargo` 命令走 `./run.sh`，依赖只装在 `slint-poc/` 内。
 3. **改完必须跑三件套**：`./run.sh fmt && ./run.sh clippy --all-targets && ./run.sh build`。

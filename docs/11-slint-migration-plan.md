@@ -1,5 +1,9 @@
 # 11 Tauri → Slint 迁移方案（彻底移除 Tauri）
 
+
+> **历史文档（2026-09-29 标注）**：迁移方案本身已执行完毕，Tauri/TS 资产已删除（见 [`docs/14`](./14-tauri-retirement.md)）；
+> 本文保留作架构决策与迁移过程的追溯，文中「旧壳仍在/待删除」等描述均已过期。
+
 > 本文档回答一个问题：**把 Tauri/WebView/React 这一层整体换成 Slint + Rust，需要做哪些事、开发哪些东西、按什么顺序做、怎么验收。**
 > 开发平台 macOS，运行平台 Windows / macOS / Linux 三端。
 >
