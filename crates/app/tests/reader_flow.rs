@@ -312,4 +312,114 @@ fn reader_flow_smoke() {
         }),
         "点平铺里的第 2 页应切到单页模式并停在第 2 页"
     );
+
+    // ── 放大镜（READ-20）：专属交付图 = 主图 × 倍数；尺寸 / 倍数按档位调整；连续模式不可用 ──
+    app.open_external_path(comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| ui.get_page_count() == 3),
+        "回到 3 页那本"
+    );
+    ui.invoke_set_mode(0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_mode_index() == 0
+                && !ui.get_page_loading()
+                && ui.get_page_display_width() > 100.0
+        }),
+        "单页模式渲染完成"
+    );
+    ui.invoke_toggle_magnifier();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            // 专属交付 = 主图 × 倍数；窗口尺寸在测试后端里会异步变化，所以按同一帧的两个属性比
+            ui.get_show_magnifier()
+                && ui.get_magnifier_ready()
+                && ui.get_page_display_width() > 0.0
+                && (ui.get_magnifier_image_width() / ui.get_page_display_width()
+                    - ui.get_magnifier_zoom())
+                .abs()
+                    < 0.05
+        }),
+        "放大镜开启后应有「主图 × 倍数」的专属交付图"
+    );
+    // 指针跟随：真机上的移动事件在这里用 PointerMoved 直接投递
+    let click = |x: f32, y: f32| {
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            });
+    };
+    click(350.0, 400.0);
+    assert!(ui.get_magnifier_visible(), "指针进窗口后镜片应显示");
+    // 跟随：窗口中间时，镜片贴在光标右下方 16px（坐标以控件自己报的指针位置为准：
+    // macOS 原生菜单栏不占位，测试后端会把菜单画进窗口，两者差一个固定偏移）
+    let (pointer_x, pointer_y) = (ui.get_magnifier_pointer_x(), ui.get_magnifier_pointer_y());
+    assert_eq!(
+        ui.get_magnifier_lens_x(),
+        pointer_x + 16.0,
+        "镜片在光标右侧"
+    );
+    assert_eq!(
+        ui.get_magnifier_lens_y(),
+        pointer_y + 16.0,
+        "镜片在光标下方"
+    );
+    // 靠右边缘 → 翻到光标左侧，且整片仍在窗口里
+    click(690.0, pointer_y + 40.0);
+    let lens_x = ui.get_magnifier_lens_x();
+    assert!(
+        lens_x < ui.get_magnifier_pointer_x(),
+        "越界应翻转到光标左侧（lens={lens_x}）"
+    );
+    assert!(
+        lens_x + ui.get_magnifier_width() <= ui.window().size().width as f32,
+        "翻转后镜片仍应完整在窗口内"
+    );
+    // 靠下边缘 → 翻到光标上方
+    click(pointer_x, 840.0);
+    assert!(
+        ui.get_magnifier_lens_y() < ui.get_magnifier_pointer_y(),
+        "越界应翻转到光标上方"
+    );
+    // 倍数进一档：2.0 → 2.5（⌥] 走 magnifier-zoom-step(5)）
+    ui.invoke_magnifier_zoom_step(5);
+    assert_eq!(ui.get_magnifier_zoom(), 2.5);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), move |ui| {
+            ui.get_magnifier_ready()
+                && ui.get_page_display_width() > 0.0
+                && (ui.get_magnifier_image_width() / ui.get_page_display_width() - 2.5).abs() < 0.05
+        }),
+        "换倍数后应重取专属交付（当前图宽 {} / 主图宽 {}）",
+        ui.get_magnifier_image_width(),
+        ui.get_page_display_width()
+    );
+    // 尺寸进 / 退一档（220 → 260 → 120；120 是下限），高度保持 8:11
+    ui.invoke_magnifier_size(40);
+    assert_eq!(ui.get_magnifier_width(), 260.0);
+    assert_eq!(ui.get_magnifier_height(), 189.0);
+    for _ in 0..10 {
+        ui.invoke_magnifier_size(-40);
+    }
+    assert_eq!(ui.get_magnifier_width(), 120.0, "尺寸下限 120");
+    // 形状与边缘缓动（设置面板）
+    ui.invoke_set_magnifier_shape(2);
+    assert_eq!(ui.get_magnifier_shape(), 2);
+    ui.invoke_toggle_magnifier_edge_ease();
+    assert!(!ui.get_magnifier_edge_ease());
+    // 关掉 → 连续模式不允许再开
+    ui.invoke_toggle_magnifier();
+    assert!(!ui.get_show_magnifier());
+    ui.invoke_set_mode(2);
+    assert!(wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+        ui.get_mode_index() == 2
+    }));
+    ui.invoke_toggle_magnifier();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            !ui.get_show_magnifier() && ui.get_toast_text().contains("单页")
+        }),
+        "连续模式开放大镜应被拒绝，实际 toast={}",
+        ui.get_toast_text()
+    );
 }

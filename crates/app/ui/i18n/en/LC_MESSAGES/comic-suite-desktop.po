@@ -951,6 +951,60 @@ msgstr "Search syntax help (LIB-10)"
 msgid "自动滚动（⇧⌘↓）"
 msgstr "Auto-scroll (⇧⌘↓)"
 
+msgid "放大镜"
+msgstr "Magnifier"
+
+msgid "放大镜（⌘Y；单页 / 双页模式）"
+msgstr "Magnifier (⌘Y; single/double page)"
+
+msgid "放大镜：开"
+msgstr "Magnifier: on"
+
+msgid "放大镜：关"
+msgstr "Magnifier: off"
+
+msgid "放大镜倍数 −"
+msgstr "Magnifier zoom −"
+
+msgid "放大镜倍数 ＋"
+msgstr "Magnifier zoom +"
+
+msgid "形状"
+msgstr "Shape"
+
+msgid "矩形"
+msgstr "Rectangle"
+
+msgid "圆形"
+msgstr "Circle"
+
+msgid "圆环"
+msgstr "Ring"
+
+msgid "尺寸 {} px（[ / ]）"
+msgstr "Size {} px ([ / ])"
+
+msgid "尺寸 −"
+msgstr "Size −"
+
+msgid "尺寸 ＋"
+msgstr "Size +"
+
+msgid "倍数 {}×（⌥[ / ⌥]）"
+msgstr "Zoom {}× (⌥[ / ⌥])"
+
+msgid "倍数 −"
+msgstr "Zoom −"
+
+msgid "倍数 ＋"
+msgstr "Zoom +"
+
+msgid "边缘缓动：开"
+msgstr "Edge easing: on"
+
+msgid "边缘缓动：关"
+msgstr "Edge easing: off"
+
 msgid "自动滚动速度（连续模式 ⇧⌘↓ 开关）"
 msgstr "Auto-scroll speed (toggle with ⇧⌘↓ in continuous mode)"
 

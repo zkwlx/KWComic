@@ -19,6 +19,7 @@ export component ReaderToolbar inherits Rectangle {
     in-out property <bool> show-thumbs: false;
     in-out property <bool> show-settings: false;
     in-out property <bool> show-problems: false;
+    in-out property <bool> show-magnifier: false;
     in-out property <int> problem-count: 0;
     in-out property <bool> show-toolbar: true;
     in-out property <bool> fullscreen: false;
@@ -29,6 +30,7 @@ export component ReaderToolbar inherits Rectangle {
     callback zoom-in();
     callback zoom-out();
     callback rotate();
+    callback toggle-magnifier();
     callback toggle-thumbs();
     callback toggle-settings();
     callback toggle-problems();
@@ -171,6 +173,13 @@ export component ReaderToolbar inherits Rectangle {
                     icon: "⟳";
                     enabled: root.has-comic;
                     clicked => { root.rotate(); }
+                }
+                ToolButton {
+                    text: @tr("放大镜");
+                    icon: "🔍";
+                    active: root.show-magnifier;
+                    enabled: root.has-comic && root.mode-index <= 1;
+                    clicked => { root.toggle-magnifier(); }
                 }
                 ToolButton {
                     text: @tr("调整");

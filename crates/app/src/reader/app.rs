@@ -219,6 +219,10 @@ struct Inner {
     export_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// 平铺模式（READ-29）当前屏的起始页：窗口尺寸变化时按它重排
     tile_start: Mutex<u32>,
+    /// 放大镜（READ-20）：规格（唯一写入方是 `App` 的放大镜方法）与最近一次专属渲染的键
+    /// （回投时拿它丢过期结果：翻页 / 改倍数后旧图不能盖上来）。
+    magnifier: Mutex<MagnifierSpec>,
+    magnifier_key: Mutex<Option<RenderKey>>,
 }
 
 /// 应用句柄（UI 线程持有）。
@@ -235,6 +239,8 @@ pub struct App {
     auto_scroll_speed: Cell<f32>,
     auto_scroll_step: Cell<bool>,
     _auto_scroll_timer: slint::Timer,
+    /// 低性能模式缩小放大镜只提示一次（会话内）。
+    magnifier_low_perf_noted: Cell<bool>,
 }
 
 impl App {
@@ -301,6 +307,8 @@ impl App {
             last_activity_ms: AtomicU64::new(now_millis()),
             export_cancel: Mutex::new(None),
             tile_start: Mutex::new(1),
+            magnifier: Mutex::new(MagnifierSpec::default()),
+            magnifier_key: Mutex::new(None),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -313,6 +321,7 @@ impl App {
             auto_scroll_speed: Cell::new(DEFAULT_AUTO_SCROLL_SPEED),
             auto_scroll_step: Cell::new(false),
             _auto_scroll_timer: slint::Timer::default(),
+            magnifier_low_perf_noted: Cell::new(false),
         });
         app.wire(ui);
         app.apply_settings();
@@ -384,6 +393,9 @@ impl App {
         ui.set_page_cache_mb(page_cache_mb as i32);
         if let Ok(rgb) = parse_hex_color(&background) {
             ui.set_reader_background(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+        }
+        if let Ok(spec) = self.inner.magnifier.lock() {
+            push_magnifier_ui(&ui, &spec);
         }
         self.refresh_cache_stats();
     }
@@ -831,6 +843,22 @@ impl App {
             this.set_mode(0);
             this.goto_page(page.max(1) as u32);
         });
+
+        // 放大镜（READ-20）
+        let this = Rc::clone(self);
+        ui.on_toggle_magnifier(move || this.toggle_magnifier());
+
+        let this = Rc::clone(self);
+        ui.on_magnifier_size(move |delta| this.magnifier_size(delta as f32));
+
+        let this = Rc::clone(self);
+        ui.on_magnifier_zoom_step(move |delta| this.magnifier_zoom_step(delta as f32 / 10.0));
+
+        let this = Rc::clone(self);
+        ui.on_set_magnifier_shape(move |shape| this.set_magnifier_shape(shape));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_magnifier_edge_ease(move || this.toggle_magnifier_edge_ease());
 
         let this = Rc::clone(self);
         ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));
@@ -1400,6 +1428,10 @@ impl App {
         if let Ok(mut spec) = self.inner.spec.lock() {
             spec.zoom = 1.0;
         }
+        // 放大镜（READ-20）只在单页 / 双页有意义：切走就关掉，别留下「开着但看不见」的状态
+        if !matches!(mode, ViewMode::Single | ViewMode::Double) {
+            self.update_magnifier(|spec| spec.on = false);
+        }
         clear_image_cache();
         match mode {
             ViewMode::Continuous => {
@@ -1560,6 +1592,128 @@ impl App {
                 ui.set_continuous_scroll_y(next);
                 app.auto_scroll_step.set(false);
             });
+    }
+
+    /// 放大镜（READ-20）：开关。只在单页 / 双页模式有意义；低性能模式自动缩小并提示一次。
+    fn toggle_magnifier(self: &Rc<Self>) {
+        let Some(spec) = self.update_magnifier(|spec| spec.on = !spec.on) else {
+            return;
+        };
+        if !spec.on {
+            tracing::info!("放大镜已关闭");
+            set_status_toast(&self.ui, crate::tr!("放大镜已关闭"));
+            return;
+        }
+        let Some(current) = self.current() else {
+            self.update_magnifier(|spec| spec.on = false);
+            return;
+        };
+        if !matches!(current.layout.mode, ViewMode::Single | ViewMode::Double) {
+            self.update_magnifier(|spec| spec.on = false);
+            set_status_toast(&self.ui, crate::tr!("放大镜只在单页 / 双页模式下可用"));
+            return;
+        }
+        if self.settings.borrow().value().low_performance_mode
+            && spec.width > MAGNIFIER_LOW_PERF_MAX_WIDTH
+        {
+            self.update_magnifier(|spec| spec.width = MAGNIFIER_LOW_PERF_MAX_WIDTH);
+            if !self.magnifier_low_perf_noted.replace(true) {
+                set_status_toast(&self.ui, crate::tr!("低性能模式：放大镜已自动缩小"));
+            }
+        }
+        tracing::info!(
+            width = spec.width,
+            zoom = spec.zoom,
+            shape = spec.shape,
+            "放大镜已开启"
+        );
+        set_status_toast(&self.ui, crate::tr!("放大镜已开启（移动鼠标查看细节）"));
+        if let Some(ui) = self.ui.upgrade() {
+            request_magnifier_render(&ui, &self.inner);
+        }
+    }
+
+    /// 写放大镜规格（唯一写入方）：改完立刻同步 UI 属性。
+    fn update_magnifier(
+        self: &Rc<Self>,
+        update: impl FnOnce(&mut MagnifierSpec),
+    ) -> Option<MagnifierSpec> {
+        let spec = {
+            let mut guard = self.inner.magnifier.lock().ok()?;
+            update(&mut guard);
+            *guard
+        };
+        if let Some(ui) = self.ui.upgrade() {
+            push_magnifier_ui(&ui, &spec);
+        }
+        Some(spec)
+    }
+
+    /// 放大镜尺寸进一档（`[` / `]`，±40px，保持高宽比）。尺寸只换镜片大小，不用重渲染。
+    fn magnifier_size(self: &Rc<Self>, delta: f32) {
+        let Some(spec) = self.update_magnifier(|spec| {
+            // 只按「方向」走一档：具体步进由常量说了算，UI 传什么数都不会越档
+            let step = match delta.partial_cmp(&0.0) {
+                Some(std::cmp::Ordering::Less) => -MAGNIFIER_SIZE_STEP,
+                Some(std::cmp::Ordering::Greater) => MAGNIFIER_SIZE_STEP,
+                _ => 0.0,
+            };
+            spec.width = (spec.width + step).clamp(MAGNIFIER_MIN_SIZE, MAGNIFIER_MAX_SIZE);
+        }) else {
+            return;
+        };
+        if !spec.on {
+            return;
+        }
+        set_status_toast(
+            &self.ui,
+            crate::tr!(
+                "放大镜尺寸：{}×{}",
+                spec.width.round() as i32,
+                spec.height() as i32
+            ),
+        );
+    }
+
+    /// 放大镜倍数进一档（⌥[ / ⌥]，±0.5×）。倍数变了要重取专属交付图。
+    fn magnifier_zoom_step(self: &Rc<Self>, delta: f32) {
+        let Some(spec) = self.update_magnifier(|spec| {
+            let steps = (spec.zoom / MAGNIFIER_ZOOM_STEP).round();
+            let stepped = (steps + delta / MAGNIFIER_ZOOM_STEP).round() * MAGNIFIER_ZOOM_STEP;
+            spec.zoom = stepped.clamp(MAGNIFIER_MIN_ZOOM, MAGNIFIER_MAX_ZOOM);
+        }) else {
+            return;
+        };
+        if !spec.on {
+            return;
+        }
+        set_status_toast(
+            &self.ui,
+            crate::tr!("放大镜倍数：{}×", format!("{:.1}", spec.zoom)),
+        );
+        if let Some(ui) = self.ui.upgrade() {
+            request_magnifier_render(&ui, &self.inner);
+        }
+    }
+
+    /// 放大镜形状（0 = 矩形 / 1 = 圆形 / 2 = 圆环），设置面板用。
+    fn set_magnifier_shape(self: &Rc<Self>, shape: i32) {
+        self.update_magnifier(|spec| spec.shape = shape.clamp(0, 2));
+    }
+
+    /// 放大镜边缘缓动开关（设置面板用）。
+    fn toggle_magnifier_edge_ease(self: &Rc<Self>) {
+        let Some(spec) = self.update_magnifier(|spec| spec.edge_ease = !spec.edge_ease) else {
+            return;
+        };
+        set_status_toast(
+            &self.ui,
+            if spec.edge_ease {
+                crate::tr!("放大镜边缘缓动：开")
+            } else {
+                crate::tr!("放大镜边缘缓动：关")
+            },
+        );
     }
 
     /// 平铺模式（READ-29）的窗口尺寸看门狗：每 250ms 比一次窗口逻辑尺寸，变了就重排。
@@ -2322,6 +2476,99 @@ pub fn cli_path() -> Option<PathBuf> {
     parse_arguments().0
 }
 
+/// 把放大镜规格写进 UI 属性（唯一写入方：`App::update_magnifier`）。
+fn push_magnifier_ui(ui: &ReaderWindow, spec: &MagnifierSpec) {
+    ui.set_show_magnifier(spec.on);
+    ui.set_magnifier_width(spec.width);
+    ui.set_magnifier_height(spec.height());
+    ui.set_magnifier_zoom(spec.zoom);
+    ui.set_magnifier_shape(spec.shape);
+    ui.set_magnifier_edge_ease(spec.edge_ease);
+}
+
+/// 放大镜（READ-20）的专属交付：把「当前这一屏」按倍数渲染成一张更清晰的图。
+///
+/// 渲染参数以**当前显示尺寸**为视口（`fit = 页面`），交付尺寸因此正好是显示尺寸 × 倍数；
+/// 指针移动不需要重渲染（Slint 侧只挪镜片），翻页 / 缩放 / 滤镜 / 倍数变化才重新请求。
+/// 任务按 `prefetch = true` 投递：用户翻走之后它会被渲染池直接丢掉，不再占内存。
+fn request_magnifier_render(ui: &ReaderWindow, inner: &Arc<Inner>) {
+    let spec = inner.magnifier.lock().map(|spec| *spec).unwrap_or_default();
+    if !spec.on {
+        if let Ok(mut slot) = inner.magnifier_key.lock() {
+            *slot = None;
+        }
+        ui.set_magnifier_ready(false);
+        return;
+    }
+    let Some(current) = inner.state.lock().ok().and_then(|state| state.clone()) else {
+        return;
+    };
+    if !matches!(current.layout.mode, ViewMode::Single | ViewMode::Double) {
+        ui.set_magnifier_ready(false);
+        return;
+    }
+    let display = (ui.get_page_display_width(), ui.get_page_display_height());
+    if display.0 < 16.0 || display.1 < 16.0 {
+        // 主图还没交付：等 `apply_page_image` 之后再请求一次
+        ui.set_magnifier_ready(false);
+        return;
+    }
+    let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
+    let render_spec = RenderSpec {
+        viewport: display,
+        scale: spec_state.scale,
+        fit: FitMode::Contain,
+        zoom: spec.zoom,
+        original: false,
+        filters: current.filters,
+        rotation: current.rotation,
+        direction: current.layout.direction,
+        algorithm: spec_state.algorithm,
+        low_performance: spec_state.low_performance,
+    };
+    let page = ui.get_page_index().max(1) as u32;
+    let pages = current.spread_of(page);
+    let key = RenderKey::new(
+        inner.generation.load(Ordering::SeqCst),
+        &current.id,
+        &current.hash,
+        &pages,
+        &render_spec,
+        false,
+        MAGNIFIER_PURPOSE,
+    );
+    if let Ok(mut slot) = inner.magnifier_key.lock() {
+        *slot = Some(key.clone());
+    }
+    if let Some((image, display)) = cached_page(&key) {
+        ui.set_magnifier_image(image);
+        ui.set_magnifier_image_width(display.0);
+        ui.set_magnifier_image_height(display.1);
+        ui.set_magnifier_ready(true);
+        return;
+    }
+    {
+        let Ok(mut pending) = inner.pending.lock() else {
+            return;
+        };
+        if !pending.insert(key.clone()) {
+            // 同一份渲染已经在路上：先显示回退图（主图放大），拿到结果再换
+            ui.set_magnifier_ready(false);
+            return;
+        }
+    }
+    ui.set_magnifier_ready(false);
+    inner.pages.submit(Job {
+        key,
+        session: Arc::clone(&current.handle),
+        pages,
+        spec: render_spec,
+        continuous: false,
+        prefetch: true,
+        request_id: 0,
+    });
+}
+
 /// 提交当前展开页的渲染（UI 线程）。
 fn render_current(ui: &ReaderWindow, inner: &Arc<Inner>) {
     let Some(current) = inner.state.lock().ok().and_then(|state| state.clone()) else {
@@ -2511,6 +2758,11 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                         update_tile_item(&ui, *page, Image::default(), 2);
                     }
                 }
+                3 => {
+                    // 放大镜：失败就退回「主图放大」路径（不弹错，翻页照常）
+                    tracing::debug!(pages = ?result.key.pages, "放大镜专属渲染失败，回退到主图放大");
+                    ui.set_magnifier_ready(false);
+                }
                 _ if result.key.continuous => {
                     if let Some(page) = result.key.pages.first() {
                         mark_page_failed(&ui, *page);
@@ -2546,6 +2798,22 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                     update_tile_item(&ui, *page, image, 1);
                 }
             }
+            3 => {
+                // 放大镜（READ-20）：进缓存；只认「最近一次请求」的结果，旧图不盖新页
+                let bytes = result.width as usize * result.height as usize * 4;
+                store_page(result.key.clone(), image.clone(), result.display, bytes);
+                let fresh = inner
+                    .magnifier_key
+                    .lock()
+                    .map(|slot| slot.as_ref() == Some(&result.key))
+                    .unwrap_or(false);
+                if fresh && ui.get_show_magnifier() {
+                    ui.set_magnifier_image(image);
+                    ui.set_magnifier_image_width(result.display.0);
+                    ui.set_magnifier_image_height(result.display.1);
+                    ui.set_magnifier_ready(true);
+                }
+            }
             _ => {
                 let bytes = result.width as usize * result.height as usize * 4;
                 store_page(result.key.clone(), image.clone(), result.display, bytes);
@@ -2569,6 +2837,8 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                         .unwrap_or_default();
                     if showing == result.key.pages {
                         apply_page_image(&ui, image, result.display);
+                        // 放大镜开着：主图换了就重取专属交付（翻页 / 缩放 / 滤镜都会走到这里）
+                        request_magnifier_render(&ui, &inner);
                     } else {
                         tracing::debug!(pages = ?result.key.pages, "预取结果只进缓存");
                     }
@@ -2698,6 +2968,53 @@ const AUTO_SCROLL_MAX_SPEED: f32 = 8.0;
 /// 平铺模式（`docs/06` READ-29）：两条带之间的间距与设备像素比上限。
 const TILE_GAP: f32 = 6.0;
 const TILE_MAX_SCALE: f32 = 1.5;
+
+/// 放大镜（`docs/06` READ-20）：镜片尺寸 / 倍数范围与步进（与 Tauri 版一致）。
+const MAGNIFIER_MIN_SIZE: f32 = 120.0;
+const MAGNIFIER_MAX_SIZE: f32 = 420.0;
+const MAGNIFIER_SIZE_STEP: f32 = 40.0;
+const MAGNIFIER_MIN_ZOOM: f32 = 1.5;
+const MAGNIFIER_MAX_ZOOM: f32 = 8.0;
+const MAGNIFIER_ZOOM_STEP: f32 = 0.5;
+const MAGNIFIER_DEFAULT_WIDTH: f32 = 220.0;
+const MAGNIFIER_DEFAULT_ZOOM: f32 = 2.0;
+/// 低性能模式下放大镜的尺寸上限（超过就自动缩小，见 `docs/04` 内存策略）。
+const MAGNIFIER_LOW_PERF_MAX_WIDTH: f32 = 160.0;
+/// 镜片高 / 宽（默认 220×160）。
+const MAGNIFIER_ASPECT: f32 = 160.0 / 220.0;
+/// 放大镜专属渲染在 [`RenderKey::purpose`] 里的取值。
+const MAGNIFIER_PURPOSE: u8 = 3;
+
+/// 放大镜规格（READ-20）。会话内状态：与 Tauri 版一致不落 settings.json。
+#[derive(Clone, Copy, Debug)]
+struct MagnifierSpec {
+    on: bool,
+    /// 镜片宽度（逻辑像素）；高度按 [`MAGNIFIER_ASPECT`] 算。
+    width: f32,
+    zoom: f32,
+    /// 0 = 矩形，1 = 圆形，2 = 圆环（圆形 + 外环）。
+    shape: i32,
+    /// 指针到页面外时是否把放大区域夹在页面边界内（`docs/06` 的边缘缓动）。
+    edge_ease: bool,
+}
+
+impl Default for MagnifierSpec {
+    fn default() -> Self {
+        Self {
+            on: false,
+            width: MAGNIFIER_DEFAULT_WIDTH,
+            zoom: MAGNIFIER_DEFAULT_ZOOM,
+            shape: 0,
+            edge_ease: true,
+        }
+    }
+}
+
+impl MagnifierSpec {
+    fn height(&self) -> f32 {
+        (self.width * MAGNIFIER_ASPECT).round()
+    }
+}
 
 /// 逐页「高 / 宽」；尺寸缺失时按 1.4 兜底（与连续模式的占位比例一致）。
 fn page_ratio(page_sizes: &[Option<(u32, u32)>], page: u32) -> f32 {

@@ -96,6 +96,34 @@ fn write_cbz_pages(path: &Path, pages: u32) {
     writer.finish().expect("收尾");
 }
 
+/// 写一个棋盘格图案的单页 CBZ（放大镜截图用：镜片里的格子放大后应明显更大）。
+fn write_pattern_cbz(path: &Path) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    let mut canvas = image::RgbaImage::from_pixel(80, 112, image::Rgba([235, 235, 235, 255]));
+    for y in 0..112u32 {
+        for x in 0..80u32 {
+            if ((x / 8) + (y / 8)) % 2 == 0 {
+                canvas.put_pixel(x, y, image::Rgba([45, 65, 95, 255]));
+            }
+        }
+    }
+    // 中央一块纯红：肉眼确认镜片中心对上了光标位置
+    for y in 48..64u32 {
+        for x in 32..48u32 {
+            canvas.put_pixel(x, y, image::Rgba([200, 60, 60, 255]));
+        }
+    }
+    let mut png = Vec::new();
+    canvas
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("编码 PNG");
+    writer.start_file("001.png", options).expect("写条目");
+    writer.write_all(&png).expect("写图片");
+    writer.finish().expect("收尾");
+}
+
 /// 把实际截图与基线比对；`UPDATE_SCREENSHOTS=1` 时只写基线。
 fn assert_matches_baseline(name: &str, snapshot: &SharedPixelBuffer<slint::Rgba8Pixel>) {
     let baseline_path = Path::new(BASELINE_DIR).join(format!("{name}.png"));
@@ -239,6 +267,46 @@ fn screenshots_match_baseline() {
         settle(300);
         let snapshot = ui.window().take_snapshot().expect("阅读器截图");
         assert_matches_baseline("reader-single", &snapshot);
+
+        // 场景 2b：放大镜（READ-20）——指针挪到页面上后，镜片应显示在光标旁并放大页面内容
+        // 用棋盘格图案：镜片里的格子应该比镜片外大一倍，肉眼看得出放大
+        let pattern_comic = temp.path().join("图案 001.cbz");
+        write_pattern_cbz(&pattern_comic);
+        app.open_external_path(pattern_comic);
+        let patterned = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                patterned.get_page_count() == 1 && !patterned.get_page_loading()
+            }),
+            "图案漫画应渲染完成"
+        );
+        ui.invoke_toggle_magnifier();
+        let magnified = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                magnified.get_magnifier_ready()
+            }),
+            "放大镜的专属交付图应就绪"
+        );
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(420.0, 420.0),
+            });
+        settle(200);
+        assert!(ui.get_magnifier_visible(), "指针进窗口后放大镜应显示");
+        let snapshot = ui.window().take_snapshot().expect("放大镜截图");
+        assert_matches_baseline("reader-magnifier", &snapshot);
+        ui.invoke_toggle_magnifier();
+        settle(100);
+
+        // 场景 2c：调整 / 设置面板（含放大镜区块）——面板用 `if` 实例化，顺手防止排版被改坏
+        ui.invoke_toggle_settings();
+        settle(300);
+        assert!(ui.get_show_settings(), "设置面板应打开");
+        let snapshot = ui.window().take_snapshot().expect("设置面板截图");
+        assert_matches_baseline("reader-panel", &snapshot);
+        ui.invoke_toggle_settings();
+        settle(100);
 
         // 场景 3：平铺总览（READ-29）—— 6 页铺成上下两条带
         let tile_comic = library_root.join("平铺 006.cbz");

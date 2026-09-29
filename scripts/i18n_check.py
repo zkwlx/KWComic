@@ -84,10 +84,13 @@ def rust_hardcoded_lines() -> list[str]:
             stripped = line.strip()
             if re.match(r"^(#\[cfg\(test\)\]|mod tests)", stripped):
                 in_tests = True
-            if in_tests or stripped.startswith(("//", "#")) or LOG_LINE_RE.match(line):
+            if in_tests or stripped.startswith(("//", "#")):
                 continue
+            # 先认日志（`tracing::…!(` 可能跨多行）：块里的中文字面量是日志，不算用户可见文案
             in_log = log_depth(in_log, line)
             if in_log is not None:
+                continue
+            if LOG_LINE_RE.match(line):
                 continue
             # 已经迁到 crate::tr!("…") 的不算硬编码（位置不重叠才算）
             translated = [match.span() for match in RUST_TR_RE.finditer(line)]

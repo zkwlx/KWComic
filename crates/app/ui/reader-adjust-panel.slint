@@ -47,6 +47,17 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback save-filters-default();
     callback set-direction(int);
     callback set-cover-single(bool);
+    /// 放大镜（READ-20）：开关 / 尺寸（±40px）/ 倍数（±5 = ±0.5×）/ 形状 / 边缘缓动
+    in-out property <bool> show-magnifier: false;
+    in-out property <length> magnifier-width: 220px;
+    in-out property <float> magnifier-zoom: 2.0;
+    in-out property <int> magnifier-shape: 0;
+    in-out property <bool> magnifier-edge-ease: true;
+    callback toggle-magnifier();
+    callback magnifier-size(int);
+    callback magnifier-zoom-step(int);
+    callback set-magnifier-shape(int);
+    callback toggle-magnifier-edge-ease();
 
     visible: root.show-settings && root.has-comic;
     width: 248px;
@@ -142,6 +153,80 @@ export component ReaderAdjustPanel inherits Rectangle {
                     ToolButton { text: @tr("深灰"); clicked => { root.set-background(0); } }
                     ToolButton { text: @tr("纯黑"); clicked => { root.set-background(1); } }
                     ToolButton { text: @tr("米色"); clicked => { root.set-background(2); } }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: @tr("放大镜（⌘Y；单页 / 双页模式）");
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                ToolButton {
+                    text: root.show-magnifier ? @tr("放大镜：开") : @tr("放大镜：关");
+                    active: root.show-magnifier;
+                    enabled: root.mode-index <= 1;
+                    clicked => { root.toggle-magnifier(); }
+                }
+                Text { text: @tr("形状"); font-size: 10px; color: Theme.text-2; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("矩形");
+                        active: root.magnifier-shape == 0;
+                        clicked => { root.set-magnifier-shape(0); }
+                    }
+                    ToolButton {
+                        text: @tr("圆形");
+                        active: root.magnifier-shape == 1;
+                        clicked => { root.set-magnifier-shape(1); }
+                    }
+                    ToolButton {
+                        text: @tr("圆环");
+                        active: root.magnifier-shape == 2;
+                        clicked => { root.set-magnifier-shape(2); }
+                    }
+                }
+                Text {
+                    text: @tr("尺寸 {} px（[ / ]）", Math.round(root.magnifier-width / 1px));
+                    font-size: 10px;
+                    color: Theme.text-2;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("尺寸 −");
+                        enabled: root.show-magnifier;
+                        clicked => { root.magnifier-size(-40); }
+                    }
+                    ToolButton {
+                        text: @tr("尺寸 ＋");
+                        enabled: root.show-magnifier;
+                        clicked => { root.magnifier-size(40); }
+                    }
+                }
+                Text {
+                    text: @tr("倍数 {}×（⌥[ / ⌥]）", root.magnifier-zoom);
+                    font-size: 10px;
+                    color: Theme.text-2;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("倍数 −");
+                        enabled: root.show-magnifier;
+                        clicked => { root.magnifier-zoom-step(-5); }
+                    }
+                    ToolButton {
+                        text: @tr("倍数 ＋");
+                        enabled: root.show-magnifier;
+                        clicked => { root.magnifier-zoom-step(5); }
+                    }
+                }
+                ToolButton {
+                    text: root.magnifier-edge-ease ? @tr("边缘缓动：开") : @tr("边缘缓动：关");
+                    active: root.magnifier-edge-ease;
+                    clicked => { root.toggle-magnifier-edge-ease(); }
                 }
 
                 Rectangle { height: 1px; background: Theme.border; }

@@ -75,6 +75,50 @@ export component ReaderWindow inherits Window {
     out property <length> toolbar-height: toolbar.height;
     /// 自动滚动速度（×10 存整数：10 = 1.0×）
     in-out property <int> auto-scroll-speed: 10;
+
+    // ── 放大镜（READ-20）：跟随指针显示当前页在指针处的细节 ──
+    in-out property <bool> show-magnifier: false;
+    /// 镜片尺寸（`[` / `]` 每档 ±40px，范围 120–420；默认 220×160）
+    in-out property <length> magnifier-width: 220px;
+    in-out property <length> magnifier-height: 160px;
+    /// 放大倍数（1.5–8，步进 0.5；⌥[ / ⌥]）
+    in-out property <float> magnifier-zoom: 2.0;
+    /// 形状：0 = 矩形，1 = 圆形，2 = 圆环（圆形 + 外环）
+    in-out property <int> magnifier-shape: 0;
+    /// 边缘缓动：指针到页面外时把放大区域夹在页面边界内（docs/03 `magnifier.edgeEase`）
+    in-out property <bool> magnifier-edge-ease: true;
+    /// 放大镜专用交付图（Rust 按「当前屏 × 倍数」渲染）；未就绪时回退到主图放大
+    in-out property <image> magnifier-image;
+    in-out property <bool> magnifier-ready: false;
+    in-out property <length> magnifier-image-width: 220px;
+    in-out property <length> magnifier-image-height: 160px;
+    /// 当前页在窗口里的左上角（单页 / 双页的 Flickable 在滚动、缩放、窗口变化时更新；
+    /// 放大镜用它反推光标在页面里的相对位置）
+    in-out property <length> page-screen-x: 0px;
+    in-out property <length> page-screen-y: 0px;
+    /// 放大镜此刻是否显示（开着 + 有漫画 + 单页/双页 + 指针在窗口里）
+    out property <bool> magnifier-visible: root.show-magnifier && root.has-comic
+        && root.mode-index <= 1 && activity_probe.has-hover;
+    /// 指针在阅读区坐标里的位置（放大镜跟随用；由底层 activity_probe 更新）
+    out property <length> magnifier-pointer-x: activity_probe.mouse-x;
+    out property <length> magnifier-pointer-y: activity_probe.mouse-y;
+    /// 镜片左上角：优先右下方 16px，越界翻到另一侧，再夹进窗口（排障 / 集成测试可读）
+    out property <length> magnifier-lens-x: clamp(
+        root.magnifier-pointer-x
+            + (root.magnifier-pointer-x + 16px + root.magnifier-width > root.width
+                ? 0px - 16px - root.magnifier-width
+                : 16px),
+        8px,
+        max(8px, root.width - root.magnifier-width - 8px)
+    );
+    out property <length> magnifier-lens-y: clamp(
+        root.magnifier-pointer-y
+            + (root.magnifier-pointer-y + 16px + root.magnifier-height > root.height
+                ? 0px - 16px - root.magnifier-height
+                : 16px),
+        8px,
+        max(8px, root.height - root.magnifier-height - 8px)
+    );
     in-out property <[ReaderThumbItem]> thumbs;
     in-out property <[ReaderRecentItem]> recents;
     /// 连续模式的滚动位置（Rust 侧跳页时写入）
@@ -166,6 +210,13 @@ export component ReaderWindow inherits Window {
     /// 自动滚动（READ-21）：开/停；倍率以 0.1 为单位传来传去（int 避免浮点属性）
     callback toggle-auto-scroll();
     callback set-auto-scroll-speed(int);
+    /// 放大镜（READ-20）：开关 / 尺寸进一档（±40px）/ 倍数进一档（±5 = ±0.5×）
+    callback toggle-magnifier();
+    callback magnifier-size(int);
+    callback magnifier-zoom-step(int);
+    /// 设置面板：形状（0 = 矩形 / 1 = 圆形 / 2 = 圆环）与边缘缓动开关
+    callback set-magnifier-shape(int);
+    callback toggle-magnifier-edge-ease();
     callback request-thumb(int);
     callback toggle-thumbs();
     callback toggle-settings();
@@ -212,6 +263,19 @@ export component ReaderWindow inherits Window {
     changed dark-mode => {
         Theme.dark = root.dark-mode;
         Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    /// 放大镜（READ-20）用：当前页左上角 = 页面区原点 + 页在 Flickable 内容里的位置 − 滚动量。
+    /// 由单页 / 双页的 Flickable 在「滚动 / 缩放（页面尺寸变）/ 窗口尺寸变」时调用。
+    ///
+    /// 减掉 `activity_probe.absolute-position`：指针位置（`mouse-x/y`）是相对这个探针的，
+    /// 而 `absolute-position` 是窗口绝对坐标——两者在「菜单栏画进窗口」的后端（测试后端）会差
+    /// 一个菜单栏高度，先对齐到同一原点才不会把放大区域错位。
+    function update-page-screen(content-x: length, content-y: length, content-width: length, content-height: length) {
+        root.page-screen-x = page_area.absolute-position.x - activity_probe.absolute-position.x
+            + (content-width - root.page-display-width) / 2 - content-x;
+        root.page-screen-y = page_area.absolute-position.y - activity_probe.absolute-position.y
+            + (content-height - root.page-display-height) / 2 - content-y;
     }
 
     // 菜单栏：macOS 上是原生菜单（muda），⌘/⌥ 组合键由系统分发——实测 Slint 1.18 的 winit
@@ -298,6 +362,26 @@ export component ReaderWindow inherits Window {
                 checked: false;
                 enabled: root.has-comic && root.mode-index == 2;
                 activated => { root.toggle-auto-scroll(); }
+            }
+            MenuItem {
+                title: @tr("放大镜");
+                shortcut: @keys(Control + Y);
+                checkable: true;
+                checked: root.show-magnifier;
+                enabled: root.has-comic && root.mode-index <= 1;
+                activated => { root.toggle-magnifier(); }
+            }
+            MenuItem {
+                title: @tr("放大镜倍数 −");
+                shortcut: @keys(Alt + OpenBracket);
+                enabled: root.show-magnifier;
+                activated => { root.magnifier-zoom-step(-5); }
+            }
+            MenuItem {
+                title: @tr("放大镜倍数 ＋");
+                shortcut: @keys(Alt + CloseBracket);
+                enabled: root.show-magnifier;
+                activated => { root.magnifier-zoom-step(5); }
             }
             MenuItem {
                 title: @tr("显示/隐藏工具栏");
@@ -422,6 +506,10 @@ export component ReaderWindow inherits Window {
         KeyBinding { keys: @keys(R); enabled: !root.input-focused; activated => { root.rotate(); } }
         KeyBinding { keys: @keys(Shift + R); enabled: !root.input-focused; activated => { root.rotate-by(-1); } }
 
+        // 放大镜尺寸（READ-20；倍数用菜单里的 ⌥[ / ⌥]）
+        KeyBinding { keys: @keys(OpenBracket); enabled: !root.input-focused && root.show-magnifier; activated => { root.magnifier-size(-40); } }
+        KeyBinding { keys: @keys(CloseBracket); enabled: !root.input-focused && root.show-magnifier; activated => { root.magnifier-size(40); } }
+
         // 面板（裸键备选；⌘/⌥ 组合见上面的菜单）
         KeyBinding { keys: @keys(T); enabled: !root.input-focused; activated => { root.toggle-thumbs(); } }
 
@@ -468,21 +556,43 @@ export component ReaderWindow inherits Window {
                 interactive: root.zoom > 1.02;
                 content-width: max(self.width, root.page-display-width);
                 content-height: max(self.height, root.page-display-height);
-                Image {
+                // 交付图尺寸变了（翻页 / 缩放 / 窗口变化）→ 放大镜用的页面位置跟着更新
+                rendered_page := Image {
                     x: (single_flick.content-width - self.width) / 2;
                     y: (single_flick.content-height - self.height) / 2;
                     width: root.page-display-width;
                     height: root.page-display-height;
                     source: root.page-image;
                     image-fit: fill;
+                    changed width => {
+                        root.update-page-screen(single_flick.content-x, single_flick.content-y, single_flick.content-width, single_flick.content-height);
+                    }
+                    changed height => {
+                        root.update-page-screen(single_flick.content-x, single_flick.content-y, single_flick.content-width, single_flick.content-height);
+                    }
                 }
-                    init => { root.viewport-changed(self.width, self.height); }
-                    changed width => { root.viewport-changed(self.width, self.height); }
-                    changed height => { root.viewport-changed(self.width, self.height); }
-                    // 拖拽平移也算活动（工具栏自动隐藏的倒计时）
-                    changed content-x => { root.ui-activity(); }
-                    changed content-y => { root.ui-activity(); }
-                }
+                    init => {
+                        root.viewport-changed(self.width, self.height);
+                        root.update-page-screen(self.content-x, self.content-y, self.content-width, self.content-height);
+                    }
+                    changed width => {
+                        root.viewport-changed(self.width, self.height);
+                        root.update-page-screen(self.content-x, self.content-y, self.content-width, self.content-height);
+                    }
+                    changed height => {
+                        root.viewport-changed(self.width, self.height);
+                        root.update-page-screen(self.content-x, self.content-y, self.content-width, self.content-height);
+                    }
+                    // 拖拽平移也算活动（工具栏自动隐藏的倒计时）；顺带更新放大镜用的页面位置
+                    changed content-x => {
+                        root.update-page-screen(self.content-x, self.content-y, self.content-width, self.content-height);
+                        root.ui-activity();
+                    }
+                    changed content-y => {
+                        root.update-page-screen(self.content-x, self.content-y, self.content-width, self.content-height);
+                        root.ui-activity();
+                    }
+            }
 
             // 平铺总览（READ-29）：两条带、带内从左到右，点一页进单页模式
             if (root.has-comic && root.mode-index == 3): ReaderTileBoard {
@@ -594,7 +704,9 @@ export component ReaderWindow inherits Window {
         }
 
         // ── 缩略图条（实现在 ui/reader-thumbnails.slint） ──
-        ReaderThumbnails {
+        // 用 `if` 而不是只设 `visible`：Slint 的布局**不会**跳过不可见元素，光设 visible 会让
+        // 隐藏的侧栏继续占宽度（页面区被压窄 376px；2026-09-29 真机截图发现）。
+        if (root.show-thumbs && root.has-comic): ReaderThumbnails {
             show-thumbs: root.show-thumbs;
             has-comic: root.has-comic;
             thumbs: root.thumbs;
@@ -604,7 +716,7 @@ export component ReaderWindow inherits Window {
         }
 
         // ── 调整面板（实现在 ui/reader-adjust-panel.slint） ──
-        ReaderAdjustPanel {
+        if (root.show-settings && root.has-comic): ReaderAdjustPanel {
             show-settings: root.show-settings;
             has-comic: root.has-comic;
             brightness <=> root.brightness;
@@ -622,6 +734,11 @@ export component ReaderWindow inherits Window {
             thumb-software: root.thumb-software;
             page-cache-mb: root.page-cache-mb;
             auto-scroll-speed <=> root.auto-scroll-speed;
+            show-magnifier: root.show-magnifier;
+            magnifier-width: root.magnifier-width;
+            magnifier-zoom: root.magnifier-zoom;
+            magnifier-shape: root.magnifier-shape;
+            magnifier-edge-ease: root.magnifier-edge-ease;
             cache-stats: root.cache-stats;
             bookmark1: root.bookmark1;
             bookmark2: root.bookmark2;
@@ -640,6 +757,11 @@ export component ReaderWindow inherits Window {
             toggle-thumb-software => { root.toggle-thumb-software(); }
             set-page-cache(mb) => { root.set-page-cache(mb); }
             set-auto-scroll-speed(tenths) => { root.set-auto-scroll-speed(tenths); }
+            toggle-magnifier => { root.toggle-magnifier(); }
+            magnifier-size(delta) => { root.magnifier-size(delta); }
+            magnifier-zoom-step(delta) => { root.magnifier-zoom-step(delta); }
+            set-magnifier-shape(shape) => { root.set-magnifier-shape(shape); }
+            toggle-magnifier-edge-ease => { root.toggle-magnifier-edge-ease(); }
             clear-page-cache => { root.clear-page-cache(); }
             save-filters-default => { root.save-filters-default(); }
             set-direction(index) => { root.set-direction(index); }
@@ -727,6 +849,7 @@ export component ReaderWindow inherits Window {
         show-thumbs: root.show-thumbs;
         show-settings: root.show-settings;
         show-problems: root.show-problems;
+        show-magnifier: root.show-magnifier;
         problem-count: root.problem-count;
         show-toolbar: root.show-toolbar;
         fullscreen: root.fullscreen;
@@ -737,6 +860,7 @@ export component ReaderWindow inherits Window {
         zoom-in => { root.zoom-in(); }
         zoom-out => { root.zoom-out(); }
         rotate => { root.rotate(); }
+        toggle-magnifier => { root.toggle-magnifier(); }
         toggle-thumbs => { root.toggle-thumbs(); }
         toggle-settings => { root.toggle-settings(); }
         toggle-problems => { root.toggle-problems(); }
@@ -800,6 +924,37 @@ export component ReaderWindow inherits Window {
         interval: 3s;
         running: root.toast-text != "";
         triggered => { root.dismiss-toast(); }
+    }
+
+    // ── 放大镜（READ-20）：跟随指针显示当前页在指针处的细节；只在单页 / 双页模式 ──
+    // 内容优先用 Rust 预渲染的 magnifier-image（当前屏 × 倍数，与主视图同滤镜 / 旋转）；
+    // 刚翻页还没拿到时回退成主图按倍数放大。指针移动只改这里的定位，不触发重新渲染。
+    // 指针坐标用最底层 activity_probe 的 mouse-x/y（窗口坐标；页面上的移动会继续下传到这里）。
+    if (root.magnifier-visible): magnifier_lens := Rectangle {
+        width: root.magnifier-width;
+        height: root.magnifier-height;
+        x: root.magnifier-lens-x;
+        y: root.magnifier-lens-y;
+        border-radius: root.magnifier-shape == 1 ? min(self.width, self.height) / 2 : 6px;
+        border-width: root.magnifier-shape == 2 ? 4px : 2px;
+        border-color: root.magnifier-shape == 2 ? Theme.accent : #ffffff99;
+        background: root.reader-background;
+        clip: true;
+        Image {
+            source: root.magnifier-ready ? root.magnifier-image : root.page-image;
+            width: root.magnifier-ready ? root.magnifier-image-width : root.page-display-width * root.magnifier-zoom;
+            height: root.magnifier-ready ? root.magnifier-image-height : root.page-display-height * root.magnifier-zoom;
+            // 光标在页面里的相对位置（越界夹住 = 边缘缓动），把它摆到镜片中心
+            x: magnifier_lens.width / 2
+                - (root.magnifier-edge-ease
+                    ? clamp((root.magnifier-pointer-x - root.page-screen-x) / max(1px, root.page-display-width), 0.0, 1.0)
+                    : (root.magnifier-pointer-x - root.page-screen-x) / max(1px, root.page-display-width)) * self.width;
+            y: magnifier_lens.height / 2
+                - (root.magnifier-edge-ease
+                    ? clamp((root.magnifier-pointer-y - root.page-screen-y) / max(1px, root.page-display-height), 0.0, 1.0)
+                    : (root.magnifier-pointer-y - root.page-screen-y) / max(1px, root.page-display-height)) * self.height;
+            image-fit: fill;
+        }
     }
 
     // ── 快捷键帮助浮层（实现在 ui/reader-help.slint） ──

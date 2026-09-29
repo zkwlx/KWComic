@@ -662,6 +662,23 @@ static ENTRIES: &[(&str, &str)] = &[
     ("自动滚动速度：{}×", "Auto-scroll speed: {}×"),
     ("自动滚动：已到末尾", "Auto-scroll: reached the end"),
     ("这一屏没有可滚动的内容", "Nothing to scroll on this screen"),
+    ("放大镜已关闭", "Magnifier off"),
+    (
+        "放大镜已开启（移动鼠标查看细节）",
+        "Magnifier on (move the mouse to inspect details)",
+    ),
+    (
+        "放大镜只在单页 / 双页模式下可用",
+        "The magnifier only works in single or double page mode",
+    ),
+    ("放大镜尺寸：{}×{}", "Magnifier size: {}×{}"),
+    ("放大镜倍数：{}×", "Magnifier zoom: {}×"),
+    (
+        "低性能模式：放大镜已自动缩小",
+        "Low performance mode: the magnifier was shrunk",
+    ),
+    ("放大镜边缘缓动：开", "Magnifier edge easing: on"),
+    ("放大镜边缘缓动：关", "Magnifier edge easing: off"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。
