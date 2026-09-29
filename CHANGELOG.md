@@ -2,6 +2,21 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 发布打包：带图标与文件关联声明的 .app + 校验过的 DMG
+
+- **根因**：此前只有开发用 `scripts/bundle.sh`（无图标、无文件关联声明、无安装镜像），
+  分发要手工组装产物。
+- **实现**：新增 `scripts/package.sh`（`--skip-dmg` 可只出 `.app`）：release 构建 →
+  `assets/app-icon.png` 生成 `AppIcon.icns` → 组装 `dist/Comic Suite/{ComicSuiteLibrary,ComicSuiteReader}.app`
+  （`Info.plist` 带 bundle id、版本、图标与 `CFBundleDocumentTypes`：cbz/cbr/cb7/cbt/epub/pdf）→
+  `hdiutil` 生成并校验 `dist/ComicSuite-<version>.dmg`（内含 `Applications` 快捷方式）；
+  `dist/` 进 `.gitignore`。
+- **旧数据**：无变化。
+- **验证**：`./scripts/package.sh` 全流程通过（DMG 校验 VALID；挂载后镜像内容正确）；
+  `plutil -lint` 通过、六个扩展名声明可读出；沙盒 `HOME` 下用产物二进制冒烟：书库开 demo 库 + 托盘正常、
+  阅读器渲染 7 页 CBZ；`fmt` / `clippy -D warnings` / `test --workspace` 全绿。
+- **仍待办**：Developer ID 签名与公证（`docs/09` §5.2）、Windows/Linux 产物、通用二进制。
+
 ## 2026-09-29 — 产品化收尾：窗口标题与「关于」框去掉「原型」字样（`POC_THEME` → `CS_THEME`）
 
 - **根因**：打包成 `.app` 给普通用户后，两个应用的窗口标题仍写着「Slint + Skia 原型」，

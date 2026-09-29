@@ -3,6 +3,8 @@ yacreader/
 
 # 构建产物
 target/
+# 发布产物（scripts/package.sh 生成：.app 与 .dmg）
+/dist/
 .DS_Store
 bench-results/2*.json
 

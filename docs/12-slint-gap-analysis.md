@@ -139,7 +139,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/app.log`（`CS_LOG` 控制级别） | ✅ |
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
 | 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 69 项单测 + 3 条 Slint 集成用例（2026-09-29 起：书库主链路、阅读器翻页）；截图回归与性能基线未做 | 🟡 |
-| 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | 最小 `.app`，无图标/签名/关联 | ❌ |
+| 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | ✅ `scripts/package.sh`：release 构建 + 图标（`assets/app-icon.png` → `AppIcon.icns`）+ 文件关联声明 + `dist/Comic Suite/*.app` + 校验过的 DMG；**签名/公证与 Windows/Linux 产物待做**（GAP-P3-4） | 🟡 |
 | CI | GitHub Actions（fmt/clippy/test/打包） | 🟡 已接入 fmt/clippy/test（`ci.yml` 的 `apps` 作业）；打包与冒烟未接 | 🟡 |
 | 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | 定性观察 | ❌ |
 
@@ -222,7 +222,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P3-1 🟡 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 见 §7.2 记录：书库主链路 + 阅读器翻页已覆盖；整理/维护对话框与事件级用例仍缺 | 3–4 天 |
 | GAP-P3-2 | 截图回归（同一 fixture 同一尺寸 + 阈值） | 基线图入库，CI 可比对 | 2 天 |
 | GAP-P3-3 🟡 | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion 脚本已就绪（`scripts/bench.sh`），数值与应用级探针待跑 | 3–4 天 |
-| GAP-P3-4 | 打包（图标、签名、公证、dmg/nsis/appimage） | 三端产物可安装启动 | 3–5 天 |
+| GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出「图标 + 文件关联声明 + DMG」的 `package.sh`；签名/公证（需 Developer ID）与 Windows/Linux 产物仍缺 | 3–5 天 |
 | GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test 已接，打包与冒烟未接 | 2–3 天 |
 
 ### 7.1 建议的第一个迭代
@@ -232,6 +232,31 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P3-4 🟡 发布打包：图标 + 文件关联声明 + DMG（2026-09-29）
+
+- **背景**：此前只有 `scripts/bundle.sh` 出两个**最小** `.app`（无图标、无文件关联声明、无安装镜像），
+  Tauri 版则有 `bundle` 流程（app/dmg + 图标 + 签名公证计划）。
+- **实现**：新增 `scripts/package.sh`（`./scripts/package.sh [--skip-dmg]`）：
+  1. `run.sh build --release -p comic-library -p comic-reader`；
+  2. 用 `assets/app-icon.png`（1024×1024）经 `sips` + `iconutil` 生成 `AppIcon.icns`（10 个尺寸）；
+  3. 组装 `dist/Comic Suite/{ComicSuiteLibrary,ComicSuiteReader}.app`：`Contents/MacOS/<bin>` +
+     `Contents/Resources/AppIcon.icns` + `Info.plist`（`CFBundleIdentifier` = `dev.kwcomic.{library,reader}`、
+     版本取根 `Cargo.toml`、`LSMinimumSystemVersion` 13.0、`CFBundleIconFile`、**`CFBundleDocumentTypes`** =
+     cbz/cbr/cb7/cbt/epub/pdf，`LSHandlerRank=Alternate`）；另放 `Applications` 快捷方式；
+  4. `hdiutil create -format UDZO` 出 `dist/ComicSuite-<version>.dmg` 并 `hdiutil verify`。
+  产物目录进 `.gitignore`（`/dist/`）。
+- **验证**（本机 macOS 26 / Apple Silicon）：
+  - `./scripts/package.sh` 全流程通过，DMG `checksum ... is VALID`；
+    `hdiutil attach` 后镜像里是 `Applications` 软链 + 两个 `.app`，`detach` 正常；
+  - `plutil -lint` 通过；`PlistBuddy` 读到的 `CFBundleTypeExtensions` 是 6 个扩展名；
+    `Contents/Resources/AppIcon.icns` 40 KB（源图 1024×1024）；
+  - 冒烟（沙盒 `HOME` + `dist/...` 里的二进制）：书库用 demo 库启动后建窗日志标题
+    `Comic Suite 漫画库`、托盘「继续阅读」刷新；阅读器打开 7 页 CBZ 渲染正常、单实例 socket 建在沙盒数据目录；
+  - `./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿。
+- **未做**：Developer ID 签名 + 公证 + 装订（需要证书，命令见 `docs/09` §5.2）；Windows/Linux 产物
+  （当前脚本是 macOS 专用：`sips`/`iconutil`/`hdiutil`）；通用二进制（arm64 + x86_64）；
+  双击文件后的 **Apple Event 处理**见 P2-3（`CFBundleDocumentTypes` 只是声明，事件投递要单独接）。
 
 #### GAP-P3-3 🟡 性能基线：脚本与口径就绪（2026-09-29）
 

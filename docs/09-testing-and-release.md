@@ -140,12 +140,14 @@ jobs:
 ### 5.1 构建
 
 ```bash
-# 在各自的应用目录中执行
-./scripts/bundle.sh                  # 生成 target/*.app（.dmg/签名公证见 P3-4）
-# 通用二进制（x86_64 + arm64）与签名公证随 P3-4 落地
+./scripts/bundle.sh                  # 开发用：debug .app → target/{ComicSuiteLibrary,ComicSuiteReader}.app
+./scripts/package.sh                 # 发布用：release .app + 图标 + 文件关联声明 + dist/ComicSuite-<version>.dmg
+./scripts/package.sh --skip-dmg      # 只要 .app（跳过 hdiutil）
+# 通用二进制（x86_64 + arm64）与签名公证仍待办（P3-4）
 ```
 
-产物：`Comic Reader.app` / `Comic Library.app` 与对应 `.dmg`。本地迭代可只构建 `aarch64-apple-darwin` 以节省时间。
+产物：`dist/Comic Suite/ComicSuiteReader.app` / `ComicSuiteLibrary.app` 与 `dist/ComicSuite-<version>.dmg`
+（版本号取自根 `Cargo.toml`；`dist/` 不进 git）。本地迭代可只构建 `aarch64-apple-darwin` 以节省时间。
 
 ### 5.2 签名与公证（分发给他人时必须）
 
@@ -159,7 +161,7 @@ export APPLE_PASSWORD="app-specific-password"   # App 专用密码
 export APPLE_TEAM_ID="TEAMID"
 ```
 
-3. 签名与公证流程随 P3-4 落地（当前 `bundle.sh` 只生成未签名 .app）：
+3. 签名与公证尚未落地（`package.sh` 只生成未签名产物，P3-4 剩余项）：
 
 ```bash
 xcrun notarytool submit "Comic Reader.dmg" \
