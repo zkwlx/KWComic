@@ -31,6 +31,17 @@ export struct ReaderThumbItem {
     active: bool,
 }
 
+/// 书签对话框（READ-17）里的一行。
+export struct ReaderBookmarkItem {
+    /// 1 起的书签位
+    slot: int,
+    /// 书签页（1 起；0 = 这一位是空的）
+    page: int,
+    image: image,
+    /// 0 = 空位，1 = 就绪（有缩略图），2 = 缩略图加载中，3 = 无效（页码超出当前文件）
+    state: int,
+}
+
 /// 空状态里的“最近打开”一行。
 export struct ReaderRecentItem {
     title: string,

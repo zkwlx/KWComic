@@ -518,4 +518,51 @@ fn reader_flow_smoke() {
         serde_json::from_str(&std::fs::read_to_string(&settings_path).expect("读 settings.json"))
             .expect("解析 settings.json");
     assert_eq!(written["externalArchiveFallback"], serde_json::json!(true));
+
+    // ── 书签对话框（READ-17）：三格数据 + 缩略图 + 清除 ──
+    // 当前打开的是《平铺 009》（9 页）：设两格书签再看对话框
+    ui.invoke_goto_page(3);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_page_index() == 3
+    }));
+    ui.invoke_set_bookmark(1);
+    ui.invoke_goto_page(5);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_page_index() == 5
+    }));
+    ui.invoke_set_bookmark(2);
+    assert_eq!(ui.get_bookmark1(), 3, "书签 1 应指向第 3 页");
+    assert_eq!(ui.get_bookmark2(), 5, "书签 2 应指向第 5 页");
+    ui.invoke_open_bookmarks_dialog();
+    assert!(ui.get_show_bookmarks(), "书签对话框应打开");
+    // 缩略图是异步渲染的：等到两格都就绪（state = 1）
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            let rows = ui.get_bookmarks();
+            let ready = |index: usize| {
+                rows.row_data(index)
+                    .is_some_and(|item| item.state == 1 && item.image.size().width > 0)
+            };
+            ready(0) && ready(1)
+        }),
+        "两个书签的缩略图都应就绪"
+    );
+    let rows = ui.get_bookmarks();
+    assert_eq!(rows.row_count(), 3, "固定三格书签");
+    let first = rows.row_data(0).expect("第一格");
+    assert_eq!((first.slot, first.page), (1, 3));
+    let empty = rows.row_data(2).expect("第三格");
+    assert_eq!((empty.slot, empty.state), (3, 0), "第三格应是空位");
+    // 清除第一格
+    ui.invoke_clear_bookmark(1);
+    assert!(wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+        ui.get_bookmark1() == -1
+            && ui
+                .get_bookmarks()
+                .row_data(0)
+                .is_some_and(|item| item.state == 0)
+    }));
+    // 关掉对话框；「无效书签」判定留给 unit/手工验证（需要替换文件才造得出来）
+    ui.invoke_close_bookmarks_dialog();
+    assert!(!ui.get_show_bookmarks());
 }

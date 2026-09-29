@@ -13,6 +13,10 @@ export component ReaderBottomBar inherits Rectangle {
     in-out property <int> page-index: 1;
     in-out property <int> page-count: 0;
     in-out property <float> page-slider: 1;
+    /// 三格书签（1 起页码；-1 = 空）——进度条上的标记点（READ-17）
+    in property <int> bookmark1: -1;
+    in property <int> bookmark2: -1;
+    in property <int> bookmark3: -1;
     in-out property <bool> show-toolbar: true;
     in-out property <length> window-height: 0px;
     callback prev-page();
@@ -49,13 +53,43 @@ export component ReaderBottomBar inherits Rectangle {
                     enabled: root.has-comic && root.page-index > 1;
                     clicked => { root.prev-page(); }
                 }
-                Slider {
+                progress := Rectangle {
                     horizontal-stretch: 1;
-                    enabled: root.has-comic && root.page-count > 1;
-                    minimum: 1;
-                    maximum: Math.max(1.0, root.page-count * 1.0);
-                    value <=> root.page-slider;
-                    changed(value) => { root.goto-page(Math.round(value)); }
+                    background: transparent;
+                    Slider {
+                        width: 100%;
+                        height: 100%;
+                        enabled: root.has-comic && root.page-count > 1;
+                        minimum: 1;
+                        maximum: Math.max(1.0, root.page-count * 1.0);
+                        value <=> root.page-slider;
+                        changed(value) => { root.goto-page(Math.round(value)); }
+                    }
+                    // 书签标记点（READ-17）：位置按页码比例铺在滑杆上
+                    if (root.has-comic && root.page-count > 2 && root.bookmark1 > 0): Rectangle {
+                        x: (progress.width - 24px) * (root.bookmark1 - 1) / (root.page-count - 1) + 12px - 1px;
+                        y: (progress.height - 12px) / 2;
+                        width: 3px;
+                        height: 12px;
+                        border-radius: 1px;
+                        background: Theme.accent;
+                    }
+                    if (root.has-comic && root.page-count > 2 && root.bookmark2 > 0): Rectangle {
+                        x: (progress.width - 24px) * (root.bookmark2 - 1) / (root.page-count - 1) + 12px - 1px;
+                        y: (progress.height - 12px) / 2;
+                        width: 3px;
+                        height: 12px;
+                        border-radius: 1px;
+                        background: Theme.accent;
+                    }
+                    if (root.has-comic && root.page-count > 2 && root.bookmark3 > 0): Rectangle {
+                        x: (progress.width - 24px) * (root.bookmark3 - 1) / (root.page-count - 1) + 12px - 1px;
+                        y: (progress.height - 12px) / 2;
+                        width: 3px;
+                        height: 12px;
+                        border-radius: 1px;
+                        background: Theme.accent;
+                    }
                 }
                 ToolButton {
                     text: "▶";

@@ -338,16 +338,56 @@ fn screenshots_match_baseline() {
         ui.invoke_close_export_dialog();
         settle(100);
 
-        // 场景 3：平铺总览（READ-29）—— 6 页铺成上下两条带
+        // 场景 2f：书签对话框（READ-17）—— 设两格书签后打开，等缩略图就绪再截图
         let tile_comic = library_root.join("平铺 006.cbz");
         write_cbz_pages(&tile_comic, 6);
+        app.open_external_path(tile_comic.clone());
+        let bookmark_comic = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                bookmark_comic.get_page_count() == 6
+            }),
+            "书签截图用的 6 页漫画应打开"
+        );
+        ui.invoke_goto_page(2);
+        ui.invoke_set_bookmark(1);
+        ui.invoke_goto_page(5);
+        ui.invoke_set_bookmark(2);
+        ui.invoke_open_bookmarks_dialog();
+        let bookmarked = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                let rows = bookmarked.get_bookmarks();
+                (0..2).all(|index| {
+                    rows.row_data(index)
+                        .is_some_and(|item| item.state == 1 && item.image.size().width > 0)
+                })
+            }),
+            "书签缩略图应就绪"
+        );
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("书签对话框截图");
+        assert_matches_baseline("reader-bookmarks", &snapshot);
+        ui.invoke_close_bookmarks_dialog();
+        settle(100);
+
+        // 场景 3：平铺总览（READ-29）—— 6 页铺成上下两条带
         app.open_external_path(tile_comic);
         let tiled = ui.clone_strong();
+        let tiled_wait = ui.clone_strong();
         assert!(
             wait_until(Duration::from_secs(20), move || {
                 tiled.get_page_count() == 6
             }),
             "平铺截图用的 6 页漫画应打开"
+        );
+        // 书签场景把进度停在第 5 页；平铺截图固定从第 1 页开始（否则基线会随进度漂）
+        ui.invoke_goto_page(1);
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                tiled_wait.get_page_index() == 1 && !tiled_wait.get_page_loading()
+            }),
+            "平铺截图前应回到第 1 页"
         );
         ui.invoke_set_mode(3);
         // 等这一屏「稳定」：逐页尺寸探测与每格渲染都是异步的，晚到的结果会整屏重排
@@ -381,6 +421,11 @@ fn screenshots_match_baseline() {
             }),
             "平铺屏应在 20s 内稳定（各格渲染完成且不再重排）"
         );
+        // 平铺模式会空闲 2s 自动隐藏工具栏（overlay）：截图前固定成「显示」并等动画走完，
+        // 否则基线会随看门狗抓到的时机漂移（实测差异 4%）。
+        ui.invoke_ui_activity();
+        ui.set_show_toolbar(true);
+        settle(250);
         let snapshot = ui.window().take_snapshot().expect("平铺模式截图");
         assert_matches_baseline("reader-tile", &snapshot);
         ui.invoke_set_mode(0);

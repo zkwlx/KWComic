@@ -987,6 +987,33 @@ msgstr "External 7z / unrar fallback: off"
 msgid "开启后，7z / RAR 用内置后端打不开时会调用系统的 7z / unrar（需自行安装；下一次打开生效）"
 msgstr "When enabled, 7z / RAR files that the built-in backend cannot open are handed to the system 7z / unrar (install them yourself; takes effect the next time a comic is opened)"
 
+msgid "书签 {}"
+msgstr "Bookmark {}"
+
+msgid "书签对话框…"
+msgstr "Bookmark dialog…"
+
+msgid "书签（⌥1 / ⌥2 / ⌥3 设置当前页）"
+msgstr "Bookmarks (⌥1 / ⌥2 / ⌥3 sets the current page)"
+
+msgid "未设置"
+msgstr "Not set"
+
+msgid "第 {} 页"
+msgstr "Page {}"
+
+msgid "第 {} 页（缩略图加载中…）"
+msgstr "Page {} (loading thumbnail…)"
+
+msgid "无效书签（第 {} 页超出文件页数）"
+msgstr "Invalid bookmark (page {} is beyond the file's page count)"
+
+msgid "设为当前页"
+msgstr "Set to current page"
+
+msgid "清除"
+msgstr "Clear"
+
 msgid "自动滚动（⇧⌘↓）"
 msgstr "Auto-scroll (⇧⌘↓)"
 

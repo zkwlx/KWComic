@@ -29,8 +29,8 @@ use crate::settings::{
     SettingKey, SettingValue, Settings, format_filters, parse_filters, parse_hex_color,
 };
 use crate::{
-    ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderThumbItem, ReaderTileItem,
-    ReaderWindow,
+    ReaderBookmarkItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderThumbItem,
+    ReaderTileItem, ReaderWindow,
 };
 
 /// 页面缓存预算的缺省值（MB）；启动后按设置 `memoryBudgetMb` 覆盖。
@@ -969,6 +969,19 @@ impl App {
         ui.on_set_bookmark(move |slot| this.set_bookmark(slot));
 
         let this = Rc::clone(self);
+        ui.on_open_bookmarks_dialog(move || this.open_bookmarks_dialog());
+
+        let this = Rc::clone(self);
+        ui.on_close_bookmarks_dialog(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_bookmarks(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_clear_bookmark(move |slot| this.clear_bookmark(slot));
+
+        let this = Rc::clone(self);
         ui.on_goto_bookmark(move |slot| this.goto_bookmark(slot));
 
         let this = Rc::clone(self);
@@ -1529,6 +1542,14 @@ impl App {
         } else {
             mark_active_thumb(&ui, page);
             render_current(&ui, &self.inner);
+        }
+        // 读到书签页时给个短提示（READ-17；浮层与进度条上的标记点见 reader.slint）
+        if let Some(slot) = current
+            .bookmarks
+            .iter()
+            .position(|bookmark| *bookmark == page as i32)
+        {
+            set_status_toast(&self.ui, crate::tr!("书签 {}", slot + 1));
         }
         persist_progress_async(
             Arc::clone(&self.inner),
@@ -2204,6 +2225,10 @@ impl App {
     fn escape(self: &Rc<Self>) {
         if let Some(ui) = self.ui.upgrade() {
             // 先关「导出页码范围」这类对话框（入口在菜单里，Esc 是唯一的键盘退路）
+            if ui.get_show_bookmarks() {
+                ui.set_show_bookmarks(false);
+                return;
+            }
             if ui.get_show_export() {
                 ui.set_show_export(false);
                 return;
@@ -2499,29 +2524,7 @@ impl App {
         } else {
             page
         };
-        if let Ok(mut slot) = self.inner.state.lock()
-            && let Some(stored) = slot.as_mut()
-        {
-            stored.bookmarks[index] = value;
-        }
-        match index {
-            0 => ui.set_bookmark1(value),
-            1 => ui.set_bookmark2(value),
-            _ => ui.set_bookmark3(value),
-        }
-        ui.set_toast_text(SharedString::from(if value > 0 {
-            crate::tr!("已设置书签 {} → 第 {} 页", index + 1, value,)
-        } else {
-            crate::tr!("已清除书签 {}", index + 1)
-        }));
-        let manager = Arc::clone(&self.inner.manager);
-        let id = current.id.clone();
-        std::thread::spawn(move || {
-            let page = (value > 0).then_some(value as u32);
-            if let Err(error) = manager.set_bookmark(&id, index, page) {
-                tracing::warn!(%error, "书签写入失败");
-            }
-        });
+        self.set_bookmark_value(index, value);
     }
 
     fn goto_bookmark(self: &Rc<Self>, slot: i32) {
@@ -2537,6 +2540,71 @@ impl App {
         } else {
             self.goto_page(page as u32);
         }
+    }
+
+    /// 打开书签对话框（READ-17）：组织三格数据 + 按需取缩略图。
+    fn open_bookmarks_dialog(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(current) = self.current() else {
+            return;
+        };
+        ui.set_show_bookmarks(true);
+        for slot in current.bookmarks {
+            if slot > 0 && slot as u32 <= current.page_count {
+                self.request_thumb(slot as u32);
+            }
+        }
+        push_bookmarks_for(&ui, &self.inner);
+    }
+
+    /// 显式清除一格书签（对话框的「清除」；与 `set_bookmark` 的「同页再按 = 清除」互补）。
+    fn clear_bookmark(self: &Rc<Self>, slot: i32) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let index = (slot.clamp(1, 3) - 1) as usize;
+        if current.bookmarks[index] <= 0 {
+            return;
+        }
+        self.set_bookmark_value(index, -1);
+    }
+
+    /// 把某一格书签写成 `value`（-1 = 清除）并落库；`set_bookmark` 与 `clear_bookmark` 共用。
+    fn set_bookmark_value(self: &Rc<Self>, index: usize, value: i32) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if let Ok(mut slot) = self.inner.state.lock()
+            && let Some(stored) = slot.as_mut()
+        {
+            stored.bookmarks[index] = value;
+        }
+        match index {
+            0 => ui.set_bookmark1(value),
+            1 => ui.set_bookmark2(value),
+            _ => ui.set_bookmark3(value),
+        }
+        ui.set_toast_text(SharedString::from(if value > 0 {
+            crate::tr!("已设置书签 {} → 第 {} 页", index + 1, value,)
+        } else {
+            crate::tr!("已清除书签 {}", index + 1)
+        }));
+        if ui.get_show_bookmarks() {
+            push_bookmarks_for(&ui, &self.inner);
+        }
+        let manager = Arc::clone(&self.inner.manager);
+        let id = current.id.clone();
+        std::thread::spawn(move || {
+            let page = (value > 0).then_some(value as u32);
+            if let Err(error) = manager.set_bookmark(&id, index, page) {
+                tracing::warn!(%error, "书签写入失败");
+            }
+        });
     }
 
     fn open_adjacent(self: &Rc<Self>, direction: i32) {
@@ -3000,6 +3068,10 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                 if let Some(page) = result.key.pages.first() {
                     store_thumb(result.key.generation, *page, image.clone());
                     update_thumb_item(&ui, *page, image);
+                    // 书签对话框开着时同步刷新缩略图（READ-17）
+                    if ui.get_show_bookmarks() {
+                        push_bookmarks_for(&ui, &inner);
+                    }
                 }
             }
             2 => {
@@ -3513,6 +3585,39 @@ fn push_thumbs_for(ui: &ReaderWindow, inner: &Arc<Inner>) {
         })
         .collect();
     ui.set_thumbs(ModelRc::new(VecModel::from(items)));
+}
+
+/// 组织书签对话框的三格数据（READ-17）：页码、缩略图与状态（空位 / 加载中 / 无效 / 就绪）。
+fn push_bookmarks_for(ui: &ReaderWindow, inner: &Arc<Inner>) {
+    let Some(current) = inner.state.lock().ok().and_then(|state| state.clone()) else {
+        return;
+    };
+    let generation = inner.generation.load(Ordering::SeqCst);
+    let items: Vec<ReaderBookmarkItem> = current
+        .bookmarks
+        .iter()
+        .enumerate()
+        .map(|(index, page)| {
+            let page = *page;
+            let (state, image) = if page <= 0 {
+                (0, Image::default())
+            } else if page as u32 > current.page_count {
+                (3, Image::default())
+            } else {
+                match cached_thumb(generation, page as u32) {
+                    Some(image) => (1, image),
+                    None => (2, Image::default()),
+                }
+            };
+            ReaderBookmarkItem {
+                slot: index as i32 + 1,
+                page,
+                image,
+                state,
+            }
+        })
+        .collect();
+    ui.set_bookmarks(ModelRc::new(VecModel::from(items)));
 }
 
 /// 连续模式下一页的宽度（页面区宽度去掉左右留白）。

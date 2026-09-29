@@ -1,0 +1,110 @@
+// 书签对话框（READ-17）：三格书签的缩略图 + 页码，跳转 / 设为当前页 / 清除。
+// 属性 / 回调由 ReaderWindow 装配（数据在 Rust 侧组织，组件不写业务规则）。
+
+import { Theme } from "theme.slint";
+import { ReaderBookmarkItem } from "reader-types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderBookmarksDialog inherits Rectangle {
+    in property <bool> show-bookmarks: false;
+    in property <[ReaderBookmarkItem]> bookmarks;
+
+    callback jump(int);
+    callback set-here(int);
+    callback clear(int);
+    callback close();
+
+    visible: root.show-bookmarks;
+    width: 100%;
+    height: 100%;
+    background: #00000066;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 470px;
+        // 高度跟着内容走：写死会overflow出卡片（首次截图时「关闭」跑到卡片外面）
+        height: card_layout.preferred-height;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        card_layout := VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text {
+                text: @tr("书签（⌥1 / ⌥2 / ⌥3 设置当前页）");
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            for bookmark in root.bookmarks: Rectangle {
+                background: Theme.surface-2;
+                border-radius: Theme.radius-s;
+                height: 74px;
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        width: 34px;
+                        alignment: center;
+                        Text {
+                            text: @tr("书签 {}", bookmark.slot);
+                            font-size: 11px;
+                            color: Theme.text-2;
+                        }
+                    }
+                    Rectangle {
+                        width: 42px;
+                        height: 58px;
+                        background: Theme.surface;
+                        border-radius: Theme.radius-s;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: bookmark.image;
+                            image-fit: contain;
+                        }
+                    }
+                    Text {
+                        text: bookmark.state == 0
+                            ? @tr("未设置")
+                            : (bookmark.state == 3
+                                ? @tr("无效书签（第 {} 页超出文件页数）", bookmark.page)
+                                : (bookmark.state == 2
+                                    ? @tr("第 {} 页（缩略图加载中…）", bookmark.page)
+                                    : @tr("第 {} 页", bookmark.page)));
+                        font-size: 11px;
+                        color: bookmark.state == 3 ? Theme.danger : Theme.text;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    ToolButton {
+                        text: @tr("跳转");
+                        enabled: bookmark.state == 1 || bookmark.state == 2;
+                        clicked => { root.jump(bookmark.slot); }
+                    }
+                    ToolButton {
+                        text: @tr("设为当前页");
+                        clicked => { root.set-here(bookmark.slot); }
+                    }
+                    ToolButton {
+                        text: @tr("清除");
+                        enabled: bookmark.state != 0;
+                        clicked => { root.clear(bookmark.slot); }
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; background: transparent; }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                ToolButton {
+                    text: @tr("关闭");
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}
