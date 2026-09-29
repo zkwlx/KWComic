@@ -2160,6 +2160,7 @@ fn parse_arguments() -> (Option<PathBuf>, Option<u32>, Option<ViewMode>) {
                     Some("single") => Some(ViewMode::Single),
                     Some("continuous") => Some(ViewMode::Continuous),
                     Some("double") => Some(ViewMode::Double),
+                    Some("tile") => Some(ViewMode::Tile),
                     _ => None,
                 }
             }
