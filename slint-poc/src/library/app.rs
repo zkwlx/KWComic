@@ -190,11 +190,17 @@ struct Inner {
     organize_targets: Mutex<Vec<i64>>,
     /// 「按当前顺序分配期号」的目标集合（网格顺序，GAP-P1-3）
     numbers_targets: Mutex<Vec<i64>>,
+    /// 目录编辑对话框的意图（新建 / 重命名，LIB-33）
+    folder_edit: Mutex<Option<folders::FolderEdit>>,
+    /// 待删除的目录 id（确认对话框用，LIB-33）
+    folder_delete_target: Mutex<Option<i64>>,
     /// 重复项检测报告与每组勾选（GAP-P1-4）
     duplicates: Mutex<Option<DuplicatesReport>>,
     duplicate_selection: Mutex<HashMap<String, crate::library::duplicates_view::GroupSelection>>,
     /// 待删除的漫画（确认对话框用，GAP-P1-4）
     delete_targets: Mutex<Vec<i64>>,
+    /// 「自动更新」暂停标记（GAP-P2-1）：暂停后文件监听不触发自动扫描
+    auto_scan_paused: AtomicBool,
 }
 
 impl Inner {
@@ -238,9 +244,10 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(ui: &AppWindow, settings: Settings) -> Rc<Self> {
-        let data_root = comic_core::paths::default_app_data_root()
-            .unwrap_or_else(|| PathBuf::from(".comic-suite"));
+    /// 建应用状态机。
+    ///
+    /// `data_root` 由上层注入（`docs/12` 的 P3-1：集成测试用临时目录，不碰真实 HOME 下的数据）。
+    pub fn new(ui: &AppWindow, settings: Settings, data_root: PathBuf) -> Rc<Self> {
         let registry_file = comic_core::paths::libraries_registry_path(&data_root);
         let registry = LibraryRegistry::load(&registry_file);
 
@@ -280,9 +287,12 @@ impl App {
             selection_anchor: Mutex::new(None),
             organize_targets: Mutex::new(Vec::new()),
             numbers_targets: Mutex::new(Vec::new()),
+            folder_edit: Mutex::new(None),
+            folder_delete_target: Mutex::new(None),
             duplicates: Mutex::new(None),
             duplicate_selection: Mutex::new(HashMap::new()),
             delete_targets: Mutex::new(Vec::new()),
+            auto_scan_paused: AtomicBool::new(false),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -312,6 +322,12 @@ impl App {
         ui.set_settings_path(SharedString::from(
             self.settings.borrow().path().to_string_lossy().to_string(),
         ));
+        // 托盘行为（LIB-35 / GAP-P2-1）：设置面板的「后台与托盘」开关
+        let value = self.settings.borrow().value().clone();
+        ui.set_tray_settings(crate::TraySettings {
+            close_to_tray: value.close_to_tray,
+            start_hidden: value.start_hidden,
+        });
     }
 
     /// 主题偏好（设置 `theme.mode`）：0 = 跟随系统，1 = 浅色，2 = 深色。
@@ -341,6 +357,7 @@ mod actions;
 mod covers;
 mod delete;
 mod duplicates;
+mod folders;
 mod lifecycle;
 mod maintenance;
 mod metadata;
@@ -354,6 +371,7 @@ mod sidebar;
 mod stats;
 mod status;
 mod taxonomy;
+pub(crate) mod tray;
 mod view;
 mod watch;
 mod wire;
@@ -398,6 +416,8 @@ impl App {
                     Err(error) => tracing::warn!(%error, "同步阅读器进度失败"),
                 }
                 refresh_rows_async(Arc::clone(&inner), weak.clone());
+                // 阅读器写了进度 → 托盘的「继续阅读」要跟着变（LIB-35）
+                tray::refresh(&inner);
             }
         });
     }

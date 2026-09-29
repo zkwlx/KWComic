@@ -175,6 +175,10 @@ pub enum SettingKey {
     ContinuousMode,
     ThumbnailFlowPreset,
     ThumbnailFlowSoftware,
+    /// 关闭窗口只隐藏到托盘（`tray.closeToTray`；GAP-P2-1）
+    CloseToTray,
+    /// 启动时不显示主窗口（`tray.startHidden`；GAP-P2-1）
+    StartHidden,
 }
 
 /// 设置值（与 Tauri 版 `SettingValue` 同形）。
@@ -286,6 +290,8 @@ fn apply_setting(
         (SettingKey::ThumbnailFlowSoftware, SettingValue::Flag(flag)) => {
             settings.thumbnail_flow_software = flag;
         }
+        (SettingKey::CloseToTray, SettingValue::Flag(flag)) => settings.close_to_tray = flag,
+        (SettingKey::StartHidden, SettingValue::Flag(flag)) => settings.start_hidden = flag,
         (key, value) => return Err(format!("设置项 {key:?} 不接受 {value:?}")),
     }
     Ok(())

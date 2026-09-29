@@ -1,0 +1,73 @@
+// 书库系统托盘（docs/05 LIB-35 / docs/12 GAP-P2-1）：打开书库 / 继续阅读 / 自动更新开关 / 退出。
+//
+// `SystemTrayIcon` 是**顶层组件**（不能放进 Window）：由 Rust 在书库启动时创建并持有，
+// 组件活着托盘就在；图标与「继续阅读」模型由 `library/tray.rs` 写入。
+// 菜单项在 macOS 上是原生 NSMenu；无托盘宿主（Linux 无 StatusNotifier）时 Slint 内部降级，
+// 事件循环也不再被托盘保活——关闭窗口即退出（docs/05 LIB-35 的降级要求）。
+
+/// 托盘「继续阅读」的一项（对应 core 的 ComicRow）。
+export struct TrayComicItem {
+    id: int,
+    /// `系列 期号 — 文件名`（缺项自动省略，与 Tauri 版同一口径）
+    title: string,
+}
+
+export component LibraryTray inherits SystemTrayIcon {
+    /// 托盘图标（Rust 按 36px 生成，macOS 会缩到 18pt）
+    ///
+    /// 这几个属性必须写 `in-out`：`.slint` 里没有任何赋值，编译器会把只读 `in` 属性上的
+    /// 绑定当常量折叠（实测 `icon` 被 `set_constant`，Rust 侧 `set_tray_icon` 再也传不进去，
+    /// 平台托盘句柄根本不会创建）。
+    in-out property <image> tray-icon;
+    in-out property <[TrayComicItem]> continue-items;
+    /// 与菜单「文件 → 自动更新」同一份状态（勾选态）
+    in-out property <bool> auto-update-enabled: true;
+    /// 当前是否打开了库（没打开时「继续阅读」整段置灰）
+    in-out property <bool> has-library: false;
+
+    callback open-library();
+    callback continue-reading(int);
+    callback toggle-auto-update(bool);
+    callback quit-requested();
+
+    icon: root.tray-icon;
+    tooltip: "Comic Suite 漫画库";
+
+    Menu {
+        MenuItem {
+            title: "打开书库";
+            activated => { root.open-library(); }
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: "继续阅读";
+            enabled: false;
+        }
+        for item in root.continue-items: MenuItem {
+            title: item.title;
+            enabled: root.has-library;
+            activated => { root.continue-reading(item.id); }
+        }
+        if (root.has-library && root.continue-items.length == 0): MenuItem {
+            title: "（暂无在读漫画）";
+            enabled: false;
+        }
+        if (!root.has-library): MenuItem {
+            title: "（还没有打开漫画库）";
+            enabled: false;
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: "自动更新（库目录监听）";
+            checkable: true;
+            checked: root.auto-update-enabled;
+            enabled: root.has-library;
+            activated => { root.toggle-auto-update(!root.auto-update-enabled); }
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: "退出漫画库";
+            activated => { root.quit-requested(); }
+        }
+    }
+}

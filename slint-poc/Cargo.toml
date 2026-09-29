@@ -22,6 +22,9 @@ slint = { version = "1.18.1", default-features = false, features = [
     "compat-1-2",
     "accessibility",
     "image-default-formats",
+    # 系统托盘（docs/05 LIB-35 / docs/12 GAP-P2-1）：macOS 走 NSStatusBar，
+    # Linux 走 ksni，无托盘宿主时 Slint 内部降级为 dummy（不建图标、不保活事件循环）
+    "system-tray",
 ] }
 comic-core = { path = "../rust/crates/core" }
 comic-archive = { path = "../rust/crates/archive" }
@@ -51,6 +54,10 @@ slint-build = "1.18.1"
 [dev-dependencies]
 # 设置读写测试用临时目录（与主仓库测试同源，不引入新依赖）
 tempfile = "3.27.0"
+# Slint 官方无头后端（docs/12 P3-1）：集成测试里创建真实组件、驱动回调与事件循环，不弹窗口
+i-slint-backend-testing = "1.18.1"
+# 集成测试造 CBZ fixture（与 core 同版本：本来就在依赖树里，不新增下载）
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 
 # 封面解码是逐像素热路径，开发构建下也开优化（与主仓库一致的取舍）
 [profile.dev.package.comic-imaging]

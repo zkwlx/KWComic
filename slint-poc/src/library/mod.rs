@@ -3,6 +3,7 @@
 pub mod app;
 pub mod covers;
 pub mod duplicates_view;
+pub mod folder_view;
 pub mod maintenance_view;
 pub mod meta_form;
 pub mod numbers_view;
@@ -23,16 +24,45 @@ pub fn run() -> Result<(), slint::PlatformError> {
     crate::common::init_logging();
     crate::common::select_backend()?;
 
-    let settings = Settings::load(AppScope::Library, &crate::common::data_root());
+    let data_root = crate::common::data_root();
+    let settings = Settings::load(AppScope::Library, &data_root);
     let ui = AppWindow::new()?;
     // 主题在启动时确定（运行时整窗换色在 macOS + Skia 下有局部不重绘的问题，见 README）
     ui.set_dark_mode(crate::common::resolve_dark_mode(
         &settings.value().theme_mode,
     ));
 
-    let application: Rc<app::App> = app::App::new(&ui, settings);
+    let application: Rc<app::App> = app::App::new(&ui, settings, data_root);
+
+    // 系统托盘（docs/05 LIB-35 / docs/12 GAP-P2-1）：必须在 show 之前建好——
+    // 「启动隐藏」与「关闭窗口隐藏到托盘」都依赖它；没有托盘宿主时 Slint 内部降级为
+    // 「没有图标 + 不保活事件循环」，这里按「关闭窗口即退出」处理。
+    // 也要早于 `start()`：打开库之后的刷新会把「继续阅读」写进托盘。
+    let tray_ready = app::tray::setup(&application);
     application.start_progress_listener();
     application.start();
+
+    // 关闭窗口：closeToTray 且托盘可用 → 默认的「隐藏窗口」（托盘保活进程）；
+    // 否则显式退出事件循环，避免窗口没了进程还挂着。
+    let app_for_close = Rc::clone(&application);
+    ui.window().on_close_requested(move || {
+        if !(tray_ready && app_for_close.close_to_tray()) {
+            tracing::info!("关闭窗口：退出应用");
+            if let Err(error) = slint::quit_event_loop() {
+                tracing::warn!(%error, "退出事件循环失败");
+            }
+        } else {
+            tracing::info!("关闭窗口：隐藏到托盘（tray.closeToTray）");
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    if tray_ready && application.start_hidden() {
+        // 启动隐藏：不能走 ui.run()（它内部会先 show()）
+        tracing::info!("按设置启动：不显示主窗口，只留托盘（tray.startHidden）");
+        slint::run_event_loop()?;
+        return Ok(());
+    }
     // 先把窗口映射出来，再设「铺满工作区」（docs/12 P2-6）
     ui.show()?;
     crate::common::apply_work_area(ui.window());

@@ -31,6 +31,69 @@ use super::taxonomy::*;
 use super::*;
 
 impl App {
+    /// Esc 的关层顺序（`ui/app.slint` 的 FocusScope 只负责转发，见 docs/07 §5.2）：
+    /// 应用级对话框 → 维护/删除/重复/整理/编号 → 目录菜单与对话框 → 卡片右键菜单 →
+    /// 清空多选 → 清空搜索。
+    pub(super) fn escape_pressed(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        // 焦点可能在被关闭的输入框上：先还给界面，后续关层才收得到裸键
+        ui.invoke_refocus();
+        if ui.get_show_settings() {
+            ui.set_show_settings(false);
+            return;
+        }
+        if ui.get_show_about() {
+            ui.set_show_about(false);
+            return;
+        }
+        if ui.get_show_maintenance() {
+            ui.set_show_maintenance(false);
+            return;
+        }
+        if ui.get_show_delete_confirm() {
+            self.cancel_delete_comics();
+            return;
+        }
+        if ui.get_show_duplicates() {
+            ui.set_show_duplicates(false);
+            return;
+        }
+        if ui.get_show_organize() {
+            ui.set_show_organize(false);
+            return;
+        }
+        if ui.get_show_numbers() {
+            ui.set_show_numbers(false);
+            return;
+        }
+        if ui.get_show_folder_menu() {
+            ui.set_show_folder_menu(false);
+            return;
+        }
+        if ui.get_show_folder_edit() {
+            self.cancel_folder_edit();
+            return;
+        }
+        if ui.get_show_folder_delete() {
+            ui.set_show_folder_delete(false);
+            return;
+        }
+        if ui.get_show_context_menu() {
+            ui.set_show_context_menu(false);
+            return;
+        }
+        if ui.get_selected_count() > 0 {
+            self.clear_selection();
+            return;
+        }
+        if !ui.get_search_text().is_empty() {
+            ui.set_search_text(SharedString::default());
+            self.search_changed(String::new());
+        }
+    }
+
     pub(super) fn search_changed(self: &Rc<Self>, text: String) {
         if let Ok(mut query) = self.inner.query.lock() {
             query.keyword = text.clone();

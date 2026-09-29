@@ -13,6 +13,8 @@ use super::delete::*;
 #[allow(unused_imports)]
 use super::duplicates::*;
 #[allow(unused_imports)]
+use super::folders::*;
+#[allow(unused_imports)]
 use super::lifecycle::*;
 #[allow(unused_imports)]
 use super::maintenance::*;
@@ -36,6 +38,8 @@ use super::stats::*;
 use super::status::*;
 #[allow(unused_imports)]
 use super::taxonomy::*;
+#[allow(unused_imports)]
+use super::tray::*;
 #[allow(unused_imports)]
 use super::view::*;
 use super::*;
@@ -357,5 +361,11 @@ impl App {
 
         // 维护（GAP-P1-5）：接线在 app/maintenance.rs
         wire_maintenance(ui, self);
+
+        // 目录操作 / 拖入导入 / 单本重扫 / 自动更新开关：接线在 app/folders.rs
+        wire_folders(ui, self);
+
+        // 托盘行为设置（LIB-35 / GAP-P2-1）：接线在 app/tray.rs
+        wire_tray(ui, self);
     }
 }

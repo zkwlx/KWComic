@@ -85,6 +85,8 @@ export component LibraryContentDialogs inherits Rectangle {
     callback open-organize(int, int);
     callback open-numbers();
     callback request-delete-comics(int);
+    /// 单本重扫（LIB-03）：文件被替换但时间戳没变时用
+    callback rescan-comic(int);
 
     // ── 元数据编辑器（LIB-20）：单条编辑 + 保存/写回/清空 ──
     if (root.show-meta-editor): Rectangle {
@@ -254,6 +256,10 @@ export component LibraryContentDialogs inherits Rectangle {
                 ToolButton {
                     text: "在访达中显示";
                     clicked => { root.reveal-comic(root.context-menu-id); root.show-context-menu = false; }
+                }
+                ToolButton {
+                    text: "重新扫描这本";
+                    clicked => { root.rescan-comic(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
                     text: "设为封面页…";

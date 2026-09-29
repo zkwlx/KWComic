@@ -1,0 +1,193 @@
+// 库内目录操作（LIB-33）：侧栏目录右键菜单 + 新建/重命名 + 删除确认。
+// 数据来源：comic-library-core 的 folder_ops；属性与回调由 AppWindow 双向绑定并转发。
+// 右键菜单的 id = 0 表示「全部目录」（库根）：只能新建、在访达中显示。
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryFolderDialogs inherits Rectangle {
+    in-out property <bool> show-folder-menu: false;
+    in-out property <int> folder-menu-id: 0;
+    in-out property <length> folder-menu-x: 0px;
+    in-out property <length> folder-menu-y: 0px;
+    in-out property <bool> show-folder-edit: false;
+    in-out property <string> folder-edit-title: "";
+    in-out property <string> folder-edit-name: "";
+    in-out property <string> folder-edit-status: "";
+    in-out property <bool> show-folder-delete: false;
+    in-out property <string> folder-delete-text: "";
+
+    callback begin-create-folder(int);
+    callback begin-rename-folder(int);
+    callback request-delete-folder(int);
+    callback reveal-folder(int);
+    callback confirm-folder-edit(string);
+    callback cancel-folder-edit();
+    callback confirm-delete-folder();
+    callback cancel-delete-folder();
+
+    // ── 目录右键菜单（侧栏触发） ──
+    if (root.show-folder-menu): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        TouchArea {
+            mouse-cursor: default;
+            clicked => { root.show-folder-menu = false; }
+        }
+        folder-panel := Rectangle {
+            x: min(max(root.folder-menu-x, 0px), parent.width - self.width);
+            y: min(max(root.folder-menu-y, 0px), parent.height - self.height);
+            width: 190px;
+            height: folder-items.preferred-height + 8px;
+            background: Theme.surface;
+            border-radius: Theme.radius-s;
+            border-width: 1px;
+            border-color: Theme.border;
+            folder-items := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                ToolButton {
+                    text: root.folder-menu-id > 0 ? "新建子目录…" : "新建目录…";
+                    clicked => {
+                        root.show-folder-menu = false;
+                        root.begin-create-folder(root.folder-menu-id);
+                    }
+                }
+                if (root.folder-menu-id > 0): ToolButton {
+                    text: "重命名…";
+                    clicked => {
+                        root.show-folder-menu = false;
+                        root.begin-rename-folder(root.folder-menu-id);
+                    }
+                }
+                ToolButton {
+                    text: "在访达中显示";
+                    clicked => {
+                        root.show-folder-menu = false;
+                        root.reveal-folder(root.folder-menu-id);
+                    }
+                }
+                if (root.folder-menu-id > 0): Rectangle { height: 1px; background: Theme.border; }
+                if (root.folder-menu-id > 0): ToolButton {
+                    text: "删除目录…";
+                    clicked => {
+                        root.show-folder-menu = false;
+                        root.request-delete-folder(root.folder-menu-id);
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 新建 / 重命名目录（名字由 core 的 validate_folder_name 校验） ──
+    if (root.show-folder-edit): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.cancel-folder-edit(); }
+        }
+        edit-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 440px;
+            height: edit-items.preferred-height + 28px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            edit-items := VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: root.folder-edit-title;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "目录会真实建在库目录里；名字不能包含 / 或 :，也不能以 . 开头。";
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                LineEdit {
+                    placeholder-text: "目录名";
+                    text <=> root.folder-edit-name;
+                    accepted(text) => { root.confirm-folder-edit(text); }
+                }
+                if (root.folder-edit-status != ""): Text {
+                    text: root.folder-edit-status;
+                    font-size: 10px;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    ToolButton {
+                        text: "确定";
+                        primary: true;
+                        clicked => { root.confirm-folder-edit(root.folder-edit-name); }
+                    }
+                    ToolButton {
+                        text: "取消";
+                        clicked => { root.cancel-folder-edit(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 删除目录二次确认（文案由 Rust 给，含漫画数） ──
+    if (root.show-folder-delete): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.cancel-delete-folder(); }
+        }
+        confirm-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 460px;
+            height: confirm-items.preferred-height + 28px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            confirm-items := VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "删除目录";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.folder-delete-text;
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    ToolButton {
+                        text: "移入废纸篓并删除记录";
+                        clicked => { root.confirm-delete-folder(); }
+                    }
+                    ToolButton {
+                        text: "取消";
+                        clicked => { root.cancel-delete-folder(); }
+                    }
+                }
+            }
+        }
+    }
+}

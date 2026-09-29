@@ -1,5 +1,12 @@
 // Slint 与 Rust 之间的数据契约（Rust 侧由 slint::include_modules! 生成同名结构体）。
 
+/// 托盘行为（LIB-35 / GAP-P2-1）：关闭窗口隐藏到托盘 / 启动不显示主窗口。
+/// 合成一个结构体是为了少占窗口属性位（`app.slint` 有 800 行冻结线）。
+export struct TraySettings {
+    close-to-tray: bool,
+    start-hidden: bool,
+}
+
 /// 维护对话框（LIB-30，GAP-P1-5）里的一行备份记录。
 export struct BackupRow {
     id: int,

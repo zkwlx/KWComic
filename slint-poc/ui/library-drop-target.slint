@@ -1,0 +1,37 @@
+// 书库窗口的拖入导入目标（LIB-08）：外部文件/文件夹拖进来 → 复制到当前目录 → 增量扫描。
+// 由 ui/app.slint 铺满窗口装配；Rust 侧见 library/app/folders.rs 的 import_transfer。
+
+import { Theme } from "theme.slint";
+
+export component LibraryDropTarget inherits Rectangle {
+    in property <bool> has-library: false;
+    callback dropped-paths(data-transfer);
+
+    background: transparent;
+
+    drop := DropArea {
+        can-drop(event) => { DragAction.copy }
+        dropped(event) => {
+            root.dropped-paths(event.data);
+            DragAction.copy
+        }
+    }
+
+    // 拖入高亮：提示落点与目标目录
+    if (drop.has-drag): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #2f6feb33;
+        border-width: 3px;
+        border-color: Theme.accent;
+        Text {
+            text: root.has-library
+                ? "松开即导入到当前目录（文件与文件夹都支持）"
+                : "松开后需要先打开一个漫画库";
+            font-size: 18px;
+            color: #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

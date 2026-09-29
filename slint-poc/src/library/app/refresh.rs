@@ -133,6 +133,8 @@ pub(super) fn refresh_rows_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>
 /// 重新读取库信息 / 目录树 / 标签 / 视图计数。
 pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
     refresh_rows_async(Arc::clone(&inner), weak.clone());
+    // 托盘的「继续阅读」跟着库内容刷新（LIB-35：扫描结束后菜单要最新）
+    super::tray::refresh(&inner);
     std::thread::spawn(move || {
         let Some(store) = inner.store() else { return };
         let mut info = store.info().ok();

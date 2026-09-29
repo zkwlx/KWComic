@@ -3,6 +3,7 @@
 
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { TraySettings } from "types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component AppDialogs inherits Rectangle {
@@ -11,8 +12,11 @@ export component AppDialogs inherits Rectangle {
     in-out property <string> settings-path: "";
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
+    /// 托盘行为（LIB-35 / GAP-P2-1）
+    in-out property <TraySettings> tray-settings;
 
     callback set-theme-mode(int);
+    callback set-tray-setting(int, bool);
 
     // 关于对话框：按 docs/11 的 MIG-71，Royalty-free 许可要求 About 里带 AboutSlint
     if (root.show-about): Rectangle {
@@ -68,7 +72,7 @@ export component AppDialogs inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 440px;
-            height: 250px;
+            height: 330px;
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
@@ -104,6 +108,25 @@ export component AppDialogs inherits Rectangle {
                         text: "深色";
                         active: root.theme-index == 2;
                         clicked => { root.set-theme-mode(2); }
+                    }
+                }
+                Text {
+                    text: "后台与托盘（LIB-35）：托盘可用时生效；没有托盘宿主（部分 Linux 桌面）时按关闭窗口即退出处理。";
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: (root.tray-settings.close-to-tray ? "✓ " : "") + "关闭窗口隐藏到托盘";
+                        active: root.tray-settings.close-to-tray;
+                        clicked => { root.set-tray-setting(0, !root.tray-settings.close-to-tray); }
+                    }
+                    ToolButton {
+                        text: (root.tray-settings.start-hidden ? "✓ " : "") + "启动时不显示窗口";
+                        active: root.tray-settings.start-hidden;
+                        clicked => { root.set-tray-setting(1, !root.tray-settings.start-hidden); }
                     }
                 }
                 Text {

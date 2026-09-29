@@ -110,6 +110,22 @@ fn set_persists_and_reloads() {
 }
 
 #[test]
+fn tray_settings_persist_as_flags() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    settings
+        .set(SettingKey::CloseToTray, SettingValue::Flag(true))
+        .expect("写入 closeToTray");
+    settings
+        .set(SettingKey::StartHidden, SettingValue::Flag(true))
+        .expect("写入 startHidden");
+
+    let reloaded = reader_settings(dir.path());
+    assert!(reloaded.value().close_to_tray, "closeToTray 应落盘");
+    assert!(reloaded.value().start_hidden, "startHidden 应落盘");
+}
+
+#[test]
 fn set_rejects_invalid_values_and_keeps_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut settings = reader_settings(dir.path());

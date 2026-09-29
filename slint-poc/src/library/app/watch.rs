@@ -114,6 +114,10 @@ pub(super) fn start_watching(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ro
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
+            if inner.auto_scan_paused.load(Ordering::Relaxed) {
+                tracing::debug!("自动更新已暂停，跳过本次自动扫描");
+                continue;
+            }
             tracing::info!("检测到库目录变化，开始自动增量扫描");
             auto_scan_async(Arc::clone(&inner), weak.clone());
         }

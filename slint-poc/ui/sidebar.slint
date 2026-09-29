@@ -9,6 +9,8 @@ component SidebarRow inherits Rectangle {
     in property <SidebarItem> item;
     callback select(string);
     callback toggle-folder(int);
+    /// 目录行右键（LIB-33）：参数 = 目录 id 与指针的窗口坐标
+    callback folder-menu(int, length, length);
 
     height: 26px;
     border-radius: 5px;
@@ -74,6 +76,17 @@ component SidebarRow inherits Rectangle {
     hover := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.select(root.item.key); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down
+                && event.button == PointerEventButton.right
+                && root.item.kind == 2) {
+                root.folder-menu(
+                    root.item.id,
+                    hover.absolute-position.x + hover.mouse-x,
+                    hover.absolute-position.y + hover.mouse-y,
+                );
+            }
+        }
     }
 }
 
@@ -88,6 +101,8 @@ export component Sidebar inherits Rectangle {
 
     callback select(string);
     callback toggle-folder(int);
+    /// 目录行右键（LIB-33）
+    callback folder-menu(int, length, length);
 
     background: Theme.surface;
 
@@ -168,6 +183,7 @@ export component Sidebar inherits Rectangle {
                 item: entry;
                 select(key) => { root.select(key); }
                 toggle-folder(id) => { root.toggle-folder(id); }
+                folder-menu(id, x, y) => { root.folder-menu(id, x, y); }
             }
         }
     }
