@@ -1,0 +1,197 @@
+// 阅读器工具栏（overlay：y 位移 + 淡入淡出，不重排页面内容）。
+// 属性 / 回调与 AppWindow 同名绑定（AGENTS.md 规模控制：由 ui/reader.slint 拆出，行为不变）。
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderToolbar inherits Rectangle {
+    in-out property <bool> has-comic: false;
+    in-out property <bool> has-prev-comic: false;
+    in-out property <bool> has-next-comic: false;
+    in-out property <string> title-text: "";
+    in-out property <string> subtitle-text: "";
+    in-out property <int> page-count: 0;
+    in-out property <int> mode-index: 1;
+    in-out property <int> fit-index: 0;
+    in-out property <float> zoom: 1.0;
+    in-out property <bool> show-thumbs: false;
+    in-out property <bool> show-settings: false;
+    in-out property <bool> show-problems: false;
+    in-out property <int> problem-count: 0;
+    in-out property <bool> show-toolbar: true;
+    in-out property <bool> fullscreen: false;
+    callback open-file();
+    callback open-adjacent(int);
+    callback set-mode(int);
+    callback set-fit(int);
+    callback zoom-in();
+    callback zoom-out();
+    callback rotate();
+    callback toggle-thumbs();
+    callback toggle-settings();
+    callback toggle-problems();
+    callback toggle-fullscreen();
+
+    y: root.show-toolbar ? 0px : (0px - self.height);
+    width: 100%;
+    height: 46px;
+    opacity: root.show-toolbar ? 1.0 : 0.0;
+    animate y, opacity { duration: 150ms; easing: ease-out; }
+    background: Theme.surface;
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 6px;
+                alignment: center;
+
+                ToolButton {
+                    text: "打开";
+                    icon: "📂";
+                    clicked => { root.open-file(); }
+                }
+                ToolButton {
+                    icon: "⏮";
+                    enabled: root.has-prev-comic;
+                    clicked => { root.open-adjacent(-1); }
+                }
+                ToolButton {
+                    icon: "⏭";
+                    enabled: root.has-next-comic;
+                    clicked => { root.open-adjacent(1); }
+                }
+
+                Rectangle { width: 1px; height: 22px; background: Theme.border; }
+
+                VerticalLayout {
+                    width: 156px;
+                    spacing: 0px;
+                    alignment: center;
+                    Text {
+                        text: root.has-comic ? root.title-text : "没有打开的漫画";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.has-comic
+                            ? ("" + root.page-count + " 页 · " + root.subtitle-text)
+                            : "拖入文件，或点「打开」";
+                        font-size: 9px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+
+                Text { text: "模式"; font-size: 10px; color: Theme.text-2; vertical-alignment: center; }
+                ToolButton {
+                    text: "单页";
+                    active: root.mode-index == 0;
+                    enabled: root.has-comic;
+                    clicked => { root.set-mode(0); }
+                }
+                ToolButton {
+                    text: "双页";
+                    active: root.mode-index == 1;
+                    enabled: root.has-comic;
+                    clicked => { root.set-mode(1); }
+                }
+                ToolButton {
+                    text: "连续";
+                    active: root.mode-index == 2;
+                    enabled: root.has-comic;
+                    clicked => { root.set-mode(2); }
+                }
+
+                Rectangle { width: 1px; height: 22px; background: Theme.border; }
+
+                ToolButton {
+                    text: "页面";
+                    active: root.fit-index == 0;
+                    enabled: root.has-comic && root.mode-index != 2;
+                    clicked => { root.set-fit(0); }
+                }
+                ToolButton {
+                    text: "宽度";
+                    active: root.fit-index == 1;
+                    enabled: root.has-comic && root.mode-index != 2;
+                    clicked => { root.set-fit(1); }
+                }
+                ToolButton {
+                    text: "高度";
+                    active: root.fit-index == 2;
+                    enabled: root.has-comic && root.mode-index != 2;
+                    clicked => { root.set-fit(2); }
+                }
+                ToolButton {
+                    text: "原始";
+                    active: root.fit-index == 3;
+                    enabled: root.has-comic && root.mode-index != 2;
+                    clicked => { root.set-fit(3); }
+                }
+
+                ToolButton {
+                    text: "−";
+                    enabled: root.has-comic && root.mode-index != 2;
+                    clicked => { root.zoom-out(); }
+                }
+                Text {
+                    text: "" + Math.round(root.zoom * 100) + "%";
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    width: 40px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                ToolButton {
+                    text: "＋";
+                    enabled: root.has-comic && root.mode-index != 2;
+                    clicked => { root.zoom-in(); }
+                }
+
+                ToolButton {
+                    text: "旋转";
+                    icon: "⟳";
+                    enabled: root.has-comic;
+                    clicked => { root.rotate(); }
+                }
+                ToolButton {
+                    text: "调整";
+                    icon: "☀";
+                    active: root.show-settings;
+                    enabled: root.has-comic;
+                    clicked => { root.toggle-settings(); }
+                }
+                ToolButton {
+                    text: "缩略图";
+                    icon: "▤";
+                    active: root.show-thumbs;
+                    enabled: root.has-comic;
+                    clicked => { root.toggle-thumbs(); }
+                }
+                ToolButton {
+                    text: "全屏";
+                    icon: "⛶";
+                    active: root.fullscreen;
+                    clicked => { root.toggle-fullscreen(); }
+                }
+                ToolButton {
+                    text: "问题 " + root.problem-count;
+                    icon: "⚠";
+                    active: root.show-problems;
+                    visible: root.problem-count > 0;
+                    clicked => { root.toggle-problems(); }
+                }
+            }
+}

@@ -1,0 +1,78 @@
+// 阅读器底部进度条（overlay，随工具栏一起显隐）。
+// 属性 / 回调与 AppWindow 同名绑定（AGENTS.md 规模控制：由 ui/reader.slint 拆出，行为不变）。
+
+import { LineEdit, Slider } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderBottomBar inherits Rectangle {
+    in-out property <bool> has-comic: false;
+    in-out property <int> page-index: 1;
+    in-out property <int> page-count: 0;
+    in-out property <float> page-slider: 1;
+    in-out property <bool> show-toolbar: true;
+    in-out property <length> window-height: 0px;
+    callback prev-page();
+    callback next-page();
+    callback goto-page(int);
+    callback goto-page-text(string);
+
+    y: root.show-toolbar ? (root.window-height - self.height) : root.window-height;
+    width: 100%;
+    height: 42px;
+    opacity: root.show-toolbar ? 1.0 : 0.0;
+    animate y, opacity { duration: 150ms; easing: ease-out; }
+    background: Theme.surface;
+
+
+    /// 跳页输入框是否聚焦（AppWindow 的键盘作用域要避让）
+    out property <bool> jump-focused: jump_input.has-focus;
+    /// ⌘G / 菜单「跳转到页…」把焦点交给输入框
+    public function focus-jump() { jump_input.focus(); }
+            Rectangle {
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                alignment: center;
+
+                ToolButton {
+                    text: "◀";
+                    enabled: root.has-comic && root.page-index > 1;
+                    clicked => { root.prev-page(); }
+                }
+                Slider {
+                    horizontal-stretch: 1;
+                    enabled: root.has-comic && root.page-count > 1;
+                    minimum: 1;
+                    maximum: Math.max(1.0, root.page-count * 1.0);
+                    value <=> root.page-slider;
+                    changed(value) => { root.goto-page(Math.round(value)); }
+                }
+                ToolButton {
+                    text: "▶";
+                    enabled: root.has-comic && root.page-index < root.page-count;
+                    clicked => { root.next-page(); }
+                }
+                Text {
+                    text: root.has-comic
+                        ? ("第 " + root.page-index + " / " + root.page-count + " 页")
+                        : "—";
+                    font-size: 11px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                jump_input := LineEdit {
+                    width: 62px;
+                    enabled: root.has-comic;
+                    placeholder-text: "跳转";
+                    accepted(text) => { root.goto-page-text(text); }
+                }
+            }
+}

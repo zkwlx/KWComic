@@ -9,14 +9,15 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
 use comic_reader_core::{
-    LayoutOptions, ProblemKind, QueueDirection, ReaderSession, ReadingDirection, SessionManager,
-    ViewMode, spread_index, spreads,
+    ExportFormat, ExportJob, ExportNaming, ExportRequest, LayoutOptions, OverwritePolicy,
+    ProblemKind, QueueDirection, ReaderSession, ReadingDirection, SessionManager, ViewMode,
+    spread_index, spreads,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 
@@ -209,6 +210,8 @@ struct Inner {
     disk_cache: Option<Arc<DiskPageCache>>,
     /// 最近一次用户活动（Unix 毫秒）：工具栏自动隐藏的倒计时基准（GAP-P0-3）。
     last_activity_ms: AtomicU64,
+    /// 正在进行的导出（READ-22）：取消标记；`None` = 没有导出在跑。
+    export_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 /// 应用句柄（UI 线程持有）。
@@ -281,6 +284,7 @@ impl App {
             pages,
             disk_cache,
             last_activity_ms: AtomicU64::new(now_millis()),
+            export_cancel: Mutex::new(None),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -393,6 +397,217 @@ impl App {
         self.open_path(path, None, None);
     }
 
+    /// 保存当前页（READ-22「保存当前页」）：另存为原始分辨率的 JPG。
+    pub fn save_current_page(self: &Rc<Self>) {
+        let Some((session_id, page, title)) = self.current_export_target() else {
+            toast_async(&self.ui, "还没有打开的漫画".to_string());
+            return;
+        };
+        let default_name = format!(
+            "{} 第 {} 页.jpg",
+            title.trim_end_matches(".cbz").trim_end_matches(".zip"),
+            page
+        );
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("保存当前页")
+            .set_file_name(&default_name)
+            .add_filter("JPEG 图片", &["jpg", "jpeg"])
+            .save_file()
+        else {
+            return;
+        };
+        let dir = path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or(default_name);
+        self.run_export(
+            session_id,
+            ExportRequest {
+                range: page.to_string(),
+                dir,
+                format: ExportFormat::Jpeg,
+                quality: 88,
+                apply_filters: true,
+                naming: ExportNaming::Exact { file_name },
+                overwrite: OverwritePolicy::Overwrite,
+            },
+            "保存当前页",
+        );
+    }
+
+    /// 导出全部页（READ-22「导出页码范围…」的可选目录版）：命名 = 书名 + 三位页码。
+    pub fn export_all_pages(self: &Rc<Self>) {
+        let Some((session_id, _page, title)) = self.current_export_target() else {
+            toast_async(&self.ui, "还没有打开的漫画".to_string());
+            return;
+        };
+        let Some(dir) = rfd::FileDialog::new().set_title("导出到目录").pick_folder() else {
+            return;
+        };
+        let prefix = title
+            .trim_end_matches(".cbz")
+            .trim_end_matches(".zip")
+            .to_string();
+        let request = ExportRequest {
+            range: String::new(), // 空串 = 全部页
+            dir,
+            format: ExportFormat::Jpeg,
+            quality: 88,
+            apply_filters: true,
+            naming: ExportNaming::Pattern { prefix },
+            overwrite: OverwritePolicy::Overwrite,
+        };
+        // 同名文件预检（READ-22 的「覆盖 / 跳过 / 取消」）
+        let conflicts = self.inner.manager.export_conflicts(&session_id, &request);
+        let overwrite = match conflicts {
+            Ok(list) if list.is_empty() => OverwritePolicy::Overwrite,
+            Ok(list) => {
+                let answer = rfd::MessageDialog::new()
+                    .set_title("有同名文件")
+                    .set_description(format!(
+                        "目标目录里已有 {} 个同名文件。覆盖（是）/ 跳过（否）/ 取消？",
+                        list.len()
+                    ))
+                    .set_buttons(rfd::MessageButtons::YesNoCancel)
+                    .show();
+                match answer {
+                    rfd::MessageDialogResult::Yes => OverwritePolicy::Overwrite,
+                    rfd::MessageDialogResult::No => OverwritePolicy::Skip,
+                    _ => return,
+                }
+            }
+            Err(error) => {
+                toast_async(&self.ui, format!("导出预检失败：{error}"));
+                return;
+            }
+        };
+        self.run_export(
+            session_id,
+            ExportRequest {
+                overwrite,
+                ..request
+            },
+            "导出全部页",
+        );
+    }
+
+    /// 取消正在进行的导出（菜单「取消导出」）。
+    pub fn cancel_export(self: &Rc<Self>) {
+        let cancel = self
+            .inner
+            .export_cancel
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        match cancel {
+            Some(flag) => {
+                flag.store(true, Ordering::Relaxed);
+                toast_async(&self.ui, "正在取消导出…".to_string());
+            }
+            None => toast_async(&self.ui, "没有正在进行的导出".to_string()),
+        }
+    }
+
+    /// 当前会话的（session_id, 当前页, 标题）；没有打开漫画时为 None。
+    fn current_export_target(&self) -> Option<(String, u32, String)> {
+        let inner = Arc::clone(&self.inner);
+        let current = inner.state.lock().ok().and_then(|slot| slot.clone())?;
+        let page = self
+            .ui
+            .upgrade()
+            .map(|ui| ui.get_page_index().max(1) as u32)
+            .unwrap_or(1);
+        let title = self
+            .ui
+            .upgrade()
+            .map(|ui| ui.get_title_text().to_string())
+            .unwrap_or_default();
+        Some((current.id.clone(), page, title))
+    }
+
+    /// 后台导出 + 进度写进轻提示（每 300ms 一次）；取消标记一置就停。
+    fn run_export(self: &Rc<Self>, session_id: String, request: ExportRequest, label: &str) {
+        let filters = self
+            .inner
+            .state
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|current| current.filters))
+            .unwrap_or_default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        if let Ok(mut slot) = self.inner.export_cancel.lock() {
+            if slot.is_some() {
+                toast_async(&self.ui, "已经有一个导出在进行".to_string());
+                return;
+            }
+            *slot = Some(Arc::clone(&cancel));
+        }
+        let manager = Arc::clone(&self.inner.manager);
+        let weak = self.ui.clone();
+        let inner = Arc::clone(&self.inner);
+        let label = label.to_string();
+        toast_async(&self.ui, format!("{label}：正在准备…"));
+        std::thread::spawn(move || {
+            let mut last = 0u64;
+            let progress_weak = weak.clone();
+            let label_for_progress = label.clone();
+            let mut on_progress = |progress: comic_reader_core::ExportProgress| {
+                let now = now_millis();
+                let finished = progress.done >= progress.total;
+                if !finished && now.saturating_sub(last) < 300 {
+                    return !cancel.load(Ordering::Relaxed);
+                }
+                last = now;
+                let text = format!(
+                    "{}：{}/{}（第 {} 页）",
+                    label_for_progress, progress.done, progress.total, progress.page
+                );
+                let weak = progress_weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_toast_text(SharedString::from(text));
+                    }
+                });
+                !cancel.load(Ordering::Relaxed)
+            };
+            let job = ExportJob {
+                request: &request,
+                filters,
+                on_progress: Some(&mut on_progress),
+            };
+            let outcome = manager.export_pages(&session_id, job);
+            if let Ok(mut slot) = inner.export_cancel.lock() {
+                *slot = None;
+            }
+            let message = match outcome {
+                Ok(summary) => format!(
+                    "{}完成：写出 {} · 跳过 {} · 失败 {}{} → {}",
+                    label,
+                    summary.written,
+                    summary.skipped,
+                    summary.failed,
+                    if summary.cancelled {
+                        "（已取消）"
+                    } else {
+                        ""
+                    },
+                    summary.dir.display()
+                ),
+                Err(error) => format!("{label}失败：{error}"),
+            };
+            tracing::info!("{message}");
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_toast_text(SharedString::from(message));
+                }
+            });
+        });
+    }
+
     fn wire(self: &Rc<Self>, ui: &ReaderWindow) {
         let this = Rc::clone(self);
         ui.on_open_file(move || this.pick_file());
@@ -463,6 +678,14 @@ impl App {
 
         let this = Rc::clone(self);
         ui.on_open_folder(move || this.open_folder());
+        let this = Rc::clone(self);
+        ui.on_save_current_page(move || this.save_current_page());
+
+        let this = Rc::clone(self);
+        ui.on_export_all_pages(move || this.export_all_pages());
+
+        let this = Rc::clone(self);
+        ui.on_cancel_export(move || this.cancel_export());
 
         let this = Rc::clone(self);
         ui.on_open_recent(move || this.open_recent());

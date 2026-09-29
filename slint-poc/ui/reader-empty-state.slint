@@ -1,0 +1,85 @@
+// 空状态（拖放提示 + 打开文件 + 最近 20 条，缺失项置灰）。
+// 属性 / 回调与 AppWindow 同名绑定（AGENTS.md 规模控制：由 ui/reader.slint 拆出，行为不变）。
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderEmptyState inherits VerticalLayout {
+    in-out property <bool> has-comic: false;
+    in-out property <[ReaderRecentItem]> recents;
+    callback open-file();
+    callback open-recent-entry(string, bool);
+
+    visible: !root.has-comic;
+    alignment: center;
+    spacing: 10px;
+
+                Text {
+                    text: "🖼";
+                    font-size: 40px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "把漫画拖到这里，或按 ⌘O 打开";
+                    font-size: 16px;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "支持 CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / EPUB 与图片目录";
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    horizontal-alignment: center;
+                }
+                Rectangle { height: 6px; background: transparent; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    ToolButton {
+                        text: "打开文件…";
+                        icon: "📂";
+                        primary: true;
+                        clicked => { root.open-file(); }
+                    }
+                }
+                if (root.recents.length > 0): VerticalLayout {
+                    spacing: 2px;
+                    padding-top: 10px;
+                    Text {
+                        text: "最近打开";
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: Theme.text-2;
+                        horizontal-alignment: center;
+                    }
+                    for entry in root.recents: Rectangle {
+                        width: 340px;
+                        height: 34px;
+                        border-radius: 6px;
+                        background: recent_hover.has-hover ? Theme.surface-2 : transparent;
+                        VerticalLayout {
+                            padding-left: 8px;
+                            spacing: 0px;
+                            alignment: center;
+                            Text {
+                                text: (entry.missing ? "⚠ " : "") + entry.title;
+                                font-size: 12px;
+                                color: entry.missing ? Theme.text-2 : Theme.text;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: entry.detail;
+                                font-size: 10px;
+                                color: Theme.text-2;
+                                overflow: elide;
+                            }
+                        }
+                        recent_hover := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-recent-entry(entry.path, entry.missing); }
+                        }
+                    }
+                }
+}

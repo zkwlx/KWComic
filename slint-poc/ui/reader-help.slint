@@ -1,0 +1,70 @@
+// 快捷键帮助浮层（⌘?）。
+// 属性 / 回调与 AppWindow 同名绑定（AGENTS.md 规模控制：由 ui/reader.slint 拆出，行为不变）。
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderHelpOverlay inherits Rectangle {
+    in-out property <bool> show-help: false;
+    in-out property <[ReaderShortcutRow]> shortcut-rows;
+    callback toggle-help();
+
+    visible: root.show-help;
+    width: 100%;
+    height: 100%;
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.show-help = false; }
+        }
+        help-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 560px;
+            height: min(parent.height - 80px, 560px);
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            ScrollView {
+                width: 100%;
+                height: 100%;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 5px;
+                    Text {
+                        text: "快捷键（docs/07 第 5 节；与 Tauri 版默认键位对齐）";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    for row in root.shortcut-rows: HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: row.action;
+                            font-size: 11px;
+                            color: Theme.text-2;
+                            width: 200px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: row.keys;
+                            font-size: 11px;
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Text {
+                        text: "Esc 关闭浮层；没有浮层时按设置 escapeAction 的默认值退出应用。";
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+}

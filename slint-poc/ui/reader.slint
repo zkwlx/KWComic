@@ -2,6 +2,12 @@
 
 import { LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { ReaderToolbar } from "reader-toolbar.slint";
+import { ReaderBottomBar } from "reader-bottom-bar.slint";
+import { ReaderHelpOverlay } from "reader-help.slint";
+import { ReaderEmptyState } from "reader-empty-state.slint";
+import { ReaderThumbnails } from "reader-thumbnails.slint";
+import { ReaderAdjustPanel } from "reader-adjust-panel.slint";
 import { ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
@@ -151,6 +157,10 @@ export component ReaderWindow inherits Window {
     callback toggle-settings();
     callback dismiss-toast();
     callback open-folder();
+    /// READ-22：保存当前页 / 导出全部页 / 取消正在进行的导出（GAP 阅读器导出）
+    callback save-current-page();
+    callback export-all-pages();
+    callback cancel-export();
     callback open-recent();
     /// GAP-P2-7：最近列表条目（缺失项只提示，不打开）
     callback open-recent-entry(string, bool);
@@ -229,6 +239,23 @@ export component ReaderWindow inherits Window {
             }
             MenuSeparator {}
             MenuItem {
+                title: "保存当前页…";
+                shortcut: @keys(Control + S);
+                enabled: root.has-comic;
+                activated => { root.save-current-page(); }
+            }
+            MenuItem {
+                title: "导出全部页…";
+                shortcut: @keys(Control + Shift + S);
+                enabled: root.has-comic;
+                activated => { root.export-all-pages(); }
+            }
+            MenuItem {
+                title: "取消导出";
+                activated => { root.cancel-export(); }
+            }
+            MenuSeparator {}
+            MenuItem {
                 title: "关闭窗口";
                 shortcut: @keys(Control + W);
                 activated => { root.close-window(); }
@@ -240,7 +267,7 @@ export component ReaderWindow inherits Window {
                 title: "跳转到页…";
                 shortcut: @keys(Control + G);
                 enabled: root.has-comic;
-                activated => { jump_input.focus(); }
+                activated => { bottom.focus-jump(); }
             }
             MenuItem {
                 title: "缩略图流";
@@ -382,7 +409,7 @@ export component ReaderWindow inherits Window {
         KeyBinding { keys: @keys(Escape); activated => { root.escape-pressed(); } }
     }
 
-    in property <bool> input-focused: jump_input.has-focus;
+    in property <bool> input-focused: bottom.jump-focused;
 
     // 拖放：把漫画 / 图片目录拖进窗口
     drop := DropArea {
@@ -475,76 +502,12 @@ export component ReaderWindow inherits Window {
                     changed content-y => { root.ui-activity(); }
                 }
 
-            // 空状态
-            if (!root.has-comic): VerticalLayout {
-                alignment: center;
-                spacing: 10px;
-                Text {
-                    text: "🖼";
-                    font-size: 40px;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: "把漫画拖到这里，或按 ⌘O 打开";
-                    font-size: 16px;
-                    color: Theme.text;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: "支持 CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / EPUB 与图片目录";
-                    font-size: 11px;
-                    color: Theme.text-2;
-                    horizontal-alignment: center;
-                }
-                Rectangle { height: 6px; background: transparent; }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    ToolButton {
-                        text: "打开文件…";
-                        icon: "📂";
-                        primary: true;
-                        clicked => { root.open-file(); }
-                    }
-                }
-                if (root.recents.length > 0): VerticalLayout {
-                    spacing: 2px;
-                    padding-top: 10px;
-                    Text {
-                        text: "最近打开";
-                        font-size: 11px;
-                        font-weight: 600;
-                        color: Theme.text-2;
-                        horizontal-alignment: center;
-                    }
-                    for entry in root.recents: Rectangle {
-                        width: 340px;
-                        height: 34px;
-                        border-radius: 6px;
-                        background: recent_hover.has-hover ? Theme.surface-2 : transparent;
-                        VerticalLayout {
-                            padding-left: 8px;
-                            spacing: 0px;
-                            alignment: center;
-                            Text {
-                                text: (entry.missing ? "⚠ " : "") + entry.title;
-                                font-size: 12px;
-                                color: entry.missing ? Theme.text-2 : Theme.text;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: entry.detail;
-                                font-size: 10px;
-                                color: Theme.text-2;
-                                overflow: elide;
-                            }
-                        }
-                        recent_hover := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.open-recent-entry(entry.path, entry.missing); }
-                        }
-                    }
-                }
+            // ── 空状态（实现在 ui/reader-empty-state.slint） ──
+            ReaderEmptyState {
+                has-comic: root.has-comic;
+                recents: root.recents;
+                open-file => { root.open-file(); }
+                open-recent-entry(path, missing) => { root.open-recent-entry(path, missing); }
             }
 
             // 加载中 / 错误
@@ -597,320 +560,55 @@ export component ReaderWindow inherits Window {
             }
         }
 
-        // 缩略图条
-        if (root.show-thumbs && root.has-comic): Rectangle {
-            width: 128px;
-            background: Theme.surface;
-            Rectangle {
-                x: 0;
-                width: 1px;
-                height: parent.height;
-                background: Theme.border;
-            }
-            ListView {
-                width: 100%;
-                height: 100%;
-                for thumb in root.thumbs: Rectangle {
-                    // 交叠预设：条目更矮、图片更大，相邻缩略图互相压住一点点
-                    height: root.thumb-preset-index == 1 ? 84px : 96px;
-                    background: thumb.active ? Theme.accent.transparentize(0.7) : transparent;
-                    Text {
-                        text: "" + thumb.index;
-                        font-size: 10px;
-                        color: Theme.text-2;
-                        x: 4px;
-                        y: 2px;
-                    }
-                    Image {
-                        x: 6px;
-                        y: root.thumb-preset-index == 1 ? 12px : 16px;
-                        width: parent.width - 12px;
-                        height: root.thumb-preset-index == 1 ? 104px : parent.height - 22px;
-                        source: thumb.image;
-                        image-fit: contain;
-                    }
-                    init => { root.request-thumb(thumb.index); }
-                    TouchArea {
-                        clicked => { root.goto-page(thumb.index); }
-                    }
-                }
-            }
+        // ── 缩略图条（实现在 ui/reader-thumbnails.slint） ──
+        ReaderThumbnails {
+            show-thumbs: root.show-thumbs;
+            has-comic: root.has-comic;
+            thumbs: root.thumbs;
+            thumb-preset-index: root.thumb-preset-index;
+            request-thumb(index) => { root.request-thumb(index); }
+            goto-page(index) => { root.goto-page(index); }
         }
 
-        // 调整面板
-        if (root.show-settings && root.has-comic): Rectangle {
-            width: 248px;
-            background: Theme.surface;
-            Rectangle {
-                x: 0;
-                width: 1px;
-                height: parent.height;
-                background: Theme.border;
-            }
-            ScrollView {
-                width: 100%;
-                height: 100%;
-                VerticalLayout {
-                    padding: 12px;
-                    spacing: 8px;
-                Text {
-                    text: "图像调整";
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: Theme.text;
-                }
-                Text { text: "亮度 " + Math.round(root.brightness); font-size: 10px; color: Theme.text-2; }
-                Slider {
-                    minimum: -100;
-                    maximum: 100;
-                    value <=> root.brightness;
-                    changed(value) => { root.filters-changed(); }
-                }
-                Text { text: "对比度 " + Math.round(root.contrast); font-size: 10px; color: Theme.text-2; }
-                Slider {
-                    minimum: -100;
-                    maximum: 100;
-                    value <=> root.contrast;
-                    changed(value) => { root.filters-changed(); }
-                }
-                Text { text: "伽马 " + Math.round(root.gamma); font-size: 10px; color: Theme.text-2; }
-                Slider {
-                    minimum: -100;
-                    maximum: 100;
-                    value <=> root.gamma;
-                    changed(value) => { root.filters-changed(); }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "重置调整";
-                        clicked => { root.reset-filters(); }
-                    }
-                    ToolButton {
-                        text: "存为默认";
-                        clicked => { root.save-filters-default(); }
-                    }
-                }
-
-                Rectangle { height: 1px; background: Theme.border; }
-                Text {
-                    text: "阅读方向";
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: Theme.text;
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "左 → 右";
-                        active: root.direction-index == 0;
-                        clicked => { root.set-direction(0); }
-                    }
-                    ToolButton {
-                        text: "右 → 左";
-                        active: root.direction-index == 1;
-                        clicked => { root.set-direction(1); }
-                    }
-                }
-                ToolButton {
-                    text: root.cover-single ? "封面单独成页：开" : "封面单独成页：关";
-                    active: root.cover-single;
-                    enabled: root.mode-index == 1;
-                    clicked => { root.set-cover-single(!root.cover-single); }
-                }
-
-                Rectangle { height: 1px; background: Theme.border; }
-                Text {
-                    text: "背景";
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: Theme.text;
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton { text: "深灰"; clicked => { root.set-background(0); } }
-                    ToolButton { text: "纯黑"; clicked => { root.set-background(1); } }
-                    ToolButton { text: "米色"; clicked => { root.set-background(2); } }
-                }
-
-                Rectangle { height: 1px; background: Theme.border; }
-                Text {
-                    text: "书签：点按/按 1·2·3 —— 空位设置、同页清除、其它跳转";
-                    font-size: 10px;
-                    color: Theme.text-2;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: root.bookmark1 > 0 ? ("① 第 " + root.bookmark1 + " 页") : "① 空";
-                        clicked => { root.goto-bookmark(1); }
-                    }
-                    ToolButton {
-                        text: root.bookmark2 > 0 ? ("② 第 " + root.bookmark2 + " 页") : "② 空";
-                        clicked => { root.goto-bookmark(2); }
-                    }
-                    ToolButton {
-                        text: root.bookmark3 > 0 ? ("③ 第 " + root.bookmark3 + " 页") : "③ 空";
-                        clicked => { root.goto-bookmark(3); }
-                    }
-                }
-
-                Rectangle { height: 1px; background: Theme.border; }
-                Text {
-                    text: "性能与渲染（写入 settings.json，与 Tauri 版共用）";
-                    font-size: 10px;
-                    color: Theme.text-2;
-                    wrap: word-wrap;
-                }
-                Text { text: "缩放算法"; font-size: 10px; color: Theme.text-2; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "最近邻";
-                        active: root.scaling-index == 0;
-                        clicked => { root.set-scaling(0); }
-                    }
-                    ToolButton {
-                        text: "双线性";
-                        active: root.scaling-index == 1;
-                        clicked => { root.set-scaling(1); }
-                    }
-                    ToolButton {
-                        text: "Lanczos";
-                        active: root.scaling-index == 2;
-                        clicked => { root.set-scaling(2); }
-                    }
-                }
-                Text { text: "预取屏数（前后各 N 屏）"; font-size: 10px; color: Theme.text-2; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "关";
-                        active: root.prefetch-pages == 0;
-                        clicked => { root.set-prefetch(0); }
-                    }
-                    ToolButton {
-                        text: "1";
-                        active: root.prefetch-pages == 1;
-                        clicked => { root.set-prefetch(1); }
-                    }
-                    ToolButton {
-                        text: "2";
-                        active: root.prefetch-pages == 2;
-                        clicked => { root.set-prefetch(2); }
-                    }
-                    ToolButton {
-                        text: "4";
-                        active: root.prefetch-pages == 4;
-                        clicked => { root.set-prefetch(4); }
-                    }
-                    ToolButton {
-                        text: "8";
-                        active: root.prefetch-pages == 8;
-                        clicked => { root.set-prefetch(8); }
-                    }
-                }
-                Text { text: "内存预算 " + root.memory-budget-mb + " MB"; font-size: 10px; color: Theme.text-2; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "256M";
-                        active: root.memory-budget-mb == 256;
-                        clicked => { root.set-memory-budget(256); }
-                    }
-                    ToolButton {
-                        text: "512M";
-                        active: root.memory-budget-mb == 512;
-                        clicked => { root.set-memory-budget(512); }
-                    }
-                    ToolButton {
-                        text: "768M";
-                        active: root.memory-budget-mb == 768;
-                        clicked => { root.set-memory-budget(768); }
-                    }
-                    ToolButton {
-                        text: "1.5G";
-                        active: root.memory-budget-mb == 1536;
-                        clicked => { root.set-memory-budget(1536); }
-                    }
-                }
-                ToolButton {
-                    text: root.low-performance ? "低性能模式：开（-30% 分辨率）" : "低性能模式：关";
-                    active: root.low-performance;
-                    clicked => { root.toggle-low-performance(); }
-                }
-                Text { text: "连续滚动"; font-size: 10px; color: Theme.text-2; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "普通";
-                        active: !root.webtoon-mode;
-                        clicked => { root.set-continuous-mode(0); }
-                    }
-                    ToolButton {
-                        text: "条漫";
-                        active: root.webtoon-mode;
-                        clicked => { root.set-continuous-mode(1); }
-                    }
-                }
-                Text { text: "缩略图流"; font-size: 10px; color: Theme.text-2; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "条纹";
-                        active: root.thumb-preset-index == 0;
-                        clicked => { root.set-thumb-preset(0); }
-                    }
-                    ToolButton {
-                        text: "交叠";
-                        active: root.thumb-preset-index == 1;
-                        clicked => { root.set-thumb-preset(1); }
-                    }
-                    ToolButton {
-                        text: root.thumb-software ? "软件渲染：开" : "软件渲染：关";
-                        active: root.thumb-software;
-                        clicked => { root.toggle-thumb-software(); }
-                    }
-                }
-                Rectangle { height: 1px; background: Theme.border; }
-                Text { text: "磁盘交付缓存（第二次打开同一本书命中）"; font-size: 10px; color: Theme.text-2; wrap: word-wrap; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: "关";
-                        active: root.page-cache-mb == 0;
-                        clicked => { root.set-page-cache(0); }
-                    }
-                    ToolButton {
-                        text: "256M";
-                        active: root.page-cache-mb == 256;
-                        clicked => { root.set-page-cache(256); }
-                    }
-                    ToolButton {
-                        text: "1G";
-                        active: root.page-cache-mb == 1024;
-                        clicked => { root.set-page-cache(1024); }
-                    }
-                    ToolButton {
-                        text: "4G";
-                        active: root.page-cache-mb == 4096;
-                        clicked => { root.set-page-cache(4096); }
-                    }
-                }
-                Text {
-                    text: root.cache-stats;
-                    font-size: 10px;
-                    color: Theme.text-2;
-                    wrap: word-wrap;
-                }
-                ToolButton {
-                    text: "清空缓存";
-                    enabled: root.page-cache-mb > 0;
-                    clicked => { root.clear-page-cache(); }
-                }
-            }
-            }
+        // ── 调整面板（实现在 ui/reader-adjust-panel.slint） ──
+        ReaderAdjustPanel {
+            show-settings: root.show-settings;
+            has-comic: root.has-comic;
+            brightness <=> root.brightness;
+            contrast <=> root.contrast;
+            gamma <=> root.gamma;
+            mode-index: root.mode-index;
+            direction-index: root.direction-index;
+            cover-single: root.cover-single;
+            scaling-index: root.scaling-index;
+            prefetch-pages: root.prefetch-pages;
+            memory-budget-mb: root.memory-budget-mb;
+            low-performance: root.low-performance;
+            webtoon-mode: root.webtoon-mode;
+            thumb-preset-index: root.thumb-preset-index;
+            thumb-software: root.thumb-software;
+            page-cache-mb: root.page-cache-mb;
+            cache-stats: root.cache-stats;
+            bookmark1: root.bookmark1;
+            bookmark2: root.bookmark2;
+            bookmark3: root.bookmark3;
+            filters-changed => { root.filters-changed(); }
+            reset-filters => { root.reset-filters(); }
+            set-background(index) => { root.set-background(index); }
+            set-bookmark(slot) => { root.set-bookmark(slot); }
+            goto-bookmark(slot) => { root.goto-bookmark(slot); }
+            set-scaling(index) => { root.set-scaling(index); }
+            set-prefetch(pages) => { root.set-prefetch(pages); }
+            set-memory-budget(mb) => { root.set-memory-budget(mb); }
+            toggle-low-performance => { root.toggle-low-performance(); }
+            set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
+            set-thumb-preset(index) => { root.set-thumb-preset(index); }
+            toggle-thumb-software => { root.toggle-thumb-software(); }
+            set-page-cache(mb) => { root.set-page-cache(mb); }
+            clear-page-cache => { root.clear-page-cache(); }
+            save-filters-default => { root.save-filters-default(); }
+            set-direction(index) => { root.set-direction(index); }
+            set-cover-single(single) => { root.set-cover-single(single); }
         }
 
         // 文件问题面板（READ-30）：失败页清单 + 跳转 + 跳过（跳过页交付占位图）
@@ -980,222 +678,48 @@ export component ReaderWindow inherits Window {
     }
 
 
-    // ── 工具栏（overlay：y 位移 + 淡入淡出，不占布局、不重排页面） ──
-    toolbar := Rectangle {
-        y: root.show-toolbar ? 0px : (0px - self.height);
-        width: 100%;
-        height: 46px;
-        opacity: root.show-toolbar ? 1.0 : 0.0;
-        animate y, opacity { duration: 150ms; easing: ease-out; }
-        background: Theme.surface;
-            Rectangle {
-                y: parent.height - 1px;
-                width: parent.width;
-                height: 1px;
-                background: Theme.border;
-            }
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 6px;
-                alignment: center;
-
-                ToolButton {
-                    text: "打开";
-                    icon: "📂";
-                    clicked => { root.open-file(); }
-                }
-                ToolButton {
-                    icon: "⏮";
-                    enabled: root.has-prev-comic;
-                    clicked => { root.open-adjacent(-1); }
-                }
-                ToolButton {
-                    icon: "⏭";
-                    enabled: root.has-next-comic;
-                    clicked => { root.open-adjacent(1); }
-                }
-
-                Rectangle { width: 1px; height: 22px; background: Theme.border; }
-
-                VerticalLayout {
-                    width: 156px;
-                    spacing: 0px;
-                    alignment: center;
-                    Text {
-                        text: root.has-comic ? root.title-text : "没有打开的漫画";
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: root.has-comic
-                            ? ("" + root.page-count + " 页 · " + root.subtitle-text)
-                            : "拖入文件，或点「打开」";
-                        font-size: 9px;
-                        color: Theme.text-2;
-                        overflow: elide;
-                    }
-                }
-
-                Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
-
-                Text { text: "模式"; font-size: 10px; color: Theme.text-2; vertical-alignment: center; }
-                ToolButton {
-                    text: "单页";
-                    active: root.mode-index == 0;
-                    enabled: root.has-comic;
-                    clicked => { root.set-mode(0); }
-                }
-                ToolButton {
-                    text: "双页";
-                    active: root.mode-index == 1;
-                    enabled: root.has-comic;
-                    clicked => { root.set-mode(1); }
-                }
-                ToolButton {
-                    text: "连续";
-                    active: root.mode-index == 2;
-                    enabled: root.has-comic;
-                    clicked => { root.set-mode(2); }
-                }
-
-                Rectangle { width: 1px; height: 22px; background: Theme.border; }
-
-                ToolButton {
-                    text: "页面";
-                    active: root.fit-index == 0;
-                    enabled: root.has-comic && root.mode-index != 2;
-                    clicked => { root.set-fit(0); }
-                }
-                ToolButton {
-                    text: "宽度";
-                    active: root.fit-index == 1;
-                    enabled: root.has-comic && root.mode-index != 2;
-                    clicked => { root.set-fit(1); }
-                }
-                ToolButton {
-                    text: "高度";
-                    active: root.fit-index == 2;
-                    enabled: root.has-comic && root.mode-index != 2;
-                    clicked => { root.set-fit(2); }
-                }
-                ToolButton {
-                    text: "原始";
-                    active: root.fit-index == 3;
-                    enabled: root.has-comic && root.mode-index != 2;
-                    clicked => { root.set-fit(3); }
-                }
-
-                ToolButton {
-                    text: "−";
-                    enabled: root.has-comic && root.mode-index != 2;
-                    clicked => { root.zoom-out(); }
-                }
-                Text {
-                    text: "" + Math.round(root.zoom * 100) + "%";
-                    font-size: 10px;
-                    color: Theme.text-2;
-                    width: 40px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                ToolButton {
-                    text: "＋";
-                    enabled: root.has-comic && root.mode-index != 2;
-                    clicked => { root.zoom-in(); }
-                }
-
-                ToolButton {
-                    text: "旋转";
-                    icon: "⟳";
-                    enabled: root.has-comic;
-                    clicked => { root.rotate(); }
-                }
-                ToolButton {
-                    text: "调整";
-                    icon: "☀";
-                    active: root.show-settings;
-                    enabled: root.has-comic;
-                    clicked => { root.toggle-settings(); }
-                }
-                ToolButton {
-                    text: "缩略图";
-                    icon: "▤";
-                    active: root.show-thumbs;
-                    enabled: root.has-comic;
-                    clicked => { root.toggle-thumbs(); }
-                }
-                ToolButton {
-                    text: "全屏";
-                    icon: "⛶";
-                    active: root.fullscreen;
-                    clicked => { root.toggle-fullscreen(); }
-                }
-                ToolButton {
-                    text: "问题 " + root.problem-count;
-                    icon: "⚠";
-                    active: root.show-problems;
-                    visible: root.problem-count > 0;
-                    clicked => { root.toggle-problems(); }
-                }
-            }
+    // ── 工具栏（实现在 ui/reader-toolbar.slint） ──
+    ReaderToolbar {
+        has-comic: root.has-comic;
+        has-prev-comic: root.has-prev-comic;
+        has-next-comic: root.has-next-comic;
+        title-text: root.title-text;
+        subtitle-text: root.subtitle-text;
+        page-count: root.page-count;
+        mode-index: root.mode-index;
+        fit-index: root.fit-index;
+        zoom: root.zoom;
+        show-thumbs: root.show-thumbs;
+        show-settings: root.show-settings;
+        show-problems: root.show-problems;
+        problem-count: root.problem-count;
+        show-toolbar: root.show-toolbar;
+        fullscreen: root.fullscreen;
+        open-file => { root.open-file(); }
+        open-adjacent(direction) => { root.open-adjacent(direction); }
+        set-mode(mode) => { root.set-mode(mode); }
+        set-fit(mode) => { root.set-fit(mode); }
+        zoom-in => { root.zoom-in(); }
+        zoom-out => { root.zoom-out(); }
+        rotate => { root.rotate(); }
+        toggle-thumbs => { root.toggle-thumbs(); }
+        toggle-settings => { root.toggle-settings(); }
+        toggle-problems => { root.toggle-problems(); }
+        toggle-fullscreen => { root.toggle-fullscreen(); }
     }
 
-    // ── 底部进度条（overlay，随工具栏一起显隐） ──
-    bottom_bar := Rectangle {
-        y: root.show-toolbar ? (root.height - self.height) : root.height;
-        width: 100%;
-        height: 42px;
-        opacity: root.show-toolbar ? 1.0 : 0.0;
-        animate y, opacity { duration: 150ms; easing: ease-out; }
-        background: Theme.surface;
-            Rectangle {
-                y: 0;
-                width: parent.width;
-                height: 1px;
-                background: Theme.border;
-            }
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 8px;
-                alignment: center;
-
-                ToolButton {
-                    text: "◀";
-                    enabled: root.has-comic && root.page-index > 1;
-                    clicked => { root.prev-page(); }
-                }
-                Slider {
-                    horizontal-stretch: 1;
-                    enabled: root.has-comic && root.page-count > 1;
-                    minimum: 1;
-                    maximum: Math.max(1.0, root.page-count * 1.0);
-                    value <=> root.page-slider;
-                    changed(value) => { root.goto-page(Math.round(value)); }
-                }
-                ToolButton {
-                    text: "▶";
-                    enabled: root.has-comic && root.page-index < root.page-count;
-                    clicked => { root.next-page(); }
-                }
-                Text {
-                    text: root.has-comic
-                        ? ("第 " + root.page-index + " / " + root.page-count + " 页")
-                        : "—";
-                    font-size: 11px;
-                    color: Theme.text;
-                    vertical-alignment: center;
-                }
-                jump_input := LineEdit {
-                    width: 62px;
-                    enabled: root.has-comic;
-                    placeholder-text: "跳转";
-                    accepted(text) => { root.goto-page-text(text); }
-                }
-            }
+    // ── 底部进度条（实现在 ui/reader-bottom-bar.slint） ──
+    bottom := ReaderBottomBar {
+        has-comic: root.has-comic;
+        page-index: root.page-index;
+        page-count: root.page-count;
+        page-slider <=> root.page-slider;
+        show-toolbar: root.show-toolbar;
+        window-height: root.height;
+        prev-page => { root.prev-page(); }
+        next-page => { root.next-page(); }
+        goto-page(page) => { root.goto-page(page); }
+        goto-page-text(text) => { root.goto-page-text(text); }
     }
 
     // 拖放高亮
@@ -1242,62 +766,10 @@ export component ReaderWindow inherits Window {
         triggered => { root.dismiss-toast(); }
     }
 
-    // 快捷键帮助浮层（⌘?）
-    if (root.show-help): Rectangle {
-        width: 100%;
-        height: 100%;
-        background: #00000099;
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.show-help = false; }
-        }
-        help-panel := Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 560px;
-            height: min(parent.height - 80px, 560px);
-            border-radius: Theme.radius;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
-            ScrollView {
-                width: 100%;
-                height: 100%;
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 5px;
-                    Text {
-                        text: "快捷键（docs/07 第 5 节；与 Tauri 版默认键位对齐）";
-                        font-size: 13px;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    for row in root.shortcut-rows: HorizontalLayout {
-                        spacing: 10px;
-                        Text {
-                            text: row.action;
-                            font-size: 11px;
-                            color: Theme.text-2;
-                            width: 200px;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: row.keys;
-                            font-size: 11px;
-                            color: Theme.text;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                        }
-                    }
-                    Text {
-                        text: "Esc 关闭浮层；没有浮层时按设置 escapeAction 的默认值退出应用。";
-                        font-size: 10px;
-                        color: Theme.text-2;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-        }
+    // ── 快捷键帮助浮层（实现在 ui/reader-help.slint） ──
+    ReaderHelpOverlay {
+        show-help: root.show-help;
+        shortcut-rows: root.shortcut-rows;
+        toggle-help => { root.toggle-help(); }
     }
 }

@@ -1,0 +1,322 @@
+// 调整 / 设置面板（滤镜、缩放算法、性能与缓存、方向与封面单页）。
+// 属性 / 回调与 AppWindow 同名绑定（AGENTS.md 规模控制：由 ui/reader.slint 拆出，行为不变）。
+
+import { CheckBox, ScrollView, Slider } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderAdjustPanel inherits Rectangle {
+    in-out property <bool> show-settings: false;
+    in-out property <bool> has-comic: false;
+    in-out property <float> brightness: 0;
+    in-out property <float> contrast: 0;
+    in-out property <float> gamma: 0;
+    in-out property <int> mode-index: 1;
+    in-out property <int> direction-index: 0;
+    in-out property <bool> cover-single: true;
+    in-out property <int> scaling-index: 2;
+    in-out property <int> prefetch-pages: 2;
+    in-out property <int> memory-budget-mb: 768;
+    in-out property <bool> low-performance: false;
+    in-out property <bool> webtoon-mode: false;
+    in-out property <int> thumb-preset-index: 0;
+    in-out property <bool> thumb-software: false;
+    in-out property <int> page-cache-mb: 1024;
+    in-out property <string> cache-stats: "";
+    in-out property <int> bookmark1: -1;
+    in-out property <int> bookmark2: -1;
+    in-out property <int> bookmark3: -1;
+    callback filters-changed();
+    callback reset-filters();
+    callback set-background(int);
+    callback set-bookmark(int);
+    callback goto-bookmark(int);
+    callback set-scaling(int);
+    callback set-prefetch(int);
+    callback set-memory-budget(int);
+    callback toggle-low-performance();
+    callback set-continuous-mode(int);
+    callback set-thumb-preset(int);
+    callback toggle-thumb-software();
+    callback set-page-cache(int);
+    callback clear-page-cache();
+    callback save-filters-default();
+    callback set-direction(int);
+    callback set-cover-single(bool);
+
+    visible: root.show-settings && root.has-comic;
+    width: 248px;
+    background: Theme.surface;
+
+            Rectangle {
+                x: 0;
+                width: 1px;
+                height: parent.height;
+                background: Theme.border;
+            }
+            ScrollView {
+                width: 100%;
+                height: 100%;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                Text {
+                    text: "图像调整";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text { text: "亮度 " + Math.round(root.brightness); font-size: 10px; color: Theme.text-2; }
+                Slider {
+                    minimum: -100;
+                    maximum: 100;
+                    value <=> root.brightness;
+                    changed(value) => { root.filters-changed(); }
+                }
+                Text { text: "对比度 " + Math.round(root.contrast); font-size: 10px; color: Theme.text-2; }
+                Slider {
+                    minimum: -100;
+                    maximum: 100;
+                    value <=> root.contrast;
+                    changed(value) => { root.filters-changed(); }
+                }
+                Text { text: "伽马 " + Math.round(root.gamma); font-size: 10px; color: Theme.text-2; }
+                Slider {
+                    minimum: -100;
+                    maximum: 100;
+                    value <=> root.gamma;
+                    changed(value) => { root.filters-changed(); }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "重置调整";
+                        clicked => { root.reset-filters(); }
+                    }
+                    ToolButton {
+                        text: "存为默认";
+                        clicked => { root.save-filters-default(); }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: "阅读方向";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "左 → 右";
+                        active: root.direction-index == 0;
+                        clicked => { root.set-direction(0); }
+                    }
+                    ToolButton {
+                        text: "右 → 左";
+                        active: root.direction-index == 1;
+                        clicked => { root.set-direction(1); }
+                    }
+                }
+                ToolButton {
+                    text: root.cover-single ? "封面单独成页：开" : "封面单独成页：关";
+                    active: root.cover-single;
+                    enabled: root.mode-index == 1;
+                    clicked => { root.set-cover-single(!root.cover-single); }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: "背景";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton { text: "深灰"; clicked => { root.set-background(0); } }
+                    ToolButton { text: "纯黑"; clicked => { root.set-background(1); } }
+                    ToolButton { text: "米色"; clicked => { root.set-background(2); } }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: "书签：点按/按 1·2·3 —— 空位设置、同页清除、其它跳转";
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: root.bookmark1 > 0 ? ("① 第 " + root.bookmark1 + " 页") : "① 空";
+                        clicked => { root.goto-bookmark(1); }
+                    }
+                    ToolButton {
+                        text: root.bookmark2 > 0 ? ("② 第 " + root.bookmark2 + " 页") : "② 空";
+                        clicked => { root.goto-bookmark(2); }
+                    }
+                    ToolButton {
+                        text: root.bookmark3 > 0 ? ("③ 第 " + root.bookmark3 + " 页") : "③ 空";
+                        clicked => { root.goto-bookmark(3); }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: "性能与渲染（写入 settings.json，与 Tauri 版共用）";
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                Text { text: "缩放算法"; font-size: 10px; color: Theme.text-2; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "最近邻";
+                        active: root.scaling-index == 0;
+                        clicked => { root.set-scaling(0); }
+                    }
+                    ToolButton {
+                        text: "双线性";
+                        active: root.scaling-index == 1;
+                        clicked => { root.set-scaling(1); }
+                    }
+                    ToolButton {
+                        text: "Lanczos";
+                        active: root.scaling-index == 2;
+                        clicked => { root.set-scaling(2); }
+                    }
+                }
+                Text { text: "预取屏数（前后各 N 屏）"; font-size: 10px; color: Theme.text-2; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "关";
+                        active: root.prefetch-pages == 0;
+                        clicked => { root.set-prefetch(0); }
+                    }
+                    ToolButton {
+                        text: "1";
+                        active: root.prefetch-pages == 1;
+                        clicked => { root.set-prefetch(1); }
+                    }
+                    ToolButton {
+                        text: "2";
+                        active: root.prefetch-pages == 2;
+                        clicked => { root.set-prefetch(2); }
+                    }
+                    ToolButton {
+                        text: "4";
+                        active: root.prefetch-pages == 4;
+                        clicked => { root.set-prefetch(4); }
+                    }
+                    ToolButton {
+                        text: "8";
+                        active: root.prefetch-pages == 8;
+                        clicked => { root.set-prefetch(8); }
+                    }
+                }
+                Text { text: "内存预算 " + root.memory-budget-mb + " MB"; font-size: 10px; color: Theme.text-2; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "256M";
+                        active: root.memory-budget-mb == 256;
+                        clicked => { root.set-memory-budget(256); }
+                    }
+                    ToolButton {
+                        text: "512M";
+                        active: root.memory-budget-mb == 512;
+                        clicked => { root.set-memory-budget(512); }
+                    }
+                    ToolButton {
+                        text: "768M";
+                        active: root.memory-budget-mb == 768;
+                        clicked => { root.set-memory-budget(768); }
+                    }
+                    ToolButton {
+                        text: "1.5G";
+                        active: root.memory-budget-mb == 1536;
+                        clicked => { root.set-memory-budget(1536); }
+                    }
+                }
+                ToolButton {
+                    text: root.low-performance ? "低性能模式：开（-30% 分辨率）" : "低性能模式：关";
+                    active: root.low-performance;
+                    clicked => { root.toggle-low-performance(); }
+                }
+                Text { text: "连续滚动"; font-size: 10px; color: Theme.text-2; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "普通";
+                        active: !root.webtoon-mode;
+                        clicked => { root.set-continuous-mode(0); }
+                    }
+                    ToolButton {
+                        text: "条漫";
+                        active: root.webtoon-mode;
+                        clicked => { root.set-continuous-mode(1); }
+                    }
+                }
+                Text { text: "缩略图流"; font-size: 10px; color: Theme.text-2; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "条纹";
+                        active: root.thumb-preset-index == 0;
+                        clicked => { root.set-thumb-preset(0); }
+                    }
+                    ToolButton {
+                        text: "交叠";
+                        active: root.thumb-preset-index == 1;
+                        clicked => { root.set-thumb-preset(1); }
+                    }
+                    ToolButton {
+                        text: root.thumb-software ? "软件渲染：开" : "软件渲染：关";
+                        active: root.thumb-software;
+                        clicked => { root.toggle-thumb-software(); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                Text { text: "磁盘交付缓存（第二次打开同一本书命中）"; font-size: 10px; color: Theme.text-2; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "关";
+                        active: root.page-cache-mb == 0;
+                        clicked => { root.set-page-cache(0); }
+                    }
+                    ToolButton {
+                        text: "256M";
+                        active: root.page-cache-mb == 256;
+                        clicked => { root.set-page-cache(256); }
+                    }
+                    ToolButton {
+                        text: "1G";
+                        active: root.page-cache-mb == 1024;
+                        clicked => { root.set-page-cache(1024); }
+                    }
+                    ToolButton {
+                        text: "4G";
+                        active: root.page-cache-mb == 4096;
+                        clicked => { root.set-page-cache(4096); }
+                    }
+                }
+                Text {
+                    text: root.cache-stats;
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                ToolButton {
+                    text: "清空缓存";
+                    enabled: root.page-cache-mb > 0;
+                    clicked => { root.clear-page-cache(); }
+                }
+            }
+            }
+}
