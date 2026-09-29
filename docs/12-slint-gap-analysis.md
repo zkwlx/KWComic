@@ -212,7 +212,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P2-1 ✅ | 托盘（打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出） | 见 §7.2 记录 | 2–3 天 |
 | GAP-P2-2 ✅ | 单实例 + 参数转发（reader open socket + `pending_path`） | 第二次打开复用同一窗口并跳转 | 1–2 天 |
 | GAP-P2-3 ✅ | 文件关联（cbz/cbr/cb7/cbt/epub/pdf）+ "打开方式" | 见 §7.2 记录：`package.sh` 声明 `CFBundleDocumentTypes`，Apple Event 由 `finder_open.rs` 接；双击/`open -a` 实测进阅读、书库转交阅读器 | 1–2 天 |
-| GAP-P2-4 | i18n（locale JSON → Translator + `@tr`/属性注入，扩展 `check-i18n.sh` 扫描 `.slint`） | zh-CN/en 切换；缺失键检查进 CI | 2–3 天 |
+| GAP-P2-4 🟡 | i18n（locale JSON → Translator + `@tr`/属性注入，扩展 `check-i18n.sh` 扫描 `.slint`） | 见 §7.2：`.slint` 全量 `@tr` + en `.po`（297 条）+ 语言设置 + `check-i18n.sh` 进 CI；**Rust 侧 445 行硬编码中文**按基线只降不升 | 2–3 天 |
 | GAP-P2-5 ✅ | 文件监听 + 1.5s 去抖 + 自动增量扫描 | 拖入 3 个 CBZ，2s 内出现在网格 | 2 天 |
 | GAP-P2-6 ✅ | 窗口铺满工作区 + 多显示器/缩放因子 | 与 `apply_work_area` 行为一致 | 1 天 |
 | GAP-P2-7 🟡 | 打开文件夹对话框 + 最近列表增强（缺失置灰已做；移除/重新定位缺 core 写入口） | READ-02/26 交互一致 | 1–2 天 |
@@ -234,6 +234,33 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P2-4 🟡 i18n：`.slint` 全量 `@tr` + 英文目录 + 语言设置 + 门禁（2026-09-29）
+
+- **实现**：
+  - **界面文案**：`crates/app/ui/*.slint` 里 297 条显示文案全部包成 `@tr("中文原文")`
+    （脚本 `scripts/i18n_wrap_slint.py`，只碰 `text:` / `title:` / `placeholder-text:` / `tooltip:` /
+    `accessible-label:` / `name:`，`--check` 模式可查漏）；带变量的改成占位符形式
+    （如 `@tr("已选中 {} 部", n)`），不再用「拼接碎片」——碎片译不出正确语序。
+  - **英文目录**：`crates/app/ui/i18n/en/LC_MESSAGES/comic-suite-desktop.po`（297 条全部翻译，
+    domain = 包名，`build.rs` 用 `with_bundled_translations` + `DefaultTranslationContext::None` 编进二进制）；
+    没命中的 msgid 回退中文原文。
+  - **语言设置**：`SettingKey::Language`（`system` / `zh-CN` / `en`）+ `crates/app/src/i18n.rs`
+    （在第一个组件创建之后调 `slint::select_bundled_translation`）；书库「设置 → 界面语言」
+    三选一，落盘后提示「重启后生效」——Slint 的翻译是全局的，运行时切换要重建窗口（`docs/07` §7）。
+  - **门禁**：`scripts/check-i18n.sh`（`scripts/i18n_check.py`）查三件事——`.slint` 文案是否都有 en 翻译、
+    `.po` 有没有过期条目、Rust 侧硬编码中文行数是否超基线；`scripts/i18n-baseline.json` 记现状
+    （当前 `slint_missing: 0`、`rust_hardcoded: 445`），只降不升；CI 的 `apps` 作业已接。
+- **验证**（沙盒 `HOME` + 真机 .app/二进制）：
+  - `language: "en"`：启动日志 `界面语言已选择 language="en"`，窗口标题 `Comic Suite Library`；
+    `screencapture -l`（窗口级截图）看到工具栏 `Open library / New library / Update library /
+    Search: keyword / title:xxx / rating:>=4 / Sidebar / Info / Multi-select`、侧栏 `Default lists / Folders`、
+    空信息面板 `Select a comic to see its details`、卡片 `28 comics`；
+  - `language: "zh-CN"`：标题回到 `Comic Suite 漫画库`（原文回退路径正常）；
+  - `./scripts/check-i18n.sh` 通过（0 缺失 / 0 过期 / 445 行基线）。
+- **未做（下一步）**：Rust 侧 445 行硬编码中文（toast、对话框默认名、侧栏默认列表与状态栏文案、
+  错误文案）还没迁移——需要一条 Rust 侧的 `tr()` 通道（或把文案搬到 `.slint` 属性），
+  基线已经锁住现状；运行时切换语言（不重启）需要重建窗口，另立项。
 
 #### GAP-P3-3 ✅ 性能基线：criterion + 应用级探针（2026-09-29）
 

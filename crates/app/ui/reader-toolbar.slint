@@ -54,7 +54,7 @@ export component ReaderToolbar inherits Rectangle {
                 alignment: center;
 
                 ToolButton {
-                    text: "打开";
+                    text: @tr("打开");
                     icon: "📂";
                     clicked => { root.open-file(); }
                 }
@@ -76,7 +76,7 @@ export component ReaderToolbar inherits Rectangle {
                     spacing: 0px;
                     alignment: center;
                     Text {
-                        text: root.has-comic ? root.title-text : "没有打开的漫画";
+                        text: root.has-comic ? root.title-text : @tr("没有打开的漫画");
                         font-size: 12px;
                         font-weight: 600;
                         color: Theme.text;
@@ -94,21 +94,21 @@ export component ReaderToolbar inherits Rectangle {
 
                 Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
 
-                Text { text: "模式"; font-size: 10px; color: Theme.text-2; vertical-alignment: center; }
+                Text { text: @tr("模式"); font-size: 10px; color: Theme.text-2; vertical-alignment: center; }
                 ToolButton {
-                    text: "单页";
+                    text: @tr("单页");
                     active: root.mode-index == 0;
                     enabled: root.has-comic;
                     clicked => { root.set-mode(0); }
                 }
                 ToolButton {
-                    text: "双页";
+                    text: @tr("双页");
                     active: root.mode-index == 1;
                     enabled: root.has-comic;
                     clicked => { root.set-mode(1); }
                 }
                 ToolButton {
-                    text: "连续";
+                    text: @tr("连续");
                     active: root.mode-index == 2;
                     enabled: root.has-comic;
                     clicked => { root.set-mode(2); }
@@ -117,25 +117,25 @@ export component ReaderToolbar inherits Rectangle {
                 Rectangle { width: 1px; height: 22px; background: Theme.border; }
 
                 ToolButton {
-                    text: "页面";
+                    text: @tr("页面");
                     active: root.fit-index == 0;
                     enabled: root.has-comic && root.mode-index != 2;
                     clicked => { root.set-fit(0); }
                 }
                 ToolButton {
-                    text: "宽度";
+                    text: @tr("宽度");
                     active: root.fit-index == 1;
                     enabled: root.has-comic && root.mode-index != 2;
                     clicked => { root.set-fit(1); }
                 }
                 ToolButton {
-                    text: "高度";
+                    text: @tr("高度");
                     active: root.fit-index == 2;
                     enabled: root.has-comic && root.mode-index != 2;
                     clicked => { root.set-fit(2); }
                 }
                 ToolButton {
-                    text: "原始";
+                    text: @tr("原始");
                     active: root.fit-index == 3;
                     enabled: root.has-comic && root.mode-index != 2;
                     clicked => { root.set-fit(3); }
@@ -161,33 +161,33 @@ export component ReaderToolbar inherits Rectangle {
                 }
 
                 ToolButton {
-                    text: "旋转";
+                    text: @tr("旋转");
                     icon: "⟳";
                     enabled: root.has-comic;
                     clicked => { root.rotate(); }
                 }
                 ToolButton {
-                    text: "调整";
+                    text: @tr("调整");
                     icon: "☀";
                     active: root.show-settings;
                     enabled: root.has-comic;
                     clicked => { root.toggle-settings(); }
                 }
                 ToolButton {
-                    text: "缩略图";
+                    text: @tr("缩略图");
                     icon: "▤";
                     active: root.show-thumbs;
                     enabled: root.has-comic;
                     clicked => { root.toggle-thumbs(); }
                 }
                 ToolButton {
-                    text: "全屏";
+                    text: @tr("全屏");
                     icon: "⛶";
                     active: root.fullscreen;
                     clicked => { root.toggle-fullscreen(); }
                 }
                 ToolButton {
-                    text: "问题 " + root.problem-count;
+                    text: @tr("问题 {}", root.problem-count);
                     icon: "⚠";
                     active: root.show-problems;
                     visible: root.problem-count > 0;

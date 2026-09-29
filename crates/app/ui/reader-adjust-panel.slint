@@ -62,26 +62,26 @@ export component ReaderAdjustPanel inherits Rectangle {
                     padding: 12px;
                     spacing: 8px;
                 Text {
-                    text: "图像调整";
+                    text: @tr("图像调整");
                     font-size: 12px;
                     font-weight: 600;
                     color: Theme.text;
                 }
-                Text { text: "亮度 " + Math.round(root.brightness); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("亮度 {}", Math.round(root.brightness)); font-size: 10px; color: Theme.text-2; }
                 Slider {
                     minimum: -100;
                     maximum: 100;
                     value <=> root.brightness;
                     changed(value) => { root.filters-changed(); }
                 }
-                Text { text: "对比度 " + Math.round(root.contrast); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("对比度 {}", Math.round(root.contrast)); font-size: 10px; color: Theme.text-2; }
                 Slider {
                     minimum: -100;
                     maximum: 100;
                     value <=> root.contrast;
                     changed(value) => { root.filters-changed(); }
                 }
-                Text { text: "伽马 " + Math.round(root.gamma); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("伽马 {}", Math.round(root.gamma)); font-size: 10px; color: Theme.text-2; }
                 Slider {
                     minimum: -100;
                     maximum: 100;
@@ -91,18 +91,18 @@ export component ReaderAdjustPanel inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "重置调整";
+                        text: @tr("重置调整");
                         clicked => { root.reset-filters(); }
                     }
                     ToolButton {
-                        text: "存为默认";
+                        text: @tr("存为默认");
                         clicked => { root.save-filters-default(); }
                     }
                 }
 
                 Rectangle { height: 1px; background: Theme.border; }
                 Text {
-                    text: "阅读方向";
+                    text: @tr("阅读方向");
                     font-size: 12px;
                     font-weight: 600;
                     color: Theme.text;
@@ -110,18 +110,18 @@ export component ReaderAdjustPanel inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "左 → 右";
+                        text: @tr("左 → 右");
                         active: root.direction-index == 0;
                         clicked => { root.set-direction(0); }
                     }
                     ToolButton {
-                        text: "右 → 左";
+                        text: @tr("右 → 左");
                         active: root.direction-index == 1;
                         clicked => { root.set-direction(1); }
                     }
                 }
                 ToolButton {
-                    text: root.cover-single ? "封面单独成页：开" : "封面单独成页：关";
+                    text: root.cover-single ? @tr("封面单独成页：开") : @tr("封面单独成页：关");
                     active: root.cover-single;
                     enabled: root.mode-index == 1;
                     clicked => { root.set-cover-single(!root.cover-single); }
@@ -129,21 +129,21 @@ export component ReaderAdjustPanel inherits Rectangle {
 
                 Rectangle { height: 1px; background: Theme.border; }
                 Text {
-                    text: "背景";
+                    text: @tr("背景");
                     font-size: 12px;
                     font-weight: 600;
                     color: Theme.text;
                 }
                 HorizontalLayout {
                     spacing: 6px;
-                    ToolButton { text: "深灰"; clicked => { root.set-background(0); } }
-                    ToolButton { text: "纯黑"; clicked => { root.set-background(1); } }
-                    ToolButton { text: "米色"; clicked => { root.set-background(2); } }
+                    ToolButton { text: @tr("深灰"); clicked => { root.set-background(0); } }
+                    ToolButton { text: @tr("纯黑"); clicked => { root.set-background(1); } }
+                    ToolButton { text: @tr("米色"); clicked => { root.set-background(2); } }
                 }
 
                 Rectangle { height: 1px; background: Theme.border; }
                 Text {
-                    text: "书签：点按/按 1·2·3 —— 空位设置、同页清除、其它跳转";
+                    text: @tr("书签：点按/按 1·2·3 —— 空位设置、同页清除、其它跳转");
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
@@ -151,36 +151,36 @@ export component ReaderAdjustPanel inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: root.bookmark1 > 0 ? ("① 第 " + root.bookmark1 + " 页") : "① 空";
+                        text: root.bookmark1 > 0 ? @tr("① 第 {} 页", root.bookmark1) : @tr("① 空");
                         clicked => { root.goto-bookmark(1); }
                     }
                     ToolButton {
-                        text: root.bookmark2 > 0 ? ("② 第 " + root.bookmark2 + " 页") : "② 空";
+                        text: root.bookmark2 > 0 ? @tr("② 第 {} 页", root.bookmark2) : @tr("② 空");
                         clicked => { root.goto-bookmark(2); }
                     }
                     ToolButton {
-                        text: root.bookmark3 > 0 ? ("③ 第 " + root.bookmark3 + " 页") : "③ 空";
+                        text: root.bookmark3 > 0 ? @tr("③ 第 {} 页", root.bookmark3) : @tr("③ 空");
                         clicked => { root.goto-bookmark(3); }
                     }
                 }
 
                 Rectangle { height: 1px; background: Theme.border; }
                 Text {
-                    text: "性能与渲染（写入 settings.json）";
+                    text: @tr("性能与渲染（写入 settings.json）");
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
                 }
-                Text { text: "缩放算法"; font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("缩放算法"); font-size: 10px; color: Theme.text-2; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "最近邻";
+                        text: @tr("最近邻");
                         active: root.scaling-index == 0;
                         clicked => { root.set-scaling(0); }
                     }
                     ToolButton {
-                        text: "双线性";
+                        text: @tr("双线性");
                         active: root.scaling-index == 1;
                         clicked => { root.set-scaling(1); }
                     }
@@ -190,11 +190,11 @@ export component ReaderAdjustPanel inherits Rectangle {
                         clicked => { root.set-scaling(2); }
                     }
                 }
-                Text { text: "预取屏数（前后各 N 屏）"; font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("预取屏数（前后各 N 屏）"); font-size: 10px; color: Theme.text-2; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "关";
+                        text: @tr("关");
                         active: root.prefetch-pages == 0;
                         clicked => { root.set-prefetch(0); }
                     }
@@ -219,7 +219,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                         clicked => { root.set-prefetch(8); }
                     }
                 }
-                Text { text: "内存预算 " + root.memory-budget-mb + " MB"; font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("内存预算 {} MB", root.memory-budget-mb); font-size: 10px; color: Theme.text-2; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -244,49 +244,49 @@ export component ReaderAdjustPanel inherits Rectangle {
                     }
                 }
                 ToolButton {
-                    text: root.low-performance ? "低性能模式：开（-30% 分辨率）" : "低性能模式：关";
+                    text: root.low-performance ? @tr("低性能模式：开（-30% 分辨率）") : @tr("低性能模式：关");
                     active: root.low-performance;
                     clicked => { root.toggle-low-performance(); }
                 }
-                Text { text: "连续滚动"; font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("连续滚动"); font-size: 10px; color: Theme.text-2; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "普通";
+                        text: @tr("普通");
                         active: !root.webtoon-mode;
                         clicked => { root.set-continuous-mode(0); }
                     }
                     ToolButton {
-                        text: "条漫";
+                        text: @tr("条漫");
                         active: root.webtoon-mode;
                         clicked => { root.set-continuous-mode(1); }
                     }
                 }
-                Text { text: "缩略图流"; font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("缩略图流"); font-size: 10px; color: Theme.text-2; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "条纹";
+                        text: @tr("条纹");
                         active: root.thumb-preset-index == 0;
                         clicked => { root.set-thumb-preset(0); }
                     }
                     ToolButton {
-                        text: "交叠";
+                        text: @tr("交叠");
                         active: root.thumb-preset-index == 1;
                         clicked => { root.set-thumb-preset(1); }
                     }
                     ToolButton {
-                        text: root.thumb-software ? "软件渲染：开" : "软件渲染：关";
+                        text: root.thumb-software ? @tr("软件渲染：开") : @tr("软件渲染：关");
                         active: root.thumb-software;
                         clicked => { root.toggle-thumb-software(); }
                     }
                 }
                 Rectangle { height: 1px; background: Theme.border; }
-                Text { text: "磁盘交付缓存（第二次打开同一本书命中）"; font-size: 10px; color: Theme.text-2; wrap: word-wrap; }
+                Text { text: @tr("磁盘交付缓存（第二次打开同一本书命中）"); font-size: 10px; color: Theme.text-2; wrap: word-wrap; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "关";
+                        text: @tr("关");
                         active: root.page-cache-mb == 0;
                         clicked => { root.set-page-cache(0); }
                     }
@@ -313,7 +313,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     wrap: word-wrap;
                 }
                 ToolButton {
-                    text: "清空缓存";
+                    text: @tr("清空缓存");
                     enabled: root.page-cache-mb > 0;
                     clicked => { root.clear-page-cache(); }
                 }

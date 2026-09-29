@@ -37,6 +37,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let manager = Arc::new(SessionManager::new(Arc::new(store)));
 
     let ui = ReaderWindow::new()?;
+    // 界面语言（docs/07 §7）：选 bundled translation 必须在第一个组件创建之后
+    crate::i18n::apply(settings.value());
     // 主题在启动时确定：命令行/CS_THEME > 设置 themeMode > 系统外观（docs/12 R2）
     ui.set_dark_mode(crate::common::resolve_dark_mode(
         &settings.value().theme_mode,

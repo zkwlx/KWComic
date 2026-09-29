@@ -49,21 +49,21 @@ export component LibraryFolderDialogs inherits Rectangle {
                 padding: 4px;
                 spacing: 2px;
                 ToolButton {
-                    text: root.folder-menu-id > 0 ? "新建子目录…" : "新建目录…";
+                    text: root.folder-menu-id > 0 ? @tr("新建子目录…") : @tr("新建目录…");
                     clicked => {
                         root.show-folder-menu = false;
                         root.begin-create-folder(root.folder-menu-id);
                     }
                 }
                 if (root.folder-menu-id > 0): ToolButton {
-                    text: "重命名…";
+                    text: @tr("重命名…");
                     clicked => {
                         root.show-folder-menu = false;
                         root.begin-rename-folder(root.folder-menu-id);
                     }
                 }
                 ToolButton {
-                    text: "在访达中显示";
+                    text: @tr("在访达中显示");
                     clicked => {
                         root.show-folder-menu = false;
                         root.reveal-folder(root.folder-menu-id);
@@ -71,7 +71,7 @@ export component LibraryFolderDialogs inherits Rectangle {
                 }
                 if (root.folder-menu-id > 0): Rectangle { height: 1px; background: Theme.border; }
                 if (root.folder-menu-id > 0): ToolButton {
-                    text: "删除目录…";
+                    text: @tr("删除目录…");
                     clicked => {
                         root.show-folder-menu = false;
                         root.request-delete-folder(root.folder-menu-id);
@@ -109,13 +109,13 @@ export component LibraryFolderDialogs inherits Rectangle {
                     color: Theme.text;
                 }
                 Text {
-                    text: "目录会真实建在库目录里；名字不能包含 / 或 :，也不能以 . 开头。";
+                    text: @tr("目录会真实建在库目录里；名字不能包含 / 或 :，也不能以 . 开头。");
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
                 }
                 LineEdit {
-                    placeholder-text: "目录名";
+                    placeholder-text: @tr("目录名");
                     text <=> root.folder-edit-name;
                     accepted(text) => { root.confirm-folder-edit(text); }
                 }
@@ -129,12 +129,12 @@ export component LibraryFolderDialogs inherits Rectangle {
                     spacing: 6px;
                     Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
                     ToolButton {
-                        text: "确定";
+                        text: @tr("确定");
                         primary: true;
                         clicked => { root.confirm-folder-edit(root.folder-edit-name); }
                     }
                     ToolButton {
-                        text: "取消";
+                        text: @tr("取消");
                         clicked => { root.cancel-folder-edit(); }
                     }
                 }
@@ -164,7 +164,7 @@ export component LibraryFolderDialogs inherits Rectangle {
                 padding: 14px;
                 spacing: 8px;
                 Text {
-                    text: "删除目录";
+                    text: @tr("删除目录");
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
@@ -179,11 +179,11 @@ export component LibraryFolderDialogs inherits Rectangle {
                     spacing: 6px;
                     Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
                     ToolButton {
-                        text: "移入废纸篓并删除记录";
+                        text: @tr("移入废纸篓并删除记录");
                         clicked => { root.confirm-delete-folder(); }
                     }
                     ToolButton {
-                        text: "取消";
+                        text: @tr("取消");
                         clicked => { root.cancel-delete-folder(); }
                     }
                 }

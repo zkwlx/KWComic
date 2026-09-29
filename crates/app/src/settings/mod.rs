@@ -179,6 +179,8 @@ pub enum SettingKey {
     CloseToTray,
     /// 启动时不显示主窗口（`tray.startHidden`；GAP-P2-1）
     StartHidden,
+    /// 界面语言：`system` / `zh-CN` / `en`（docs/07 §7；重启后生效）
+    Language,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -292,6 +294,12 @@ fn apply_setting(
         }
         (SettingKey::CloseToTray, SettingValue::Flag(flag)) => settings.close_to_tray = flag,
         (SettingKey::StartHidden, SettingValue::Flag(flag)) => settings.start_hidden = flag,
+        (SettingKey::Language, SettingValue::Text(text)) => {
+            if !matches!(text.as_str(), "system" | "zh-CN" | "en") {
+                return Err(format!("language 只能是 system / zh-CN / en：{text}"));
+            }
+            settings.language = text;
+        }
         (key, value) => return Err(format!("设置项 {key:?} 不接受 {value:?}")),
     }
     Ok(())

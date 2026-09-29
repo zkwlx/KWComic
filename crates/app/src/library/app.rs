@@ -351,6 +351,24 @@ impl App {
             Err(error) => set_toast(&self.ui, format!("设置未保存：{error}")),
         }
     }
+
+    /// 界面语言（docs/07 §7 / GAP-P2-4）：0 = 跟随系统，1 = 简体中文，2 = English。
+    ///
+    /// Slint 的翻译是全局的（`select_bundled_translation`），运行时切换要重建窗口，
+    /// 所以这里只落盘 + 提示重启；下次启动由 `i18n::apply` 选目录里的那套 .po。
+    fn set_language_mode(self: &Rc<Self>, index: i32) {
+        let language = crate::i18n::Language::from_index(index);
+        let result = crate::i18n::set_language(&mut self.settings.borrow_mut(), language);
+        match result {
+            Ok(()) => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_language_mode(language.index());
+                }
+                set_toast(&self.ui, "界面语言已保存，重启后生效".to_string());
+            }
+            Err(error) => set_toast(&self.ui, format!("设置未保存：{error}")),
+        }
+    }
 }
 
 mod actions;

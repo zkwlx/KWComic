@@ -2,6 +2,24 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 界面语言：简体中文 / English 可切换（GAP-P2-4 第一步）
+
+- **根因**：迁移到 Slint 后界面文案全是硬编码中文，`settings.json` 里的 `language` 键只被保留、没人消费。
+- **实现**：
+  - `.slint` 的 297 条显示文案全部包成 `@tr("中文原文")`（带变量的改成 `@tr("共 {} 页", n)` 占位符形式）；
+  - 新增 `crates/app/ui/i18n/en/LC_MESSAGES/comic-suite-desktop.po`（297 条英文翻译，编译进二进制，
+    没命中的 msgid 回退中文）；`build.rs` 打开 bundled translations；
+  - 新增 `crates/app/src/i18n.rs`：启动时按 `language` 选翻译（`system` 跟随系统、`zh-CN` 用原文、`en` 用英文）；
+    书库「设置」里新增「界面语言」三选一（跟随系统 / 简体中文 / English），落盘后提示**重启后生效**；
+  - 新增 `scripts/check-i18n.sh`（+ `scripts/i18n_check.py` 与 `scripts/i18n-baseline.json`）：
+    `.slint` 文案是否都有英文、`.po` 有无过期条目、Rust 侧硬编码中文行数只降不升；CI 的 apps 作业已接。
+- **旧数据**：无 schema 变化；`settings.json` 的 `language` 键从此生效。
+- **验证**：`language: "en"` 启动 → 日志 `界面语言已选择 language="en"`、窗口标题 `Comic Suite Library`、
+  窗口截图里工具栏/侧栏/空态都是英文；`language: "zh-CN"` → 标题回到中文；
+  `./scripts/check-i18n.sh` 通过（0 缺失 / 0 过期 / Rust 侧 445 行基线）；fmt / clippy / test 全绿。
+- **仍待办**：Rust 侧（toast / 对话框默认名 / 状态栏 / 错误文案）445 行中文未迁移；
+  运行时不重启切换语言需要重建窗口，未做。
+
 ## 2026-09-29 — 性能基线：criterion + 应用级探针（GAP-P3-3）
 
 - **根因**：迁移后只有定性观察（"没见卡顿"），没有 `docs/11` §10.4 协议下的数字；

@@ -9,6 +9,8 @@ import { ToolButton } from "widgets.slint";
 export component AppDialogs inherits Rectangle {
     /// 0 = 跟随系统，1 = 浅色，2 = 深色（启动时生效）
     in-out property <int> theme-index: 0;
+    /// 0 = 跟随系统，1 = 简体中文，2 = English（重启后生效，docs/07 §7）
+    in-out property <int> language-mode: 0;
     in-out property <string> settings-path: "";
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
@@ -16,6 +18,7 @@ export component AppDialogs inherits Rectangle {
     in-out property <TraySettings> tray-settings;
 
     callback set-theme-mode(int);
+    callback set-language(int);
     callback set-tray-setting(int, bool);
 
     // 关于对话框：按 docs/11 的 MIG-71，Royalty-free 许可要求 About 里带 AboutSlint
@@ -40,20 +43,20 @@ export component AppDialogs inherits Rectangle {
                 padding: 14px;
                 spacing: 8px;
                 Text {
-                    text: "Comic Suite 漫画库";
+                    text: @tr("Comic Suite 漫画库");
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
                 }
                 Text {
-                    text: "单进程桌面应用：界面由 Slint 编译进二进制（无 WebView、无 JS），渲染后端为 Skia；书库逻辑复用 comic-library-core。";
+                    text: @tr("单进程桌面应用：界面由 Slint 编译进二进制（无 WebView、无 JS），渲染后端为 Skia；书库逻辑复用 comic-library-core。");
                     font-size: 11px;
                     color: Theme.text-2;
                     wrap: word-wrap;
                 }
                 AboutSlint { vertical-stretch: 1; }
                 ToolButton {
-                    text: "关闭";
+                    text: @tr("关闭");
                     clicked => { root.show-about = false; }
                 }
             }
@@ -81,13 +84,13 @@ export component AppDialogs inherits Rectangle {
                 padding: 14px;
                 spacing: 8px;
                 Text {
-                    text: "设置";
+                    text: @tr("设置");
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
                 }
                 Text {
-                    text: "主题（启动时生效：运行时整窗换色在 macOS + Skia 下有局部不重绘问题，见 docs/12 R2）";
+                    text: @tr("主题（启动时生效：运行时整窗换色在 macOS + Skia 下有局部不重绘问题，见 docs/12 R2）");
                     font-size: 11px;
                     color: Theme.text-2;
                     wrap: word-wrap;
@@ -95,23 +98,46 @@ export component AppDialogs inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "跟随系统";
+                        text: @tr("跟随系统");
                         active: root.theme-index == 0;
                         clicked => { root.set-theme-mode(0); }
                     }
                     ToolButton {
-                        text: "浅色";
+                        text: @tr("浅色");
                         active: root.theme-index == 1;
                         clicked => { root.set-theme-mode(1); }
                     }
                     ToolButton {
-                        text: "深色";
+                        text: @tr("深色");
                         active: root.theme-index == 2;
                         clicked => { root.set-theme-mode(2); }
                     }
                 }
                 Text {
-                    text: "后台与托盘（LIB-35）：托盘可用时生效；没有托盘宿主（部分 Linux 桌面）时按关闭窗口即退出处理。";
+                    text: @tr("界面语言（重启后生效）");
+                    font-size: 11px;
+                    color: Theme.text-2;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("跟随系统");
+                        active: root.language-mode == 0;
+                        clicked => { root.set-language(0); }
+                    }
+                    ToolButton {
+                        text: @tr("简体中文");
+                        active: root.language-mode == 1;
+                        clicked => { root.set-language(1); }
+                    }
+                    ToolButton {
+                        text: @tr("English");
+                        active: root.language-mode == 2;
+                        clicked => { root.set-language(2); }
+                    }
+                }
+                Text {
+                    text: @tr("后台与托盘（LIB-35）：托盘可用时生效；没有托盘宿主（部分 Linux 桌面）时按关闭窗口即退出处理。");
                     font-size: 11px;
                     color: Theme.text-2;
                     wrap: word-wrap;
@@ -119,31 +145,31 @@ export component AppDialogs inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: (root.tray-settings.close-to-tray ? "✓ " : "") + "关闭窗口隐藏到托盘";
+                        text: (root.tray-settings.close-to-tray ? "✓ " : "") + @tr("关闭窗口隐藏到托盘");
                         active: root.tray-settings.close-to-tray;
                         clicked => { root.set-tray-setting(0, !root.tray-settings.close-to-tray); }
                     }
                     ToolButton {
-                        text: (root.tray-settings.start-hidden ? "✓ " : "") + "启动时不显示窗口";
+                        text: (root.tray-settings.start-hidden ? "✓ " : "") + @tr("启动时不显示窗口");
                         active: root.tray-settings.start-hidden;
                         clicked => { root.set-tray-setting(1, !root.tray-settings.start-hidden); }
                     }
                 }
                 Text {
-                    text: "设置文件：" + root.settings-path;
+                    text: @tr("设置文件：") + root.settings-path;
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
                     vertical-stretch: 1;
                 }
                 Text {
-                    text: "共用同一份 settings.json；其余设置项随 docs/12 的 P0–P2 任务补齐。";
+                    text: @tr("共用同一份 settings.json；其余设置项随 docs/12 的 P0–P2 任务补齐。");
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
                 }
                 ToolButton {
-                    text: "关闭";
+                    text: @tr("关闭");
                     clicked => { root.show-settings = false; }
                 }
             }

@@ -45,3 +45,6 @@ jobs:
       - run: ./scripts/run.sh clippy -p comic-suite-desktop -p comic-library -p comic-reader --all-targets
       # 含应用单测 + Slint testing backend 集成用例（书库主链路 / 阅读器翻页，docs/12 GAP-P3-1）
       - run: ./scripts/run.sh test -p comic-suite-desktop -p comic-library -p comic-reader
+      # i18n 门禁（docs/07 §7 / docs/12 GAP-P2-4）：.slint 文案必须有 en 翻译、.po 无过期条目、
+      # Rust 侧硬编码中文只降不升
+      - run: ./scripts/check-i18n.sh

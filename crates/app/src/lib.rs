@@ -13,6 +13,7 @@
 slint::include_modules!();
 
 pub mod common;
+pub mod i18n;
 pub mod library;
 pub mod reader;
 pub mod settings;

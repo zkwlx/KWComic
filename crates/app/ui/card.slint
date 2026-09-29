@@ -103,7 +103,7 @@ export component ComicCard inherits Rectangle {
             border-radius: 9px;
             background: Theme.danger.transparentize(0.25);
             Text {
-                text: "缺失";
+                text: @tr("缺失");
                 color: #ffffff;
                 font-size: 10px;
                 horizontal-alignment: center;
@@ -189,7 +189,7 @@ export component ComicCard inherits Rectangle {
                 spacing: 2px;
                 alignment: center;
                 Text {
-                    text: "" + root.data.page-count + " 页 · " + root.data.size-text;
+                    text: @tr("{} 页 · {}", root.data.page-count, root.data.size-text);
                     font-size: 10px;
                     color: #ffffff;
                     overflow: elide;
@@ -202,7 +202,7 @@ export component ComicCard inherits Rectangle {
                     color: #ffffffcc;
                 }
                 Text {
-                    text: root.data.rating > 0.01 ? ("★ " + Math.round(root.data.rating * 10) / 10) : "未评分";
+                    text: root.data.rating > 0.01 ? ("★ " + Math.round(root.data.rating * 10) / 10) : @tr("未评分");
                     font-size: 10px;
                     color: root.data.rating > 0.01 ? Theme.warning : #ffffff99;
                 }
@@ -260,7 +260,7 @@ export component ComicCard inherits Rectangle {
             clicked => { root.move-in-list(root.data.id, -1); }
         }
         Text {
-            text: "列表顺序";
+            text: @tr("列表顺序");
             font-size: 9px;
             color: Theme.text-2;
             vertical-alignment: center;

@@ -250,30 +250,26 @@
 
 ## 7. 国际化（i18n）
 
-- 库：命名空间按模块：`common`、`library`、`reader`、`errors`、`search`、`organize`（**Slint 版 i18n 未做**，见 `docs/12` P2-4；文案目前硬编码中文）。
-- 默认语言：`zh-CN`（简体中文）；同时提供 `en`。语言文件位于 `web/packages/*/locales/<lang>/<ns>.json`。
-- key 规则：`<模块>.<区域>.<语义>`，例如 `library.scan.progress_phase_metadata`、`errors.archive.encrypted`。
-- **禁止硬编码用户可见文本**；Rust 侧返回 `message_key` 而非文案（见 `02` 第 4.4 节）。
-- 复数与数量：使用 i18next 的 `_one`/`_other` 形式（如 `library.selection.count`）。
-- 日期/时间/数字：使用 `Intl.DateTimeFormat` / `Intl.NumberFormat`，按系统区域格式化；存储永远是 UTC 秒。
-- 中文排版：中英文混排时自动加空格由排版层处理，不在翻译文本中手写空格；避免行首标点（使用 `line-break: strict`）。
-- 文案长度：按钮文案 ≤ 6 个汉字，菜单项 ≤ 12 个汉字；翻译文件需通过"最长语言"（本项目的英文）长度检查（超出时 UI 不得截断关键信息，改用 tooltip）。
+> **状态标注（2026-09-29）**：上一版正文里的 React/i18next 细节已随 Tauri 资产退役
+> （见 `docs/14`），下面改成 Slint + Rust 口径；语言从 `web/packages/*/locales/*.json`
+> 换成编译进二进制的 gettext `.po`。
 
-**已实现（2026-09-27，基础设施 + 错误文案 + 书库外壳）**
-
-- 计划：Slint 侧用 `@tr(...)` + gettext `.po` 或属性注入实现（`docs/12` P2-4）；当前接口描述（`createI18n(...)`）来自已退役的 React 实现，保留作参考：
-  **同步初始化**的实例（`initAsync: false`，否则首帧会把 key 原样渲染出来），`nsSeparator` 取 `.`，
-  因此 key 保持本文规定的 `<模块>.<区域>.<语义>` 形式（如 `library.empty.no_library_title`）。
-- 文案文件：共享命名空间在 `web/packages/ui/locales/<lang>/{common,errors}.json`，
-  应用命名空间在 `web/packages/<app>/locales/<lang>/<app>.json`；`zh-CN` 与 `en` 的 key 集合有单测强制一致。
-- 语言设置：`SettingKey::Language`（`system` / `zh-CN` / `en`，默认 `zh-CN`）；`resolveLanguage` 把 `system`
-  映射到系统语言（非中文回落英文）；书库信息面板「外观 → 语言」可切换并持久化。
-- 错误文案：Rust 侧返回 `messageKey`（`comic_core::i18n::keys` 13 个）；前端 `describeError` 通过
-  `setErrorMessageTranslator` 接入 i18n（未接入时用内置中文兜底），单测覆盖「英文实例给英文、未接入回落中文」
-  以及「13 个 key 在两套文案里都存在」。
-- **迁移基线**：`./scripts/check-i18n.sh` 统计尚未迁移的硬编码中文行（排除注释与测试字面量），
-  与 `scripts/i18n-baseline.json` 比对，**只降不升**：新增硬编码会让检查失败；迁移完一个文件后用 `--update` 下调基线。
-  当前基线 40 个文件 / 718 行（书库外壳的工具栏、状态栏、空态、侧栏默认列表已迁入 `library.json`）。
+- 默认语言：`zh-CN`（`.slint` 里的中文就是原文，不翻译时原样显示）；同时提供 `en`。
+- 文案来源：`crates/app/ui/i18n/<lang>/LC_MESSAGES/comic-suite-desktop.po`
+  （domain = 包名，`md` 目录名 = 语言；`build.rs` 用 `with_bundled_translations` 编进二进制）。
+- `.slint` 侧：所有用户可见文案必须写成 `@tr("中文原文")`；带变量的用 `@tr("共 {} 页", n)`
+  （不要用字符串拼接拆成碎片，碎片译不出正确语序）。
+- Rust 侧：`toast`、对话框默认名、错误文案目前仍是硬编码中文（这一轮只覆盖 `.slint`），
+  数量由 `scripts/check-i18n.sh` 的基线看着，**只降不升**。
+- 语言设置：`SettingKey::Language`（`system` / `zh-CN` / `en`，默认 `system`）；
+  `crates/app/src/i18n.rs` 在**第一个组件创建之后**调 `slint::select_bundled_translation`，
+  书库「设置 → 界面语言」可切换并持久化，**重启后生效**（Slint 的翻译是全局的，运行时切换要重建窗口）。
+- `system` 交给 Slint 按系统 locale 选：匹配不到系统语言的目录就用中文原文。
+- 日期/时间/数字：存储永远是 UTC 秒；展示走 `common::format_*`（`docs/04` §7）。
+- **门禁**：`./scripts/check-i18n.sh` 检查三件事——`.slint` 文案是否都有 `en` 翻译、
+  `.po` 是否有过期条目、Rust 侧硬编码中文行数是否超过 `scripts/i18n-baseline.json`；
+  迁移掉一批后用 `./scripts/check-i18n.sh --update` 下调基线。CI 的 `apps` 作业会跑。
+- 文案长度：按钮 ≤ 6 个汉字、菜单项 ≤ 12 个汉字；英文（本项目最长语言）不得截断关键信息，必要时加 tooltip。
 
 ---
 

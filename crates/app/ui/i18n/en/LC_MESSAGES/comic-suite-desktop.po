@@ -1,0 +1,904 @@
+# Comic Suite 桌面应用的英文文案（docs/07 §7 / docs/12 GAP-P2-4）。
+#
+# msgid 是 `.slint` 里的中文原文（`@tr("…")` 的实参），msgstr 是英文；
+# 没有列出的 msgid 会原样显示中文（Slint 的默认回退），也就是「还没翻译」。
+# 改文案时同步跑 scripts/check-i18n.sh（缺失/多余都会报）。
+msgid ""
+msgstr ""
+"Project-Id-Version: comic-suite-desktop\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Comic Suite 漫画库"
+msgstr "Comic Suite Library"
+
+msgid "Comic Suite 漫画阅读器"
+msgstr "Comic Suite Reader"
+
+msgid "English"
+msgstr "English"
+
+msgid "Esc 关闭浮层；没有浮层时按设置 escapeAction 的默认值退出应用。"
+msgstr "Esc closes the top overlay; with no overlay open it follows the escapeAction setting's default and quits the app."
+
+msgid "{} · Comic Suite 漫画阅读器"
+msgstr "{} · Comic Suite Reader"
+
+msgid "{} · Comic Suite 漫画库"
+msgstr "{} · Comic Suite Library"
+
+msgid "{} · 共 {} 页"
+msgstr "{} · {} pages in total"
+
+msgid "{} 部"
+msgstr "{} comics"
+
+msgid "{} 页 · {}"
+msgstr "{} pages · {}"
+
+msgid "⌘A 全选 · Esc 清空 · ⌘/⇧ 点击多选"
+msgstr "⌘A selects all · Esc clears · ⌘/⇧ click multi-selects"
+
+msgid "① 空"
+msgstr "① empty"
+
+msgid "① 第 {} 页"
+msgstr "① page {}"
+
+msgid "② 空"
+msgstr "② empty"
+
+msgid "② 第 {} 页"
+msgstr "② page {}"
+
+msgid "③ 空"
+msgstr "③ empty"
+
+msgid "③ 第 {} 页"
+msgstr "③ page {}"
+
+msgid "上一部漫画"
+msgstr "Previous comic"
+
+msgid "下一部漫画"
+msgstr "Next comic"
+
+msgid "主题（启动时生效：运行时整窗换色在 macOS + Skia 下有局部不重绘问题，见 docs/12 R2）"
+msgstr "Theme (applied at startup: switching themes at runtime leaves parts unrepainted on macOS + Skia, see docs/12 R2)"
+
+msgid "书签"
+msgstr "Bookmarks"
+
+msgid "书签：点按/按 1·2·3 —— 空位设置、同页清除、其它跳转"
+msgstr "Bookmarks: click or press 1·2·3 — an empty slot sets it, the same page clears it, anything else jumps"
+
+msgid "交叠"
+msgstr "Overlapped"
+
+msgid "亮度 {}"
+msgstr "Brightness {}"
+
+msgid "仅移除记录"
+msgstr "Remove records only"
+
+msgid "伽马 {}"
+msgstr "Gamma {}"
+
+msgid "低性能模式：关"
+msgstr "Low performance mode: off"
+
+msgid "低性能模式：开（-30% 分辨率）"
+msgstr "Low performance mode: on (-30% resolution)"
+
+msgid "体检库目录…"
+msgstr "Diagnose library folder…"
+
+msgid "体检当前库"
+msgstr "Diagnose current library"
+
+msgid "体积"
+msgstr "Size"
+
+msgid "作者"
+msgstr "Author"
+
+msgid "侧栏"
+msgstr "Sidebar"
+
+msgid "侧边栏"
+msgstr "Sidebar"
+
+msgid "保存"
+msgstr "Save"
+
+msgid "保存中…"
+msgstr "Saving…"
+
+msgid "保存并写回 ComicInfo"
+msgstr "Save and write ComicInfo"
+
+msgid "保存当前页…"
+msgstr "Save current page…"
+
+msgid "信息"
+msgstr "Info"
+
+msgid "信息面板"
+msgstr "Info panel"
+
+msgid "修复库目录…"
+msgstr "Repair library folder…"
+
+msgid "元数据"
+msgstr "Metadata"
+
+msgid "入库"
+msgstr "Added"
+
+msgid "全屏"
+msgstr "Full screen"
+
+msgid "全选"
+msgstr "Select all"
+
+msgid "全选漫画"
+msgstr "Select all comics"
+
+msgid "共用同一份 settings.json；其余设置项随 docs/12 的 P0–P2 任务补齐。"
+msgstr "Both apps share one settings.json; the remaining keys arrive with the P0–P2 tasks in docs/12."
+
+msgid "关"
+msgstr "Off"
+
+msgid "关于"
+msgstr "About"
+
+msgid "关闭"
+msgstr "Close"
+
+msgid "关闭窗口"
+msgstr "Close window"
+
+msgid "关闭窗口隐藏到托盘"
+msgstr "Hide to tray on window close"
+
+msgid "内存预算 {} MB"
+msgstr "Memory budget {} MB"
+
+msgid "出版社"
+msgstr "Publisher"
+
+msgid "出版社分布（前 8）"
+msgstr "Publisher distribution (top 8)"
+
+msgid "切换已读"
+msgstr "Toggle read"
+
+msgid "切换收藏"
+msgstr "Toggle favorite"
+
+msgid "列表顺序"
+msgstr "List order"
+
+msgid "删除"
+msgstr "Delete"
+
+msgid "删除…"
+msgstr "Delete…"
+
+msgid "删除漫画"
+msgstr "Delete comic"
+
+msgid "删除目录"
+msgstr "Delete folder"
+
+msgid "删除目录…"
+msgstr "Delete folder…"
+
+msgid "删除选中副本…"
+msgstr "Delete selected copies…"
+
+msgid "刷新"
+msgstr "Refresh"
+
+msgid "加入收藏"
+msgstr "Add to favorites"
+
+msgid "加入选择 / 移出选择"
+msgstr "Add to selection / remove from selection"
+
+msgid "包含已忽略"
+msgstr "Include ignored"
+
+msgid "单进程桌面应用：界面由 Slint 编译进二进制（无 WebView、无 JS），渲染后端为 Skia；书库逻辑复用 comic-library-core。"
+msgstr "Single-process desktop app: Slint compiles the UI into the binary (no WebView, no JS), rendering runs on Skia, and the library logic reuses comic-library-core."
+
+msgid "单页"
+msgstr "Single page"
+
+msgid "卷"
+msgstr "Volume"
+
+msgid "原始"
+msgstr "Original"
+
+msgid "原始尺寸"
+msgstr "Original size"
+
+msgid "双线性"
+msgstr "Bilinear"
+
+msgid "双页"
+msgstr "Double page"
+
+msgid "取消"
+msgstr "Cancel"
+
+msgid "取消导出"
+msgstr "Cancel export"
+
+msgid "取消忽略"
+msgstr "Unignore"
+
+msgid "取消收藏"
+msgstr "Remove from favorites"
+
+msgid "只处理未编号项"
+msgstr "Only items without a number"
+
+msgid "只显示需要变更的项"
+msgstr "Only show items that change"
+
+msgid "右 → 左"
+msgstr "Right → left"
+
+msgid "后台与托盘（LIB-35）：托盘可用时生效；没有托盘宿主（部分 Linux 桌面）时按关闭窗口即退出处理。"
+msgstr "Background & tray (LIB-35): applies when a tray host is available; without one (some Linux desktops) closing the window quits the app."
+
+msgid "启动时不显示窗口"
+msgstr "Start without showing the window"
+
+msgid "图像调整"
+msgstr "Image adjustments"
+
+msgid "在访达中显示"
+msgstr "Reveal in Finder"
+
+msgid "备份是可恢复的数据库快照（<库>/.comiclibrarian/backups/）；修复只做无损动作，重建会按磁盘重新扫描并回放用户状态。"
+msgstr "Backups are recoverable database snapshots (<library>/.comiclibrarian/backups/); repair only performs lossless actions, rebuild rescans the disk and replays user state."
+
+msgid "多选"
+msgstr "Multi-select"
+
+msgid "存为默认"
+msgstr "Save as default"
+
+msgid "宽度"
+msgstr "Width"
+
+msgid "对比度 {}"
+msgstr "Contrast {}"
+
+msgid "导出 CSV…"
+msgstr "Export CSV…"
+
+msgid "导出 XML…"
+msgstr "Export XML…"
+
+msgid "导出全部页…"
+msgstr "Export all pages…"
+
+msgid "导出封面…"
+msgstr "Export cover…"
+
+msgid "封面"
+msgstr "Cover"
+
+msgid "封面单独成页：关"
+msgstr "Cover as its own page: off"
+
+msgid "封面单独成页：开"
+msgstr "Cover as its own page: on"
+
+msgid "左 → 右"
+msgstr "Left → right"
+
+msgid "已读"
+msgstr "Read"
+
+msgid "已跳过"
+msgstr "Skipped"
+
+msgid "已选中 1 部"
+msgstr "1 selected"
+
+msgid "已选中 {} 部"
+msgstr "{} selected"
+
+msgid "年代分布"
+msgstr "Decade distribution"
+
+msgid "年份"
+msgstr "Year"
+
+msgid "库 ▾"
+msgstr "Library ▾"
+
+msgid "库管理"
+msgstr "Manage library"
+
+msgid "库维护"
+msgstr "Library maintenance"
+
+msgid "应用"
+msgstr "Apply"
+
+msgid "快捷键说明…"
+msgstr "Keyboard shortcuts…"
+
+msgid "快捷键（docs/07 第 5 节）"
+msgstr "Keyboard shortcuts (docs/07 §5)"
+
+msgid "快速检查"
+msgstr "Quick check"
+
+msgid "忽略这一组"
+msgstr "Ignore this group"
+
+msgid "性能与渲染（写入 settings.json）"
+msgstr "Performance & rendering (written to settings.json)"
+
+msgid "恢复…"
+msgstr "Restore…"
+
+msgid "打开"
+msgstr "Open"
+
+msgid "打开书库"
+msgstr "Open library"
+
+msgid "打开库"
+msgstr "Open library"
+
+msgid "打开库…"
+msgstr "Open library…"
+
+msgid "打开库目录"
+msgstr "Open library folder"
+
+msgid "打开文件…"
+msgstr "Open file…"
+
+msgid "打开文件夹…"
+msgstr "Open folder…"
+
+msgid "打开最近一部"
+msgstr "Open most recent"
+
+msgid "打开选中的漫画"
+msgstr "Open selected comic"
+
+msgid "打开阅读器"
+msgstr "Open in reader"
+
+msgid "批量编辑信息…"
+msgstr "Batch edit metadata…"
+
+msgid "把漫画拖到这里，或按 ⌘O 打开"
+msgstr "Drop comics here, or press ⌘O"
+
+msgid "按当前顺序分配期号"
+msgstr "Assign issue numbers in current order"
+
+msgid "按当前顺序分配期号…"
+msgstr "Assign issue numbers in current order…"
+
+msgid "按网格当前顺序把 `number` 依次写成起始值、起始+步长……（同系列已有期号会在预览里标成冲突）"
+msgstr "Writes `number` in the grid's current order as start, start+step, … (existing numbers in the same series are flagged as conflicts in the preview)"
+
+msgid "排序"
+msgstr "Sort"
+
+msgid "搜索"
+msgstr "Search"
+
+msgid "搜索：关键词 / title:xxx / rating:>=4"
+msgstr "Search: keyword / title:xxx / rating:>=4"
+
+msgid "撤销上次"
+msgstr "Undo last"
+
+msgid "撤销本次整理"
+msgstr "Undo this organize run"
+
+msgid "撤销本次编号"
+msgstr "Undo this numbering run"
+
+msgid "支持 CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / EPUB 与图片目录"
+msgstr "Supports CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / EPUB and image folders"
+
+msgid "收藏"
+msgstr "Favorite"
+
+msgid "收藏（切换）"
+msgstr "Favorite (toggle)"
+
+msgid "改名"
+msgstr "Rename"
+
+msgid "改名："
+msgstr "Rename:"
+
+msgid "改色"
+msgstr "Recolor"
+
+msgid "整理到文件夹"
+msgstr "Organize into folders"
+
+msgid "整理到文件夹…"
+msgstr "Organize into folders…"
+
+msgid "整理文件"
+msgstr "Organize files"
+
+msgid "文件"
+msgstr "File"
+
+msgid "文件名"
+msgstr "File name"
+
+msgid "文件缺失"
+msgstr "File missing"
+
+msgid "文件问题（"
+msgstr "File problems ("
+
+msgid "新名称"
+msgstr "New name"
+
+msgid "新建子目录…"
+msgstr "New subfolder…"
+
+msgid "新建库"
+msgstr "New library"
+
+msgid "新建库…"
+msgstr "New library…"
+
+msgid "新建标签 / 列表…"
+msgstr "New label / list…"
+
+msgid "新建目录…"
+msgstr "New folder…"
+
+msgid "新的库名"
+msgstr "New library name"
+
+msgid "旋转"
+msgstr "Rotate"
+
+msgid "无封面"
+msgstr "No cover"
+
+msgid "显示"
+msgstr "View"
+
+msgid "显示/隐藏工具栏"
+msgstr "Show/hide toolbar"
+
+msgid "普通"
+msgstr "Normal"
+
+msgid "更新库"
+msgstr "Update library"
+
+msgid "更新当前库"
+msgstr "Update current library"
+
+msgid "最大的 10 部"
+msgstr "Top 10 largest"
+
+msgid "最近 30 天阅读量"
+msgstr "Pages read in the last 30 days"
+
+msgid "最近打开"
+msgstr "Recently opened"
+
+msgid "最近邻"
+msgstr "Nearest"
+
+msgid "期号"
+msgstr "Issue number"
+
+msgid "未评分"
+msgstr "Not rated"
+
+msgid "条漫"
+msgstr "Webtoon"
+
+msgid "条纹"
+msgstr "Stripe"
+
+msgid "松开即打开漫画"
+msgstr "Release to open the comic"
+
+msgid "查找重复项"
+msgstr "Find duplicates"
+
+msgid "标签"
+msgstr "Labels"
+
+msgid "标签与阅读列表"
+msgstr "Labels & reading lists"
+
+msgid "标记已读"
+msgstr "Mark as read"
+
+msgid "标记未读"
+msgstr "Mark as unread"
+
+msgid "模式"
+msgstr "Mode"
+
+msgid "正在渲染…"
+msgstr "Rendering…"
+
+msgid "步长"
+msgstr "Step"
+
+msgid "没有打开的漫画"
+msgstr "No comic open"
+
+msgid "浅色"
+msgstr "Light"
+
+msgid "浏览"
+msgstr "Browse"
+
+msgid "深度检查"
+msgstr "Deep check"
+
+msgid "深灰"
+msgstr "Dark gray"
+
+msgid "深色"
+msgstr "Dark"
+
+msgid "添加列表"
+msgstr "Add list"
+
+msgid "添加标签"
+msgstr "Add label"
+
+msgid "清理封面缓存"
+msgstr "Clear cover cache"
+
+msgid "清空"
+msgstr "Clear"
+
+msgid "清空元数据"
+msgstr "Clear metadata"
+
+msgid "清空搜索"
+msgstr "Clear search"
+
+msgid "清空缓存"
+msgstr "Clear cache"
+
+msgid "清空选择"
+msgstr "Clear selection"
+
+msgid "用 ← → 继续翻页"
+msgstr "Use ← → to keep flipping"
+
+msgid "界面语言（重启后生效）"
+msgstr "Language (takes effect after restart)"
+
+msgid "目录"
+msgstr "Folders"
+
+msgid "目录会真实建在库目录里；名字不能包含 / 或 :，也不能以 . 开头。"
+msgstr "Folders are created inside the library folder; names cannot contain / or : and cannot start with ."
+
+msgid "目录名"
+msgstr "Folder name"
+
+msgid "确定"
+msgstr "OK"
+
+msgid "确定清空这部漫画的元数据？进度/评分/标签会保留。"
+msgstr "Clear this comic's metadata? Progress, rating and labels are kept."
+
+msgid "确认从注册表移除这个库？磁盘上的库文件不会被删除。"
+msgstr "Remove this library from the registry? Library files on disk are kept."
+
+msgid "确认删除副本"
+msgstr "Confirm deleting copies"
+
+msgid "确认后会提取该页并重新生成缩略图；「重置封面」可以回到第 1 页。"
+msgstr "That page is extracted and thumbnails are regenerated; \"Reset cover\" returns to page 1."
+
+msgid "确认执行"
+msgstr "Confirm"
+
+msgid "确认清空"
+msgstr "Confirm clearing"
+
+msgid "确认移除"
+msgstr "Confirm removal"
+
+msgid "磁盘交付缓存（第二次打开同一本书命中）"
+msgstr "Disk delivery cache (a hit when reopening the same book)"
+
+msgid "移入废纸篓并删除记录"
+msgstr "Move to Trash and delete records"
+
+msgid "移到废纸篓"
+msgstr "Move to Trash"
+
+msgid "移除…"
+msgstr "Remove…"
+
+msgid "立即备份"
+msgstr "Back up now"
+
+msgid "第 {} 页 · {}"
+msgstr "Page {} · {}"
+
+msgid "第 {} 页读取失败"
+msgstr "Failed to read page {}"
+
+msgid "简介"
+msgstr "Summary"
+
+msgid "简体中文"
+msgstr "Simplified Chinese"
+
+msgid "管理当前库…"
+msgstr "Manage current library…"
+
+msgid "米色"
+msgstr "Beige"
+
+msgid "类型"
+msgstr "Genre"
+
+msgid "系列"
+msgstr "Series"
+
+msgid "纯黑"
+msgstr "Pure black"
+
+msgid "统计"
+msgstr "Statistics"
+
+msgid "统计与库信息"
+msgstr "Statistics & library info"
+
+msgid "继续阅读"
+msgstr "Continue reading"
+
+msgid "维护…"
+msgstr "Maintenance…"
+
+msgid "编辑"
+msgstr "Edit"
+
+msgid "编辑信息"
+msgstr "Edit metadata"
+
+msgid "编辑信息…"
+msgstr "Edit metadata…"
+
+msgid "缩放算法"
+msgstr "Scaling algorithm"
+
+msgid "缩略图"
+msgstr "Thumbnails"
+
+msgid "缩略图流"
+msgstr "Thumbnail flow"
+
+msgid "缺失"
+msgstr "Missing"
+
+msgid "背景"
+msgstr "Background"
+
+msgid "自动更新（库目录监听）"
+msgstr "Auto-update (folder watching)"
+
+msgid "自定义封面…"
+msgstr "Custom cover…"
+
+msgid "设为封面"
+msgstr "Set as cover"
+
+msgid "设为封面页"
+msgstr "Set cover page"
+
+msgid "设为封面页…"
+msgstr "Set cover page…"
+
+msgid "设为已读"
+msgstr "Mark as read"
+
+msgid "设置"
+msgstr "Settings"
+
+msgid "设置…"
+msgstr "Settings…"
+
+msgid "设置书签 1"
+msgstr "Set bookmark 1"
+
+msgid "设置书签 2"
+msgstr "Set bookmark 2"
+
+msgid "设置书签 3"
+msgstr "Set bookmark 3"
+
+msgid "设置文件："
+msgstr "Settings file:"
+
+msgid "评分"
+msgstr "Rating"
+
+msgid "评分分布"
+msgstr "Rating distribution"
+
+msgid "调整"
+msgstr "Adjust"
+
+msgid "调整 / 设置面板"
+msgstr "Adjust / settings panel"
+
+msgid "起始编号"
+msgstr "Start number"
+
+msgid "跟随系统"
+msgstr "Follow system"
+
+msgid "路径"
+msgstr "Path"
+
+msgid "跳到书签 1 / 2 / 3（1 · 2 · 3）"
+msgstr "Jump to bookmark 1 / 2 / 3 (1 · 2 · 3)"
+
+msgid "跳转"
+msgstr "Go"
+
+msgid "跳转到页…"
+msgstr "Go to page…"
+
+msgid "跳过"
+msgstr "Skip"
+
+msgid "软件渲染：关"
+msgstr "Software rendering: off"
+
+msgid "软件渲染：开"
+msgstr "Software rendering: on"
+
+msgid "还没有打开漫画库"
+msgstr "No library open yet"
+
+msgid "这一页打不开"
+msgstr "This page cannot be opened"
+
+msgid "这个视图里还没有漫画"
+msgstr "No comics in this view yet"
+
+msgid "这些页读取/解码失败。跳过后交付占位图、不再重试，可以直接继续阅读。"
+msgstr "These pages failed to read or decode. Skipping delivers a placeholder without retrying, so you can keep reading."
+
+msgid "进度"
+msgstr "Progress"
+
+msgid "连续"
+msgstr "Continuous"
+
+msgid "连续滚动"
+msgstr "Continuous scrolling"
+
+msgid "退出漫画库"
+msgstr "Quit library"
+
+msgid "适配宽度"
+msgstr "Fit width"
+
+msgid "适配整页"
+msgstr "Fit page"
+
+msgid "适配高度"
+msgstr "Fit height"
+
+msgid "选中一部漫画查看信息"
+msgstr "Select a comic to see its details"
+
+msgid "重命名"
+msgstr "Rename"
+
+msgid "重命名…"
+msgstr "Rename…"
+
+msgid "重命名只改注册表里的显示名（不动目录）；移除只是从注册表删掉，磁盘文件保留；重新定位用于库被移动过的情况。"
+msgstr "Renaming only changes the registry display name (folders stay put); removing only drops the registry entry and keeps files on disk; relocate is for libraries that were moved."
+
+msgid "重命名文件"
+msgstr "Rename files"
+
+msgid "重命名文件…"
+msgstr "Rename files…"
+
+msgid "重复"
+msgstr "Duplicates"
+
+msgid "重建索引…"
+msgstr "Rebuild index…"
+
+msgid "重新定位到新目录…"
+msgstr "Relocate to a new folder…"
+
+msgid "重新扫描这本"
+msgstr "Rescan this comic"
+
+msgid "重新检测"
+msgstr "Re-detect"
+
+msgid "重置为适配整页"
+msgstr "Reset to fit page"
+
+msgid "重置封面"
+msgstr "Reset cover"
+
+msgid "重置调整"
+msgstr "Reset adjustments"
+
+msgid "问题 {}"
+msgstr "Issues {}"
+
+msgid "阅读列表"
+msgstr "Reading lists"
+
+msgid "阅读方向"
+msgstr "Reading direction"
+
+msgid "阅读状态"
+msgstr "Reading status"
+
+msgid "页码（1 – 总页数）"
+msgstr "Page number (1 – total)"
+
+msgid "页面"
+msgstr "Page"
+
+msgid "预取屏数（前后各 N 屏）"
+msgstr "Prefetch screens (N before and after)"
+
+msgid "预览"
+msgstr "Preview"
+
+msgid "颜色："
+msgstr "Color:"
+
+msgid "高度"
+msgstr "Height"
+
+msgid "默认列表"
+msgstr "Default lists"
+
+msgid "（暂无在读漫画）"
+msgstr "(no comics in progress)"
+
+msgid "（空）"
+msgstr "(empty)"
+
+msgid "（还没有打开漫画库）"
+msgstr "(no library open yet)"
+
+msgid "（还没有目录）"
+msgstr "(no folders yet)"

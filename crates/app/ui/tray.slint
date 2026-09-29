@@ -31,16 +31,16 @@ export component LibraryTray inherits SystemTrayIcon {
     callback quit-requested();
 
     icon: root.tray-icon;
-    tooltip: "Comic Suite 漫画库";
+    tooltip: @tr("Comic Suite 漫画库");
 
     Menu {
         MenuItem {
-            title: "打开书库";
+            title: @tr("打开书库");
             activated => { root.open-library(); }
         }
         MenuSeparator {}
         MenuItem {
-            title: "继续阅读";
+            title: @tr("继续阅读");
             enabled: false;
         }
         for item in root.continue-items: MenuItem {
@@ -49,16 +49,16 @@ export component LibraryTray inherits SystemTrayIcon {
             activated => { root.continue-reading(item.id); }
         }
         if (root.has-library && root.continue-items.length == 0): MenuItem {
-            title: "（暂无在读漫画）";
+            title: @tr("（暂无在读漫画）");
             enabled: false;
         }
         if (!root.has-library): MenuItem {
-            title: "（还没有打开漫画库）";
+            title: @tr("（还没有打开漫画库）");
             enabled: false;
         }
         MenuSeparator {}
         MenuItem {
-            title: "自动更新（库目录监听）";
+            title: @tr("自动更新（库目录监听）");
             checkable: true;
             checked: root.auto-update-enabled;
             enabled: root.has-library;
@@ -66,7 +66,7 @@ export component LibraryTray inherits SystemTrayIcon {
         }
         MenuSeparator {}
         MenuItem {
-            title: "退出漫画库";
+            title: @tr("退出漫画库");
             activated => { root.quit-requested(); }
         }
     }

@@ -23,9 +23,10 @@ import { LibraryDuplicatesDialogs } from "duplicates-dialogs.slint";
 import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
 
 export component AppWindow inherits Window {
-    title: root.library-name == "" || root.library-name == "未打开漫画库"
-        ? "Comic Suite 漫画库"
-        : root.library-name + " · Comic Suite 漫画库";
+    // 用 has-library 判断；不要拿翻译后的显示名做比较（切到英文后对不上）
+    title: root.has-library
+        ? @tr("{} · Comic Suite 漫画库", root.library-name)
+        : @tr("Comic Suite 漫画库");
     preferred-width: 1440px;
     preferred-height: 900px;
     min-width: 960px;
@@ -173,6 +174,8 @@ export component AppWindow inherits Window {
     in-out property <bool> meta-confirm-delete: false;
     /// 0 = 跟随系统，1 = 浅色，2 = 深色（启动时生效）
     in-out property <int> theme-index: 0;
+    /// 0 = 跟随系统，1 = 简体中文，2 = English（重启后生效，docs/07 §7）
+    in-out property <int> language-mode: 0;
     in-out property <string> settings-path: "";
     in-out property <string> search-text: "";
     in-out property <int> sort-index: 0;
@@ -198,6 +201,8 @@ export component AppWindow inherits Window {
     callback layout-changed(length);
     callback dismiss-toast();
     callback set-theme-mode(int);
+    /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效）
+    callback set-language(int);
     callback select-comic-with(int, bool, bool);
     callback toggle-multi-select();
     callback select-all-view();
@@ -321,23 +326,23 @@ export component AppWindow inherits Window {
     // 上不投递修饰键状态）；裸键仍用下面的 FocusScope KeyBinding。⚠️ 写 `Control` 才是 ⌘（Qt 兼容约定）。
     MenuBar {
         Menu {
-            title: "文件";
+            title: @tr("文件");
             MenuItem {
-                title: "打开库…";
+                title: @tr("打开库…");
                 activated => { root.open-library(); }
             }
             MenuItem {
-                title: "新建库…";
+                title: @tr("新建库…");
                 activated => { root.create-library(); }
             }
             MenuItem {
-                title: "更新当前库";
+                title: @tr("更新当前库");
                 shortcut: @keys(Control + R);
                 enabled: root.has-library && !root.scanning;
                 activated => { root.scan-library(); }
             }
             MenuItem {
-                title: "自动更新（库目录监听）";
+                title: @tr("自动更新（库目录监听）");
                 checkable: true;
                 checked: root.auto-update-enabled;
                 enabled: root.has-library;
@@ -345,27 +350,27 @@ export component AppWindow inherits Window {
             }
             MenuSeparator {}
             MenuItem {
-                title: "打开选中的漫画";
+                title: @tr("打开选中的漫画");
                 enabled: root.has-selection;
                 activated => { root.open-comic(root.selected-id); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "设置…";
+                title: @tr("设置…");
                 shortcut: @keys(Control + ",");
                 activated => { root.show-settings = !root.show-settings; }
             }
         }
         Menu {
-            title: "编辑";
+            title: @tr("编辑");
             MenuItem {
-                title: "搜索";
+                title: @tr("搜索");
                 shortcut: @keys(Control + F);
                 enabled: root.has-library;
                 activated => { toolbar.focus-search(); }
             }
             MenuItem {
-                title: "清空搜索";
+                title: @tr("清空搜索");
                 enabled: root.search-text != "";
                 activated => {
                     root.search-text = "";
@@ -374,47 +379,47 @@ export component AppWindow inherits Window {
             }
             MenuSeparator {}
             MenuItem {
-                title: "全选漫画";
+                title: @tr("全选漫画");
                 shortcut: @keys(Control + A);
                 enabled: root.has-library && root.total-count > 0;
                 activated => { root.select-all-view(); }
             }
             MenuItem {
-                title: "清空选择";
+                title: @tr("清空选择");
                 enabled: root.selected-count > 0;
                 activated => { root.clear-selection(); }
             }
             MenuItem {
-                title: "编辑信息…";
+                title: @tr("编辑信息…");
                 shortcut: @keys(Control + E);
                 enabled: root.has-selection;
                 activated => { root.edit-metadata(root.selected-id); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "收藏（切换）";
+                title: @tr("收藏（切换）");
                 shortcut: @keys(Control + D);
                 enabled: root.has-selection;
                 activated => { root.toggle-favorite(root.selected-id); }
             }
             MenuItem {
-                title: "设为已读";
+                title: @tr("设为已读");
                 shortcut: @keys(Control + Shift + U);
                 enabled: root.has-selection;
                 activated => { root.toggle-read(root.selected-id); }
             }
         }
         Menu {
-            title: "显示";
+            title: @tr("显示");
             MenuItem {
-                title: "侧边栏";
+                title: @tr("侧边栏");
                 shortcut: @keys(Alt + Control + S);
                 checkable: true;
                 checked: root.show-sidebar;
                 activated => { root.show-sidebar = !root.show-sidebar; }
             }
             MenuItem {
-                title: "信息面板";
+                title: @tr("信息面板");
                 shortcut: @keys(Alt + Control + I);
                 checkable: true;
                 checked: root.show-inspector;
@@ -579,11 +584,13 @@ export component AppWindow inherits Window {
         width: 100%;
         height: 100%;
         theme-index <=> root.theme-index;
+        language-mode <=> root.language-mode;
         settings-path <=> root.settings-path;
         tray-settings <=> root.tray-settings;
         show-about <=> root.show-about;
         show-settings <=> root.show-settings;
         set-theme-mode(index) => { root.set-theme-mode(index); }
+        set-language(index) => { root.set-language(index); }
         set-tray-setting(kind, enabled) => { root.set-tray-setting(kind, enabled); }
     }
 

@@ -12,7 +12,7 @@ import { ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow,
 import { ToolButton } from "widgets.slint";
 
 export component ReaderWindow inherits Window {
-    title: root.has-comic ? root.title-text + " · Comic Suite 漫画阅读器" : "Comic Suite 漫画阅读器";
+    title: root.has-comic ? @tr("{} · Comic Suite 漫画阅读器", root.title-text) : @tr("Comic Suite 漫画阅读器");
     preferred-width: 1280px;
     preferred-height: 860px;
     min-width: 760px;
@@ -208,69 +208,69 @@ export component ReaderWindow inherits Window {
     // 所以这里写 `Control` 才是 mac 上的 ⌘，写 `Meta` 反而是 ⌃（见 i-slint-backend-winit/muda.rs）。
     MenuBar {
         Menu {
-            title: "文件";
+            title: @tr("文件");
             MenuItem {
-                title: "打开文件…";
+                title: @tr("打开文件…");
                 shortcut: @keys(Control + O);
                 activated => { root.open-file(); }
             }
             MenuItem {
-                title: "打开文件夹…";
+                title: @tr("打开文件夹…");
                 shortcut: @keys(Control + Shift + O);
                 activated => { root.open-folder(); }
             }
             MenuItem {
-                title: "打开最近一部";
+                title: @tr("打开最近一部");
                 shortcut: @keys(Meta + Control + O);
                 activated => { root.open-recent(); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "上一部漫画";
+                title: @tr("上一部漫画");
                 shortcut: @keys(Control + Shift + LeftArrow);
                 enabled: root.has-prev-comic;
                 activated => { root.open-adjacent(-1); }
             }
             MenuItem {
-                title: "下一部漫画";
+                title: @tr("下一部漫画");
                 shortcut: @keys(Control + Shift + RightArrow);
                 enabled: root.has-next-comic;
                 activated => { root.open-adjacent(1); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "保存当前页…";
+                title: @tr("保存当前页…");
                 shortcut: @keys(Control + S);
                 enabled: root.has-comic;
                 activated => { root.save-current-page(); }
             }
             MenuItem {
-                title: "导出全部页…";
+                title: @tr("导出全部页…");
                 shortcut: @keys(Control + Shift + S);
                 enabled: root.has-comic;
                 activated => { root.export-all-pages(); }
             }
             MenuItem {
-                title: "取消导出";
+                title: @tr("取消导出");
                 activated => { root.cancel-export(); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "关闭窗口";
+                title: @tr("关闭窗口");
                 shortcut: @keys(Control + W);
                 activated => { root.close-window(); }
             }
         }
         Menu {
-            title: "浏览";
+            title: @tr("浏览");
             MenuItem {
-                title: "跳转到页…";
+                title: @tr("跳转到页…");
                 shortcut: @keys(Control + G);
                 enabled: root.has-comic;
                 activated => { bottom.focus-jump(); }
             }
             MenuItem {
-                title: "缩略图流";
+                title: @tr("缩略图流");
                 shortcut: @keys(Control + F);
                 checkable: true;
                 checked: root.show-thumbs;
@@ -278,81 +278,81 @@ export component ReaderWindow inherits Window {
                 activated => { root.toggle-thumbs(); }
             }
             MenuItem {
-                title: "显示/隐藏工具栏";
+                title: @tr("显示/隐藏工具栏");
                 shortcut: @keys(Control + Shift + T);
                 activated => { root.toggle-toolbar(); }
             }
             MenuItem {
-                title: "全屏";
+                title: @tr("全屏");
                 shortcut: @keys(Meta + Control + F);
                 activated => { root.toggle-fullscreen(); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "适配整页";
+                title: @tr("适配整页");
                 enabled: root.has-comic;
                 activated => { root.set-fit(0); }
             }
             MenuItem {
-                title: "适配宽度";
+                title: @tr("适配宽度");
                 enabled: root.has-comic;
                 activated => { root.set-fit(1); }
             }
             MenuItem {
-                title: "适配高度";
+                title: @tr("适配高度");
                 enabled: root.has-comic;
                 activated => { root.set-fit(2); }
             }
             MenuItem {
-                title: "原始尺寸";
+                title: @tr("原始尺寸");
                 enabled: root.has-comic;
                 activated => { root.set-fit(3); }
             }
             MenuItem {
-                title: "重置为适配整页";
+                title: @tr("重置为适配整页");
                 shortcut: @keys(Control + "0");
                 enabled: root.has-comic;
                 activated => { root.fit-reset(); }
             }
         }
         Menu {
-            title: "书签";
+            title: @tr("书签");
             MenuItem {
-                title: "设置书签 1";
+                title: @tr("设置书签 1");
                 shortcut: @keys(Alt + "1");
                 enabled: root.has-comic;
                 activated => { root.set-bookmark(1); }
             }
             MenuItem {
-                title: "设置书签 2";
+                title: @tr("设置书签 2");
                 shortcut: @keys(Alt + "2");
                 enabled: root.has-comic;
                 activated => { root.set-bookmark(2); }
             }
             MenuItem {
-                title: "设置书签 3";
+                title: @tr("设置书签 3");
                 shortcut: @keys(Alt + "3");
                 enabled: root.has-comic;
                 activated => { root.set-bookmark(3); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "跳到书签 1 / 2 / 3（1 · 2 · 3）";
+                title: @tr("跳到书签 1 / 2 / 3（1 · 2 · 3）");
                 enabled: root.has-comic;
                 activated => { root.goto-bookmark(1); }
             }
         }
         Menu {
-            title: "设置";
+            title: @tr("设置");
             MenuItem {
-                title: "调整 / 设置面板";
+                title: @tr("调整 / 设置面板");
                 shortcut: @keys(Control + ",");
                 enabled: root.has-comic;
                 activated => { root.toggle-settings(); }
             }
             MenuSeparator {}
             MenuItem {
-                title: "快捷键说明…";
+                title: @tr("快捷键说明…");
                 // ⌘?（macOS 上是 ⌘⇧/）
                 shortcut: @keys(Control + QuestionMark);
                 activated => { root.toggle-help(); }
@@ -482,7 +482,7 @@ export component ReaderWindow inherits Window {
                             image-fit: fill;
                         }
                         if (item.status == 2): Text {
-                            text: "第 " + item.index + " 页读取失败";
+                            text: @tr("第 {} 页读取失败", item.index);
                             color: Theme.danger;
                             font-size: 12px;
                             width: 100%;
@@ -519,7 +519,7 @@ export component ReaderWindow inherits Window {
                 border-radius: 14px;
                 background: #000000aa;
                 loading_label := Text {
-                    text: "正在渲染…";
+                    text: @tr("正在渲染…");
                     color: #ffffff;
                     font-size: 11px;
                     horizontal-alignment: center;
@@ -539,7 +539,7 @@ export component ReaderWindow inherits Window {
                     padding: 14px;
                     spacing: 6px;
                     Text {
-                        text: "这一页打不开";
+                        text: @tr("这一页打不开");
                         font-size: 13px;
                         font-weight: 600;
                         color: Theme.danger;
@@ -552,7 +552,7 @@ export component ReaderWindow inherits Window {
                         vertical-stretch: 1;
                     }
                     Text {
-                        text: "用 ← → 继续翻页";
+                        text: @tr("用 ← → 继续翻页");
                         font-size: 10px;
                         color: Theme.text-2;
                     }
@@ -628,13 +628,13 @@ export component ReaderWindow inherits Window {
                     padding: 12px;
                     spacing: 8px;
                     Text {
-                        text: "文件问题（" + root.problem-count + "）";
+                        text: @tr("文件问题（") + root.problem-count + "）";
                         font-size: 12px;
                         font-weight: 600;
                         color: Theme.text;
                     }
                     Text {
-                        text: "这些页读取/解码失败。跳过后交付占位图、不再重试，可以直接继续阅读。";
+                        text: @tr("这些页读取/解码失败。跳过后交付占位图、不再重试，可以直接继续阅读。");
                         font-size: 10px;
                         color: Theme.text-2;
                         wrap: word-wrap;
@@ -646,7 +646,7 @@ export component ReaderWindow inherits Window {
                             padding: 8px;
                             spacing: 4px;
                             Text {
-                                text: "第 " + problem.page + " 页 · " + problem.kind
+                                text: @tr("第 {} 页 · {}", problem.page, problem.kind)
                                     + (problem.skipped ? "（已跳过）" : "");
                                 font-size: 11px;
                                 color: Theme.text;
@@ -661,11 +661,11 @@ export component ReaderWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 6px;
                                 ToolButton {
-                                    text: "跳转";
+                                    text: @tr("跳转");
                                     clicked => { root.goto-problem(problem.page); }
                                 }
                                 ToolButton {
-                                    text: problem.skipped ? "已跳过" : "跳过";
+                                    text: problem.skipped ? @tr("已跳过") : @tr("跳过");
                                     enabled: !problem.skipped;
                                     clicked => { root.skip-problem(problem.page); }
                                 }
@@ -730,7 +730,7 @@ export component ReaderWindow inherits Window {
         border-width: 3px;
         border-color: Theme.accent;
         Text {
-            text: "松开即打开漫画";
+            text: @tr("松开即打开漫画");
             font-size: 20px;
             color: #ffffff;
             horizontal-alignment: center;

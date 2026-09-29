@@ -53,6 +53,9 @@ impl App {
         ui.on_set_theme_mode(move |index| this.set_theme_mode(index));
 
         let this = Rc::clone(self);
+        ui.on_set_language(move |index| this.set_language_mode(index));
+
+        let this = Rc::clone(self);
         ui.on_edit_metadata(move |comic_id| this.open_metadata_editor(comic_id as i64));
 
         let this = Rc::clone(self);

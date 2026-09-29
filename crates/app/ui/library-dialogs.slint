@@ -110,7 +110,7 @@ export component LibraryContentDialogs inherits Rectangle {
                 padding: 14px;
                 spacing: 8px;
                 Text {
-                    text: "编辑信息";
+                    text: @tr("编辑信息");
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
@@ -164,7 +164,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     background: Theme.danger.transparentize(0.85);
                     border-radius: Theme.radius-s;
                     Text {
-                        text: "确定清空这部漫画的元数据？进度/评分/标签会保留。";
+                        text: @tr("确定清空这部漫画的元数据？进度/评分/标签会保留。");
                         font-size: 11px;
                         color: Theme.danger;
                         vertical-alignment: center;
@@ -174,18 +174,18 @@ export component LibraryContentDialogs inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: root.meta-busy ? "保存中…" : "保存";
+                        text: root.meta-busy ? @tr("保存中…") : @tr("保存");
                         enabled: !root.meta-busy;
                         primary: true;
                         clicked => { root.save-metadata(false); }
                     }
                     ToolButton {
-                        text: "保存并写回 ComicInfo";
+                        text: @tr("保存并写回 ComicInfo");
                         enabled: !root.meta-busy;
                         clicked => { root.save-metadata(true); }
                     }
                     ToolButton {
-                        text: "导出 XML…";
+                        text: @tr("导出 XML…");
                         enabled: !root.meta-busy;
                         clicked => { root.export-metadata(); }
                     }
@@ -193,22 +193,22 @@ export component LibraryContentDialogs inherits Rectangle {
                     if (root.meta-confirm-delete): HorizontalLayout {
                         spacing: 6px;
                         ToolButton {
-                            text: "确认清空";
+                            text: @tr("确认清空");
                             enabled: !root.meta-busy;
                             clicked => { root.confirm-delete-metadata(); }
                         }
                         ToolButton {
-                            text: "取消";
+                            text: @tr("取消");
                             clicked => { root.cancel-delete-metadata(); }
                         }
                     }
                     if (!root.meta-confirm-delete): ToolButton {
-                        text: "清空元数据";
+                        text: @tr("清空元数据");
                         enabled: !root.meta-busy;
                         clicked => { root.request-delete-metadata(); }
                     }
                     ToolButton {
-                        text: "关闭";
+                        text: @tr("关闭");
                         clicked => { root.close-meta-editor(); }
                     }
                 }
@@ -238,31 +238,31 @@ export component LibraryContentDialogs inherits Rectangle {
                 padding: 4px;
                 spacing: 2px;
                 ToolButton {
-                    text: "打开";
+                    text: @tr("打开");
                     clicked => { root.open-comic(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "编辑信息…";
+                    text: @tr("编辑信息…");
                     clicked => { root.edit-metadata(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "切换已读";
+                    text: @tr("切换已读");
                     clicked => { root.toggle-read(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "切换收藏";
+                    text: @tr("切换收藏");
                     clicked => { root.toggle-favorite(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "在访达中显示";
+                    text: @tr("在访达中显示");
                     clicked => { root.reveal-comic(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "重新扫描这本";
+                    text: @tr("重新扫描这本");
                     clicked => { root.rescan-comic(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "设为封面页…";
+                    text: @tr("设为封面页…");
                     clicked => {
                         root.cover-target-id = root.context-menu-id;
                         root.cover-page-text = "";
@@ -271,36 +271,36 @@ export component LibraryContentDialogs inherits Rectangle {
                     }
                 }
                 ToolButton {
-                    text: "自定义封面…";
+                    text: @tr("自定义封面…");
                     clicked => { root.pick-custom-cover(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "重置封面";
+                    text: @tr("重置封面");
                     clicked => { root.reset-cover(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "导出封面…";
+                    text: @tr("导出封面…");
                     clicked => { root.export-covers(root.context-menu-id); root.show-context-menu = false; }
                 }
                 Rectangle { height: 1px; background: Theme.border; }
                 ToolButton {
-                    text: "重命名文件…";
+                    text: @tr("重命名文件…");
                     clicked => { root.open-organize(root.context-menu-id, 0); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "整理到文件夹…";
+                    text: @tr("整理到文件夹…");
                     clicked => { root.open-organize(root.context-menu-id, 1); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "按当前顺序分配期号…";
+                    text: @tr("按当前顺序分配期号…");
                     clicked => { root.open-numbers(); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "删除…";
+                    text: @tr("删除…");
                     clicked => { root.request-delete-comics(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
-                    text: "加入选择 / 移出选择";
+                    text: @tr("加入选择 / 移出选择");
                     clicked => {
                         root.select-comic-with(root.context-menu-id, true, false);
                         root.show-context-menu = false;
@@ -316,7 +316,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     clicked => { root.toggle-taxonomy(item.kind, item.id); }
                 }
                 ToolButton {
-                    text: "新建标签 / 列表…";
+                    text: @tr("新建标签 / 列表…");
                     clicked => {
                         root.show-context-menu = false;
                         root.open-taxonomy-dialog();
@@ -348,7 +348,7 @@ export component LibraryContentDialogs inherits Rectangle {
                 padding: 14px;
                 spacing: 6px;
                 Text {
-                    text: "统计与库信息";
+                    text: @tr("统计与库信息");
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
@@ -375,31 +375,31 @@ export component LibraryContentDialogs inherits Rectangle {
                     vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 4px;
-                        Text { text: "评分分布"; font-size: 11px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("评分分布"); font-size: 11px; font-weight: 600; color: Theme.text; }
                         for bucket in root.stats-rating: StatsBar {
                             label: bucket.label;
                             count-text: bucket.count-text;
                             share: bucket.share;
                         }
-                        Text { text: "出版社分布（前 8）"; font-size: 11px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("出版社分布（前 8）"); font-size: 11px; font-weight: 600; color: Theme.text; }
                         for bucket in root.stats-publisher: StatsBar {
                             label: bucket.label;
                             count-text: bucket.count-text;
                             share: bucket.share;
                         }
-                        Text { text: "年代分布"; font-size: 11px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("年代分布"); font-size: 11px; font-weight: 600; color: Theme.text; }
                         for bucket in root.stats-decade: StatsBar {
                             label: bucket.label;
                             count-text: bucket.count-text;
                             share: bucket.share;
                         }
-                        Text { text: "最近 30 天阅读量"; font-size: 11px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("最近 30 天阅读量"); font-size: 11px; font-weight: 600; color: Theme.text; }
                         for bucket in root.stats-recent: StatsBar {
                             label: bucket.label;
                             count-text: bucket.count-text;
                             share: bucket.share;
                         }
-                        Text { text: "最大的 10 部"; font-size: 11px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("最大的 10 部"); font-size: 11px; font-weight: 600; color: Theme.text; }
                         for comic in root.stats-largest: HorizontalLayout {
                             height: 18px;
                             spacing: 8px;
@@ -431,21 +431,21 @@ export component LibraryContentDialogs inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "更新库";
+                        text: @tr("更新库");
                         enabled: !root.scanning;
                         clicked => { root.scan-library(); }
                     }
                     ToolButton {
-                        text: "打开库目录";
+                        text: @tr("打开库目录");
                         clicked => { root.reveal-library-root(); }
                     }
                     ToolButton {
-                        text: "刷新";
+                        text: @tr("刷新");
                         clicked => { root.open-stats(); }
                     }
                     Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
                     ToolButton {
-                        text: "关闭";
+                        text: @tr("关闭");
                         clicked => { root.show-stats = false; }
                     }
                 }
@@ -475,24 +475,24 @@ export component LibraryContentDialogs inherits Rectangle {
                 padding: 14px;
                 spacing: 8px;
                 Text {
-                    text: "设为封面页";
+                    text: @tr("设为封面页");
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
                 }
                 Text {
-                    text: root.detail.title + " · 共 " + root.detail.page-count + " 页";
+                    text: @tr("{} · 共 {} 页", root.detail.title, root.detail.page-count);
                     font-size: 11px;
                     color: Theme.text-2;
                     wrap: word-wrap;
                 }
                 LineEdit {
                     text <=> root.cover-page-text;
-                    placeholder-text: "页码（1 – 总页数）";
+                    placeholder-text: @tr("页码（1 – 总页数）");
                     accepted(text) => { root.confirm-cover-page(); }
                 }
                 Text {
-                    text: "确认后会提取该页并重新生成缩略图；「重置封面」可以回到第 1 页。";
+                    text: @tr("确认后会提取该页并重新生成缩略图；「重置封面」可以回到第 1 页。");
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
@@ -501,12 +501,12 @@ export component LibraryContentDialogs inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: "设为封面";
+                        text: @tr("设为封面");
                         primary: true;
                         clicked => { root.confirm-cover-page(); }
                     }
                     ToolButton {
-                        text: "取消";
+                        text: @tr("取消");
                         clicked => { root.close-cover-dialog(); }
                     }
                 }
@@ -536,7 +536,7 @@ export component LibraryContentDialogs inherits Rectangle {
                 padding: 14px;
                 spacing: 8px;
                 Text {
-                    text: "标签与阅读列表";
+                    text: @tr("标签与阅读列表");
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
@@ -545,7 +545,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 4px;
-                        Text { text: "标签"; font-size: 11px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("标签"); font-size: 11px; font-weight: 600; color: Theme.text; }
                         for item in root.manage-labels: Rectangle {
                             height: 28px;
                             background: transparent;
@@ -567,20 +567,20 @@ export component LibraryContentDialogs inherits Rectangle {
                                     overflow: elide;
                                 }
                                 ToolButton {
-                                    text: "改名";
+                                    text: @tr("改名");
                                     clicked => { root.begin-rename-taxonomy(item.kind, item.id, item.name); }
                                 }
                                 ToolButton {
-                                    text: "改色";
+                                    text: @tr("改色");
                                     clicked => { root.begin-label-color(item.id); }
                                 }
                                 ToolButton {
-                                    text: "删除";
+                                    text: @tr("删除");
                                     clicked => { root.delete-taxonomy(item.kind, item.id); }
                                 }
                             }
                         }
-                        Text { text: "阅读列表"; font-size: 11px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("阅读列表"); font-size: 11px; font-weight: 600; color: Theme.text; }
                         for item in root.manage-lists: Rectangle {
                             height: 28px;
                             background: transparent;
@@ -596,11 +596,11 @@ export component LibraryContentDialogs inherits Rectangle {
                                     overflow: elide;
                                 }
                                 ToolButton {
-                                    text: "改名";
+                                    text: @tr("改名");
                                     clicked => { root.begin-rename-taxonomy(item.kind, item.id, item.name); }
                                 }
                                 ToolButton {
-                                    text: "删除";
+                                    text: @tr("删除");
                                     clicked => { root.delete-taxonomy(item.kind, item.id); }
                                 }
                             }
@@ -611,7 +611,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     spacing: 4px;
                     alignment: center;
                     Text {
-                        text: "颜色：";
+                        text: @tr("颜色：");
                         font-size: 11px;
                         color: Theme.text-2;
                         vertical-alignment: center;
@@ -651,7 +651,7 @@ export component LibraryContentDialogs inherits Rectangle {
                 if (root.taxo-rename-id >= 0): HorizontalLayout {
                     spacing: 6px;
                     Text {
-                        text: "改名：";
+                        text: @tr("改名：");
                         font-size: 11px;
                         color: Theme.text-2;
                         vertical-alignment: center;
@@ -662,12 +662,12 @@ export component LibraryContentDialogs inherits Rectangle {
                         accepted(text) => { root.confirm-rename-taxonomy(); }
                     }
                     ToolButton {
-                        text: "确定";
+                        text: @tr("确定");
                         primary: true;
                         clicked => { root.confirm-rename-taxonomy(); }
                     }
                     ToolButton {
-                        text: "取消";
+                        text: @tr("取消");
                         clicked => { root.cancel-rename-taxonomy(); }
                     }
                 }
@@ -675,20 +675,20 @@ export component LibraryContentDialogs inherits Rectangle {
                     spacing: 6px;
                     LineEdit {
                         horizontal-stretch: 1;
-                        placeholder-text: "新名称";
+                        placeholder-text: @tr("新名称");
                         text <=> root.taxo-new-text;
                     }
                     ToolButton {
-                        text: "添加标签";
+                        text: @tr("添加标签");
                         primary: true;
                         clicked => { root.create-taxonomy(0); }
                     }
                     ToolButton {
-                        text: "添加列表";
+                        text: @tr("添加列表");
                         clicked => { root.create-taxonomy(1); }
                     }
                     ToolButton {
-                        text: "关闭";
+                        text: @tr("关闭");
                         clicked => { root.close-taxonomy-dialog(); }
                     }
                 }

@@ -118,7 +118,7 @@ export component LibraryBody inherits HorizontalLayout {
                                 vertical-alignment: center;
                             }
                             Text {
-                                text: "" + root.total-count + " 部";
+                                text: @tr("{} 部", root.total-count);
                                 font-size: 11px;
                                 color: Theme.text-2;
                                 vertical-alignment: center;
@@ -129,7 +129,7 @@ export component LibraryBody inherits HorizontalLayout {
                                 background: transparent;
                             }
                             if (root.selected-id > 0): Text {
-                                text: "已选中 1 部";
+                                text: @tr("已选中 1 部");
                                 font-size: 11px;
                                 color: Theme.accent;
                                 vertical-alignment: center;
@@ -172,7 +172,7 @@ export component LibraryBody inherits HorizontalLayout {
                         alignment: center;
                         spacing: 10px;
                         Text {
-                            text: root.has-library ? "这个视图里还没有漫画" : "还没有打开漫画库";
+                            text: root.has-library ? @tr("这个视图里还没有漫画") : @tr("还没有打开漫画库");
                             font-size: 18px;
                             color: Theme.text;
                             horizontal-alignment: center;
@@ -190,13 +190,13 @@ export component LibraryBody inherits HorizontalLayout {
                             alignment: center;
                             spacing: 8px;
                             ToolButton {
-                                text: "打开库";
+                                text: @tr("打开库");
                                 icon: "📂";
                                 primary: true;
                                 clicked => { root.open-library(); }
                             }
                             ToolButton {
-                                text: "新建库";
+                                text: @tr("新建库");
                                 icon: "＋";
                                 clicked => { root.create-library(); }
                             }

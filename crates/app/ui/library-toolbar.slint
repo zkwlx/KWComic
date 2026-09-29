@@ -83,22 +83,22 @@ export component LibraryToolbar inherits Rectangle {
                 }
 
                 ToolButton {
-                    text: "打开库";
+                    text: @tr("打开库");
                     icon: "📂";
                     clicked => { root.open-library(); }
                 }
                 ToolButton {
-                    text: "新建库";
+                    text: @tr("新建库");
                     icon: "＋";
                     clicked => { root.create-library(); }
                 }
                 ToolButton {
-                    text: "库 ▾";
+                    text: @tr("库 ▾");
                     enabled: root.has-library;
                     clicked => { root.open-library-menu(); }
                 }
                 ToolButton {
-                    text: "更新库";
+                    text: @tr("更新库");
                     icon: "⟳";
                     primary: true;
                     enabled: root.has-library && !root.scanning;
@@ -115,7 +115,7 @@ export component LibraryToolbar inherits Rectangle {
                     width: 250px;
                     height: 32px;
                     enabled: root.has-library;
-                    placeholder-text: "搜索：关键词 / title:xxx / rating:>=4";
+                    placeholder-text: @tr("搜索：关键词 / title:xxx / rating:>=4");
                     // 双向绑定：Rust 侧（打开库/清空）与控件内部编辑都要能改
                     text <=> root.search-text;
                     edited(text) => {
@@ -133,7 +133,7 @@ export component LibraryToolbar inherits Rectangle {
                 }
 
                 Text {
-                    text: "排序";
+                    text: @tr("排序");
                     font-size: 11px;
                     color: Theme.text-2;
                     vertical-alignment: center;
@@ -159,53 +159,53 @@ export component LibraryToolbar inherits Rectangle {
                 }
 
                 ToolButton {
-                    text: "侧栏";
+                    text: @tr("侧栏");
                     icon: "☰";
                     active: root.show-sidebar;
                     clicked => { root.show-sidebar = !root.show-sidebar; }
                 }
                 ToolButton {
-                    text: "信息";
+                    text: @tr("信息");
                     icon: "ⓘ";
                     active: root.show-inspector;
                     clicked => { root.show-inspector = !root.show-inspector; }
                 }
                 ToolButton {
-                    text: "多选";
+                    text: @tr("多选");
                     icon: "☑";
                     active: root.multi-select;
                     enabled: root.has-library;
                     clicked => { root.toggle-multi-select(); }
                 }
                 ToolButton {
-                    text: "统计";
+                    text: @tr("统计");
                     icon: "📊";
                     active: root.show-stats;
                     enabled: root.has-library;
                     clicked => { root.open-stats(); }
                 }
                 ToolButton {
-                    text: "标签";
+                    text: @tr("标签");
                     icon: "🏷";
                     active: root.show-taxonomy-dialog;
                     enabled: root.has-library;
                     clicked => { root.open-taxonomy-dialog(); }
                 }
                 ToolButton {
-                    text: "重复";
+                    text: @tr("重复");
                     icon: "⧉";
                     active: root.show-duplicates;
                     enabled: root.has-library;
                     clicked => { root.open-duplicates(); }
                 }
                 ToolButton {
-                    text: "关于";
+                    text: @tr("关于");
                     icon: "ⓘ";
                     active: root.show-about;
                     clicked => { root.show-about = !root.show-about; }
                 }
                 ToolButton {
-                    text: "设置";
+                    text: @tr("设置");
                     icon: "⚙";
                     active: root.show-settings;
                     clicked => { root.show-settings = !root.show-settings; }

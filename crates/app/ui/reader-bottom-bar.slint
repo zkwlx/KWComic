@@ -71,7 +71,7 @@ export component ReaderBottomBar inherits Rectangle {
                 jump_input := LineEdit {
                     width: 62px;
                     enabled: root.has-comic;
-                    placeholder-text: "跳转";
+                    placeholder-text: @tr("跳转");
                     accepted(text) => { root.goto-page-text(text); }
                 }
             }
