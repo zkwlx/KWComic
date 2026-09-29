@@ -1943,6 +1943,9 @@ impl App {
             pages: vec![page],
             spec,
             continuous: true,
+            // 连续模式的按需请求：这是当前屏要显示的，不算预取
+            prefetch: false,
+            request_id: 0,
         });
     }
 
@@ -2094,6 +2097,8 @@ fn submit_unit(
         pages,
         spec,
         continuous: false,
+        prefetch,
+        request_id: 0,
     });
 }
 
@@ -2145,6 +2150,9 @@ fn request_continuous_page(
         pages: vec![page],
         spec,
         continuous: true,
+        // 连续模式滚到哪就请求哪一页：算当前屏请求（不过期丢弃）
+        prefetch: false,
+        request_id: 0,
     });
 }
 

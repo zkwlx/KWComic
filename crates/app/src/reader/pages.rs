@@ -5,6 +5,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -111,6 +112,11 @@ pub struct Job {
     pub spec: RenderSpec,
     /// 连续模式：按视口宽度适配，高度按原图比例。
     pub continuous: bool,
+    /// 预取任务：只为填缓存，**不是当前屏**——被更新的当前屏请求「挤掉」时可以直接丢弃
+    /// （连翻时这个标记能省下一大批 4K 页的渲染与内存，见 `docs/12` R10）。
+    pub prefetch: bool,
+    /// 提交时由 [`PageService::submit`] 盖章的请求序号（判断预取是否已经过期）。
+    pub request_id: u64,
 }
 
 /// 缓存键：会话 + 页 + 渲染参数。
@@ -275,6 +281,10 @@ pub struct RenderedPixels {
 pub struct PageService {
     sender: Sender<Job>,
     decode_cache: SharedDecodeCache,
+    /// 请求序号（每次 `submit` 自增）与「最近一次当前屏请求」的序号：
+    /// 预取任务的序号比它小，就说明用户已经翻到别处了。
+    request_counter: Arc<AtomicU64>,
+    latest_current_request: Arc<AtomicU64>,
 }
 
 impl PageService {
@@ -287,11 +297,14 @@ impl PageService {
         let (sender, receiver) = std::sync::mpsc::channel::<Job>();
         let receiver: Arc<Mutex<Receiver<Job>>> = Arc::new(Mutex::new(receiver));
         let decode_cache: SharedDecodeCache = Arc::new(Mutex::new(LruCache::new(DECODE_CACHE)));
+        let request_counter = Arc::new(AtomicU64::new(0));
+        let latest_current_request = Arc::new(AtomicU64::new(0));
         for _ in 0..workers.max(1) {
             let receiver = Arc::clone(&receiver);
             let on_ready = Arc::clone(&on_ready);
             let decode_cache = Arc::clone(&decode_cache);
             let disk_cache = disk_cache.clone();
+            let latest_current_request = Arc::clone(&latest_current_request);
             std::thread::spawn(move || {
                 loop {
                     let job = {
@@ -299,6 +312,17 @@ impl PageService {
                         guard.recv()
                     };
                     let Ok(job) = job else { break };
+                    // 预取任务过期（用户已经翻走）：不渲染、不占内存，直接丢
+                    if job.prefetch
+                        && job.request_id < latest_current_request.load(Ordering::Relaxed)
+                    {
+                        tracing::debug!(
+                            pages = ?job.key.pages,
+                            request_id = job.request_id,
+                            "预取任务已过期，跳过渲染"
+                        );
+                        continue;
+                    }
                     let key = job.key.clone();
                     let digest = key.cache_digest();
                     // 磁盘命中：直接读文件交付，跳过解码 / 滤镜 / 缩放（docs/04 第 7.4 节）
@@ -393,10 +417,20 @@ impl PageService {
         Self {
             sender,
             decode_cache,
+            request_counter,
+            latest_current_request,
         }
     }
 
-    pub fn submit(&self, job: Job) {
+    /// 提交任务：盖章请求序号；当前屏（非预取）请求会把「最新当前屏」推到它自己，
+    /// 之后的预取任务只要序号更小就会被 worker 丢掉。
+    pub fn submit(&self, mut job: Job) {
+        let request_id = self.request_counter.fetch_add(1, Ordering::Relaxed) + 1;
+        job.request_id = request_id;
+        if !job.prefetch {
+            self.latest_current_request
+                .store(request_id, Ordering::Relaxed);
+        }
         if let Err(error) = self.sender.send(job) {
             tracing::warn!(error = %error, "页面渲染任务发送失败");
         }

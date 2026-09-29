@@ -37,6 +37,27 @@ RUST_ENTRY_RE = re.compile(r'\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"')
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 RUST_LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 LOG_LINE_RE = re.compile(r"^\s*(tracing::)?(trace|debug|info|warn|error)!")
+LOG_OPEN_RE = re.compile(r"tracing::(?:trace|debug|info|warn|error)!\(")
+
+
+def log_depth(state: int | None, line: str) -> int | None:
+    """跟踪跨行的 `tracing::xxx!(…)`：块里的中文字面量是**日志**，不算硬编码。"""
+    code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', line)
+    if state is None:
+        match = LOG_OPEN_RE.search(code)
+        if not match:
+            return None
+        state = 1
+        code = code[match.end() :]
+    depth = state
+    for char in code:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth <= 0:
+                return None
+    return depth
 
 
 def slint_msgids() -> set[str]:
@@ -58,11 +79,15 @@ def rust_hardcoded_lines() -> list[str]:
             continue
         in_tests = False
         pending_tr = False
+        in_log = None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             stripped = line.strip()
             if re.match(r"^(#\[cfg\(test\)\]|mod tests)", stripped):
                 in_tests = True
             if in_tests or stripped.startswith(("//", "#")) or LOG_LINE_RE.match(line):
+                continue
+            in_log = log_depth(in_log, line)
+            if in_log is not None:
                 continue
             # 已经迁到 crate::tr!("…") 的不算硬编码（位置不重叠才算）
             translated = [match.span() for match in RUST_TR_RE.finditer(line)]

@@ -20,11 +20,18 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, OptionalExtension};
 use sha1::{Digest as _, Sha1};
+
+/// 磁盘写队列的长度上限（条）。
+///
+/// 一条 4K 页的 RGBA 是 ~50 MB：无界队列在连翻时会攒下上 GB 的待写数据
+/// （`docs/12` R10 实测 RSS 2.1 GB）。写不进去时**丢掉这次缓存写入**即可——
+/// 页面还在内存缓存里，下次渲染会再尝试，`AGENTS.md` 的「无界队列一律视为 bug」。
+const WRITE_QUEUE_CAPACITY: usize = 4;
 
 /// 取下一个 LRU 序号（1 起）。
 const NEXT_TICK: &str = "(SELECT COALESCE(MAX(used_tick), 0) + 1 FROM page_cache)";
@@ -66,7 +73,7 @@ enum Job {
 struct Inner {
     index: Mutex<Connection>,
     capacity_bytes: AtomicU64,
-    writer: Sender<Job>,
+    writer: SyncSender<Job>,
     files_dir: PathBuf,
 }
 
@@ -100,7 +107,7 @@ impl DiskPageCache {
             )
             .map_err(|error| error.to_string())?;
 
-        let (writer, receiver) = channel::<Job>();
+        let (writer, receiver) = sync_channel::<Job>(WRITE_QUEUE_CAPACITY);
         let inner = Arc::new(Inner {
             index: Mutex::new(connection),
             capacity_bytes: AtomicU64::new(capacity_bytes),
@@ -129,7 +136,9 @@ impl DiskPageCache {
             self.clear();
             return;
         }
-        let _ = self.inner.writer.send(Job::Trim);
+        if let Err(error) = self.inner.writer.try_send(Job::Trim) {
+            tracing::debug!(%error, "缓存整理请求没排上队（下一次写入后会自带整理）");
+        }
     }
 
     /// 命中：读文件、把该条目标记为「最近使用」并返回像素；文件丢了就顺手清掉索引。
@@ -194,12 +203,22 @@ impl DiskPageCache {
         if self.capacity_bytes() == 0 || width == 0 || height == 0 {
             return;
         }
-        let _ = self.inner.writer.send(Job::Store(StoreJob {
-            digest,
+        let job = Job::Store(StoreJob {
+            digest: digest.clone(),
             pixels,
             width,
             height,
-        }));
+        });
+        match self.inner.writer.try_send(job) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                // 队列满 = 磁盘跟不上渲染：这次不落盘（内存缓存仍然有效）
+                tracing::debug!(%digest, "磁盘缓存写队列已满，跳过这次写入");
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                tracing::debug!(%digest, "磁盘缓存写线程已退出，跳过这次写入");
+            }
+        }
     }
 
     pub fn stats(&self) -> PageCacheStats {
