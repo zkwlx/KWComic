@@ -25,6 +25,10 @@ criterion.workspace = true
 tempfile.workspace = true
 zip.workspace = true
 
+# 基准只走下面的 criterion 目标（理由同 crates/imaging/Cargo.toml 的 [lib] bench = false）
+[lib]
+bench = false
+
 [[bench]]
 name = "query"
 harness = false

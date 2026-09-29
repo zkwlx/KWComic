@@ -1,0 +1,102 @@
+   Compiling comic-imaging v0.1.0 (/Users/colvinzhou/project/KWComic/crates/imaging)
+   Compiling comic-library-core v0.1.0 (/Users/colvinzhou/project/KWComic/crates/library)
+    Finished `bench` profile [optimized] target(s) in 25.85s
+     Running benches/encoding.rs (target/release/deps/encoding-325dde7b87b9cad4)
+photo Jpeg: 888018 bytes
+photo Png: 7819751 bytes
+photo Webp: 1339110 bytes
+line-art Jpeg: 686522 bytes
+line-art Png: 252791 bytes
+line-art Webp: 53248 bytes
+Benchmarking photo_1600x2400_jpeg
+Benchmarking photo_1600x2400_jpeg: Analyzing
+photo_1600x2400_jpeg    time:   [16.400 ms 16.515 ms 16.974 ms]
+
+Benchmarking line_art_1600x2400_jpeg
+Benchmarking line_art_1600x2400_jpeg: Analyzing
+line_art_1600x2400_jpeg time:   [11.178 ms 11.246 ms 11.263 ms]
+
+Benchmarking photo_1600x2400_png
+Benchmarking photo_1600x2400_png: Analyzing
+photo_1600x2400_png     time:   [16.054 ms 16.476 ms 16.582 ms]
+
+Benchmarking line_art_1600x2400_png
+Benchmarking line_art_1600x2400_png: Analyzing
+line_art_1600x2400_png  time:   [6.9905 ms 7.0272 ms 7.1737 ms]
+
+Benchmarking photo_1600x2400_webp_lossless
+Benchmarking photo_1600x2400_webp_lossless: Analyzing
+photo_1600x2400_webp_lossless
+                        time:   [16.009 ms 16.161 ms 16.768 ms]
+
+Benchmarking line_art_1600x2400_webp_lossless
+Benchmarking line_art_1600x2400_webp_lossless: Analyzing
+line_art_1600x2400_webp_lossless
+                        time:   [12.305 ms 12.332 ms 12.437 ms]
+
+     Running benches/render.rs (target/release/deps/render-df1f5b5b3eb23b9d)
+Benchmarking render_1600x2400_to_1200x1800
+Benchmarking render_1600x2400_to_1200x1800: Analyzing
+render_1600x2400_to_1200x1800
+                        time:   [25.337 ms 25.612 ms 26.709 ms]
+
+Benchmarking render_4000x6000_to_1600x2400
+Benchmarking render_4000x6000_to_1600x2400: Analyzing
+render_4000x6000_to_1600x2400
+                        time:   [158.02 ms 158.87 ms 159.08 ms]
+
+Benchmarking passthrough_4000x6000
+Benchmarking passthrough_4000x6000: Analyzing
+passthrough_4000x6000   time:   [31.497 µs 31.555 µs 31.785 µs]
+
+     Running benches/query.rs (target/release/deps/query-428bb17ee8497e04)
+Benchmarking library_10k/list_all
+Benchmarking library_10k/list_all: Analyzing
+library_10k/list_all    time:   [13.395 ms 13.412 ms 13.480 ms]
+Benchmarking library_10k/free_text_cjk
+Benchmarking library_10k/free_text_cjk: Analyzing
+library_10k/free_text_cjk
+                        time:   [13.117 ms 13.158 ms 13.322 ms]
+Benchmarking library_10k/free_text_ascii_ranked
+Benchmarking library_10k/free_text_ascii_ranked: Analyzing
+library_10k/free_text_ascii_ranked
+                        time:   [3.6351 ms 3.6717 ms 3.6808 ms]
+Benchmarking library_10k/compound_syntax
+Benchmarking library_10k/compound_syntax: Analyzing
+library_10k/compound_syntax
+                        time:   [1.4186 ms 1.4220 ms 1.4354 ms]
+Benchmarking library_10k/folder_scope
+Benchmarking library_10k/folder_scope: Analyzing
+library_10k/folder_scope
+                        time:   [501.08 µs 502.24 µs 506.85 µs]
+Benchmarking library_10k/list_folders_1k
+Benchmarking library_10k/list_folders_1k: Analyzing
+library_10k/list_folders_1k
+                        time:   [1.3979 ms 1.3979 ms 1.3980 ms]
+Benchmarking library_10k/view_counts
+Benchmarking library_10k/view_counts: Analyzing
+library_10k/view_counts time:   [2.2444 ms 2.2586 ms 2.2621 ms]
+
+Benchmarking open_and_first_list
+Benchmarking open_and_first_list: Analyzing
+open_and_first_list     time:   [12.617 ms 12.774 ms 12.813 ms]
+
+Benchmarking library_tree_10k/list_folders_10k
+Benchmarking library_tree_10k/list_folders_10k: Analyzing
+library_tree_10k/list_folders_10k
+                        time:   [9.3164 ms 9.3491 ms 9.4802 ms]
+Benchmarking library_tree_10k/folder_scope_leaf
+Benchmarking library_tree_10k/folder_scope_leaf: Analyzing
+library_tree_10k/folder_scope_leaf
+                        time:   [2.2301 ms 2.2644 ms 2.2730 ms]
+
+     Running benches/scan.rs (target/release/deps/scan-d8dafbc5e816a51e)
+Benchmarking scan_2000_files
+Benchmarking scan_2000_files: Analyzing
+scan_2000_files         time:   [468.70 ms 526.52 ms 540.98 ms]
+
+Benchmarking covers/extract_200_covers
+Benchmarking covers/extract_200_covers: Analyzing
+covers/extract_200_covers
+                        time:   [1.1693 ms 1.2135 ms 1.2246 ms]
+

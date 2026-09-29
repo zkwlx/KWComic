@@ -5,6 +5,7 @@ pub mod disk_cache;
 pub mod nav;
 pub mod pages;
 pub mod pdf;
+pub mod probe;
 
 use std::sync::Arc;
 
@@ -125,6 +126,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
         timer
     });
+
+    // 应用级性能探针（docs/12 GAP-P3-3）：只在 `--perf-probe` / `CS_PERF=1` 时创建
+    let _probe_timer = crate::common::perf::enabled()
+        .then(|| probe::run(&ui))
+        .flatten();
 
     tracing::info!("阅读器窗口已创建，进入事件循环");
     ui.run()?;

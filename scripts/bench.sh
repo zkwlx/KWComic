@@ -19,6 +19,8 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 out="$root/bench-results/p3-3-$stamp.txt"
 echo "→ 运行基准（$([ -n "$mode" ] && echo '有界 --quick' || echo '默认采样 --full')），输出：$out"
 if [ -n "$mode" ]; then
+    # 两个 crate 的 [lib] 都设了 bench = false：只跑 criterion 目标，
+    # 否则 cargo 会把库目标也当基准跑，而 libtest 不认识 criterion 的 --quick
     "$root/scripts/run.sh" bench -p comic-imaging -p comic-library-core -- "$mode" 2>&1 | tee "$out"
 else
     "$root/scripts/run.sh" bench -p comic-imaging -p comic-library-core 2>&1 | tee "$out"

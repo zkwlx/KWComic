@@ -157,6 +157,8 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | R6 | 无障碍标注缺失 | Slint accessibility 已开，但未标注 | 低（`docs/08` M8-8 已决定不专项） | 随手标注关键元素即可 |
 | R7 | 测试与 CI 为空 | 原型已有 69 项单测 + 3 条 Slint 集成用例，但截图回归/性能基线与 CI 仍缺 | 中（回归无保护） | 按 GAP-P3-1/2/5 继续补 |
 | R8 | **Slint 1.18.1 的 winit 后端在 macOS 上不投递修饰键状态**，且 Apple 平台沿用 Qt 约定把 **⌘ 与 ⌃ 对调** | 事件探针实测：按 ⌘F 收到的 `KeyEvent` 是 `text="f"、meta=0/ctrl=0/shift=0`（纯裸键），`i-slint-backend-winit` 的 `KeyboardInput` 分支只设 `text`、从不设置 `modifiers`；`muda.rs` 又把 slint 的 `control` 映射成 macOS 的 ⌘、`meta` 映射成 ⌃ | 高（`docs/07` §5 的快捷键表绝大多数是 ⌘ 组合，2–3 天的 GAP-P0-2 会因为"按了没反应"直接卡住） | 两个应用加原生 `MenuBar`：⌘/⌥ 组合交给系统菜单（muda → NSMenu，实测 ⌘F/⌘W/⌥⌘I/⌘, 生效），裸键继续用 `KeyBinding`；`.slint` 里 **写 `Control` 才等于 mac 的 ⌘**。升级 Slint 时优先复查这一条 |
+| R9 | **`Window::set_rendering_notifier` 在 winit + Skia(macOS) 下不回调** | 探针实测：装上回调后跑满 8s（页面/缩放/滚动都在重绘）**一次都没触发**（`RenderingSetup` / `AfterRendering` 皆无）；`SkiaRenderer` 的源码里有调用点，但 winit 的 `WinitSkiaRenderer::render()` 走的路径没到那里 | 中（量不到合成器帧时间与 p95 帧间隔，P3-3 只能用墙钟指标） | 后续改用 winit 层的 `RedrawRequested`（`i-slint-backend-winit` 的 `CustomApplicationHandler`，需在 `select_backend` 里直接构造后端）或升级 Slint 后复测；见 GAP-P3-3 §7.2 |
+| R10 | **阅读器在 4K 页连翻时 RSS 冲到 ~2 GB** | `bench-results/p3-3-app-*.json`：阅读器 5 次中位 2048 MB（书库 705 MB）；同一轮日志里 `页面缓存 used_bytes` 只有 149 MB。4096×3042 的页单张交付图 ≈50 MB，连翻时预取把交付图堆在后台线程/分配器里没有还给系统 | 中（内存门槛 ≤120 MB 空载；连翻峰值需要单独定档） | 后续任务：连着翻页测峰值 RSS、确认是分配器保留还是 LRU 失效；必要时把预取改成「有界 + 连翻时降级」 |
 
 ---
 
@@ -221,7 +223,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 |---|---|---|---|
 | GAP-P3-1 🟡 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 见 §7.2 记录：书库主链路 + 阅读器翻页已覆盖；整理/维护对话框与事件级用例仍缺 | 3–4 天 |
 | GAP-P3-2 | 截图回归（同一 fixture 同一尺寸 + 阈值） | 基线图入库，CI 可比对 | 2 天 |
-| GAP-P3-3 🟡 | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion 脚本已就绪（`scripts/bench.sh`），数值与应用级探针待跑 | 3–4 天 |
+| GAP-P3-3 ✅ | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion（`bench-results/p3-3-*.txt`）+ 应用级探针（`bench-results/p3-3-app-*.json`）都跑通并入库；**帧时间**暂缺（Slint 的 rendering notifier 在该组合下不回调，见 R9） | 3–4 天 |
 | GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出「图标 + 文件关联声明 + DMG」的 `package.sh`；签名/公证（需 Developer ID）与 Windows/Linux 产物仍缺 | 3–5 天 |
 | GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test 已接，打包与冒烟未接 | 2–3 天 |
 
@@ -232,6 +234,33 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P3-3 ✅ 性能基线：criterion + 应用级探针（2026-09-29）
+
+- **criterion（`./scripts/bench.sh`，`--quick` 10 样本；原始输出 `bench-results/p3-3-20260929-151929.txt`）**
+  在 Apple M4 Pro / macOS 15.8 / 电源供电下：
+  - `comic-imaging`：4K 页 4000×6000 → 1600×2400 **158.9 ms**（`docs/11` §10.2 门槛 ≤120 ms，**未达**）；
+    1600×2400 源 → 1200×1800 12.3 ms；直通 31.6 µs；JPEG 编码 1600×2400 照片 16.5 ms / 线稿 11.2 ms；
+  - `comic-library-core`：`library_10k/list_all` 13.4 ms、`view_counts` 2.26 ms、`folder_scope` 0.50 ms、
+    `open_and_first_list` 12.8 ms、`scan_2000_files` 527 ms、covers/extract 1.21 ms。
+  - **顺带修掉两个脚本 bug**（此前 `bench.sh` 从未真正跑起来）：`run.sh` 不认识 `bench` 子命令，
+    把 `bench -p …` 当参数去拉起书库应用；`cargo bench` 默认还会把库目标当基准跑，
+    而 libtest 不认 criterion 的 `--quick` → 两个 crate 加 `[lib] bench = false`、cmd 列表补 `bench`。
+- **应用级探针（`./scripts/perf.sh 5`；`bench-results/p3-3-app-20260929-151021.json`）**：
+  release 构建、每次固定窗口（`--windowed`）、沙盒 HOME + 演示库（28 部）：
+  - 阅读器：进程启动 → **首屏页面就绪 323 ms**（5 次 256–743；门槛 ≤400 ms 基本达标）、
+    打开后第一次翻页（未命中磁盘缓存）204 ms；连翻 20 页每次动作占用 UI 线程
+    **p50 0.16 ms / p95 0.33 ms**；缩放 6 次 p50 0.08 ms；**RSS 2048 MB**（见 R10）；
+  - 书库：进程启动 → 网格就绪 **188 ms**（28 部；2 万项门槛另测）、滚动 40 步每次事件
+    p50 0.21 ms / p95 0.36 ms（UI 线程跟得上 60fps 输入）、**RSS 705 MB**。
+- **实现**：新增 `crates/app/src/common/perf.rs`（探针骨架：进程起点、毫秒延迟统计、滚轮事件派发、
+  RSS）+ `reader/probe.rs` / `library/probe.rs`（各自的阶段状态机，跑完自动退出）+ `scripts/perf.sh`
+  （release 构建、N 次采样、机器信息）+ `scripts/perf_summary.py`（中位数/p95 汇总成 JSON）。
+  代码里对 `--perf-probe`/`CS_PERF=1` 之外**零开销**（不建定时器、不装回调）。
+- **没测到的**（R9）：合成器帧时间 / p95 帧间隔——`Window::set_rendering_notifier` 在本组合下一次都不回调
+  （实测 8 秒内 0 次）；连续模式里合成 40 次滚轮事件还会让 UI 线程卡死（0% CPU、事件循环不再出回调），
+  所以「滚动」这一档目前只报**每次事件的 UI 线程成本**，不报帧率。
+- **未做**：2 万项真实库的冷启动与滚动（需要生成大 fixture）；Windows/Linux 上的同样探针。
 
 #### GAP-P2-3 ✅ Finder 文件关联（双击 / 「打开方式」）（2026-09-29）
 

@@ -1,0 +1,206 @@
+{
+  "label": "Slint + Skia release；演示库 28 部；5 次采样的中位数",
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "macos": "15.8",
+    "model": "Mac16,7",
+    "power": "Now drawing from 'AC Power'"
+  },
+  "metrics": {
+    "library": {
+      "cold_start": {
+        "comics": {
+          "max": 28.0,
+          "median": 28.0,
+          "min": 28.0,
+          "p95": 28.0,
+          "runs": 5
+        },
+        "grid_ready_ms": {
+          "max": 274.4,
+          "median": 187.94,
+          "min": 171.11,
+          "p95": 274.4,
+          "runs": 5
+        }
+      },
+      "memory": {
+        "rss_mb": {
+          "max": 720.52,
+          "median": 704.98,
+          "min": 692.61,
+          "p95": 720.52,
+          "runs": 5
+        }
+      },
+      "scroll": {
+        "scroll_dispatch_max_ms": {
+          "max": 0.53,
+          "median": 0.38,
+          "min": 0.34,
+          "p95": 0.53,
+          "runs": 5
+        },
+        "scroll_dispatch_mean_ms": {
+          "max": 0.23,
+          "median": 0.22,
+          "min": 0.15,
+          "p95": 0.23,
+          "runs": 5
+        },
+        "scroll_dispatch_p50_ms": {
+          "max": 0.27,
+          "median": 0.21,
+          "min": 0.15,
+          "p95": 0.27,
+          "runs": 5
+        },
+        "scroll_dispatch_p95_ms": {
+          "max": 0.46,
+          "median": 0.36,
+          "min": 0.28,
+          "p95": 0.46,
+          "runs": 5
+        },
+        "scroll_dispatch_samples": {
+          "max": 40.0,
+          "median": 40.0,
+          "min": 40.0,
+          "p95": 40.0,
+          "runs": 5
+        },
+        "scroll_steps": {
+          "max": 40.0,
+          "median": 40.0,
+          "min": 40.0,
+          "p95": 40.0,
+          "runs": 5
+        },
+        "scroll_wall_ms": {
+          "max": 2273.17,
+          "median": 2249.67,
+          "min": 2238.42,
+          "p95": 2273.17,
+          "runs": 5
+        }
+      }
+    },
+    "reader": {
+      "cold_start": {
+        "page_ready_ms": {
+          "max": 743.02,
+          "median": 323.43,
+          "min": 256.3,
+          "p95": 743.02,
+          "runs": 5
+        }
+      },
+      "first_flip_cached": {
+        "first_flip_ms": {
+          "max": 211.03,
+          "median": 203.71,
+          "min": 200.65,
+          "p95": 211.03,
+          "runs": 5
+        }
+      },
+      "flip": {
+        "flip_max_ms": {
+          "max": 0.57,
+          "median": 0.4,
+          "min": 0.34,
+          "p95": 0.57,
+          "runs": 5
+        },
+        "flip_mean_ms": {
+          "max": 0.19,
+          "median": 0.18,
+          "min": 0.16,
+          "p95": 0.19,
+          "runs": 5
+        },
+        "flip_p50_ms": {
+          "max": 0.21,
+          "median": 0.16,
+          "min": 0.13,
+          "p95": 0.21,
+          "runs": 5
+        },
+        "flip_p95_ms": {
+          "max": 0.39,
+          "median": 0.33,
+          "min": 0.3,
+          "p95": 0.39,
+          "runs": 5
+        },
+        "flip_samples": {
+          "max": 20.0,
+          "median": 20.0,
+          "min": 20.0,
+          "p95": 20.0,
+          "runs": 5
+        },
+        "flip_steps": {
+          "max": 20.0,
+          "median": 20.0,
+          "min": 20.0,
+          "p95": 20.0,
+          "runs": 5
+        }
+      },
+      "memory": {
+        "rss_mb": {
+          "max": 2350.69,
+          "median": 2047.63,
+          "min": 1932.0,
+          "p95": 2350.69,
+          "runs": 5
+        }
+      },
+      "zoom": {
+        "zoom_max_ms": {
+          "max": 0.24,
+          "median": 0.14,
+          "min": 0.07,
+          "p95": 0.24,
+          "runs": 5
+        },
+        "zoom_mean_ms": {
+          "max": 0.15,
+          "median": 0.08,
+          "min": 0.05,
+          "p95": 0.15,
+          "runs": 5
+        },
+        "zoom_p50_ms": {
+          "max": 0.13,
+          "median": 0.08,
+          "min": 0.06,
+          "p95": 0.13,
+          "runs": 5
+        },
+        "zoom_p95_ms": {
+          "max": 0.24,
+          "median": 0.14,
+          "min": 0.07,
+          "p95": 0.24,
+          "runs": 5
+        },
+        "zoom_samples": {
+          "max": 6.0,
+          "median": 6.0,
+          "min": 6.0,
+          "p95": 6.0,
+          "runs": 5
+        },
+        "zoom_steps": {
+          "max": 6.0,
+          "median": 6.0,
+          "min": 6.0,
+          "p95": 6.0,
+          "runs": 5
+        }
+      }
+    }
+  }
+}

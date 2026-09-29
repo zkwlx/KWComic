@@ -29,7 +29,7 @@ if [ "${1:-}" = "reader" ]; then
     exec cargo run --quiet -p comic-reader --bin comic-reader -- "$@"
 fi
 case "${1:-}" in
-    build|check|clippy|fmt|test|doc|clean|update|tree|metadata|fetch|search|add|remove)
+    build|check|clippy|fmt|test|bench|doc|clean|update|tree|metadata|fetch|search|add|remove)
         exec cargo "$@"
         ;;
     *)

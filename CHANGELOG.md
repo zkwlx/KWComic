@@ -2,6 +2,24 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 性能基线：criterion + 应用级探针（GAP-P3-3）
+
+- **根因**：迁移后只有定性观察（"没见卡顿"），没有 `docs/11` §10.4 协议下的数字；
+  已有的 `scripts/bench.sh` 因为 `run.sh` 不认识 `bench` 子命令，一直在拉起书库应用而不是跑基准。
+- **实现**：
+  - `scripts/bench.sh` 修好（`run.sh` 补 `bench` 子命令；两个被基准的 crate 加 `[lib] bench = false`，
+    否则 libtest 会拒绝 criterion 的 `--quick`）；
+  - 新增应用级探针：`crates/app/src/common/perf.rs` + `reader/probe.rs` + `library/probe.rs`
+    （`--perf-probe` / `CS_PERF=1` 时按阶段量墙钟与 RSS，跑完自动退出；平时零开销）、
+    `scripts/perf.sh`（release + N 次采样）与 `scripts/perf_summary.py`（中位数/p95 汇总）。
+- **结果**（M4 Pro / macOS 15.8 / 电源；详见 `bench-results/p3-3-*.txt` 与 `p3-3-app-*.json`）：
+  4K 页 → 1600×2400 **158.9 ms**（门槛 ≤120 ms，未达）；阅读器冷启动到首屏页面 **323 ms**、
+  连翻每次动作占用 UI 线程 p50 0.16 ms；书库网格就绪 188 ms、滚动每次事件 p50 0.21 ms；
+  阅读器 RSS 峰值观察值 **~2 GB**（已登记为待查项）。
+- **旧数据**：无变化。
+- **验证**：`./scripts/bench.sh`（quick）与 `./scripts/perf.sh 5` 跑通并入库；
+  `fmt` / `clippy -D warnings` / `test --workspace` 全绿。
+
 ## 2026-09-29 — 文件关联：双击漫画进入阅读器（Finder / 「打开方式」）
 
 - **根因**：macOS 双击文件走 Apple Event（`aevt`/`odoc`），而 Slint 用的 winit 后端的

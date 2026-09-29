@@ -9,6 +9,7 @@ pub mod meta_form;
 pub mod numbers_view;
 pub mod organize_view;
 pub mod preference;
+pub mod probe;
 pub mod selection;
 pub mod stats_view;
 
@@ -81,12 +82,19 @@ pub fn run() -> Result<(), slint::PlatformError> {
     if tray_ready && application.start_hidden() {
         // 启动隐藏：不能走 ui.run()（它内部会先 show()）
         tracing::info!("按设置启动：不显示主窗口，只留托盘（tray.startHidden）");
+        let _probe_timer = crate::common::perf::enabled()
+            .then(|| probe::run(&ui))
+            .flatten();
         slint::run_event_loop()?;
         return Ok(());
     }
     // 先把窗口映射出来，再设「铺满工作区」（docs/12 P2-6）
     ui.show()?;
     crate::common::apply_work_area(ui.window());
+    // 应用级性能探针（docs/12 GAP-P3-3）：只在 `--perf-probe` / `CS_PERF=1` 时创建
+    let _probe_timer = crate::common::perf::enabled()
+        .then(|| probe::run(&ui))
+        .flatten();
     tracing::info!("书库窗口已创建，进入事件循环");
     ui.run()
 }
