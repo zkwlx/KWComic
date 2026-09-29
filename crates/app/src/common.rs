@@ -58,14 +58,14 @@ pub fn select_backend() -> Result<(), slint::PlatformError> {
     Ok(())
 }
 
-/// 主题决策（`docs/12` GAP-P0-1）：命令行 / `POC_THEME` > 设置里的 `themeMode` > 系统外观。
+/// 主题决策（`docs/12` GAP-P0-1）：命令行 / `CS_THEME` > 设置里的 `themeMode` > 系统外观。
 ///
 /// 运行时整窗换主题在 macOS + Skia 下有局部不重绘问题（`docs/12` R2），所以主题只在启动时定。
 pub fn resolve_dark_mode(theme_mode: &str) -> bool {
     if std::env::args().any(|argument| argument == "--light") {
         return false;
     }
-    match std::env::var("POC_THEME")
+    match std::env::var("CS_THEME")
         .map(|value| value.to_ascii_lowercase())
         .as_deref()
     {
@@ -356,7 +356,7 @@ pub fn strip_extension(file_name: &str) -> String {
     }
 }
 
-/// 是否是 PDF（PDF 在这个原型里走 pdfium spike / 外部打开的降级路径，不进会话）。
+/// 是否是 PDF（PDF 走 pdfium 渲染 / 外部打开的降级路径，不进会话，见 `docs/11` §3.6）。
 pub fn is_pdf(path: &Path) -> bool {
     path.extension()
         .and_then(|value| value.to_str())

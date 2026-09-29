@@ -57,11 +57,11 @@ open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
 | 变量 | 作用 |
 |---|---|
 | `CS_LOG` | 日志级别（默认 `debug`），日志同时写到 stderr 与 `target/app.log` |
-| `POC_THEME=light` | 等价于 `--light`：启动即浅色 |
+| `CS_THEME=light` | 等价于 `--light`：启动即浅色 |
 | `SLINT_BACKEND` | `run.sh` 已设为 `winit-skia`；代码里还会再显式 `renderer_name("skia")` |
 | `CS_READER_BIN` | 指定书库「打开阅读器」要拉起的可执行文件 |
 
-> 有意不读 `RUST_LOG`：开发机上的全局 `RUST_LOG=warn` 会把 POC 的调试日志全过滤掉（踩过）。
+> 有意不读 `RUST_LOG`：开发机上的全局 `RUST_LOG=warn` 会把应用的调试日志全过滤掉（踩过）。
 
 ---
 
@@ -204,7 +204,7 @@ open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
 | `cargo test` | 62 项通过（设置 26 + 翻页导航 6 + 磁盘缓存 7 + 问题类型/占位图 2 + PDF 渲染 1 + 元数据表单 4 + 多选语义 6 + 统计展示 5 + 整理展示 5 + 编号展示 4 + 重复展示 4 + 维护展示 3） |
 
 工具：`tools/window-id.c` 给视觉检查用（`clang -framework CoreGraphics tools/window-id.c -o /tmp/window-id` →
-`/tmp/window-id "Slint 漫画阅读器"` 拿窗口号，再 `screencapture -l <id>`）。
+`/tmp/window-id "Comic Suite 漫画阅读器"` 拿窗口号，再 `screencapture -l <id>`）。
 
 ---
 
@@ -213,7 +213,7 @@ open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
 - **⚠️ 运行时整窗换主题在 macOS + Skia 下有局部不重绘问题**：`Theme.dark` 与
   `Palette.color-scheme` 的值确实传播（实测切换后 `Theme.bg` 已是 `#f7f7f8`），但只有部分区域重绘；
   `Window::request_redraw()` 也只能补一部分。启动时就把主题定好则完全正常，因此两个应用都改成
-  启动时定主题：命令行 `--light` / `POC_THEME` > 设置 `themeMode` > 系统外观（书库的「设置」
+  启动时定主题：命令行 `--light` / `CS_THEME` > 设置 `themeMode` > 系统外观（书库的「设置」
   与阅读器共用同一套设置文件）。建议作为迁移 spike 的第一项（影响 §3.5/§3.7）。
 - **阅读器未做**：PDF 会话接入（spike 已通过，见上表；现在只会探测后外部打开）、瓦片交付
   （高倍放大仍整页缩放）、逐页旋转覆盖、导出范围表达式与格式选择、放大镜、跨页自动检测、

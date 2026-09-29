@@ -32,7 +32,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let manager = Arc::new(SessionManager::new(Arc::new(store)));
 
     let ui = ReaderWindow::new()?;
-    // 主题在启动时确定：命令行/POC_THEME > 设置 themeMode > 系统外观（docs/12 R2）
+    // 主题在启动时确定：命令行/CS_THEME > 设置 themeMode > 系统外观（docs/12 R2）
     ui.set_dark_mode(crate::common::resolve_dark_mode(
         &settings.value().theme_mode,
     ));

@@ -23,7 +23,9 @@ import { LibraryDuplicatesDialogs } from "duplicates-dialogs.slint";
 import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
 
 export component AppWindow inherits Window {
-    title: "漫画库 · Slint + Skia 原型";
+    title: root.library-name == "" || root.library-name == "未打开漫画库"
+        ? "Comic Suite 漫画库"
+        : root.library-name + " · Comic Suite 漫画库";
     preferred-width: 1440px;
     preferred-height: 900px;
     min-width: 960px;
@@ -421,7 +423,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 裸键快捷键（docs/07 第 5.2 节；只覆盖原型已有功能的键位）。
+    // 裸键快捷键（docs/07 第 5.2 节）。
     // 这个 FocusScope 包住整个界面：搜索框拒绝的按键会冒泡上来，Esc 因此在输入框里也能用。
     keys := FocusScope {
         width: 100%;

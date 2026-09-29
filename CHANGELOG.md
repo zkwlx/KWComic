@@ -2,6 +2,20 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 产品化收尾：窗口标题与「关于」框去掉「原型」字样（`POC_THEME` → `CS_THEME`）
+
+- **根因**：打包成 `.app` 给普通用户后，两个应用的窗口标题仍写着「Slint + Skia 原型」，
+  「关于」框描述也还是原型口径；主题环境变量还叫 `POC_THEME`（上一轮命名规范化漏了它）。
+- **实现**：
+  - 书库窗口标题：未打开库时 `Comic Suite 漫画库`，打开后 `<库名> · Comic Suite 漫画库`；
+  - 阅读器窗口标题：`Comic Suite 漫画阅读器` / `<书名> · Comic Suite 漫画阅读器`；
+  - 「关于」框标题改为 `Comic Suite 漫画库`，描述改为产品口径（无 WebView、无 JS，Skia 渲染，
+    复用 comic-library-core）；
+  - 主题环境变量 `POC_THEME` → `CS_THEME`（与 `CS_LOG` / `CS_READER_BIN` 同前缀），README 同步。
+- **旧数据**：无变化（库 / 状态库 / `settings.json` 都不受影响）。
+- **验证**：`fmt --check` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿；
+  `.app` 冒烟启动后 winit 建窗日志里的标题已是新文案（书库/阅读器各一次）。
+
 ## 2026-09-29 — 应用入口拆分：apps/{library,reader} 两个薄包 + crates/app 共享实现
 
 - **背景**：上一轮命名规范化后，两个应用仍共用一个包（`comic-suite-desktop` 同时出两个 bin），
