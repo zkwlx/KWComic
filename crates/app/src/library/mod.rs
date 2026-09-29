@@ -24,6 +24,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
     crate::common::init_logging();
     crate::common::select_backend()?;
 
+    // Finder 双击 / 「打开方式」（docs/12 P2-3）：必须在 select_backend 之后装——
+    // 那时 winit 才把 NSApplicationDelegate 挂到 NSApplication 上。
+    let finder_open = crate::common::finder_open::install();
+
     let data_root = crate::common::data_root();
     let settings = Settings::load(AppScope::Library, &data_root);
     let ui = AppWindow::new()?;
@@ -41,6 +45,23 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let tray_ready = app::tray::setup(&application);
     application.start_progress_listener();
     application.start();
+
+    // Finder 投递的路径经 mpsc 回到 UI 线程（`App` 是 Rc，不能跨线程）。
+    let _finder_timer = finder_open.map(|channel| {
+        let channel = Rc::new(channel);
+        let application = Rc::clone(&application);
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(300),
+            move || {
+                for path in channel.drain() {
+                    application.open_from_finder(path);
+                }
+            },
+        );
+        timer
+    });
 
     // 关闭窗口：closeToTray 且托盘可用 → 默认的「隐藏窗口」（托盘保活进程）；
     // 否则显式退出事件循环，避免窗口没了进程还挂着。

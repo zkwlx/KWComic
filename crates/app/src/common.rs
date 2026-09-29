@@ -1,6 +1,9 @@
-//! 两个应用共用的小工具：日志、后端选择、体积/时间格式化、访达定位、拉起阅读器。
+//! 两个应用共用的小工具：日志、后端选择、体积/时间格式化、访达定位、拉起阅读器、
+//! Finder「打开方式」投递（`finder_open`）。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+pub mod finder_open;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -23,16 +26,19 @@ pub fn init_logging() {
                     "debug,wgpu_core=warn,wgpu_hal=warn,naga=warn,softbuffer=info,i-slint=info,slint=info",
                 )
             });
-        // 日志落在 workspace 的 target/（合并 workspace 后只有仓库根一份，见 docs/14 §12）
-        let log_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("target")
-            .join("app.log");
-        let file = std::fs::OpenOptions::new()
+        let log_path = log_file_path();
+        if let Some(parent) = log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        // 打不开日志文件不阻塞启动，但要说清楚原因（不静默失败）
+        let opened = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&log_path)
-            .ok();
+            .open(&log_path);
+        let (file, open_error) = match opened {
+            Ok(file) => (Some(file), None),
+            Err(error) => (None, Some(error)),
+        };
         let writer = file
             .map(|file| BoxMakeWriter::new(std::sync::Mutex::new(file)))
             .unwrap_or_else(|| BoxMakeWriter::new(std::io::stderr))
@@ -42,8 +48,28 @@ pub fn init_logging() {
             .with_writer(writer)
             .with_ansi(false)
             .try_init();
+        if let Some(error) = open_error {
+            tracing::warn!(log = %log_path.display(), %error, "日志文件打不开，只写 stderr");
+        }
         tracing::debug!(log = %log_path.display(), "日志系统就绪");
     });
+}
+
+/// 日志文件位置：`CS_LOG_DIR` > 开发检出根目录的 `target/` > 用户数据目录的 `logs/`。
+///
+/// 开发时希望日志就在仓库里（`target/app.log`，方便 tail）；打包后的 `.app` 没有仓库目录，
+/// 于是落到 `~/Library/Application Support/ComicSuite/logs/`（`docs/03` 的数据目录约定）。
+fn log_file_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("CS_LOG_DIR") {
+        return PathBuf::from(dir).join("app.log");
+    }
+    // `CARGO_MANIFEST_DIR` = <仓库>/crates/app → 仓库根在两级之上
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let dev_log = repo_root.join("target").join("app.log");
+    if dev_log.parent().is_some_and(Path::is_dir) {
+        return dev_log;
+    }
+    comic_core::paths::logs_dir(&data_root()).join("app.log")
 }
 
 /// 后端选择：winit 窗口 + **Skia** 渲染器（docs/11 第 3.5 节）。
@@ -298,17 +324,34 @@ pub fn find_reader_binary() -> Option<PathBuf> {
     if let Ok(current) = std::env::current_exe()
         && let Some(dir) = current.parent()
     {
+        // 同一个构建目录 / 同一个 .app 的 Contents/MacOS
         candidates.push(dir.join("comic-reader"));
+        // 打包形态：<…>/ComicSuiteLibrary.app/Contents/MacOS → 隔壁的 ComicSuiteReader.app
+        candidates.push(
+            dir.join("..")
+                .join("..")
+                .join("..")
+                .join("ComicSuiteReader.app")
+                .join("Contents")
+                .join("MacOS")
+                .join("comic-reader"),
+        );
         if let Some(target) = dir.parent() {
             candidates.push(target.join("release").join("comic-reader"));
         }
     }
-    // workspace 的构建目录（书库以 .app 启动时，找不到同级二进制，要走这里）
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let workspace_target = manifest.join("..").join("target");
+    // workspace 的构建目录（`CARGO_MANIFEST_DIR` = <仓库>/crates/app，仓库根在两级之上）
+    let workspace_target = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("target");
     candidates.push(workspace_target.join("debug").join("comic-reader"));
     candidates.push(workspace_target.join("release").join("comic-reader"));
-    candidates.into_iter().find(|path| path.is_file())
+    candidates
+        .into_iter()
+        .find(|path| path.is_file())
+        // 候选里带 `..`（打包形态的隔壁 .app），落盘前先规整，日志里路径才好读
+        .map(|path| path.canonicalize().unwrap_or(path))
 }
 
 /// 用阅读器打开漫画；找不到可执行文件时返回 `Err` 由调用方降级处理。
@@ -325,13 +368,20 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
             tracing::debug!(%error, "没有运行中的阅读器，回退到拉起新进程");
         }
     }
-    let binary =
-        find_reader_binary().ok_or_else(|| "没有找到 comic-reader 可执行文件".to_string())?;
+    let Some(binary) = find_reader_binary() else {
+        let message =
+            "没有找到阅读器可执行文件（开发时先 ./scripts/run.sh build，或设置 CS_READER_BIN）";
+        tracing::warn!("{message}");
+        return Err(message.to_string());
+    };
     std::process::Command::new(binary)
         .arg(path)
         .spawn()
         .map(|_| ())
-        .map_err(|error| format!("拉起阅读器失败：{error}"))
+        .map_err(|error| {
+            tracing::warn!(%error, "拉起阅读器失败");
+            format!("拉起阅读器失败：{error}")
+        })
 }
 
 /// 启动时把窗口铺满显示器工作区（docs/12 P2-6）。

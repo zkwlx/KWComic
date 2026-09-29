@@ -25,15 +25,13 @@
 | **两个应用都可行** | 书库：建库 → 扫描 → 网格 → 详情 → 评分/收藏/已读 → 搜索 → 目录过滤；阅读器：单页/双页/连续、缩放平移、滤镜旋转、书签、缩略图、最近列表、进度回写书库，全部实测跑通 |
 | **Skia 后端可用** | `slint` 只编入 `renderer-skia`（没有 femtovg、没有软件渲染器），启动时 `BackendSelector` 强制 `winit + skia`，选不到就直接启动失败 |
 | **核心代码零改动** | 只 `use` 了 `comic-core` / `comic-archive` / `comic-imaging` / `comic-library-core` / `comic-reader-core`；核心 crate 未为界面开洞 |
-| **依赖可整体删除** | 工具链、crates 缓存、Skia 预编译库、构建产物、演示库全在 `apps/` 内，`rm -rf apps` 即可回退 |
+| **依赖可整体删除** | 工具链与 crates 缓存都在仓库根的 `.toolchain/`，构建产物只有一份 `target/`，演示库在 `fixtures/demo/comics/`（gitignore）；三个目录整体删掉即可回到"只有源码"的状态 |
 
 ---
 
 ## 2. 快速开始
 
 ```bash
-cd apps
-
 ./scripts/setup-toolchain.sh                # 只装到 ./.toolchain（不碰 ~/.cargo、~/.rustup、不改 PATH）
 
 ./scripts/run.sh                            # 书库（空状态，从界面里选库）
@@ -46,6 +44,7 @@ cd apps
 
 python3 demo/make-demo-library.py   # 重新生成演示库（8 个系列 / 28 部 / 带 ComicInfo.xml）
 ./scripts/bundle.sh                         # 打包成两个 .app，可双击启动
+./scripts/package.sh                        # 发布打包：带图标与文件关联的 .app + 校验过的 DMG（dist/，不进 git）
 open target/ComicSuiteLibrary.app --args /绝对路径/漫画库
 open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
 ```
@@ -244,39 +243,35 @@ open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
 - **i18n**：界面文案仍是中文硬编码（GAP-P2-4）；快捷键已按平台约束落地（见上一条），
   但还没有用户覆盖（`shortcuts` 设置）与冲突检测编辑器。
 - **性能**：只有定性观察（未见卡顿），未按 `docs/11` §10.4 的协议测冷启动/帧时间/内存。
-- **打包**：`bundle.sh` 只生成最小 `.app`（无图标、无签名、无公证、未声明文件关联）。
+- **打包**：`package.sh` 出带图标与文件关联声明的 `.app` + DMG，但**未签名、未公证**（需要 Developer ID
+  证书，见 `docs/09` §5.2）；Windows/Linux 产物与通用二进制仍未做。
 
 ---
 
 ## 9. 目录结构
 
 ```
-apps/
-├── Cargo.toml            # workspace 成员；slint 只开 renderer-skia
-├── rust-toolchain.toml   # 1.95.0（与主仓库一致）
-├── build.rs              # slint-build 编译 ui/all.slint（两个窗口一次编入）
-├── src/
-│   ├── lib.rs            # include_modules!() + 共享库
-│   ├── main.rs           # 书库二进制入口
-│   ├── bin/comic-reader.rs   # 阅读器二进制入口
-│   ├── common.rs         # 日志、后端选择、体积/时间格式化、访达定位、LRU
-│   ├── settings/         # 设置读写（共用 settings.json）+ values.rs（语法校验）+ tests.rs
-│   ├── library/          # 书库：app.rs（状态机）+ covers.rs（封面池）+ meta_form.rs（元数据表单↔patch）
-│                         #        + selection.rs（多选点击语义，GAP-P1-2）
-│                         #        + stats_view.rs（统计展示层，GAP-P1-8）
-│                         #        + organize_view.rs / numbers_view.rs / duplicates_view.rs / maintenance_view.rs（各对话框展示层）
-│                         #        + app/（拆分后的状态机模块：库生命周期 / 整理 / 编号 / 重复 / 删除 / 维护 / 刷新 / 侧栏 …）
-│                         #        + app/watch.rs（notify 文件监听 + 去抖 + 自动增量扫描，GAP-P2-5）
-│   └── reader/           # 阅读器：app.rs（状态机）+ pages.rs（页面渲染池）+ nav.rs（翻页方向）
-│                         #        + disk_cache.rs（磁盘交付缓存，GAP-P0-4）
-├── ui/
-│   ├── all.slint         # 唯一编译入口（导出两个窗口）
-│   ├── app.slint         # 书库窗口
-│   ├── reader.slint      # 阅读器窗口
-│   ├── reader-types.slint    # 阅读器数据契约
-│   ├── theme.slint / types.slint / widgets.slint / card.slint / sidebar.slint / inspector.slint
-├── demo/                 # 演示库生成脚本 + 生成的演示库（gitignore）
-├── tools/window-id.c     # 开发小工具：查窗口号（截图用）
-├── setup-toolchain.sh / run.sh / bundle.sh
-└── target/app.log        # 运行日志（两个应用共用）
+KWComic/
+├── Cargo.toml / Cargo.lock / rust-toolchain.toml   # 唯一 workspace：members = ["crates/*", "apps/*"]
+├── crates/
+│   ├── core/ archive/ imaging/ library/ reader/    # 共享核心（设置/归档/图像/书库/阅读器）
+│   └── app/            # 包 comic-suite-desktop：两个应用的状态机 + Slint UI + 集成测试
+│       ├── build.rs    # slint-build 编译 ui/all.slint（两个窗口一次编入）
+│       ├── src/common.rs + src/common/  # 日志、后端选择、Finder 投递、访达定位、LRU
+│       ├── src/settings/                # 设置读写（共用 settings.json）+ 语法校验
+│       ├── src/library/                 # 书库：app.rs（状态机）+ app/（拆分模块）+ 各展示层
+│       ├── src/reader/                  # 阅读器：app.rs + pages.rs + disk_cache.rs + pdf.rs
+│       ├── ui/*.slint                   # 全部界面（all.slint 是唯一编译入口）
+│       └── tests/                       # i-slint-backend-testing 集成用例（书库主链路 / 阅读器翻页）
+├── apps/
+│   ├── library/       # 薄入口：bin comic-library
+│   └── reader/        # 薄入口：bin comic-reader
+├── scripts/           # run.sh（本地工具链）/ setup-toolchain.sh / bundle.sh / package.sh / bench.sh
+├── fixtures/          # 测试夹具 + demo 演示库生成脚本（comics/ 是生成物，gitignore）
+├── assets/app-icon.png        # 应用图标源图（package.sh 转 .icns）
+├── bench-results/             # 基准与性能记录
+├── docs/                      # 规格（01–07）、路线与过程（08–14）、附录
+├── .toolchain/                # 仓库自带工具链（gitignore，可整体删）
+├── target/                    # 唯一构建目录 + target/app.log（gitignore）
+└── dist/                      # package.sh 的发布产物（gitignore）
 ```

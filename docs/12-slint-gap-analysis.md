@@ -133,7 +133,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 原生菜单 | 未使用（工具栏在页面内） | ✅ 两个应用都加了 macOS 原生 `MenuBar`（文件/编辑/显示…）；**不是为了对齐 Tauri，而是 ⌘ 组合键在 Slint 下唯一的可用通道**（见 R8） | 🟡 有意偏离 |
 | 托盘 | `tray.rs`（Tauri tray-icon） | ✅ Slint `SystemTrayIcon`（Cargo 打开 `system-tray` feature）：macOS 走 NSStatusBar、Linux 走 ksni，无托盘宿主时 Slint 内部降级（不建图标、不保活事件循环） | ✅ |
 | 单实例 / 参数转发 | reader open socket + `pending_path` | ✅ 阅读器抢 `reader/open.sock`，第二个实例转发路径后退出；书库 `open_in_reader` socket 优先（GAP-P2-2） | ✅ |
-| 文件关联 | `tauri.conf.json` 声明 cbz/cbr/cb7/cbt/pdf | `.app` 未声明 `CFBundleDocumentTypes`；双击投递要接 macOS Apple Event（`application:openURLs:`），Slint/winit 不暴露，需引 `objc2-app-kit`（unsafe）——**待决策** | ❌ |
+| 文件关联 | `tauri.conf.json`（实际未声明） | ✅ `package.sh` 给**阅读器**写 `CFBundleDocumentTypes`（cbz/cbr/cb7/cbt/epub/pdf）；双击/「打开方式」的 Apple Event 由 `crates/app/src/common/finder_open.rs` 给 winit 的 `NSApplicationDelegate` 补 `application:openURLs:` 收（`class_addMethod`，全仓唯一一处 `unsafe`）；书库拿到漫画文件转交阅读器、拿到库目录当库打开（GAP-P2-3） | ✅ |
 | 剪贴板 | 未接入 | 无 | 与 Tauri 对齐 |
 | 更新检查 | 计划中，未实现 | 无 | 与 Tauri 对齐 |
 | 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/app.log`（`CS_LOG` 控制级别） | ✅ |
@@ -209,7 +209,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 |---|---|---|---|
 | GAP-P2-1 ✅ | 托盘（打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出） | 见 §7.2 记录 | 2–3 天 |
 | GAP-P2-2 ✅ | 单实例 + 参数转发（reader open socket + `pending_path`） | 第二次打开复用同一窗口并跳转 | 1–2 天 |
-| GAP-P2-3 | 文件关联（cbz/cbr/cb7/cbt/pdf）+ "打开方式" | 双击文件进入阅读 | 1–2 天 |
+| GAP-P2-3 ✅ | 文件关联（cbz/cbr/cb7/cbt/epub/pdf）+ "打开方式" | 见 §7.2 记录：`package.sh` 声明 `CFBundleDocumentTypes`，Apple Event 由 `finder_open.rs` 接；双击/`open -a` 实测进阅读、书库转交阅读器 | 1–2 天 |
 | GAP-P2-4 | i18n（locale JSON → Translator + `@tr`/属性注入，扩展 `check-i18n.sh` 扫描 `.slint`） | zh-CN/en 切换；缺失键检查进 CI | 2–3 天 |
 | GAP-P2-5 ✅ | 文件监听 + 1.5s 去抖 + 自动增量扫描 | 拖入 3 个 CBZ，2s 内出现在网格 | 2 天 |
 | GAP-P2-6 ✅ | 窗口铺满工作区 + 多显示器/缩放因子 | 与 `apply_work_area` 行为一致 | 1 天 |
@@ -232,6 +232,49 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P2-3 ✅ Finder 文件关联（双击 / 「打开方式」）（2026-09-29）
+
+- **难点**：macOS 双击文件不走命令行参数，走 Apple Event（`aevt`/`odoc`）。Slint 用的
+  winit 后端的 `NSApplicationDelegate` 只实现 `applicationDidFinishLaunching:` /
+  `applicationWillTerminate:`，没有 `application:openURLs:`，事件被系统静默丢掉；
+  而 AppKit 自己的 `odoc` 处理器是在 `finishLaunching` 里注册的，早期注册会被它覆盖。
+- **实现**：
+  - `crates/app/src/common/finder_open.rs`（**全仓库唯一 `unsafe` 文件**，模块级 `#![allow(unsafe_code)]`）：
+    取 `NSApplication.delegate()` 的**运行时类**（`WinitApplicationDelegate`），用
+    `class_addMethod` 补上 `application:openURLs:`（类型编码 `v@:@@"`，IMP 是自由函数，
+    路径经全局 `mpsc` 回投）；在 `select_backend()` 之后、事件循环启动之前安装——
+    这时 winit 已经建好事件循环、delegate 已挂上，而 `finishLaunching` 还没发生。
+  - 两个应用各起一个 300ms 轮询定时器（`App` 是 `Rc`，不能跨线程）：阅读器把路径交给
+    `App::open_external_path`；书库走新增的 `App::open_from_finder`——**目录**当库打开
+    （先检查 `.comiclibrarian`，不是库就提示怎么建库）、**漫画文件**交给阅读器（socket 优先）。
+  - `scripts/package.sh` 只给**阅读器**写 `CFBundleDocumentTypes`（cbz/cbr/cb7/cbt/epub/pdf，
+    `LSHandlerRank=Alternate`，不抢用户的默认打开方式）；书库不声明——它拿到文件也只是转交。
+  - 依赖：`objc2` / `objc2-app-kit` / `objc2-foundation`（macOS 目标专属，三个本来就在
+    winit/muda 的依赖树里，不新增下载）。
+- **顺带修掉的两个路径回归**（`slint-poc/` → `crates/app/` 拆分时少算了一层 `..`，本任务验证时才发现）：
+  1. 日志文件路径算成了 `<仓库>/crates/target/app.log`（不存在），于是**从拆分起日志文件就没再写过**，
+     只落到 stderr（`.app` 由 Finder 拉起时 stderr 看不到）。现在 `log_file_path()` 三段式：
+     `CS_LOG_DIR` > 开发检出根的 `target/app.log` > 用户数据目录 `logs/app.log`；
+     打不开时会 `warn` 说明原因（此前是静默回退）。
+  2. `find_reader_binary()` 同样少一层 `..`，而且没找**隔壁的 `ComicSuiteReader.app`**——
+     打包后的书库「打开阅读器」会报「没有找到 comic-reader 可执行文件」。现在候选包括
+     同目录、`../../../ComicSuiteReader.app/Contents/MacOS/comic-reader` 与工作区
+     `target/{debug,release}`，找到后 `canonicalize` 再返回；失败会写 `warn` 日志。
+- **验证**（打包产物 `dist/Comic Suite/*.app` + 沙箱 `HOME` + `lsregister`；每次只跑一个场景）：
+  - **冷启动**：`open -n --env HOME=… -a ComicSuiteReader.app "光年之外 001.cbz"` →
+    日志 `已给 winit 的 NSApplicationDelegate 补上 application:openURLs:` →
+    `Finder 打开：切换到这本漫画` → 页面缓存 1.3MB → 38MB（真的渲染了 7 页）；
+  - **热启动复用**：应用已在跑时再 `open -a … "城市之光 001.cbz"` → 系统提示
+    「already running」（没有起第二个进程，`pgrep` 计数 1）→ 运行中的实例日志
+    `Finder 打开：切换到这本漫画`，窗口切到新书；
+  - **书库收目录**：`open -n -a ComicSuiteLibrary.app <lib 目录>` → `Finder 打开：当作漫画库打开` → `库已打开`；
+  - **书库收文件**：`open -a ComicSuiteLibrary.app "夜航西飞 001.cbz"` → `Finder 打开：交给阅读器` →
+    socket 未命中 → 走新修的 `find_reader_binary` 拉起隔壁 .app 的二进制（进程路径实测
+    `…/ComicSuiteReader.app/Contents/MacOS/comic-reader`）→ 阅读器 `从命令行打开漫画`；
+  - `fmt --check` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿。
+- **未做**：「打开方式」菜单里的图标（`CFBundleTypeIconFile`）；一次投递多个文件（当前按顺序逐个打开，
+  最后一个生效）；Windows/Linux 的文件关联（随 P3-4 的跨平台打包）。
 
 #### GAP-P3-4 🟡 发布打包：图标 + 文件关联声明 + DMG（2026-09-29）
 

@@ -19,6 +19,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     crate::common::init_logging();
     crate::common::select_backend()?;
 
+    // Finder 双击 / 「打开方式」（docs/12 P2-3）：必须在 select_backend 之后装——
+    // 那时 winit 才把 NSApplicationDelegate 挂到 NSApplication 上。
+    let finder_open = crate::common::finder_open::install();
+
     let data_root = crate::common::data_root();
     let settings = Settings::load(AppScope::Reader, &data_root);
     let store_path = comic_core::paths::reader_state_db_path(&data_root);
@@ -97,6 +101,24 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             std::time::Duration::from_millis(150),
             move || {
                 while let Ok(path) = receiver.try_recv() {
+                    application.open_external_path(path);
+                }
+            },
+        );
+        timer
+    });
+
+    // Finder 投递的路径走同一条路：定时器轮询 + UI 线程打开（docs/12 P2-3）。
+    let _finder_timer = finder_open.map(|channel| {
+        let channel = std::rc::Rc::new(channel);
+        let application = std::rc::Rc::clone(&application);
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(300),
+            move || {
+                for path in channel.drain() {
+                    tracing::info!(path = %path.display(), "Finder 打开：切换到这本漫画");
                     application.open_external_path(path);
                 }
             },

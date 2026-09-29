@@ -305,4 +305,36 @@ impl App {
             }
         });
     }
+
+    /// Finder「打开方式」/ 拖到 Dock 图标（docs/12 GAP-P2-3）：
+    /// 目录当库打开；漫画文件交给阅读器（书库自己不做单本阅读）。
+    pub fn open_from_finder(self: &Rc<Self>, path: PathBuf) {
+        if path.is_dir() {
+            let looks_like_library = path.join(comic_library_core::METADATA_DIR).is_dir();
+            if !looks_like_library {
+                toast_async(
+                    &self.ui,
+                    format!(
+                        "「{}」还不是漫画库（没有 {}）；可以先用「库 ▾ → 新建库」建库",
+                        path.display(),
+                        comic_library_core::METADATA_DIR
+                    ),
+                );
+                return;
+            }
+            tracing::info!(path = %path.display(), "Finder 打开：当作漫画库打开");
+            self.open_library_at(path, false);
+        } else if path.is_file() {
+            tracing::info!(path = %path.display(), "Finder 打开：交给阅读器");
+            if let Err(error) = util::open_in_reader(&path) {
+                tracing::warn!(path = %path.display(), %error, "Finder 打开：转给阅读器失败");
+                toast_async(&self.ui, error);
+            }
+        } else {
+            toast_async(
+                &self.ui,
+                format!("Finder 打开的路径不存在：{}", path.display()),
+            );
+        }
+    }
 }

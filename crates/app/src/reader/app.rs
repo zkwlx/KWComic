@@ -391,9 +391,9 @@ impl App {
         }
     }
 
-    /// 单实例转发进来的路径（docs/12 P2-2）：在 UI 线程直接切到这本漫画。
+    /// 外部投递进来的路径（单实例转发 docs/12 P2-2 / Finder 打开 P2-3）：在 UI 线程切到这本漫画。
     pub fn open_external_path(self: &Rc<Self>, path: PathBuf) {
-        tracing::info!(path = %path.display(), "单实例转发：切换到这本漫画");
+        tracing::info!(path = %path.display(), "外部打开：切换到这本漫画");
         self.open_path(path, None, None);
     }
 

@@ -35,12 +35,13 @@ done
 iconutil -c icns "$iconset" -o "$tmp/AppIcon.icns"
 
 make_app() {
-    local app_name="$1" binary="$2" bundle_id="$3" display="$4"
+    local app_name="$1" binary="$2" bundle_id="$3" display="$4" doc_types="$5"
     local app="$staging/$app_name.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$root/target/release/$binary" "$app/Contents/MacOS/$binary"
     cp "$tmp/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
-    cat > "$app/Contents/Info.plist" <<PLIST
+    {
+        cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -69,7 +70,12 @@ make_app() {
     <true/>
     <key>NSRequiresAquaSystemAppearance</key>
     <false/>
-    <!-- 文件关联（双击进入应用；Apple Event 处理见 docs/12 P2-3 的待办） -->
+PLIST
+        # 文件关联只声明在阅读器上：书库拿到漫画文件也只是转交阅读器（docs/12 GAP-P2-3）。
+        # 真正收 Apple Event 的是 Rust 侧给 NSApplicationDelegate 补的 application:openURLs:
+        # （见 crates/app/src/common/finder_open.rs）。
+        if [ "$doc_types" = "comics" ]; then
+            cat <<'PLIST'
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -90,17 +96,21 @@ make_app() {
             </array>
         </dict>
     </array>
+PLIST
+        fi
+        cat <<PLIST
 </dict>
 </plist>
 PLIST
+    } > "$app/Contents/Info.plist"
     echo "    $app"
 }
 
 echo "→ 组装 .app"
 rm -rf "$dist"
 mkdir -p "$staging"
-make_app "ComicSuiteLibrary" "comic-library" "dev.kwcomic.library" "Comic Suite 漫画库"
-make_app "ComicSuiteReader" "comic-reader" "dev.kwcomic.reader" "Comic Suite 漫画阅读器"
+make_app "ComicSuiteLibrary" "comic-library" "dev.kwcomic.library" "Comic Suite 漫画库" "none"
+make_app "ComicSuiteReader" "comic-reader" "dev.kwcomic.reader" "Comic Suite 漫画阅读器" "comics"
 ln -s /Applications "$staging/Applications"
 
 if [ "${1:-}" != "--skip-dmg" ]; then

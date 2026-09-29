@@ -2,6 +2,26 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 文件关联：双击漫画进入阅读器（Finder / 「打开方式」）
+
+- **根因**：macOS 双击文件走 Apple Event（`aevt`/`odoc`），而 Slint 用的 winit 后端的
+  `NSApplicationDelegate` 不实现 `application:openURLs:`，事件被系统丢掉——`.app` 里声明
+  文档类型也没用。
+- **实现**：
+  - 新增 `crates/app/src/common/finder_open.rs`：启动早期（winit 建好事件循环、`finishLaunching` 之前）
+    给 delegate 的运行时类补上 `application:openURLs:`，路径经 mpsc 回到 UI 线程；
+  - 阅读器收到路径就切到那本漫画；书库收到**目录**当库打开、收到**漫画文件**转交阅读器；
+  - `scripts/package.sh` 只给阅读器写 `CFBundleDocumentTypes`（cbz/cbr/cb7/cbt/epub/pdf，
+    `LSHandlerRank=Alternate`，不抢用户默认打开方式）。
+- **顺带修复**（`slint-poc/` → `crates/app/` 拆分时少算一层路径）：
+  1. **日志文件**：`target/app.log` 一直没写成功（回退 stderr），现按
+     `CS_LOG_DIR` > 开发检出 `target/app.log` > 用户数据目录 `logs/app.log` 解析，打不开会告警；
+  2. **书库拉起阅读器**：`find_reader_binary()` 找不到打包形态下隔壁的
+     `ComicSuiteReader.app`，会报「没有找到 comic-reader 可执行文件」，现修好并补日志。
+- **旧数据**：无变化（日志文件换位置只影响排障，数据目录里的库/设置/状态库照旧）。
+- **验证**：打包产物 + 沙箱 `HOME` 实测——冷启动双击漫画直接进阅读、应用在跑时复用同一窗口切书、
+  书库收目录当库打开、书库收漫画文件转交阅读器；`fmt` / `clippy -D warnings` / `test --workspace` 全绿。
+
 ## 2026-09-29 — 发布打包：带图标与文件关联声明的 .app + 校验过的 DMG
 
 - **根因**：此前只有开发用 `scripts/bundle.sh`（无图标、无文件关联声明、无安装镜像），
