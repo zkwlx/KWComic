@@ -338,8 +338,9 @@ rg -n -i 'tauri|@tauri|ts-rs|ts_rs|comic_ipc|comic-ipc|comic_desktop|comic-deskt
 # 2) 仓库不再有前端/Node
 ls web pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc eslint.config.js tsconfig.base.json 2>&1 | grep -v 'No such file'
 # 期望：全部 "No such file"（无输出）
-rg -n -i 'react|vite|vitest|pnpm|tsx' --glob '!CHANGELOG.md' --glob '!docs/archive/**' --glob '!docs/14-tauri-retirement.md' .
-# 期望：无输出
+rg -n -i 'react|vite|vitest|pnpm|tsx' --glob '!CHANGELOG.md' --glob '!docs/archive/**' \
+   --glob '!docs/14-tauri-retirement.md' --glob '!bench-results/**' .
+# 期望：无输出（bench-results/ 是历史测量记录，见其 README）
 
 # 3) Cargo 依赖树里没有 Tauri
 cargo tree --workspace -e normal | rg -i 'tauri|wry|muda|objc2-web-kit' || echo "OK: no tauri in tree"
