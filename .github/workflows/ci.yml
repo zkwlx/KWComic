@@ -39,6 +39,28 @@ jobs:
       - run: pnpm -r typecheck
       - run: pnpm -r test
 
+  slint-poc:
+    name: Slint 原型（fmt / clippy / test）
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      # 原型用自带工具链（slint-poc/.toolchain，见 slint-poc/setup-toolchain.sh 与 docs/13），
+      # 不依赖 runner 上预装的 Rust；首次构建会下载 skia-safe 的预编译二进制（较慢，靠缓存摊销）。
+      - name: 安装原型专用工具链
+        run: ./slint-poc/setup-toolchain.sh
+      - name: 缓存工具链注册表、target 与 skia 二进制
+        uses: actions/cache@v4
+        with:
+          path: |
+            slint-poc/.toolchain/cargo/registry
+            slint-poc/target
+          key: slint-poc-${{ runner.os }}-${{ hashFiles('slint-poc/Cargo.lock') }}
+          restore-keys: slint-poc-${{ runner.os }}-
+      - run: ./slint-poc/run.sh fmt -- --check
+      - run: ./slint-poc/run.sh clippy --all-targets
+      # 含 69 项单测 + Slint testing backend 集成用例（书库主链路 / 阅读器翻页，docs/12 GAP-P3-1）
+      - run: ./slint-poc/run.sh test
+
   ipc-contract:
     name: IPC 类型漂移检查
     runs-on: macos-14

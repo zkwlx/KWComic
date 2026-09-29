@@ -135,7 +135,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
 | 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 69 项单测 + 3 条 Slint 集成用例（2026-09-29 起：书库主链路、阅读器翻页）；截图回归与性能基线未做 | 🟡 |
 | 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | 最小 `.app`，无图标/签名/关联 | ❌ |
-| CI | GitHub Actions（fmt/clippy/test/打包） | 无 | ❌ |
+| CI | GitHub Actions（fmt/clippy/test/打包） | 🟡 已接入 fmt/clippy/test（`ci.yml` 的 `slint-poc` 作业）；打包与冒烟未接 | 🟡 |
 | 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | 定性观察 | ❌ |
 
 ---
@@ -218,7 +218,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P3-2 | 截图回归（同一 fixture 同一尺寸 + 阈值） | 基线图入库，CI 可比对 | 2 天 |
 | GAP-P3-3 | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 结果写入 `bench-results/` | 3–4 天 |
 | GAP-P3-4 | 打包（图标、签名、公证、dmg/nsis/appimage） | 三端产物可安装启动 | 3–5 天 |
-| GAP-P3-5 | CI 矩阵 + 冒烟脚本 | fmt/clippy/test/打包/冒烟全绿 | 2–3 天 |
+| GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test 已接，打包与冒烟未接 | 2–3 天 |
 
 ### 7.1 建议的第一个迭代
 
@@ -248,9 +248,21 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
     配合 `init_integration_test_with_system_time()`（真实时间，后台线程的 `invoke_from_event_loop` 才会被处理）。
 - **验证**：`./run.sh fmt -- --check`、`./run.sh clippy --all-targets`（无警告）、`./run.sh test`
   → 单测 69 条 + 集成 `library_flow` 2 条 + `reader_flow` 1 条全部通过（单次全跑 ≈ 2s）。
-- **未做（P3-1 剩余）**：整理/编号/维护/重复这些对话框路径没有用例（需要先给这些流程补可注入的入口）；
-  鼠标/键盘事件级用例（`ElementHandle` 点击、`send_keyboard_string_sequence`）只覆盖了回调层；
-  CI 里还没接这条命令（P3-5）。
+- **第二批（同日提交 `test(slint): 集成用例补「整理」与「重复检测」`）**：fixture 支持写 `ComicInfo.xml`；
+  新增「整理」场景（改模板 → 预览出「将重命名 → 夜航西飞 第1期.cbz」→ 应用后磁盘改名 → 撤销还原）
+  与「重复检测」场景（复制同内容 CBZ → 扫描 6 部 → 面板报「重复组 1 个」并列出副本行）。
+  至此 P3-1 点名的「打开 / 翻页 / 搜索 / 整理」四条关键路径都有自动化用例。
+- **未做（P3-1 剩余）**：编号/维护/ComicVine 这些对话框路径仍没用例；鼠标/键盘**事件级**用例
+  （`ElementHandle` 点击、`send_keyboard_string_sequence`，后者需要测试后端的 `internal` feature）
+  目前只覆盖到回调层。
+
+#### GAP-P3-5 🟡 CI 接入原型门禁（2026-09-29）
+
+- **实现**：`.github/workflows/ci.yml` 新增 `slint-poc` 作业（macos-14）：跑 `setup-toolchain.sh`
+  装原型自带工具链 → 缓存 `.toolchain/cargo/registry` 与 `target`（skia-safe 预编译二进制靠它摊销）
+  → `./slint-poc/run.sh fmt -- --check` / `clippy --all-targets` / `test`（含 69 单测与 3 条集成用例）。
+- **未接**：打包（P3-4）、截图回归（P3-2）、性能基线（P3-3）与真机冒烟脚本；CI 上首次构建要下载
+  skia 预编译包，耗时较长（有缓存后是增量）。
 
 #### YDB 导入/导出整体移除（LIB-31）（2026-09-29）
 
