@@ -422,4 +422,51 @@ fn reader_flow_smoke() {
         "连续模式开放大镜应被拒绝，实际 toast={}",
         ui.get_toast_text()
     );
+
+    // ── 末尾提示（READ-03）：最后一屏再往后翻先提示，再翻一次才进下一部 ──
+    // 用自然序里排最前的《宽幅 006》（有下一部《平铺 009》）；《测试 003》在自然序里是最后一部
+    app.open_external_path(wide_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| ui.get_page_count() == 6),
+        "打开 6 页那本"
+    );
+    ui.invoke_set_mode(0);
+    assert!(wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+        ui.get_mode_index() == 0
+    }));
+    ui.invoke_last_page();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == ui.get_page_count() && !ui.get_page_loading()
+        }),
+        "先翻到最后一页"
+    );
+    assert!(ui.get_has_next_comic(), "同目录里应有下一部（队列推断）");
+    ui.invoke_next_page();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_show_end_prompt() && !ui.get_next_title().is_empty()
+        }),
+        "最后一页再往后翻应弹出末尾提示，实际 next={}",
+        ui.get_next_title()
+    );
+    // 关闭按钮：收起后不切下一部
+    let same_page_count = ui.get_page_count();
+    ui.invoke_dismiss_end_prompt();
+    assert!(!ui.get_show_end_prompt());
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(ui.get_page_count(), same_page_count, "关闭提示不应换书");
+    // 再翻一次 → 又出现；第二次翻 → 切到下一部
+    ui.invoke_next_page();
+    assert!(wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+        ui.get_show_end_prompt()
+    }));
+    ui.invoke_next_page();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), move |ui| {
+            ui.get_page_count() != same_page_count && !ui.get_show_end_prompt()
+        }),
+        "第二次「下一页」应打开下一部（页数从 {} 变了）",
+        same_page_count
+    );
 }

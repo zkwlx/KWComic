@@ -9,7 +9,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -20,7 +20,7 @@ use comic_suite_desktop::settings::{AppScope, Settings};
 use comic_suite_desktop::{
     AppWindow, ReaderWindow, library::app::App as LibraryApp, reader::app::App as ReaderApp,
 };
-use slint::{ComponentHandle, PhysicalSize, SharedPixelBuffer};
+use slint::{ComponentHandle, Model, PhysicalSize, SharedPixelBuffer};
 
 /// 基线目录（相对 crate 根，测试进程的 cwd 不确定，所以用编译期路径）。
 const BASELINE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/screenshots");
@@ -308,6 +308,27 @@ fn screenshots_match_baseline() {
         ui.invoke_toggle_settings();
         settle(100);
 
+        // 场景 2d：末尾提示（READ-03）—— 最后一页再往后翻时出现的横幅
+        // 用书库里那套（同目录 4 部，自然序里第一部有下一部）
+        app.open_external_path(library_root.join("样书 000.cbz"));
+        let ended = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                ended.get_page_count() == 1 && !ended.get_page_loading()
+            }),
+            "末尾提示用的单页漫画应渲染完成"
+        );
+        ui.invoke_next_page();
+        settle(200);
+        assert!(
+            ui.get_show_end_prompt(),
+            "最后一页再翻应出现末尾提示（同目录应有下一部）"
+        );
+        let snapshot = ui.window().take_snapshot().expect("末尾提示截图");
+        assert_matches_baseline("reader-end-prompt", &snapshot);
+        ui.invoke_dismiss_end_prompt();
+        settle(100);
+
         // 场景 3：平铺总览（READ-29）—— 6 页铺成上下两条带
         let tile_comic = library_root.join("平铺 006.cbz");
         write_cbz_pages(&tile_comic, 6);
@@ -320,7 +341,32 @@ fn screenshots_match_baseline() {
             "平铺截图用的 6 页漫画应打开"
         );
         ui.invoke_set_mode(3);
-        settle(600);
+        // 等这一屏「稳定」：逐页尺寸探测与每格渲染都是异步的，晚到的结果会整屏重排
+        let tiles = ui.get_tile_items();
+        let stable_polls = Rc::new(Cell::new(0usize));
+        let previous = Rc::new(RefCell::new(Vec::<(i32, f32, f32, f32, f32, i32)>::new()));
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                let sample: Vec<(i32, f32, f32, f32, f32, i32)> = (0..tiles.row_count())
+                    .filter_map(|index| tiles.row_data(index))
+                    .map(|item| {
+                        (
+                            item.index, item.x, item.y, item.width, item.height, item.status,
+                        )
+                    })
+                    .collect();
+                let ready = !sample.is_empty() && sample.iter().all(|entry| entry.5 == 1);
+                let unchanged = *previous.borrow() == sample;
+                *previous.borrow_mut() = sample;
+                stable_polls.set(if ready && unchanged {
+                    stable_polls.get() + 1
+                } else {
+                    0
+                });
+                stable_polls.get() >= 5
+            }),
+            "平铺屏应在 20s 内稳定（各格渲染完成且不再重排）"
+        );
         let snapshot = ui.window().take_snapshot().expect("平铺模式截图");
         assert_matches_baseline("reader-tile", &snapshot);
         ui.invoke_set_mode(0);

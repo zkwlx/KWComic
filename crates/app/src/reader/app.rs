@@ -844,6 +844,14 @@ impl App {
             this.goto_page(page.max(1) as u32);
         });
 
+        // 末尾提示（READ-03）：关掉横幅；再按一次「下一页」或点「打开下一部」才切换
+        let this = Rc::clone(self);
+        ui.on_dismiss_end_prompt(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_end_prompt(false);
+            }
+        });
+
         // 放大镜（READ-20）
         let this = Rc::clone(self);
         ui.on_toggle_magnifier(move || this.toggle_magnifier());
@@ -1140,12 +1148,17 @@ impl App {
                 .ok()
                 .flatten()
                 .is_some();
-            let has_next = inner
+            let next_path = inner
                 .manager
                 .adjacent_path(&opened.session_id, QueueDirection::Next)
                 .ok()
-                .flatten()
-                .is_some();
+                .flatten();
+            let has_next = next_path.is_some();
+            // 末尾提示用它显示「下一部：XXX」（READ-03；标题去扩展名，与队列标题一致）
+            let next_title = next_path
+                .as_deref()
+                .map(comic_reader_core::queue_title)
+                .unwrap_or_default();
             let subtitle = path
                 .parent()
                 .and_then(|parent| parent.file_name())
@@ -1203,6 +1216,8 @@ impl App {
                 ui.set_page_loading(true);
                 ui.set_has_prev_comic(has_prev);
                 ui.set_has_next_comic(has_next);
+                ui.set_next_title(SharedString::from(next_title));
+                ui.set_show_end_prompt(false);
                 ui.set_mode_index(mode_index(layout.mode));
                 ui.set_direction_index(direction_index(layout.direction));
                 ui.set_cover_single(layout.cover_single);
@@ -1370,8 +1385,13 @@ impl App {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
+        // 末尾横幅开着时再按「下一页」= 用户确认进下一部（READ-03）；其它按键先收起横幅
+        let prompt_was_showing = ui.get_show_end_prompt();
+        if prompt_was_showing {
+            ui.set_show_end_prompt(false);
+        }
         let page = ui.get_page_index().max(1) as u32;
-        if current.layout.mode == ViewMode::Tile {
+        let next = if current.layout.mode == ViewMode::Tile {
             // 平铺模式（READ-29）：一次翻一屏（一屏 = 上下两条带装下的所有页）
             let start = tile_screen_start(&ui, &self.inner, &current, page);
             let forward = delta
@@ -1380,28 +1400,45 @@ impl App {
                 } else {
                     1
                 };
-            let next = if forward > 0 {
+            if forward > 0 {
                 let screen = tile_screen(&ui, &self.inner, &current, start);
                 screen.range().map(|(_, last)| last + 1).unwrap_or(start)
             } else {
                 tile_previous_screen_start(&ui, &self.inner, &current, start)
-            };
-            if next != page {
-                self.goto_page(next.clamp(1, current.page_count.max(1)));
             }
-            return;
-        }
-        let next = step_target(
-            &current.spreads,
-            page,
-            delta,
-            nav_direction(current.layout.direction),
-            current.layout.mode == ViewMode::Continuous,
-            current.page_count,
-        );
+        } else {
+            step_target(
+                &current.spreads,
+                page,
+                delta,
+                nav_direction(current.layout.direction),
+                current.layout.mode == ViewMode::Continuous,
+                current.page_count,
+            )
+        };
         if next != page {
             self.goto_page(next);
+            return;
         }
+        // 已是最后一屏、用户还在往后翻：第一次提示「下一部」，再按一次才真的切换（READ-03）
+        if delta > 0 && ui.get_has_next_comic() && self.at_content_end(&ui, &current) {
+            if prompt_was_showing {
+                self.open_adjacent(1);
+            } else {
+                ui.set_show_end_prompt(true);
+            }
+        }
+    }
+
+    /// 是否已到「本卷末尾」：单页 / 双页 / 平铺看最后屏，连续模式还要看是否滚到底
+    /// （否则在最后一页的中途按 → 会误弹「已到末尾」提示）。
+    fn at_content_end(self: &Rc<Self>, ui: &ReaderWindow, current: &Current) -> bool {
+        if current.layout.mode != ViewMode::Continuous {
+            return true;
+        }
+        let content_height = self.auto_scroll_content_height(ui);
+        let limit = -(content_height - ui.window().size().height as f32);
+        ui.get_continuous_scroll_y() <= limit + 8.0
     }
 
     fn set_mode(self: &Rc<Self>, index: i32) {

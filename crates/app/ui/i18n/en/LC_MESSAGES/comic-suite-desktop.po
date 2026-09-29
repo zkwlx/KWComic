@@ -948,6 +948,12 @@ msgstr "/Applications/Panels.app/Contents/MacOS/Panels <comic path>"
 msgid "搜索语法帮助（LIB-10）"
 msgstr "Search syntax help (LIB-10)"
 
+msgid "已到末尾 · 下一部：{}"
+msgstr "End of volume · Next: {}"
+
+msgid "打开下一部"
+msgstr "Open next volume"
+
 msgid "自动滚动（⇧⌘↓）"
 msgstr "Auto-scroll (⇧⌘↓)"
 

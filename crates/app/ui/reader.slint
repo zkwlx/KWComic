@@ -34,7 +34,11 @@ export component ReaderWindow inherits Window {
     in-out property <float> page-slider: 1;
     in-out property <bool> has-prev-comic: false;
     in-out property <bool> has-next-comic: false;
+    /// 下一部的标题（去扩展名；空串 = 没有下一部）——末尾横幅用（READ-03）
+    in-out property <string> next-title: "";
     in-out property <bool> at-end: false;
+    /// 末尾横幅：已经在最后一屏又按了「下一页」时出现，再按一次才切换（READ-03）
+    in-out property <bool> show-end-prompt: false;
 
     // ── 页面渲染 ──
     in-out property <image> page-image;
@@ -202,6 +206,8 @@ export component ReaderWindow inherits Window {
     callback set-bookmark(int);
     callback goto-bookmark(int);
     callback open-adjacent(int);
+    /// 收起末尾横幅（READ-03）
+    callback dismiss-end-prompt();
     callback viewport-changed(length, length);
     callback continuous-viewport-changed(length, length);
     callback request-page(int);
@@ -895,6 +901,40 @@ export component ReaderWindow inherits Window {
             color: #ffffff;
             horizontal-alignment: center;
             vertical-alignment: center;
+        }
+    }
+
+    // ── 末尾提示（READ-03）：最后一屏再往后翻时出现，再翻一次或点按钮进下一部 ──
+    if (root.show-end-prompt && root.has-comic && root.next-title != ""): Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.toolbar-height + 10px;
+        width: 430px;
+        height: 36px;
+        border-radius: 18px;
+        background: #000000d9;
+        border-width: 1px;
+        border-color: #ffffff22;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 8px;
+            spacing: 8px;
+            alignment: center;
+            Text {
+                text: @tr("已到末尾 · 下一部：{}", root.next-title);
+                color: #ffffff;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            ToolButton {
+                text: @tr("打开下一部");
+                clicked => { root.open-adjacent(1); }
+            }
+            ToolButton {
+                text: "✕";
+                clicked => { root.dismiss-end-prompt(); }
+            }
         }
     }
 
