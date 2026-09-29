@@ -80,9 +80,7 @@ pub struct OpenedComic {
     pub rotation: u16,
     /// 图像调整（`b-10c0g20`；空串 = 不调整，见 READ-19）。
     pub image_filters: String,
-    /// 纯原始字节会话（PDF 等交给前端自渲染的格式）：不提供页面流与缩略图。
-    pub raw_only: bool,
-    /// `comic://` 会话键（独立文件为 `f:<hash>`）。
+    /// 会话键（独立文件为 `f:<hash>`；Slint 版用它做磁盘交付缓存的内容标识）。
     pub key: String,
     pub title: String,
     pub page_count: u32,
@@ -235,8 +233,6 @@ impl SessionManager {
                 .load(std::sync::atomic::Ordering::SeqCst),
         )?);
         let page_count = source.page_count() as u32;
-        let raw_only = source.is_raw_only();
-
         let title = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -268,7 +264,6 @@ impl SessionManager {
             rotation: rotation_degrees(session.state.rotation),
             image_filters: session.state.image_filters.clone(),
             session_id: id.clone(),
-            raw_only,
             key: session_key(&session.hash),
             title: session.title.clone(),
             page_count,
@@ -407,7 +402,7 @@ impl SessionManager {
         Ok(summary)
     }
 
-    /// 按 `comic://` 键查找会话（`f:<hash>` 或 `l:<uuid>:<id>:<hash>`）。
+    /// 按会话键查找会话（`f:<hash>` 或 `l:<uuid>:<id>:<hash>`）。
     pub fn session_by_key(&self, key: &str) -> Result<Arc<Mutex<ReaderSession>>, ReaderError> {
         let hash =
             hash_from_key(key).ok_or_else(|| ReaderError::SessionNotFound(key.to_string()))?;
@@ -425,37 +420,6 @@ impl SessionManager {
             })
             .cloned()
             .ok_or_else(|| ReaderError::SessionNotFound(key.to_string()))
-    }
-
-    /// 读取会话对应文件的原始字节（PDF 等前端自渲染格式）。
-    /// 会话是否为 raw-only（PDF 等）。
-    pub fn is_raw_only(&self, key: &str) -> Result<bool, ReaderError> {
-        let session = self.session_by_key(key)?;
-        let guard = session
-            .lock()
-            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
-        Ok(guard.source.is_raw_only())
-    }
-
-    pub fn raw_bytes(&self, key: &str) -> Result<(Vec<u8>, String), ReaderError> {
-        let session = self.session_by_key(key)?;
-        let guard = session
-            .lock()
-            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
-        let bytes = std::fs::read(&guard.path)?;
-        let content_type = match guard
-            .path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "pdf" => "application/pdf",
-            "epub" => "application/epub+zip",
-            _ => "application/octet-stream",
-        };
-        Ok((bytes, content_type.to_string()))
     }
 
     /// 更新阅读进度并持久化；`page` 会被钳制到有效范围。
@@ -733,12 +697,12 @@ pub(crate) fn state_to_summary(session: &ReaderSession) -> SessionSummary {
     }
 }
 
-/// 独立文件的 `comic://` 键（见 `docs/02` 第 5.1 节）。
+/// 独立文件的会话键（见 `docs/02` 第 5.1 节）。
 pub fn session_key(hash: &str) -> String {
     format!("f:{hash}")
 }
 
-/// 从 `comic://` 键解析内容哈希（见 `docs/02` 第 5.1 节）。
+/// 从会话键解析内容哈希（见 `docs/02` 第 5.1 节）。
 ///
 /// - `f:<sha1>:<size>` → `<sha1>:<size>`
 /// - `l:<uuid>:<comicId>:<hash>` → `<hash>`
@@ -772,10 +736,14 @@ pub(crate) fn open_source(
     path: &Path,
     external_fallback: bool,
 ) -> Result<Box<dyn PageSource>, ReaderError> {
-    // PDF 等“前端自渲染”格式：用 raw-only 源占位（页数未知，页面流不可用），
-    // 字节通过 `comic://raw/<key>` 交给 WebView 的原生 PDF 查看器（pdf.js 依赖待网络可用后接入）。
-    if is_raw_only_path(path) {
-        return Ok(Box::new(RawOnlySource::new()));
+    // PDF 不走页面流：由应用层用 pdfium 渲染（`docs/12` §5 R1）或交给系统程序打开。
+    // 这里明确拒绝，避免把「页数 0 的空会话」当成正常会话传下去。
+    if is_pdf_path(path) {
+        return Err(ReaderError::Archive(
+            comic_archive::ArchiveError::Unsupported(
+                "PDF 需要由应用用 pdfium 渲染（见 docs/12 §5 R1）".to_string(),
+            ),
+        ));
     }
     // M8-3：设置开启时，内置后端失败会退到系统 7z/unrar（解到临时目录后按目录读）
     Ok(comic_archive::open_path_with_fallback(
@@ -784,50 +752,12 @@ pub(crate) fn open_source(
     )?)
 }
 
-/// 是否为 raw-only 格式（PDF）。
-pub(crate) fn is_raw_only_path(path: &Path) -> bool {
+/// 是否为 PDF（应用层自渲染格式，见 [`open_source`]）。
+fn is_pdf_path(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .map(|extension| extension.eq_ignore_ascii_case("pdf"))
         .unwrap_or(false)
-}
-
-/// 只承载“原始字节”的页面源：页数为 0，读页报错（前端不会走页面流）。
-#[derive(Debug)]
-struct RawOnlySource;
-
-impl RawOnlySource {
-    fn new() -> Self {
-        Self
-    }
-}
-
-impl comic_archive::PageSource for RawOnlySource {
-    fn page_count(&self) -> usize {
-        0
-    }
-
-    fn page_name(&self, _index: usize) -> Option<&str> {
-        None
-    }
-
-    fn read_page(&self, _index: usize) -> Result<Vec<u8>, comic_archive::ArchiveError> {
-        Err(comic_archive::ArchiveError::Unsupported(
-            "raw-only 会话（PDF）请使用 comic://raw 读取".to_string(),
-        ))
-    }
-
-    fn page_meta(&self, _index: usize) -> Option<comic_archive::PageMeta> {
-        None
-    }
-
-    fn format(&self) -> comic_archive::ArchiveFormat {
-        comic_archive::ArchiveFormat::Pdf
-    }
-
-    fn is_raw_only(&self) -> bool {
-        true
-    }
 }
 
 #[cfg(test)]
@@ -1011,22 +941,18 @@ mod tests {
     }
 
     #[test]
-    fn opens_pdf_as_raw_only_session() {
+    fn opening_pdf_reports_unsupported_with_pdfium_hint() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("sample.pdf");
         std::fs::write(&path, b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF").expect("写 PDF");
         let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
         let manager = SessionManager::new(store);
 
-        let opened = manager.open(&path, None).expect("打开 PDF");
-        assert!(opened.raw_only, "PDF 应为 raw-only 会话");
-        assert_eq!(opened.page_count, 0, "页数交给前端查看器");
-        assert!(opened.spreads.is_empty());
-
-        let (bytes, content_type) = manager.raw_bytes(&opened.key).expect("原始字节");
-        assert!(bytes.starts_with(b"%PDF-"));
-        assert_eq!(content_type, "application/pdf");
-        assert!(manager.is_raw_only(&opened.key).expect("判定"));
+        let error = manager.open(&path, None).expect_err("PDF 应明确报不支持");
+        assert!(
+            error.to_string().contains("pdfium"),
+            "错误里应指向 pdfium 方案：{error}"
+        );
     }
 
     #[test]

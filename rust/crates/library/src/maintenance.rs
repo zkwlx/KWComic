@@ -2,7 +2,7 @@
 //!
 //! 数据来源：库根目录下的 `.comiclibrarian/`（library.db、backups/、recovery/、maintenance.lock）。
 //! 唯一写入方：本模块（`backup_history` 表、备份/隔离文件、`maintenance.lock`、重建时的索引表）。
-//! 消费方：`maintenance_*` IPC、「库维护」对话框与启动时的「库受损」向导。
+//! 消费方：书库应用的「库维护」对话框与启动时的「库受损」向导。
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};

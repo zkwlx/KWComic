@@ -1,11 +1,9 @@
-//! 领域错误与 IPC 错误协议（见 `docs/02-architecture.md` 第 4.4 节）。
+//! 领域错误模型（`AppError` 与稳定的 `ErrorCode`，见 `docs/02-architecture.md`）。
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub enum ErrorCode {
     NotFound,
     PermissionDenied,
@@ -127,48 +125,6 @@ impl AppError {
                 std::io::ErrorKind::PermissionDenied => ErrorCode::PermissionDenied,
                 _ => ErrorCode::Internal,
             },
-        }
-    }
-}
-
-/// 跨 IPC 边界传输的错误（前端据此分支并翻译）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct IpcError {
-    pub code: ErrorCode,
-    pub message_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-    pub retryable: bool,
-}
-
-impl From<AppError> for IpcError {
-    fn from(value: AppError) -> Self {
-        let code = value.code();
-        // 只有内部/技术类错误才把原始描述透给前端（用于“复制诊断信息”）
-        let detail = match &value {
-            AppError::NotFound(d)
-            | AppError::PermissionDenied(d)
-            | AppError::ArchiveCorrupt(d)
-            | AppError::UnsupportedFormat(d)
-            | AppError::NetworkError(d)
-            | AppError::InvalidInput(d)
-            | AppError::Internal(d) => Some(d.clone()),
-            AppError::DatabaseCorrupt(d) => Some(d.clone()),
-            AppError::Json(err) => Some(err.to_string()),
-            AppError::Io(err) => Some(err.to_string()),
-            AppError::ArchiveEncrypted
-            | AppError::DatabaseBusy
-            | AppError::JobConflict(_)
-            | AppError::JobCancelled
-            | AppError::OutOfMemory => None,
-        };
-        Self {
-            code,
-            message_key: code.message_key().to_string(),
-            detail,
-            retryable: code.retryable(),
         }
     }
 }
@@ -298,25 +254,5 @@ mod tests {
             AppError::Internal("boom".into()).code(),
             ErrorCode::Internal
         );
-    }
-
-    #[test]
-    fn ipc_error_serializes_in_camel_case_without_null_detail() {
-        let err: IpcError = AppError::ArchiveEncrypted.into();
-        let json = serde_json::to_value(&err).expect("序列化失败");
-        assert_eq!(json["code"], serde_json::json!("archiveEncrypted"));
-        assert_eq!(
-            json["messageKey"],
-            serde_json::json!("errors.archive.encrypted")
-        );
-        assert_eq!(json["retryable"], serde_json::json!(false));
-        assert!(json.get("detail").is_none(), "detail 为 None 时不应出现");
-    }
-
-    #[test]
-    fn ipc_error_keeps_detail_for_internal_errors() {
-        let err: IpcError = AppError::Internal("bad state".into()).into();
-        assert_eq!(err.detail.as_deref(), Some("bad state"));
-        assert_eq!(err.code, ErrorCode::Internal);
     }
 }

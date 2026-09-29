@@ -27,7 +27,7 @@ pub struct RenderOptions {
     pub quality: u8,
     pub format: OutputFormat,
     pub enlarge: bool,
-    /// 允许原样直通（源格式 WebView 可直接显示时）。
+    /// 允许原样直通（调用方按源格式直接交付时）。
     pub allow_passthrough: bool,
     /// 当前缩放倍数（> 1.2 时改用瓦片交付，见 `docs/04` 第 6 节）。
     pub zoom: f32,

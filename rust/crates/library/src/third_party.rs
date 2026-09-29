@@ -1,7 +1,7 @@
 //! 第三方阅读器集成（见 `docs/05` LIB-34）：命令模板 → 参数数组 → spawn（不经 shell）。
 //!
 //! 数据来源：设置项 `thirdPartyReaderCommand`（用户填写的模板）与当前漫画的路径/页码/库根。
-//! 唯一写入方：本模块（子进程启动；不写库）。消费方：`library_open_third_party` / `_check_third_party` IPC 与右键菜单。
+//! 唯一写入方：本模块（子进程启动；不写库）。消费方：书库应用的第三方阅读器设置与右键菜单。
 
 use std::io::Read;
 use std::path::Path;

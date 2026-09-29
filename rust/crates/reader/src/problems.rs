@@ -1,14 +1,14 @@
 //! 文件问题报告（见 `docs/06` READ-30）。
 //!
 //! 数据来源：渲染失败时由渲染器登记（`SessionManager::note_problem`）。
-//! 被谁消费：IPC `reader_problems` / `reader_skip_problem`、前端「文件问题」面板与占位交付。
+//! 被谁消费：阅读器应用的「文件问题」面板与占位页交付。
 
 use comic_archive::ArchiveError;
 
 use crate::error::ReaderError;
 use crate::session::{ReaderSession, SessionManager};
 
-/// 问题类型（面板分组与文案用；`key` 是 IPC 里的稳定字符串）。
+/// 问题类型（面板分组与文案用；`key` 是持久化与日志里的稳定字符串）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProblemKind {
     Encrypted,
@@ -95,7 +95,7 @@ impl SessionManager {
         guard.note_problem(page, kind, &error.to_string());
     }
 
-    /// 按会话 key 登记（渲染器只拿到 `comic://` 里的 key）。
+    /// 按会话 key 登记（渲染层只拿到会话键）。
     pub fn note_problem_by_key(&self, key: &str, page: u32, error: &ReaderError) {
         let Ok(session) = self.session_by_key(key) else {
             return;

@@ -1,7 +1,7 @@
 //! 保存当前页 / 导出页码范围（见 `docs/06` READ-22）。
 //!
 //! 数据来源：会话对应的压缩包页面；输出：原始分辨率的 JPG/PNG 文件。
-//! 被谁消费：`reader_export_pages` IPC 命令（前端「保存当前页」与「导出页码范围…」）。
+//! 被谁消费：阅读器应用的「保存当前页」与「导出全部页」。
 //! 规则：范围表达式支持 `5-12` 与 `1,3,5-9`；同名文件按覆盖策略处理；
 //! 每页先写 `.part` 临时文件再 rename，失败或取消时清理，避免留下半成品。
 
@@ -29,7 +29,7 @@ impl ExportFormat {
         }
     }
 
-    /// 解析 IPC 传来的格式键（`jpg` / `jpeg` / `png` / `webp`）。
+    /// 解析界面传来的格式键（`jpg` / `jpeg` / `png` / `webp`）。
     pub fn from_key(key: &str) -> Result<Self, ReaderError> {
         match key {
             "jpg" | "jpeg" => Ok(ExportFormat::Jpeg),
@@ -74,7 +74,7 @@ pub enum ExportNaming {
     Exact { file_name: String },
 }
 
-/// 导出请求（命令层从 IPC DTO 映射；图像调整另经 [`ExportJob::filters`] 传入）。
+/// 导出请求（命令层从界面参数映射；图像调整另经 [`ExportJob::filters`] 传入）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportRequest {
     /// 形如 `5-12` 或 `1,3,5-9`；空串表示全部页。

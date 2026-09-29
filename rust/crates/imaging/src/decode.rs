@@ -53,7 +53,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedImage, ImagingError> {
 
 /// 解码长图（READ-28）：单边上限放宽到 [`MAX_TALL_DIMENSION`]，像素上限不变。
 ///
-/// 只用于按区域交付的场景（`comic://tile` 切片），调用方不会整图缩放。
+/// 只用于按区域交付的场景（瓦片切片），调用方不会整图缩放。
 pub fn decode_wide(bytes: &[u8]) -> Result<DecodedImage, ImagingError> {
     decode_with_max_dimension(bytes, MAX_TALL_DIMENSION)
 }

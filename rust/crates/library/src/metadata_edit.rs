@@ -2,7 +2,7 @@
 //!
 //! 数据来源：前端表单提交的 [`MetadataPatch`]（`None` = 未触碰，保持原值）。
 //! 唯一写入方：本模块（`comic_info` 的元数据列 + `edited` / `last_time_metadata_set`）。
-//! 消费方：`library_comic_update_metadata` / `_batch` IPC、信息面板与网格（保存后重新查询）。
+//! 消费方：书库应用的元数据编辑器、信息面板与网格（保存后重新查询）。
 
 use rusqlite::types::Value;
 

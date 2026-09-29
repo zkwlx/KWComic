@@ -2,7 +2,7 @@
 //!
 //! 数据来源：打开时的多选顺序；缺省时按「同目录 + 自然序」推断相邻文件。
 //! 被谁消费：`SessionManager::open_with_queue` / `queue_for_session` / `adjacent_path`，
-//! 以及 IPC `reader_queue_info` / `reader_open_adjacent` 与阅读器工具栏。
+//! 以及阅读器工具栏的上一部 / 下一部。
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +18,7 @@ pub enum QueueDirection {
 }
 
 impl QueueDirection {
-    /// 解析 IPC 传来的方向键：`previous` / `next`。
+    /// 解析界面传来的方向键：`previous` / `next`。
     pub fn from_key(key: &str) -> Result<Self, ReaderError> {
         match key {
             "previous" | "prev" => Ok(QueueDirection::Previous),

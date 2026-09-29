@@ -17,7 +17,7 @@
 |---|---|---|
 | D1 | 删除全部 Tauri 资产 | `tauri` / `tauri-build` / `tauri-plugin-*` 依赖、两个 Tauri 应用、`comic-desktop` 壳 |
 | D2 | 删除全部 TS/前端资产 | `web/`（React + TSX + Vite + Vitest）、pnpm/Node 配置与依赖、`comic-ipc`（ts-rs 导出） |
-| D3 | 删除 M7 服务器与 WebUI | `rust/apps/server`（唯一消费方是 WebUI）、`web/packages/web-ui`；`01` 的 LIB-40/41 标「不做」 |
+| D3 | 删除 M7 服务器与 WebUI | **已确认（2026-09-29）**：`rust/apps/server`（唯一消费方是 WebUI）、`web/packages/web-ui`；`01` 的 LIB-40/41 标「不做」 |
 | D4 | 保留共享 Rust 核心 | `rust/crates/{core,archive,imaging,library,reader}` —— Slint 版直接依赖，是唯一的核心 |
 | D5 | 保留 Slint 版工件 | `slint-poc/**`（含自带工具链、`run.sh`/`bundle.sh`、测试与 demo）、`fixtures/`、`bench-results/` |
 | D6 | 文档随代码一起清 | 规格（01–07）改口径，迁移/差距文档（11/12）归档，索引（README）重写，`AGENTS.md` 重写 |
@@ -82,6 +82,8 @@ KWComic/
 | `rust/crates/core/src/error.rs` | 删 `use ts_rs::TS;`、`#[derive(..., TS)]`/`#[ts(export)]`；删 **`IpcError`** 与其两条单测（`ipc_error_*`）；**`ErrorCode` 保留**（被 archive/imaging/library/reader 的错误类型使用） |
 | `rust/crates/core/src/jobs.rs` | 整个文件删除（`JobId`/`JobProgress` 当前只有 `core` 与 `ipc` 使用），并去掉 `lib.rs` 里的 `pub mod jobs;` |
 | `rust/crates/core/src/lib.rs` | 模块列表与文档注释同步（去掉「IPC 错误协议」表述） |
+| `rust/crates/reader/src/session.rs` | 删 PDF raw-only 会话：`RawOnlySource`、`is_raw_only_path()`、`SessionManager::is_raw_only()`、`ReaderSession.raw_only` 字段、`OpenedComic.raw_only` 与单测 `opens_pdf_as_raw_only_session`；`open_source()` 的 `*.pdf` 分支改为返回明确错误（「PDF 需要由应用用 pdfium 渲染」，见 `docs/12` §5 R1） |
+| `rust/crates/archive/src/source.rs` | 删 `PageSource::is_raw_only()`（trait 默认方法，当前只有 `RawOnlySource` 覆写） |
 | 其余 crate | 已确认 `archive`/`imaging`/`library`/`reader` 不依赖 `tauri`/`ts-rs`/`comic-ipc`，无需改动 |
 
 ### 3.2 Node / 前端（`web/` 与根配置）
@@ -197,7 +199,7 @@ slint-poc/src/library/app/view.rs
 |---|---|
 | `.cargo/config.toml` | 删除（只有 `TS_RS_EXPORT_DIR` / `TS_RS_LARGE_INT` 两个 ts-rs 环境变量）；整个 `.cargo/` 目录可删 |
 | `.gitignore` | 删 `node_modules/`、`dist/`、`.pnpm-store/`、`web/packages/*/dist/`、**`rust/apps/*/gen/`、`rust/apps/*/target/`**（后两条随 apps 删除变成死规则）；保留 `target/`、`yacreader/`、`bench-results/2*.json`、`fixtures/generated/`、`slint-poc/.toolchain/`、`slint-poc/target/`、`slint-poc/demo/comics/`、`slint-poc/vendor/pdfium/` |
-| `assets/app-icon.png` | **保留**：当前无引用（Tauri 图标在各 app 的 `icons/` 里），留给 P3-4 的 Slint 打包使用；如确认不要可在打包任务里删 |
+| `assets/app-icon.png` | **保留（已确认 2026-09-29）**：当前无引用（Tauri 图标在各 app 的 `icons/` 里），留给 P3-4 的 Slint 打包使用 |
 | `pnpm`/Node 相关缓存 | `node_modules/`（221 MB）删除；`target/`（6.1 GB）与 `slint-poc/target/`（19 GB）是构建产物，可 `cargo clean` 回收，不属于提交内容 |
 
 ### 3.9 共享 crate 的术语/注释清扫（Tauri 命名残留）
@@ -211,9 +213,12 @@ slint-poc/src/library/app/view.rs
 - `Session.hash` / 会话键的格式 `f:<sha1>:<size>`：Slint 版的磁盘交付缓存键（`RenderKey.content_hash`）
   就是它，**只改注释里的「`comic://` 会话键」措辞，不改格式**；
 - `imaging` 里按区域解码/缩放的 helper（原 `comic://tile` 路径）：瓦片交付（R3）将来要用，
-  **只把注释里的协议名前缀去掉**，代码不动；
-- `RawOnlySource`（PDF 原始字节会话）：Slint 版目前绕过它（`is_pdf` → pdfium 探测 → 外部打开），
-  但它是「PDF 会话」的占位实现，等 P0-6 正式接入时再决定去留——**先保留，只改错误文案**。
+  **只把注释里的协议名前缀去掉**，代码不动。注意：`decode_wide` 目前唯一的调用方是
+  `comic-reader-core::render`，而 Slint 版用自己的 `reader/pages.rs`、导出走 `comic_imaging::decode`，
+  所以删掉 Tauri 后 `render` 模块会暂时没有消费方 —— 本次**不删**（R3 瓦片/长条与 P0-6 会复用或替代它），
+  只在 `docs/12` 之外登记为后续任务：要么在 R3 里重新接上，要么单独提一次「裁剪 core 渲染死代码」；
+- `RawOnlySource`（PDF 原始字节会话）：**本次一并删除**（2026-09-29 复核结论：不影响 Slint 版现在与将来的
+  PDF 路径，详见 §11.5）。
 
 | 文件 | 命中 | 动作 |
 |---|---|---|
@@ -279,9 +284,10 @@ rg -n 'IPC|WebView|comic://|apps/' rust/crates --glob '!target'
 1. 删 `rust/apps/{library,reader,server}`、`rust/crates/{desktop,ipc}`、空的 `rust/apps/`。
 2. 改根 `Cargo.toml`（§4.1 的删依赖 + 删两个 profile + 删 `exclude = ["web"]`）。
 3. `crates/core`：删 `ts-rs` 依赖、`TS` derive、`IpcError`、`jobs.rs`（§3.1）。
-4. 门禁：`cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets -- -D warnings` / `cargo test --workspace`
+4. `crates/reader` + `crates/archive`：删 PDF raw-only 会话（§3.1 的两行），PDF 改为返回明确错误。
+5. 门禁：`cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets -- -D warnings` / `cargo test --workspace`
    （此时 workspace 只剩 5 个 crate；`Cargo.lock` 自动收敛）。
-5. 提交：`refactor(rust)!: 删除 Tauri 应用/IPC/desktop，workspace 只保留共享核心`。
+6. 提交：`refactor(rust)!: 删除 Tauri 应用/IPC/desktop 与 PDF raw-only 会话，workspace 只保留共享核心`。
 
 **批次 2：前端与脚本**
 1. 删 `web/`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`package.json`、`.npmrc`、`eslint.config.js`、`tsconfig.base.json`、`node_modules/`。
@@ -457,8 +463,40 @@ for kw in Tauri WebUI pnpm React tsx server; do printf "%-8s " "$kw"; rg -c "$kw
 
 ### 11.4 执行前仍建议人工确认的三点
 
-1. `rust/apps/server` 的 HTTP API 是否有人（含手机浏览器书签）在用 —— 判断依据是「没有对外交付版本」，
-   若无异议就按 D3 删除；
-2. `RawOnlySource`（PDF 原始字节会话）与 `comic://tile` 对应的按区域解码 helper：本方案**保留只改文案**，
-   等 P0-6（PDF 正式会话）/ R3（瓦片交付）落地后再决定是否合并或删除；
-3. `assets/app-icon.png` 是否在 P3-4 打包里使用 —— 用不上就随批次 2 一起删。
+1. ~~`rust/apps/server` 的 HTTP API 是否有人在用~~ → **已确认：直接删**（2026-09-29）；
+2. ~~`RawOnlySource` / `comic://tile` helper 的去留~~ → **已答复**：`RawOnlySource` 删（不影响 PDF 开发，
+   见 §11.5）；`comic://tile` 对应的按区域解码 helper 与 `reader::render` **保留**（R3 要用），只改注释；
+3. ~~`assets/app-icon.png` 去留~~ → **已确认：保留**（留给 P3-4 打包）。
+
+### 11.5 「删 PDF 相关代码会不会影响 Slint 版」的核查（回答 2026-09-29 的提问）
+
+**结论：删 `RawOnlySource`（Tauri 的 PDF raw-only 会话）不影响 Slint 版的 PDF 路径；删按区域解码 helper
+才会影响将来的瓦片交付，所以后者保留。**
+
+证据（现状）：
+
+1. Slint 版对 PDF 是**分流处理**，不进会话：
+   `slint-poc/src/common.rs` 的 `is_pdf()`（注释明确写「PDF 走 pdfium spike / 外部打开的降级路径，不进会话」）
+   → `slint-poc/src/reader/app.rs::open_path()` 里 `if util::is_pdf(&path) { open_pdf_fallback(path); return; }`
+   → `open_pdf_fallback()` 用 `reader/pdf.rs::PdfSpike`（pdfium 探测/按页渲染）→ 失败则 `open_externally()`。
+2. `RawOnlySource` 的消费方只有 Tauri 侧：`open_source()` 是 `pub(crate)`，仅 `SessionManager::open` 调用；
+   `is_raw_only()` 除了 core 自身的单测，唯一调用点是 `rust/apps/reader`（将删）；
+   `slint-poc` 里 `rg 'raw_only|rawOnly'` **零命中**。
+3. 将来的 P0-6「PDF 正式会话」需要的是「pdfium 把某页渲染成 RGBA」，与 raw-only（页数 0、`read_page` 报错、
+   把原始字节交 WebView）无关；Slint 版已经有 `reader/pdf.rs` 的 spike 作为起点。
+
+删除时的一并改动清单（已写入 §3.1 / §5 批次 1）：
+
+| 位置 | 动作 |
+|---|---|
+| `reader/src/session.rs` | 删 `RawOnlySource`、`is_raw_only_path()`、`SessionManager::is_raw_only()`、`ReaderSession.raw_only`、`OpenedComic.raw_only`、单测 `opens_pdf_as_raw_only_session` |
+| `reader/src/session.rs::open_source()` | `*.pdf` 分支从「返回 RawOnlySource」改为「返回明确错误」（文案指向 pdfium 方案，告调用方用应用层渲染/外部打开） |
+| `archive/src/source.rs` | 删 `PageSource::is_raw_only()` 默认方法 |
+| `comic-ipc` 的 `ReaderStateDto.rawOnly` | 随 `crates/ipc` 一起删除，无需单独处理 |
+| 文档 | `docs/04`（交付模式）、`docs/12`（R1 与 PDF 行）改为 pdfium 口径；`docs/06` 里「WebView 原生查看器」验收改为「pdfium 渲染」 |
+
+风险与兜底：
+
+- 若将来确实要「把 PDF 原样交给外部阅读器」，那是**应用层**行为（Slint 版已有 `open_externally`），
+  不需要 core 的 raw-only 会话；
+- 若发现遗漏的消费方，`cargo check --workspace` 会立刻报错；归档 tag `legacy-tauri` 可随时找回实现。

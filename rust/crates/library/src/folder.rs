@@ -184,7 +184,7 @@ impl LibraryStore {
         Ok(nodes)
     }
 
-    /// 侧栏默认列表的计数（一次取齐，避免每个按钮一次 IPC）。
+    /// 侧栏默认列表的计数（一次取齐，避免每个按钮一次查询）。
     pub fn view_counts(&self) -> Result<ViewCounts, LibraryError> {
         // 注意：整段只取一次库锁（`self.favorites_count()` 会再次加锁 → 死锁）
         let connection = self.connection()?;

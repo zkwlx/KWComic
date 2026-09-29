@@ -1,7 +1,7 @@
 //! 书库核心：建库、扫描入库、封面提取与查询（见 `docs/05` L1/L2/L7、`docs/03` 第 1–2 节）。
 //!
 //! 数据来源：用户指定的库根目录。
-//! 被谁消费：`apps/library`（Tauri 命令）与后续的整理/维护功能。
+//! 被谁消费：Slint 版书库应用与整理/维护功能。
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 

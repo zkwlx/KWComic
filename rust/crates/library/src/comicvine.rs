@@ -1,7 +1,7 @@
 //! Comic Vine 抓取（见 `docs/05` LIB-24）。
 //!
 //! 数据来源：Comic Vine JSON API（`/volumes/`、`/issues/`）。
-//! 被谁消费：`library_comicvine_*` IPC 与书库的三步向导；测试全部走 mock 传输（不发真网络请求）。
+//! 被谁消费：书库应用的 Comic Vine 三步向导；测试全部走 mock 传输（不发真网络请求）。
 //!
 //! 传输层刻意抽成 [`ComicVineTransport`]：真实实现走系统 `curl`（不新增 Rust TLS 依赖），
 //! 单测用录制好的 fixture 断言节流 / 退避 / 420 暂停与字段映射。

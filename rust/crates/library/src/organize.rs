@@ -2,7 +2,7 @@
 //!
 //! 数据来源：库内元数据（`metadata_edit`）与磁盘现状。
 //! 唯一写入方：本模块（文件系统改名 + `comic.path` / `file_name` + `organize_run` / `organize_journal`）。
-//! 消费方：`library_organize_preview` / `_apply` / `_undo` IPC 与书库的重命名对话框。
+//! 消费方：书库应用的整理/重命名对话框。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -40,7 +40,7 @@ impl RenameStatus {
         }
     }
 
-    /// IPC 字符串 → 状态（前端手工改行时会回传 `manual_change`）。
+    /// 字符串 → 状态（界面手工改行时会回传 `manual_change`）。
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
             "will_rename" => Some(RenameStatus::WillRename),

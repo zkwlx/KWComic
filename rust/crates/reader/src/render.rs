@@ -90,7 +90,7 @@ pub struct Rendered {
 /// 渲染需要的最小会话视图：只带页来源与页数。
 ///
 /// 有了它，渲染方可以先克隆出页来源、释放会话锁，再解码与编码
-/// （`apps/reader` 的 `comic://` 处理器就是这么做的——早前整个渲染都持有会话锁，
+/// （早前整个渲染都持有会话锁，
 /// 快速翻页要排队等前面的预取渲染完成）。
 pub struct RenderTarget<'a> {
     pub source: &'a dyn PageSource,
@@ -156,7 +156,7 @@ pub fn render_page_cached(
 
 /// 单页交付计划：直通（原样交付）还是需要解码。
 ///
-/// 整图缩放沿用 `docs/04` 第 5.1 节的 12000 单边上限；超长页要走 `comic://tile`。
+/// 整图缩放沿用 `docs/04` 第 5.1 节的 12000 单边上限；超长页要走瓦片交付（`docs/12` R3）。
 pub fn plan_page_delivery(
     bytes: &[u8],
     request: &PageRenderRequest,
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn page_delivery_rejects_pages_over_the_single_side_limit() {
-        // docs/04 第 5.1 节：整图缩放单边 > 12000 拒绝，长条页只能走 comic://tile
+        // docs/04 第 5.1 节：整图缩放单边 > 12000 拒绝，长条页只能走瓦片交付
         let tall = {
             let image = image::RgbaImage::from_pixel(4, 13_000, image::Rgba([1, 2, 3, 255]));
             let mut bytes = Vec::new();

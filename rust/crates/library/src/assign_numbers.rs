@@ -3,7 +3,7 @@
 //! 数据来源：调用方传入的当前视图顺序（`comic_ids`）与分配参数（起始编号 / 步长 / 只处理未编号项）。
 //! 唯一写入方：本模块（`comic_info.number` + `edited` / `last_time_metadata_set`，
 //! 并在 `organize_run` / `organize_journal` 记批次与旧值快照）。
-//! 消费方：`library_assign_numbers_*` IPC 与「按当前顺序分配期号」对话框。
+//! 消费方：书库应用的「按当前顺序分配期号」对话框。
 
 use std::collections::HashMap;
 
@@ -82,7 +82,7 @@ impl AssignNumberStatus {
         }
     }
 
-    /// IPC 字符串 → 状态（前端回传预览行时使用）。
+    /// 字符串 → 状态（界面回传预览行时使用）。
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
             "will_change" => Some(AssignNumberStatus::WillChange),

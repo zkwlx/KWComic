@@ -2,7 +2,7 @@
 //!
 //! 数据来源：`comic` + `comic_info`（按内容哈希分组）与 `library_settings.duplicateIgnores`。
 //! 唯一写入方：本模块（忽略列表、`comic_info` 的归并、`comic.comic_info_id` 重指向）。
-//! 消费方：`library_duplicates*` IPC、「查找重复项」对话框，以及 `metadata_writeback` 的哈希冲突分支。
+//! 消费方：书库应用的「查找重复项」对话框，以及 `metadata_writeback` 的哈希冲突分支。
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
