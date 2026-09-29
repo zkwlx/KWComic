@@ -73,6 +73,8 @@ export component ReaderWindow inherits Window {
     in-out property <string> page-hint: "";
     /// 顶部工具栏高度（浮层）：平铺模式排版时给它让位，避免第一带被挡住
     out property <length> toolbar-height: toolbar.height;
+    /// 自动滚动速度（×10 存整数：10 = 1.0×）
+    in-out property <int> auto-scroll-speed: 10;
     in-out property <[ReaderThumbItem]> thumbs;
     in-out property <[ReaderRecentItem]> recents;
     /// 连续模式的滚动位置（Rust 侧跳页时写入）
@@ -161,6 +163,9 @@ export component ReaderWindow inherits Window {
     callback request-page(int);
     /// 平铺里点某一页 → 切单页模式读它（READ-29）
     callback open-tile-page(int);
+    /// 自动滚动（READ-21）：开/停；倍率以 0.1 为单位传来传去（int 避免浮点属性）
+    callback toggle-auto-scroll();
+    callback set-auto-scroll-speed(int);
     callback request-thumb(int);
     callback toggle-thumbs();
     callback toggle-settings();
@@ -285,6 +290,14 @@ export component ReaderWindow inherits Window {
                 checked: root.show-thumbs;
                 enabled: root.has-comic;
                 activated => { root.toggle-thumbs(); }
+            }
+            MenuItem {
+                title: @tr("自动滚动（⇧⌘↓）");
+                shortcut: @keys(Shift + Control + DownArrow);
+                checkable: true;
+                checked: false;
+                enabled: root.has-comic && root.mode-index == 2;
+                activated => { root.toggle-auto-scroll(); }
             }
             MenuItem {
                 title: @tr("显示/隐藏工具栏");
@@ -608,6 +621,7 @@ export component ReaderWindow inherits Window {
             thumb-preset-index: root.thumb-preset-index;
             thumb-software: root.thumb-software;
             page-cache-mb: root.page-cache-mb;
+            auto-scroll-speed <=> root.auto-scroll-speed;
             cache-stats: root.cache-stats;
             bookmark1: root.bookmark1;
             bookmark2: root.bookmark2;
@@ -625,6 +639,7 @@ export component ReaderWindow inherits Window {
             set-thumb-preset(index) => { root.set-thumb-preset(index); }
             toggle-thumb-software => { root.toggle-thumb-software(); }
             set-page-cache(mb) => { root.set-page-cache(mb); }
+            set-auto-scroll-speed(tenths) => { root.set-auto-scroll-speed(tenths); }
             clear-page-cache => { root.clear-page-cache(); }
             save-filters-default => { root.save-filters-default(); }
             set-direction(index) => { root.set-direction(index); }

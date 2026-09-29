@@ -5,7 +5,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -230,6 +230,11 @@ pub struct App {
     /// 平铺模式（READ-29）的窗口尺寸看门狗：窗口尺寸变了就重排，
     /// 不依赖某个控件是否在场/是否上报视口（见 `tile_viewport`）。
     _tile_size_watch: slint::Timer,
+    /// 自动滚动（READ-21）：是否在跑、速度（倍率）、以及「这次 content-y 变化是自己造成的」标记。
+    auto_scroll: Cell<bool>,
+    auto_scroll_speed: Cell<f32>,
+    auto_scroll_step: Cell<bool>,
+    _auto_scroll_timer: slint::Timer,
 }
 
 impl App {
@@ -304,11 +309,16 @@ impl App {
             inner,
             settings: RefCell::new(settings),
             _tile_size_watch: slint::Timer::default(),
+            auto_scroll: Cell::new(false),
+            auto_scroll_speed: Cell::new(DEFAULT_AUTO_SCROLL_SPEED),
+            auto_scroll_step: Cell::new(false),
+            _auto_scroll_timer: slint::Timer::default(),
         });
         app.wire(ui);
         app.apply_settings();
         app.start_toolbar_watchdog();
         app.start_tile_size_watch();
+        app.start_auto_scroll_timer();
         app
     }
 
@@ -806,6 +816,15 @@ impl App {
         let this = Rc::clone(self);
         ui.on_request_page(move |page| this.request_continuous_page(page.max(1) as u32));
 
+        // 自动滚动（READ-21）
+        let this = Rc::clone(self);
+        ui.on_toggle_auto_scroll(move || this.toggle_auto_scroll());
+
+        let this = Rc::clone(self);
+        ui.on_set_auto_scroll_speed(move |tenths| {
+            this.set_auto_scroll_speed(tenths as f32 / 10.0);
+        });
+
         // 平铺里点某一页（READ-29）：切到单页模式读它
         let this = Rc::clone(self);
         ui.on_open_tile_page(move |page| {
@@ -890,6 +909,13 @@ impl App {
         self.inner
             .last_activity_ms
             .store(now_millis(), Ordering::Relaxed);
+        // 自动滚动（READ-21）：用户的滚轮/按键/指针活动立即暂停；
+        // 程序自己推进 content-y 触发的 activity 不算（用 auto_scroll_step 标记区分）。
+        if self.auto_scroll.get() && !self.auto_scroll_step.get() {
+            self.auto_scroll.set(false);
+            tracing::info!("用户操作，自动滚动暂停");
+            set_status_toast(&self.ui, crate::tr!("自动滚动已暂停"));
+        }
     }
 
     /// ⌃⌘F：进入 / 退出 macOS 原生全屏（READ-14）。
@@ -1387,15 +1413,20 @@ impl App {
                 std::thread::spawn(move || {
                     let sizes = inner.manager.page_sizes(&session_id).unwrap_or_default();
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = weak.upgrade()
-                            && let Ok(mut slot) = inner.state.lock()
-                            && let Some(stored) = slot.as_mut()
+                        let Some(ui) = weak.upgrade() else { return };
+                        // 先把尺寸写回状态，**必须放掉锁**再刷新页模型：
+                        // `push_pages_if_continuous` 自己会去拿同一把 `state` 锁，
+                        // 持锁再调就是自死锁（2026-09-29 由 reader_flow 的自动滚动用例抓到）。
                         {
+                            let Ok(mut slot) = inner.state.lock() else {
+                                return;
+                            };
+                            let Some(stored) = slot.as_mut() else { return };
                             stored.page_sizes = sizes.clone();
                             stored.wide_pages =
                                 crate::reader::wide_pages::detect(&stored.page_sizes);
-                            push_pages_if_continuous(&ui, &inner, true);
                         }
+                        push_pages_if_continuous(&ui, &inner, true);
                     });
                 });
             }
@@ -1414,6 +1445,121 @@ impl App {
                 Self::ensure_wide_pages_async(Arc::clone(&self.inner), self.ui.clone());
             }
         }
+    }
+
+    /// 自动滚动（`docs/06` READ-21 / GAP：此前未做）。
+    ///
+    /// 只在**连续滚动**模式下有意义（单页/双页/平铺没有可滚的轴，切换模式会自动停）。
+    /// 低性能模式下按规格禁用并提示（`docs/06` R5 的 `isAutoScrollAllowed`）。
+    fn toggle_auto_scroll(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if self.auto_scroll.get() {
+            self.auto_scroll.set(false);
+            tracing::info!("自动滚动已暂停");
+            set_status_toast(&self.ui, crate::tr!("自动滚动已暂停"));
+            return;
+        }
+        let Some(current) = self.current() else {
+            return;
+        };
+        if current.layout.mode != ViewMode::Continuous {
+            set_status_toast(
+                &self.ui,
+                crate::tr!("自动滚动只在连续滚动模式下可用（按 C 切换）"),
+            );
+            return;
+        }
+        if self.settings.borrow().value().low_performance_mode {
+            set_status_toast(
+                &self.ui,
+                crate::tr!("自动滚动在低性能模式下被禁用（可在设置里关掉低性能模式）"),
+            );
+            return;
+        }
+        if self.auto_scroll_content_height(&ui) <= ui.window().size().height as f32 {
+            set_status_toast(&self.ui, crate::tr!("这一屏没有可滚动的内容"));
+            return;
+        }
+        self.auto_scroll.set(true);
+        self.inner
+            .last_activity_ms
+            .store(now_millis(), Ordering::Relaxed);
+        tracing::info!(speed = self.auto_scroll_speed.get(), "自动滚动已启动");
+        set_status_toast(&self.ui, crate::tr!("自动滚动中（滚轮或按键暂停）"));
+    }
+
+    /// 调整自动滚动速度（0.5×–8×，设置面板/快捷键都走这里）。
+    fn set_auto_scroll_speed(self: &Rc<Self>, speed: f32) {
+        let speed = speed.clamp(AUTO_SCROLL_MIN_SPEED, AUTO_SCROLL_MAX_SPEED);
+        self.auto_scroll_speed.set(speed);
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_auto_scroll_speed((speed * 10.0).round() as i32);
+        }
+        set_status_toast(
+            &self.ui,
+            crate::tr!("自动滚动速度：{}×", format!("{speed:.1}")),
+        );
+    }
+
+    /// 连续模式的内容总高（逻辑像素）：`Σ(页宽/比例 + 间距)`——用于判断「到末尾」。
+    fn auto_scroll_content_height(self: &Rc<Self>, ui: &ReaderWindow) -> f32 {
+        let spec = self.spec_state();
+        let width = page_width(spec);
+        let gap = self.continuous_gap();
+        let model = ui.get_pages();
+        let mut total = 0.0f32;
+        for index in 0..model.row_count() {
+            let Some(item) = model.row_data(index) else {
+                break;
+            };
+            let ratio = if item.ratio > 0.01 { item.ratio } else { 1.4 };
+            let row = if item.status == 2 {
+                120.0
+            } else {
+                width / ratio + gap
+            };
+            total += row;
+        }
+        total
+    }
+
+    /// 自动滚动的定时器：每 ≈16ms 推进 `content-y`；到末尾自动停止并提示。
+    fn start_auto_scroll_timer(self: &Rc<Self>) {
+        let weak = self.ui.clone();
+        let app = Rc::clone(self);
+        self._auto_scroll_timer
+            .start(slint::TimerMode::Repeated, AUTO_SCROLL_TICK, move || {
+                if !app.auto_scroll.get() {
+                    return;
+                }
+                let Some(ui) = weak.upgrade() else { return };
+                // 切走模式 / 换书：自动停止
+                if ui.get_mode_index() != 2 || !ui.get_has_comic() {
+                    app.auto_scroll.set(false);
+                    return;
+                }
+                let step = app.auto_scroll_speed.get()
+                    * AUTO_SCROLL_BASE_PX_PER_SEC
+                    * (AUTO_SCROLL_TICK.as_secs_f32());
+                let current = ui.get_continuous_scroll_y();
+                let next = current - step;
+                let limit =
+                    -(app.auto_scroll_content_height(&ui) - ui.window().size().height as f32);
+                if next <= limit {
+                    // 到末尾：停在末尾并提示
+                    app.auto_scroll_step.set(true);
+                    ui.set_continuous_scroll_y(limit.max(current));
+                    app.auto_scroll_step.set(false);
+                    app.auto_scroll.set(false);
+                    set_status_toast(&app.ui, crate::tr!("自动滚动：已到末尾"));
+                    return;
+                }
+                app.auto_scroll_step.set(true);
+                ui.set_continuous_scroll_y(next);
+                app.auto_scroll_step.set(false);
+            });
     }
 
     /// 平铺模式（READ-29）的窗口尺寸看门狗：每 250ms 比一次窗口逻辑尺寸，变了就重排。
@@ -2542,6 +2688,13 @@ fn mark_active_thumb(ui: &ReaderWindow, page: u32) {
 }
 
 /// 连续模式页模型（`force=true` 时即使非连续模式也重建）。
+/// 自动滚动（`docs/06` READ-21）：默认速度倍率、每帧节拍（≈60fps）与基准速度（逻辑像素/秒）。
+const DEFAULT_AUTO_SCROLL_SPEED: f32 = 1.0;
+const AUTO_SCROLL_TICK: std::time::Duration = std::time::Duration::from_millis(16);
+const AUTO_SCROLL_BASE_PX_PER_SEC: f32 = 90.0;
+const AUTO_SCROLL_MIN_SPEED: f32 = 0.5;
+const AUTO_SCROLL_MAX_SPEED: f32 = 8.0;
+
 /// 平铺模式（`docs/06` READ-29）：两条带之间的间距与设备像素比上限。
 const TILE_GAP: f32 = 6.0;
 const TILE_MAX_SCALE: f32 = 1.5;

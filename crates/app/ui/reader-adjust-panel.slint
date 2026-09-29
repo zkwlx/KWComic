@@ -33,6 +33,9 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback set-bookmark(int);
     callback goto-bookmark(int);
     callback set-scaling(int);
+    /// 自动滚动速度（×10；0.5×–8×）
+    in-out property <int> auto-scroll-speed: 10;
+    callback set-auto-scroll-speed(int);
     callback set-prefetch(int);
     callback set-memory-budget(int);
     callback toggle-low-performance();
@@ -260,6 +263,30 @@ export component ReaderAdjustPanel inherits Rectangle {
                         text: @tr("条漫");
                         active: root.webtoon-mode;
                         clicked => { root.set-continuous-mode(1); }
+                    }
+                }
+                Text { text: @tr("自动滚动速度（连续模式 ⇧⌘↓ 开关）"); font-size: 10px; color: Theme.text-2; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: "0.5×";
+                        active: root.auto-scroll-speed == 5;
+                        clicked => { root.set-auto-scroll-speed(5); }
+                    }
+                    ToolButton {
+                        text: "1×";
+                        active: root.auto-scroll-speed == 10;
+                        clicked => { root.set-auto-scroll-speed(10); }
+                    }
+                    ToolButton {
+                        text: "2×";
+                        active: root.auto-scroll-speed == 20;
+                        clicked => { root.set-auto-scroll-speed(20); }
+                    }
+                    ToolButton {
+                        text: "4×";
+                        active: root.auto-scroll-speed == 40;
+                        clicked => { root.set-auto-scroll-speed(40); }
                     }
                 }
                 Text { text: @tr("缩略图流"); font-size: 10px; color: Theme.text-2; }

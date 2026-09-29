@@ -250,6 +250,60 @@ fn reader_flow_smoke() {
         ui.window().size(),
         ui.get_tile_items().row_count()
     );
+    // ── 自动滚动（READ-21）：连续模式里自动推进，用户操作暂停 ──
+    ui.invoke_set_mode(2);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_mode_index() == 2 && ui.get_pages().row_count() == 9
+        }),
+        "切到连续模式并铺好 9 页"
+    );
+    ui.invoke_toggle_auto_scroll();
+    let start_y = ui.get_continuous_scroll_y();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_continuous_scroll_y() < start_y - 20.0
+        }),
+        "自动滚动应把内容往下推（content-y 变小）"
+    );
+    ui.invoke_ui_activity();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_toast_text().contains("自动滚动已暂停")
+        }),
+        "用户活动应暂停自动滚动，实际 toast={}",
+        ui.get_toast_text()
+    );
+    let paused_y = ui.get_continuous_scroll_y();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        ui.get_continuous_scroll_y(),
+        paused_y,
+        "暂停后 content-y 不应再变"
+    );
+    // 速度档位（0.5×–8×）
+    ui.invoke_set_auto_scroll_speed(40);
+    assert_eq!(ui.get_auto_scroll_speed(), 40);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_toast_text().contains("4.0×")
+        }),
+        "速度提示应显示 4.0×，实际 {}",
+        ui.get_toast_text()
+    );
+    // 非连续模式不允许自动滚动
+    ui.invoke_set_mode(0);
+    assert!(wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+        ui.get_mode_index() == 0
+    }));
+    ui.invoke_toggle_auto_scroll();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_toast_text().contains("连续滚动模式")
+        }),
+        "单页模式点自动滚动应提示只能在连续模式用"
+    );
+
     // 点某一页 → 切到单页模式读它
     ui.invoke_open_tile_page(2);
     assert!(

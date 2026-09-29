@@ -948,6 +948,12 @@ msgstr "/Applications/Panels.app/Contents/MacOS/Panels <comic path>"
 msgid "搜索语法帮助（LIB-10）"
 msgstr "Search syntax help (LIB-10)"
 
+msgid "自动滚动（⇧⌘↓）"
+msgstr "Auto-scroll (⇧⌘↓)"
+
+msgid "自动滚动速度（连续模式 ⇧⌘↓ 开关）"
+msgstr "Auto-scroll speed (toggle with ⇧⌘↓ in continuous mode)"
+
 msgid "平铺"
 msgstr "Grid"
 

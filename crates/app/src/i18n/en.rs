@@ -646,6 +646,22 @@ static ENTRIES: &[(&str, &str)] = &[
         "Detected {} wide spreads; each gets its own screen",
     ),
     ("第 {}–{} 页 · 共 {} 页", "Pages {}–{} of {}"),
+    ("自动滚动已暂停", "Auto-scroll paused"),
+    (
+        "自动滚动中（滚轮或按键暂停）",
+        "Auto-scrolling (wheel or keys pause it)",
+    ),
+    (
+        "自动滚动只在连续滚动模式下可用（按 C 切换）",
+        "Auto-scroll only works in continuous mode (press C)",
+    ),
+    (
+        "自动滚动在低性能模式下被禁用（可在设置里关掉低性能模式）",
+        "Auto-scroll is disabled in low performance mode (turn it off in the settings)",
+    ),
+    ("自动滚动速度：{}×", "Auto-scroll speed: {}×"),
+    ("自动滚动：已到末尾", "Auto-scroll: reached the end"),
+    ("这一屏没有可滚动的内容", "Nothing to scroll on this screen"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。
