@@ -32,9 +32,9 @@
 | Rust 文件 | `snake_case.rs`，一个文件一个主题；**超过 600 行必须拆分**（按职责拆，不按类型拆） |
 | Rust 类型 | `PascalCase`；错误枚举 `XxxError`；对外错误用 `AppError`/`ErrorCode` |
 | 应用入口 | 包 `comic-suite-desktop`（`apps/`）的两个 bin：`comic-library`、`comic-reader`（拆包见 `14` §12 阶段 2） |
-| Slint 组件 | `apps/ui/<主题>.slint`：一个文件一个主题，窗口文件只做装配 |
+| Slint 组件 | `crates/app/ui/<主题>.slint`：一个文件一个主题，窗口文件只做装配 |
 | 前端工具函数 | `kebab-case.ts`，纯函数优先（便于单测） |
-| 测试文件 | 同文件 `#[cfg(test)] mod tests`，或 `apps/tests/<主题>.rs`（Slint testing backend 集成用例） |
+| 测试文件 | 同文件 `#[cfg(test)] mod tests`，或 `crates/app/tests/<主题>.rs`（Slint testing backend 集成用例） |
 | 迁移脚本 | `crates/library/migrations/NNNN_<snake_case>.sql`，只增不改 |
 
 ---
@@ -178,7 +178,7 @@ Refs: M3-7
 ```
 任务：M3-7 搜索（词法/AST/SQL + 预设 + 语法帮助）
 状态：已完成
-改动：crates/library/src/search/{lexer,parser,sql}.rs；apps/ui/library-dialogs.slint
+改动：crates/library/src/search/{lexer,parser,sql}.rs；crates/app/ui/library-dialogs.slint
 验证：
   - cargo test -p library search：42 通过（含 6 条错误语法用例）
   - 基准：20k 库裸文本查询 118 ms（门槛 ≤ 150 ms）

@@ -161,36 +161,36 @@ KWComic/
 当前有 **24 个文件**提到「Tauri」（多为注释里的对照说明），清单如下（执行时逐个过一遍）：
 
 ```
-apps/Cargo.toml                      README.md
-apps/src/common.rs                   apps/src/reader/app.rs
-apps/src/settings/mod.rs             apps/src/reader/disk_cache.rs
-apps/src/settings/tests.rs           apps/src/reader/nav.rs
-apps/src/settings/values.rs          apps/src/reader/pages.rs
-apps/src/library/preference.rs       apps/ui/app-dialogs.slint
-apps/src/library/selection.rs        apps/ui/reader-adjust-panel.slint
-apps/src/library/duplicates_view.rs  apps/ui/reader-help.slint
-apps/src/library/app/folders.rs      apps/ui/reader.slint
-apps/src/library/app/lifecycle.rs    apps/ui/tray.slint
-apps/src/library/app/maintenance.rs
-apps/src/library/app/numbers.rs
-apps/src/library/app/tray.rs
-apps/src/library/app/view.rs
+crates/app/Cargo.toml                      README.md
+crates/app/src/common.rs                   crates/app/src/reader/app.rs
+crates/app/src/settings/mod.rs             crates/app/src/reader/disk_cache.rs
+crates/app/src/settings/tests.rs           crates/app/src/reader/nav.rs
+crates/app/src/settings/values.rs          crates/app/src/reader/pages.rs
+crates/app/src/library/preference.rs       crates/app/ui/app-dialogs.slint
+crates/app/src/library/selection.rs        crates/app/ui/reader-adjust-panel.slint
+crates/app/src/library/duplicates_view.rs  crates/app/ui/reader-help.slint
+crates/app/src/library/app/folders.rs      crates/app/ui/reader.slint
+crates/app/src/library/app/lifecycle.rs    crates/app/ui/tray.slint
+crates/app/src/library/app/maintenance.rs
+crates/app/src/library/app/numbers.rs
+crates/app/src/library/app/tray.rs
+crates/app/src/library/app/view.rs
 ```
 
 其中两处指向已删路径，必须改（其余是措辞）：
 
 | 位置 | 现状 | 动作 |
 |---|---|---|
-| `apps/src/library/preference.rs` | 「见 `rust/apps/library/src/lib.rs` 的 `library_sort_preference`」 | 改为「见 `docs/03` 第 7 节的排序偏好键」 |
-| `apps/src/reader/nav.rs` | 「与 Tauri 版 `web/packages/reader-app/src/App.tsx` 的 `forward` 语义一致」 | 改为「与 `docs/07` 第 5 节的翻页语义一致」 |
+| `crates/app/src/library/preference.rs` | 「见 `rust/apps/library/src/lib.rs` 的 `library_sort_preference`」 | 改为「见 `docs/03` 第 7 节的排序偏好键」 |
+| `crates/app/src/reader/nav.rs` | 「与 Tauri 版 `web/packages/reader-app/src/App.tsx` 的 `forward` 语义一致」 | 改为「与 `docs/07` 第 5 节的翻页语义一致」 |
 
 | 位置 | 动作 |
 |---|---|
-| `apps/src/settings/tests.rs` | `TAURI_DEFAULT_JSON` 快照来源消失 → 改名为 `LEGACY_DEFAULT_JSON`（或 `EXPECTED_DEFAULT_JSON`），注释写明「来自已退役的 Tauri 版，作兼容性期望值保留」 |
-| `apps/src/settings/mod.rs`、`values.rs` | 「与 Tauri 版共用同一份 settings.json」「权威定义在 `crates/desktop/...`」→ 改为「与历史版本共用的同一份 settings.json / 语法定义见 `docs/03` 第 7 节」 |
-| `apps/src/common.rs` | 「与 Tauri 版共用数据目录」「把现有 Tauri 版阅读器拉起来」→ 改为「两个 Slint 应用共用数据目录」；`find_reader_binary()` 里指向仓库根 `target/{debug,release}/comic-reader` 的回退路径删掉（那是已删的 Tauri 阅读器；POC 自己的二进制优先） |
-| `apps/src/library/**`、`src/reader/**` 其它注释 | 用 `rg -n -i tauri apps --glob '!target' --glob '!.toolchain'` 逐条改成中性表述（「与历史 Tauri 版行为一致」→「按 `docs/05/06` 的验收口径」） |
-| `apps/ui/reader-help.slint`、`README.md` | 同上（快捷键说明里的「与 Tauri 版默认键位对齐」改为「与 `docs/07` 第 5 节对齐」） |
+| `crates/app/src/settings/tests.rs` | `TAURI_DEFAULT_JSON` 快照来源消失 → 改名为 `LEGACY_DEFAULT_JSON`（或 `EXPECTED_DEFAULT_JSON`），注释写明「来自已退役的 Tauri 版，作兼容性期望值保留」 |
+| `crates/app/src/settings/mod.rs`、`values.rs` | 「与 Tauri 版共用同一份 settings.json」「权威定义在 `crates/desktop/...`」→ 改为「与历史版本共用的同一份 settings.json / 语法定义见 `docs/03` 第 7 节」 |
+| `crates/app/src/common.rs` | 「与 Tauri 版共用数据目录」「把现有 Tauri 版阅读器拉起来」→ 改为「两个 Slint 应用共用数据目录」；`find_reader_binary()` 里指向仓库根 `target/{debug,release}/comic-reader` 的回退路径删掉（那是已删的 Tauri 阅读器；POC 自己的二进制优先） |
+| `crates/app/src/library/**`、`src/reader/**` 其它注释 | 用 `rg -n -i tauri apps --glob '!target' --glob '!.toolchain'` 逐条改成中性表述（「与历史 Tauri 版行为一致」→「按 `docs/05/06` 的验收口径」） |
+| `crates/app/ui/reader-help.slint`、`README.md` | 同上（快捷键说明里的「与 Tauri 版默认键位对齐」改为「与 `docs/07` 第 5 节对齐」） |
 | `CHANGELOG.md` | **历史条目保留原样**（含 Tauri 时代的记录），只在退役批次新增一条「2026-09-29 — 退役 Tauri/TS 资产」 |
 
 ### 3.8 根配置与其它
@@ -198,7 +198,7 @@ apps/src/library/app/view.rs
 | 文件 | 动作 |
 |---|---|
 | `.cargo/config.toml` | 删除（只有 `TS_RS_EXPORT_DIR` / `TS_RS_LARGE_INT` 两个 ts-rs 环境变量）；整个 `.cargo/` 目录可删 |
-| `.gitignore` | 删 `node_modules/`、`dist/`、`.pnpm-store/`、`web/packages/*/dist/`、**`rust/apps/*/gen/`、`rust/apps/*/target/`**（后两条随 apps 删除变成死规则）；保留 `target/`、`yacreader/`、`bench-results/2*.json`、`fixtures/generated/`、`.toolchain/`、`target/`、`fixtures/demo/comics/`、`apps/vendor/pdfium/` |
+| `.gitignore` | 删 `node_modules/`、`dist/`、`.pnpm-store/`、`web/packages/*/dist/`、**`rust/apps/*/gen/`、`rust/apps/*/target/`**（后两条随 apps 删除变成死规则）；保留 `target/`、`yacreader/`、`bench-results/2*.json`、`fixtures/generated/`、`.toolchain/`、`target/`、`fixtures/demo/comics/`、`crates/app/vendor/pdfium/` |
 | `assets/app-icon.png` | **保留（已确认 2026-09-29）**：当前无引用（Tauri 图标在各 app 的 `icons/` 里），留给 P3-4 的 Slint 打包使用 |
 | `pnpm`/Node 相关缓存 | `node_modules/`（221 MB）删除；`target/`（6.1 GB）与 `target/`（19 GB）是构建产物，可 `cargo clean` 回收，不属于提交内容 |
 
@@ -444,7 +444,7 @@ for kw in Tauri WebUI pnpm React tsx server; do printf "%-8s " "$kw"; rg -c "$kw
 
 ### 11.2 「不影响 Slint 版功能」的三条硬证据
 
-1. **依赖层面**：`apps/Cargo.toml` 的依赖里没有 `tauri`/`tauri-build`/`tauri-plugin-*`/`ts-rs`/
+1. **依赖层面**：`crates/app/Cargo.toml` 的依赖里没有 `tauri`/`tauri-build`/`tauri-plugin-*`/`ts-rs`/
    `comic-ipc`/`comic-desktop`（逐行核对）；`./scripts/run.sh clippy --all-targets` 在删除前的依赖图里也不含这些包。
 2. **代码层面**：`rg -n 'comic_ipc|comic_desktop|apps/|web/packages' apps` 只命中注释（4 处路径引用），
    **没有任何 `use`/路径依赖**；POC 用到的 core 模块只有 `clock`、`open_channel`、`paths`、`settings`，
@@ -477,8 +477,8 @@ for kw in Tauri WebUI pnpm React tsx server; do printf "%-8s " "$kw"; rg -c "$kw
 证据（现状）：
 
 1. Slint 版对 PDF 是**分流处理**，不进会话：
-   `apps/src/common.rs` 的 `is_pdf()`（注释明确写「PDF 走 pdfium spike / 外部打开的降级路径，不进会话」）
-   → `apps/src/reader/app.rs::open_path()` 里 `if util::is_pdf(&path) { open_pdf_fallback(path); return; }`
+   `crates/app/src/common.rs` 的 `is_pdf()`（注释明确写「PDF 走 pdfium spike / 外部打开的降级路径，不进会话」）
+   → `crates/app/src/reader/app.rs::open_path()` 里 `if util::is_pdf(&path) { open_pdf_fallback(path); return; }`
    → `open_pdf_fallback()` 用 `reader/pdf.rs::PdfSpike`（pdfium 探测/按页渲染）→ 失败则 `open_externally()`。
 2. `RawOnlySource` 的消费方只有 Tauri 侧：`open_source()` 是 `pub(crate)`，仅 `SessionManager::open` 调用；
    `is_raw_only()` 除了 core 自身的单测，唯一调用点是 `rust/apps/reader`（将删）；
@@ -524,7 +524,7 @@ KWComic/
 
 要点与验证：
 
-- 全部用 `git mv` 保历史；`.toolchain/`、`apps/vendor/`、`fixtures/demo/comics/`、`apps/target/` 等
+- 全部用 `git mv` 保历史；`.toolchain/`、`crates/app/vendor/`、`fixtures/demo/comics/`、`apps/target/` 等
   本地产物不进仓库（`.gitignore` 已合并原 `apps/.gitignore` 的规则）；
 - 删除 `apps/Cargo.lock` 与 `apps/rust-toolchain.toml`，全仓库只剩一份锁文件与一份工具链声明；
 - `scripts/run.sh` / `setup-toolchain.sh` / `bundle.sh` 改为仓库根视角（工具链 `.toolchain/`、
@@ -543,7 +543,14 @@ KWComic/
 `CS_*`；日志 `target/app.log`；缓存目录 `reader/poc/` → `reader/rgba/`（旧目录作废）。
 脚本、CI、文档与测试同步更新，门禁 + 打包 + 真机冒烟全绿（见 `CHANGELOG.md` 同日条目）。
 
-**阶段 2b（未做，建议单独一轮）**：把 `apps` 拆成 `apps/library` + `apps/reader`，抽出
+**阶段 2b（已完成第一步，2026-09-29）**：应用逻辑整体收进 `crates/app`（包 `comic-suite-desktop`，
+含两个应用状态机、Slint UI 与集成测试）；`apps/library`（包/bin `comic-library`）与
+`apps/reader`（包/bin `comic-reader`）成为两个**入口薄包**，各自只依赖 `crates/app` 调 `run()`。
+workspace members 变为 `["crates/*", "apps/*"]`；脚本/CI/文档路径同步；门禁、打包与真机冒烟全绿。
+**下一步（可选）**：把 `crates/app` 再拆成 `crates/ui`（.slint 组件）+ `crates/app-common`（common/settings）
++ 两个各自持有状态机的应用 crate；当前入口包已独立，拆与不拆都不影响发布。
+
+**原阶段 2b 计划（保留作参考）**：把 `apps` 拆成 `apps/library` + `apps/reader`，抽出
 `crates/ui`（.slint 组件）与 `crates/app-common`（`common.rs` + settings 包装）；包名/二进制名改为
 `comic-library` / `comic-reader`，`.app` 的 bundle id 从 `dev.kwcomic.slint-*-poc` 换成正式值
 （bundle id 改动需用户确认）；同时清掉内部标识里的 POC 字样（`CS_LOG`、`app.log`、

@@ -1102,6 +1102,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "comic-library"
+version = "0.1.0"
+dependencies = [
+ "comic-suite-desktop",
+ "slint",
+]
+
+[[package]]
 name = "comic-library-core"
 version = "0.1.0"
 dependencies = [
@@ -1120,6 +1128,13 @@ dependencies = [
  "trash",
  "walkdir",
  "zip",
+]
+
+[[package]]
+name = "comic-reader"
+version = "0.1.0"
+dependencies = [
+ "comic-suite-desktop",
 ]
 
 [[package]]

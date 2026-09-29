@@ -1,0 +1,14 @@
+[package]
+name = "comic-reader"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+description = "Comic Suite 阅读器应用（Slint + Skia，入口薄包；实现在 crates/app）"
+
+[[bin]]
+name = "comic-reader"
+path = "src/main.rs"
+
+[dependencies]
+comic-suite-desktop = { path = "../../crates/app" }

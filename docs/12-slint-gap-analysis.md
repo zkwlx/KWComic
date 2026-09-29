@@ -18,9 +18,9 @@
 
 | 对照面 | Tauri 版来源 | Slint 原型来源 |
 |---|---|---|
-| 命令面 | `rust/apps/library/src/lib.rs` 的 `generate_handler!`（103 条）、`rust/apps/reader/src/lib.rs`（29 条） | `apps/src/library/app.rs`、`apps/src/reader/app.rs` 与两个 `.slint` 的回调 |
-| 界面面 | `web/packages/{library-app,reader-app,ui}`（17,903 行 TS/TSX） | `apps/ui/*.slint`（2,062 行） |
-| 平台面 | `rust/apps/library/src/tray.rs`、`watch.rs`、`crates/desktop/*`、`tauri.conf.json` | `apps/src/common.rs`、`library/mod.rs`、`reader/mod.rs`、`bundle.sh` |
+| 命令面 | `rust/apps/library/src/lib.rs` 的 `generate_handler!`（103 条）、`rust/apps/reader/src/lib.rs`（29 条） | `crates/app/src/library/app.rs`、`crates/app/src/reader/app.rs` 与两个 `.slint` 的回调 |
+| 界面面 | `web/packages/{library-app,reader-app,ui}`（17,903 行 TS/TSX） | `crates/app/ui/*.slint`（2,062 行） |
+| 平台面 | `rust/apps/library/src/tray.rs`、`watch.rs`、`crates/desktop/*`、`tauri.conf.json` | `crates/app/src/common.rs`、`library/mod.rs`、`reader/mod.rs`、`bundle.sh` |
 | 需求面 | `docs/05`、`docs/06`、`docs/07`、`docs/08` | 同左（原型就是按它们做的） |
 
 状态标记：**✅ 有等价实现** / **🟡 部分实现或残缺** / **❌ 未做** / **n/a 同进程下无意义**（见 `11` 附录 A）。
@@ -42,7 +42,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 阅读器命令 | 29 条 | ✅21 / 🟡3 / ❌3（另 2 条同进程下 n/a，不计入） | **83%** |
 | 书库 UI 代码 | 约 7,886 行非测试 TS/TSX | 书库侧 21 个 `.slint`（app / card / sidebar / inspector / widgets / 9 个对话框与浮层）约 6,300 行 | 约 80% |
 | 阅读器 UI 代码 | 约 4,231 行非测试 TS/TSX | 阅读器侧 8 个 `.slint`（reader + 工具栏/底栏/浮层）约 1,630 行 | 约 39% |
-| Rust 应用层 | 5,652 行（`rust/apps/{library,reader}`，含 `renderer`/`page_cache`） | 12,641 行（`apps/src`，含两个状态机、渲染池、磁盘缓存与单测） | — |
+| Rust 应用层 | 5,652 行（`rust/apps/{library,reader}`，含 `renderer`/`page_cache`） | 12,641 行（`crates/app/src`，含两个状态机、渲染池、磁盘缓存与单测） | — |
 | 测试 | core 单测 + 前端 vitest 约 5,081 行 + criterion 基准 | 69 项单测 + 3 条 Slint 集成用例（书库：打开/搜索/目录/导入/Esc；阅读器：翻页与进度落库）；截图回归与性能基线仍未做 | 约 35% |
 
 ### 1.4 差距分类（决定补齐顺序）
@@ -57,7 +57,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 
 ## 2. 书库功能对照
 
-> "Tauri 版"列中的命令名可对照附录 A；POC 的实现位置见 `apps/src/library/`、`apps/ui/app.slint`。
+> "Tauri 版"列中的命令名可对照附录 A；POC 的实现位置见 `crates/app/src/library/`、`crates/app/ui/app.slint`。
 
 | 功能块 | Tauri 版 | Slint 原型 | 差距 |
 |---|---|---|---|
@@ -518,7 +518,7 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 #### 工程：`app.rs` / `app.slint` 按功能拆分（2026-09-29）
 
-AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加功能」：`apps/src/library/app.rs`
+AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加功能」：`crates/app/src/library/app.rs`
 （2,923 行）拆成 `app/{metadata,selection,stats,covers,lifecycle,taxonomy,wire,view,actions,refresh,scan,rows,sidebar,status}`
 与后续新增的 `{organize,numbers,duplicates,delete,maintenance}`；`ui/app.slint`（1,660 行）拆出
 `library-{toolbar,batch-bar,status-bar,body,toast,dialogs,lifecycle-dialogs}.slint`、`app-dialogs.slint`、
@@ -528,7 +528,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 
 #### GAP-P0-1 🟡 设置基础设施（2026-09-28，部分完成）
 
-- **实现**：新增 `apps/src/settings/`：`AppSettings` 与 `crates/desktop/src/state.rs`
+- **实现**：新增 `crates/app/src/settings/`：`AppSettings` 与 `crates/desktop/src/state.rs`
   同形同默认值，复用 `comic_core::settings::SettingsStore`（原子写 + 损坏备份），两个应用启动时
   读 `~/Library/Application Support/ComicSuite/{reader,library}/settings.json`。
 - **已被消费的键（10 个）**：`themeMode`（命令行 `--light` / `POC_THEME` > 设置 > 系统外观；
@@ -579,7 +579,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 
 #### GAP-P1-8 ✅ 统计对话框 + 库信息（2026-09-28）
 
-- **实现**：新增 `apps/src/library/stats_view.rs`（展示层纯函数 + 4 项单测）与工具栏「📊 统计」
+- **实现**：新增 `crates/app/src/library/stats_view.rs`（展示层纯函数 + 4 项单测）与工具栏「📊 统计」
   对话框：调用 core 的 `LibraryStats`（SQL 聚合）→ 总量/页数/体积、阅读状态、库目录 / 数据库体积 /
   封面缓存体积（目录遍历）、评分 / 出版社 / 年代分布条形图、最近 30 天阅读量（把 core 的 epoch 标签
   格式化成 `MM-DD`）、最大 10 部、采样标注；底部「更新库 / 打开库目录 / 刷新 / 关闭」。
@@ -592,7 +592,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 #### GAP-P1-2 ✅ 网格多选 / 批量条 / 右键菜单 / 悬停信息卡（2026-09-28）
 
 - **实现**：
-  - **多选**：`apps/src/library/selection.rs`（纯函数 + 6 项单测）实现
+  - **多选**：`crates/app/src/library/selection.rs`（纯函数 + 6 项单测）实现
     「普通点击=单选 / ⌘点击=切换 / ⇧点击=从锚点选范围 / 多选模式=切换」；
     卡片走 `pointer-event(event).modifiers`（Slint 1.18 的 `PointerEvent` 确实带 `modifiers`）。
   - **工具栏「多选」模式**：卡片右上角出现勾选框，普通点击即切换——这是 macOS 上
@@ -617,7 +617,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 
 #### GAP-P1-1 ✅ 元数据编辑器（单条 + 批量，2026-09-28）
 
-- **实现**（`apps/src/library/meta_form.rs` + 书库「编辑信息」对话框）：
+- **实现**（`crates/app/src/library/meta_form.rs` + 书库「编辑信息」对话框）：
   - 20 个字段的表单（标题/系列/期号/册数/卷/副刊三件套/作者/铅笔/墨线/上色/字体/封面画师/编辑/
     出版社/年份/类型/备注/简介），入口是信息面板「✎ 编辑信息」或 **⌘E**（`docs/07` §5.2 的快捷键）。
   - **只写用户改过的字段**：打开时记下 `MetadataDetail` 基准，保存时逐字段比对生成
@@ -642,9 +642,9 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 
 - **做法**：按 `docs/11` §3.6 选 `pdfium-render 0.9.4`（MIT/Apache 系）+ bblanchon/pdfium-binaries 的
   macOS arm64 预编译包（`pdfium-mac-arm64.tgz`，本机实测版本 **156.0.8066**，`libpdfium.dylib` 7.3 MB、
-  ad-hoc 签名）。库放在 `apps/vendor/pdfium/`（**gitignore，不进仓库**），
+  ad-hoc 签名）。库放在 `crates/app/vendor/pdfium/`（**gitignore，不进仓库**），
   运行时按 `CS_PDFIUM_LIB` → `<data>/pdfium/` → 仓库 `vendor/` → 可执行文件同级/Frameworks 的顺序查找。
-- **已验证**（`apps/src/reader/pdf.rs` + 1 项单测 + 真机）：
+- **已验证**（`crates/app/src/reader/pdf.rs` + 1 项单测 + 真机）：
   - `Pdfium::bind_to_library` 动态加载成功；`load_pdf_from_file` 读出**页数**；
     `render_with_config(set_target_width(400))` 把一页渲染成 RGBA，单测断言尺寸与「有白底、有黑字像素」；
   - 真机用自造的 2 页 PDF 跑阅读器：日志
@@ -710,7 +710,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 
 #### GAP-P0-4 ✅ 阅读器磁盘交付缓存（2026-09-28）
 
-- **实现**：新增 `apps/src/reader/disk_cache.rs`（+ 7 项单测）。索引用 SQLite
+- **实现**：新增 `crates/app/src/reader/disk_cache.rs`（+ 7 项单测）。索引用 SQLite
   （`key/file/bytes/width/height/used_tick`），页文件名 = 键的 sha1，先写 `.tmp` 再原子改名；
   写入交给后台写线程（渲染路径只做一次 channel send）；`used_tick` 是自增序号而不是墙钟
   （同一秒连续翻页也能排出确定顺序）；超预算只淘汰「刚好够」的最旧条目；索引打不开就
@@ -744,7 +744,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
     `⌘G` 跳页、`⌘F` 缩略图、`⌘0` 重置适配、`⌘,` 设置面板、`⌥1/2/3` 设置书签、`⌘?` 快捷键说明；
     书库：`⌘F` 搜索、`⌘R` 更新库、`⌥⌘S` 侧栏、`⌥⌘I` 信息面板、`⌘D` 收藏、`⌘⇧U` 已读、`⌘,` 设置。
   - 翻页方向按阅读方向换算（RTL 下 `←` 才是往后翻，与 Tauri 的 `forward` 一致）：
-    `apps/src/reader/nav.rs`（6 项单测锁行为）；书库的 `FocusScope` 包住整个界面，
+    `crates/app/src/reader/nav.rs`（6 项单测锁行为）；书库的 `FocusScope` 包住整个界面，
     搜索框里按 `Esc` 也走冒泡清空。
   - **帮助浮层（⌘? / 菜单「设置 → 快捷键说明」）**列出全部键位，作为「快捷键全表」的可见载体。
 - **平台限制（见 R8，实测结论）**：Slint 1.18.1 的 winit 后端在 macOS 上不投递修饰键
@@ -910,7 +910,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 |---|---|---|---|
 | 封面交付 | `cover://` 协议 + `PageService` + 磁盘缩略图 | 后台解码 → `Image::from_rgba8` + LRU | ✅（语义等价，交付形态不同） |
 | 页面交付 | `comic://page|tile|spread|thumb` + 编码字节 | 渲染池 → RGBA 像素 | 🟡 缺 tile/spread 的切片路径 |
-| 交付缓存 | `page_cache.rs` 磁盘 LRU + 内存 LRU | ✅ 磁盘 LRU（`apps/src/reader/disk_cache.rs`）+ 内存 LRU；POC 存未编码 RGBA，目录与 Tauri 版分开 | ✅ GAP-P0-4 |
+| 交付缓存 | `page_cache.rs` 磁盘 LRU + 内存 LRU | ✅ 磁盘 LRU（`crates/app/src/reader/disk_cache.rs`）+ 内存 LRU；POC 存未编码 RGBA，目录与 Tauri 版分开 | ✅ GAP-P0-4 |
 | 预取 | `renderer.rs` 预取队列（并发 1 + 可配置页数） | 固定预取下一屏（并发不限） | 🟡 |
 | 托盘 | `tray.rs`（打开/继续阅读/暂停/退出） | 无 | ❌ GAP-P2-1 |
 | 文件监听 | `watch.rs`（notify + 去抖 + 增量扫描） | ✅ `library/app/watch.rs`（notify 递归 + 1.5s 去抖 + 自动增量扫描）GAP-P2-5 | ✅ |
@@ -941,10 +941,10 @@ wc -l web/packages/library-app/src/*.tsx web/packages/library-app/src/*.ts \
       web/packages/reader-app/src/*.tsx  web/packages/reader-app/src/*.ts
 
 # 原型 UI / 逻辑规模
-wc -l apps/ui/*.slint apps/src/*.rs apps/src/*/*.rs
+wc -l crates/app/ui/*.slint crates/app/src/*.rs crates/app/src/*/*.rs
 
 # 原型界面回调（= 原型的功能面）
-rg -n '^\s+callback ' apps/ui/app.slint apps/ui/reader.slint
+rg -n '^\s+callback ' crates/app/ui/app.slint crates/app/ui/reader.slint
 ```
 
 更新本文档时请同步：第 1.3 节数字、附录 A/B 的状态列、第 5 节风险表的"现状证据"。

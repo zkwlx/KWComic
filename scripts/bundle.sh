@@ -14,9 +14,9 @@ fi
 
 # bash 3.2（macOS 自带）在 set -u 下对空数组会报 unbound variable，这里分开写
 if [ "${#cargo_args[@]}" -gt 0 ]; then
-    "$root/scripts/run.sh" build -p comic-suite-desktop --bins "${cargo_args[@]}"
+    "$root/scripts/run.sh" build -p comic-library -p comic-reader --bins "${cargo_args[@]}"
 else
-    "$root/scripts/run.sh" build -p comic-suite-desktop --bins
+    "$root/scripts/run.sh" build -p comic-library -p comic-reader --bins
 fi
 
 make_bundle() {

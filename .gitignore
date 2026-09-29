@@ -12,8 +12,8 @@ fixtures/generated/
 
 # 自带工具链（scripts/setup-toolchain.sh 安装到根目录；可整体删除）
 /.toolchain/
-# 应用自带的 pdfium 预编译动态库（GAP-P0-6；不进仓库）
-/apps/vendor/
+# 应用逻辑 crate 自带的 pdfium 预编译动态库（GAP-P0-6；不进仓库）
+/crates/app/vendor/
 # 演示用的合成漫画库（脚本见 fixtures/demo/make-demo-library.py）
 /fixtures/demo/comics/
 

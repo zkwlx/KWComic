@@ -22,8 +22,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       # 核心 crate 的门禁：排除桌面应用包，避免在核心作业里编译 Skia
-      - run: cargo clippy --workspace --exclude comic-suite-desktop --all-targets -- -D warnings
-      - run: cargo test --workspace --exclude comic-suite-desktop
+      - run: cargo clippy --workspace --exclude comic-suite-desktop --exclude comic-library --exclude comic-reader --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude comic-suite-desktop --exclude comic-library --exclude comic-reader
 
   apps:
     name: 桌面应用（Slint：clippy / test）
@@ -42,6 +42,6 @@ jobs:
             target
           key: apps-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: apps-${{ runner.os }}-
-      - run: ./scripts/run.sh clippy -p comic-suite-desktop --all-targets
+      - run: ./scripts/run.sh clippy -p comic-suite-desktop -p comic-library -p comic-reader --all-targets
       # 含应用单测 + Slint testing backend 集成用例（书库主链路 / 阅读器翻页，docs/12 GAP-P3-1）
-      - run: ./scripts/run.sh test -p comic-suite-desktop
+      - run: ./scripts/run.sh test -p comic-suite-desktop -p comic-library -p comic-reader

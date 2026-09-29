@@ -2,6 +2,23 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 应用入口拆分：apps/{library,reader} 两个薄包 + crates/app 共享实现
+
+- **背景**：上一轮命名规范化后，两个应用仍共用一个包（`comic-suite-desktop` 同时出两个 bin），
+  `apps/` 目录下没有清晰的应用边界。
+- **实现**：
+  - 原 `apps/`（应用逻辑 + Slint UI + 测试）整体移到 `crates/app`（包名仍 `comic-suite-desktop`，
+    只提供 lib）；路径依赖改为 `../core` 等；
+  - 新增两个入口薄包：`apps/library`（包/bin `comic-library`）与 `apps/reader`（包/bin `comic-reader`），
+    各自只依赖 `crates/app` 并调用 `run()`；原 `src/main.rs` 与 `src/bin/comic-reader.rs` 移入其中；
+  - workspace members 改为 `["crates/*", "apps/*"]`；脚本（run/bundle）、CI（核心作业排除三个桌面包，
+    应用作业 `-p comic-suite-desktop -p comic-library -p comic-reader`）、`.gitignore`（vendor 路径）
+    与文档路径全部同步。
+- **旧数据**：无变化（库/状态库/settings 与上一版一致）。
+- **验证**：`./scripts/run.sh fmt --check` / `clippy --workspace --all-targets -D warnings` /
+  `test --workspace` 全绿（17 个套件，含应用 69 单测 + 2 + 1 集成）；`./scripts/bundle.sh` 产出
+  `target/ComicSuite*.app`；真机冒烟：`.app` 启动、托盘与演示库正常；日志写 `target/app.log`。
+
 ## 2026-09-29 — 命名规范化：包名/二进制/bundle id 去掉 slint 与 poc 字样
 
 - **背景**：目录结构收敛后（上一提交），包名 `comic-library-slint`、`.app` 的 bundle id
@@ -16,7 +33,7 @@
     `POC_RUSTUP_INIT_URL` → `CS_RUSTUP_INIT_URL`；日志文件 `target/poc.log` → `target/app.log`；
   - 阅读器磁盘交付缓存目录 `reader/poc/` → `reader/rgba/`（明确交付形态是未编码 RGBA；
     旧目录作废、首次访问会重新填充）；
-  - 脚本 / CI / 文档 / `apps/tools/window-id.c` 的引用同步。
+  - 脚本 / CI / 文档 / `crates/app/tools/window-id.c` 的引用同步。
 - **旧数据**：库/状态库/settings 无变化；只有阅读器的磁盘缓存目录换了名字，旧缓存可删。
 - **验证**：`./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` /
   `test --workspace` 全绿（17 个套件）；`./scripts/bundle.sh` 产出 `target/ComicSuite*.app`；
@@ -35,7 +52,7 @@
   - 删除 `apps/Cargo.lock`、`apps/rust-toolchain.toml`、`apps/.gitignore`（规则并入根 `.gitignore`）；
     根 `Cargo.toml` 的 `members` 变为 `["crates/*", "apps"]`，全仓库一份锁文件、一份工具链声明、
     一份 `target/`（自带工具链搬到根 `.toolchain/`，仍然不依赖系统 Rust）；
-  - `apps/Cargo.toml` 去掉 `[workspace]` 与重复的 profile；路径依赖指向 `../crates/*`；
+  - `crates/app/Cargo.toml` 去掉 `[workspace]` 与重复的 profile；路径依赖指向 `../crates/*`；
   - CI 拆成 `rust`（核心 crate，`--exclude comic-library-slint` 避免在核心作业里编译 Skia）与
     `apps`（`./scripts/run.sh clippy/test -p comic-library-slint`）；
   - 全仓文档与 `AGENTS.md` 的路径引用同步；`CHANGELOG.md` 历史条目保持原样。

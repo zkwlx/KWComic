@@ -7,7 +7,8 @@
 > `./scripts/run.sh fixtures/demo/comics`（用演示库启动）。门禁：`./scripts/run.sh fmt -- --check`、
 > `./scripts/run.sh clippy --workspace --all-targets -- -D warnings`、`./scripts/run.sh test --workspace`。
 >
-> **目录导览**：`crates/*` 共享核心；`apps/` 桌面应用（`src/library`、`src/reader`、`ui/*.slint`、`tests/`）；
+> **目录导览**：`crates/*` 共享核心；`crates/app` 桌面应用共享实现（`src/library`、`src/reader`、`ui/*.slint`、`tests/`）；
+> `apps/{library,reader}` 两个进程入口（bin `comic-library` / `comic-reader`）；
 > `scripts/` 开发与打包脚本；`fixtures/` 测试夹具与演示库；`docs/` 规格与过程文档；
 > `bench-results/` 基准记录；`assets/` 应用图标。
 >
