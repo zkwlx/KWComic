@@ -15,7 +15,7 @@ export CARGO_HOME="$root/.toolchain/cargo"
 export PATH="$CARGO_HOME/bin:$PATH"
 # 构建产物与缓存固定在仓库根（合并 workspace 后只有一份 target/）
 export CARGO_TARGET_DIR="$root/target"
-# 渲染后端固定 Skia（见 apps/src/main.rs 的 BackendSelector）
+# 渲染后端固定 Skia（见 crates/app/src/main.rs 的 BackendSelector）
 export SLINT_BACKEND="${SLINT_BACKEND:-winit-skia}"
 
 if [ ! -x "$CARGO_HOME/bin/cargo" ]; then

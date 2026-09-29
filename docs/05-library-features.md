@@ -1010,7 +1010,7 @@ GET /api/library/{uuid}/folders?path=
 GET /api/library/{uuid}/comics?folder=&sort=&offset=&limit=
 GET /api/comic/{hash}/cover?w=
 GET /api/comic/{hash}/pages            # 页清单 + 尺寸
-# LIB-41 的 HTTP 端点已随 WebUI 取消（2026-09-29）；页面管线见 apps/src/reader/pages.rs
+# LIB-41 的 HTTP 端点已随 WebUI 取消（2026-09-29）；页面管线见 crates/app/src/reader/pages.rs
 GET /api/search?q=&library=
 POST /api/comic/{hash}/progress         # 回写进度/书签
 ```
@@ -1043,7 +1043,7 @@ POST /api/comic/{hash}/progress         # 回写进度/书签
 
 **交互**：设置项"关闭窗口时最小化到托盘""启动时不显示主窗口"；托盘菜单：打开书库、继续阅读（最近 5 部）、暂停/恢复更新、退出。
 
-**数据与接口（现状）**：Slint `SystemTrayIcon`（`apps/ui/tray.slint` + `apps/src/library/app/tray.rs`）；图标为代码生成的彩色徽标（Slint 1.18 在 macOS 上无模板图 API）。
+**数据与接口（现状）**：Slint `SystemTrayIcon`（`crates/app/ui/tray.slint` + `crates/app/src/library/app/tray.rs`）；图标为代码生成的彩色徽标（Slint 1.18 在 macOS 上无模板图 API）。
 
 **边界与错误**：macOS 无托盘（Dock 模式）时降级为 Dock 菜单；退出应用需确保扫描/组织任务安全中止（提示"正在更新库，是否仍要退出"）。
 

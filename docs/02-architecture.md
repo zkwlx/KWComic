@@ -108,7 +108,7 @@ comic-suite/
 │   │   ├── metadata/          # ComicInfo.xml 解析/写回、Comic Vine 客户端
 │   │   ├── library/           # SQLite schema、查询、扫描器、组织、备份修复
 │   │   ├── readerstate/       # 独立模式状态库（无库时的进度/书签/滤镜）
-│   │   ├── ui/                # Slint 组件 + 主题（仓库 apps/ui）
+│   │   ├── ui/                # Slint 组件 + 主题（仓库 crates/app/ui）
 │   │   └── …                  # 桌面应用见仓库 apps/（原 Tauri 壳与 ipc/desktop 已退役）
 │   │   └── platform/          # macOS 专有细节（词典、Finder 集成、路径）
 │   └── apps/
