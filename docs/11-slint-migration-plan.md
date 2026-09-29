@@ -385,7 +385,7 @@ M0 ──► M1 ──► M2 ──┐
 | MIG-48 | 重复检测（忽略/删除/导出）、删除（废纸篓/批量/清理缺失） | | 真实文件系统用例通过 |
 | MIG-49 | 维护（备份/恢复/修复/重建） | | 备份可恢复 |
 | MIG-50 | Comic Vine（搜索/期号/应用） | | Mock 传输单测 |
-| MIG-51 | YDB 导入导出 | | 往返一致 |
+| MIG-51 | ~~YDB 导入导出~~ **取消**（2026-09-29 决定不做，见 `docs/05` LIB-31） | | — |
 | MIG-52 | 阅读列表/标签/收藏/评分/进度同步 | | 与阅读器联动 |
 | MIG-53 | 外部集成：在文件管理器显示、第三方阅读器、用阅读器打开 | 顺手修掉硬编码 `open` / PATH / curl | 三端可用 |
 
@@ -607,7 +607,7 @@ M0 ──► M1 ──► M2 ──┐
 | `Sidebar` / `FolderTree` | `library/Sidebar.slint`、`library/FolderTree.slint` | 目录树用递归组件 |
 | `Inspector` | `library/Inspector.slint` | |
 | `MetadataEditor` | `library/MetadataEditor.slint` | 表单较复杂，优先做 |
-| 各 Dialog（Organize/Assign/Duplicates/Maintenance/ComicVine/Stats/YdbImport/SearchHelp/Damaged） | `library/dialogs/*.slint` | 统一 `Dialog` 基类 |
+| 各 Dialog（Organize/Assign/Duplicates/Maintenance/ComicVine/Stats/SearchHelp/Damaged） | `library/dialogs/*.slint` | 统一 `Dialog` 基类 |
 | `ReaderApp` 主视图 | `reader/ReaderView.slint` | 单页/双页/缩放 |
 | `ContinuousView` | `reader/ContinuousView.slint` | 虚拟化 + 预取 |
 | `ThumbnailStrip` | `reader/ThumbnailStrip.slint` | |

@@ -71,11 +71,6 @@ import type {
   SettingValue,
   ThirdPartyStatusDto,
   ViewCountsDto,
-  YdbExportRequest,
-  YdbExportResultDto,
-  YdbImportRequest,
-  YdbImportResultDto,
-  YdbPreviewDto,
 } from "./types";
 
 /** Tauri 的 invoke 函数签名（可注入，便于测试）。 */
@@ -306,11 +301,8 @@ export interface IpcClient {
   /** 从备份恢复指定库目录（向导用）。 */
   maintenanceRestorePath(path: string, backupId: number): Promise<RestoreOutcomeDto>;
   /** 导出漫画信息包（LIB-31）：目标文件已存在时报错。 */
-  exportYdb(request: YdbExportRequest): Promise<YdbExportResultDto>;
   /** 导入预览：按哈希匹配，返回匹配/未匹配计数与条目（不写数据）。 */
-  ydbPreview(path: string): Promise<YdbPreviewDto>;
   /** 导入信息包：默认只填空白，用户状态取并集，失败整批回滚。 */
-  ydbImport(request: YdbImportRequest): Promise<YdbImportResultDto>;
   /** Comic Vine 搜卷（LIB-24）。 */
   comicVineSearchVolumes(query: string): Promise<ComicVineVolumeDto[]>;
   /** Comic Vine 列出某卷期号。 */
@@ -568,9 +560,6 @@ export function createIpcClient(invokeFn: InvokeFn = tauriInvoke): IpcClient {
         path,
         request: { backupId },
       }),
-    exportYdb: (request) => call<YdbExportResultDto>("library_export_ydb", { request }),
-    ydbPreview: (path) => call<YdbPreviewDto>("library_ydb_preview", { path }),
-    ydbImport: (request) => call<YdbImportResultDto>("library_ydb_import", { request }),
     comicVineSearchVolumes: (query) =>
       call<ComicVineVolumeDto[]>("library_comicvine_search_volumes", { query }),
     comicVineListIssues: (volumeId) =>

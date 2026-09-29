@@ -2,6 +2,25 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 移除 YDB 漫画信息包导入/导出（LIB-31）
+
+- **根因**：`.ydb` 信息包（SQLite 子集）当初是为了跟 YACReader 互通而做，但反向互通一直没验证（我们导出的
+  snake_case 列名 YACReader 不认），实际使用面很窄；元数据批量搬运已有 LIB-20 的 `ComicInfo.xml`
+  导出/写回，阅读状态本来就随库内数据库保存、不需要信息包。2026-09-29 决定**取消该功能**。
+- **实现**：删除 core `comic-library-core::ydb` 模块（导出/导入/预览 + 单测，约 1,150 行）与其导出符号；
+  删除 IPC 命令 `library_export_ydb` / `library_ydb_preview` / `library_ydb_import`、6 个 DTO
+  （`YdbExportRequest` / `YdbExportResultDto` / `YdbPreviewDto` / `YdbPreviewEntryDto` /
+  `YdbImportRequest` / `YdbImportResultDto`）与生成的 TS 类型（导出的类型 115 → 109）；
+  前端删除工具栏「导出/导入漫画信息…」入口、`YdbImportDialog` 与其测试、i18n 文案（`export_ydb` /
+  `import_ydb`）与 mock IPC；`scripts/i18n-baseline.json` 随之下调（App.tsx 45 → 42、删除对话框条目）。
+  规格同步：`01` 的 LIB-31 标记「不做」、`05` 的 LIB-31 章节改为撤销记录（含替代路径）、`03` 第 9 节
+  标记为历史资料、`08`/`11`/`12` 的任务与差距表同步（12 的覆盖度按剔除后的 98 条重算）。
+- **验证**：`cargo check -p comic-library-core -p comic-ipc -p comic-library` 通过；
+  `./scripts/gen-ipc.sh` 重新导出后 `web/packages/ipc/generated/` 只剩预期变更（无类型漂移）；
+  `pnpm -r typecheck / lint / test` 全绿（library-app 89、reader-app 79、ui/web-ui 等）；
+  `./scripts/check-i18n.sh --update` 基线只降不升。
+- **旧数据**：库内数据库不受影响；已导出的 `.ydb` 文件仍可用 SQLite 工具打开，但应用不再读写它。
+
 ## 2026-09-27 — 磁盘交付缓存（第二次打开/回看旧页秒开）+ 缓存上限设置
 
 - **背景**：内存交付缓存只活在进程里，冷启动全空；同一本书第二次打开仍要重新解码再编码。

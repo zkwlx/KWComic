@@ -26,7 +26,8 @@
 └── …（用户的漫画文件与目录，原样保留，不移动、不隐藏）
 ```
 
-> 与 YACReader 的差异：YACReader 用 `.yacreaderlibrary/` + `library.ydb`。我们使用自己的目录，但在 `library.json` 中记录 `yacreader_compat` 字段，并在 LIB-42 提供导入能力。
+> 与 YACReader 的差异：YACReader 用 `.yacreaderlibrary/` + `library.ydb`。我们用 `.comiclibrarian/` + `library.db`，
+> 不记录 `yacreader_compat`，也不提供 YACReader 库 / `.ydb` 信息包的导入（LIB-42 于 2026-09-27、LIB-31 于 2026-09-29 决定不做）。
 
 ### 1.2 应用数据目录
 
@@ -609,10 +610,11 @@ CREATE TABLE recent_file (
 
 ---
 
-## 9. 与 YACReader 库的映射（LIB-42 导入用）
+## 9. 与 YACReader 库的映射（历史资料，已无功能使用）
 
-> **LIB-42（从 YACReader 库导入）已于 2026-09-27 决定不做**（见 `08` 的 M8-4）。
-> 下表仍保留：M5-11 的 `.ydb` 导入按列名别名读取 YACReader 导出的漫画信息包，别名清单来自这里。
+> **LIB-42（从 YACReader 库导入）2026-09-27 决定不做**（见 `08` 的 M8-4）；
+> **LIB-31（`.ydb` 漫画信息包导入导出）2026-09-29 决定不做**，核心模块与 IPC/UI 已删除。
+> 下表只作为历史资料保留：它描述 YACReader 的表结构与我们 schema 的对应关系，不再有代码消费。
 
 导入时读取 YACReader 的 `library.ydb`（也是 SQLite），映射如下：
 

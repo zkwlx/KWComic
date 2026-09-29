@@ -1,5 +1,5 @@
 {
-  "web/packages/library-app/src/App.tsx": 45,
+  "web/packages/library-app/src/App.tsx": 42,
   "web/packages/library-app/src/AssignNumbersDialog.tsx": 26,
   "web/packages/library-app/src/BatchBar.tsx": 13,
   "web/packages/library-app/src/ComicContextMenu.tsx": 22,
@@ -18,7 +18,6 @@
   "web/packages/library-app/src/SearchBar.tsx": 6,
   "web/packages/library-app/src/SearchHelpDialog.tsx": 16,
   "web/packages/library-app/src/Sidebar.tsx": 12,
-  "web/packages/library-app/src/YdbImportDialog.tsx": 8,
   "web/packages/library-app/src/library-view.ts": 10,
   "web/packages/library-app/src/main.tsx": 1,
   "web/packages/library-app/src/perf-probe.ts": 6,

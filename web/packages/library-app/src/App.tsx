@@ -9,7 +9,6 @@ import {
   shouldUseMock,
   subscribe,
   type IpcClient,
-  type YdbPreviewDto,
 } from "@comic-suite/ipc";
 import type { LibrarySortKey } from "@comic-suite/ipc";
 import {
@@ -29,7 +28,6 @@ import { MaintenanceDialog } from "./MaintenanceDialog";
 import { CoverBackground } from "./CoverBackground";
 import { useCoverBackground } from "./useCoverBackground";
 import { StatsDialog } from "./StatsDialog";
-import { YdbImportDialog } from "./YdbImportDialog";
 import { ComicContextMenu } from "./ComicContextMenu";
 import { ComicGrid } from "./ComicGrid";
 import { ContinueReadingBanner } from "./ContinueReadingBanner";
@@ -146,11 +144,6 @@ function LibraryApp({
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
   /** 统计对话框（LIB-43）。 */
   const [statsOpen, setStatsOpen] = useState(false);
-  /** 导入漫画信息包对话框（LIB-31）：null = 关闭。 */
-  const [ydbImport, setYdbImport] = useState<{
-    path: string;
-    preview: YdbPreviewDto;
-  } | null>(null);
   /** 背景图（LIB-37）：用当前选中漫画的封面。 */
   const backgroundComic =
     data.comics.find((comic) => comic.id === data.activeComicId) ??
@@ -331,39 +324,6 @@ function LibraryApp({
   );
 
   // ⌘A 全选 / Esc 清空选择（LIB-08 与 docs/07 快捷键表）
-  /** 导出漫画信息包（LIB-31）：有选中时只导选中，否则导出当前视图。 */
-  const exportYdb = useCallback(async () => {
-    try {
-      const { save } = await import("@tauri-apps/plugin-dialog");
-      const target = await save({
-        defaultPath: `${data.library?.name ?? "library"}-info.ydb`,
-        filters: [{ name: "漫画信息包", extensions: ["ydb"] }],
-      });
-      if (typeof target !== "string") return;
-      const comicIds =
-        data.selected.length > 0 ? data.selected : data.comics.map((comic) => comic.id);
-      const result = await ipc.exportYdb({ path: target, comicIds });
-      setNotice(`已导出 ${result.exported} 条到 ${result.path}`);
-    } catch (cause) {
-      setNotice(describeError(cause));
-    }
-  }, [data.comics, data.library, data.selected, ipc]);
-
-  /** 选择 .ydb → 预览匹配结果（不写数据）。 */
-  const importYdb = useCallback(async () => {
-    try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const picked = await open({
-        multiple: false,
-        filters: [{ name: "漫画信息包", extensions: ["ydb"] }],
-      });
-      if (typeof picked !== "string") return;
-      setYdbImport({ path: picked, preview: await ipc.ydbPreview(picked) });
-    } catch (cause) {
-      setNotice(describeError(cause));
-    }
-  }, [ipc]);
-
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -525,8 +485,6 @@ function LibraryApp({
               { label: t("library.toolbar.duplicates"), onSelect: () => setDuplicatesOpen(true), disabled: data.busy || !data.library },
               { label: t("library.toolbar.maintenance"), onSelect: () => setMaintenanceOpen(true), disabled: data.busy || !data.library },
               { label: t("library.toolbar.stats"), onSelect: () => setStatsOpen(true), disabled: data.busy || !data.library },
-              { label: t("library.toolbar.export_ydb"), onSelect: () => void exportYdb(), disabled: data.busy || !data.library },
-              { label: t("library.toolbar.import_ydb"), onSelect: () => void importYdb(), disabled: data.busy || !data.library },
             ]}
           />
         </div>
@@ -736,19 +694,6 @@ function LibraryApp({
             diagnosis={data.damagedLibrary.diagnosis}
             onClose={data.closeDamagedLibrary}
             onRetry={() => void data.retryDamagedLibrary()}
-          />
-        ) : null}
-        {ydbImport ? (
-          <YdbImportDialog
-            ipc={ipc}
-            path={ydbImport.path}
-            preview={ydbImport.preview}
-            onClose={() => setYdbImport(null)}
-            onStatus={setNotice}
-            onApplied={() => {
-              void data.loadComics(data.view);
-              void data.refreshSidebar();
-            }}
           />
         ) : null}
         <div className={styles.breadcrumb} data-testid="breadcrumb">

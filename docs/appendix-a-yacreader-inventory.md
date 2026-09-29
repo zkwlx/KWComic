@@ -61,7 +61,7 @@
 - 滤镜：`imageFiltersJson, lastTimeImageFiltersSet`
 - 类型/时间：`manga(废弃), type, added` —— YACReader 的 `FileType`（含目录继承与 `type:manga` 搜索）。**我们不实现（2026-09-27 决定）**：阅读方向是用户设置，类型只承担标签/搜索/统计，见 `docs/05` LIB-12。
 
-> 我们的 schema（`03`）与上述字段一一对应，仅做规范化（snake_case、把 brightness/contrast/gamma 与 imageFiltersJson 合并为 `image_filters`、增加相对路径与 `size/mtime` 字段）。例外：`manga(废弃)` 与 `type` 不落地（导入 `.ydb` 时忽略这两列）。
+> 我们的 schema（`03`）与上述字段一一对应，仅做规范化（snake_case、把 brightness/contrast/gamma 与 imageFiltersJson 合并为 `image_filters`、增加相对路径与 `size/mtime` 字段）。例外：`manga(废弃)` 与 `type` 不落地（YDB 导入已于 2026-09-29 取消，这条只是历史对照）。
 
 ---
 
@@ -151,6 +151,6 @@
 | 解压后端 | 7zip/unarr/libarchive | `zip`/`unrar`/`sevenz-rust2`（+ 可选外部后备） | 纯 Rust 优先，减少打包复杂度 |
 | PDF | macOS 用 PDFKit | pdf.js（前端渲染） | 跨平台一致、支持文本层与目录 |
 | WebUI | 独立 QML Web 前端 | 复用阅读器前端 + HTTP adapter | 减少重复实现（M7） |
-| 库目录 | `.yacreaderlibrary/` + `library.ydb` | `.comiclibrarian/` + `library.db` | 自主可控，同时提供 LIB-42 导入 |
+| 库目录 | `.yacreaderlibrary/` + `library.ydb` | `.comiclibrarian/` + `library.db` | 自主可控；不提供 YACReader 库 / `.ydb` 导入（LIB-42、LIB-31 均已取消） |
 | 主题 | 内建主题 JSON | 同思路（token 化 + 编辑器） | 保留可定制性 |
 | 许可证 | GPL-3.0 | 由用户决定（默认 MIT/Apache-2.0） | 独立实现，不受 GPL 传染 |
