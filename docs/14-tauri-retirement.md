@@ -156,7 +156,31 @@ KWComic/
 
 ### 3.7 Slint 版自身的注释与快照（`slint-poc/**`）
 
-当前有 **24 个文件**提到「Tauri」（多为注释里的对照说明），清理时统一扫一遍：
+当前有 **24 个文件**提到「Tauri」（多为注释里的对照说明），清单如下（执行时逐个过一遍）：
+
+```
+slint-poc/Cargo.toml                      slint-poc/README.md
+slint-poc/src/common.rs                   slint-poc/src/reader/app.rs
+slint-poc/src/settings/mod.rs             slint-poc/src/reader/disk_cache.rs
+slint-poc/src/settings/tests.rs           slint-poc/src/reader/nav.rs
+slint-poc/src/settings/values.rs          slint-poc/src/reader/pages.rs
+slint-poc/src/library/preference.rs       slint-poc/ui/app-dialogs.slint
+slint-poc/src/library/selection.rs        slint-poc/ui/reader-adjust-panel.slint
+slint-poc/src/library/duplicates_view.rs  slint-poc/ui/reader-help.slint
+slint-poc/src/library/app/folders.rs      slint-poc/ui/reader.slint
+slint-poc/src/library/app/lifecycle.rs    slint-poc/ui/tray.slint
+slint-poc/src/library/app/maintenance.rs
+slint-poc/src/library/app/numbers.rs
+slint-poc/src/library/app/tray.rs
+slint-poc/src/library/app/view.rs
+```
+
+其中两处指向已删路径，必须改（其余是措辞）：
+
+| 位置 | 现状 | 动作 |
+|---|---|---|
+| `slint-poc/src/library/preference.rs` | 「见 `rust/apps/library/src/lib.rs` 的 `library_sort_preference`」 | 改为「见 `docs/03` 第 7 节的排序偏好键」 |
+| `slint-poc/src/reader/nav.rs` | 「与 Tauri 版 `web/packages/reader-app/src/App.tsx` 的 `forward` 语义一致」 | 改为「与 `docs/07` 第 5 节的翻页语义一致」 |
 
 | 位置 | 动作 |
 |---|---|
@@ -172,9 +196,38 @@ KWComic/
 | 文件 | 动作 |
 |---|---|
 | `.cargo/config.toml` | 删除（只有 `TS_RS_EXPORT_DIR` / `TS_RS_LARGE_INT` 两个 ts-rs 环境变量）；整个 `.cargo/` 目录可删 |
-| `.gitignore` | 删 `node_modules/`、`dist/`、`.pnpm-store/`、`web/packages/*/dist/`；保留 `target/`、`slint-poc/.toolchain/`、`slint-poc/target/`、`slint-poc/demo/comics/`、`slint-poc/vendor/pdfium/` |
+| `.gitignore` | 删 `node_modules/`、`dist/`、`.pnpm-store/`、`web/packages/*/dist/`、**`rust/apps/*/gen/`、`rust/apps/*/target/`**（后两条随 apps 删除变成死规则）；保留 `target/`、`yacreader/`、`bench-results/2*.json`、`fixtures/generated/`、`slint-poc/.toolchain/`、`slint-poc/target/`、`slint-poc/demo/comics/`、`slint-poc/vendor/pdfium/` |
 | `assets/app-icon.png` | **保留**：当前无引用（Tauri 图标在各 app 的 `icons/` 里），留给 P3-4 的 Slint 打包使用；如确认不要可在打包任务里删 |
 | `pnpm`/Node 相关缓存 | `node_modules/`（221 MB）删除；`target/`（6.1 GB）与 `slint-poc/target/`（19 GB）是构建产物，可 `cargo clean` 回收，不属于提交内容 |
+
+### 3.9 共享 crate 的术语/注释清扫（Tauri 命名残留）
+
+删除 `apps/*` 与 `ipc`/`desktop` 后，5 个共享 crate 里仍有 **18 个文件**的注释/文案提到 Tauri 时代的
+`IPC`、`comic://` 协议与 WebView（都是文字，不是代码依赖）。清理口径：**只改注释与用户可见文案，
+不动任何公开签名、字段格式与行为**。
+
+**必须保留的（改了会真的影响功能）**
+
+- `Session.hash` / 会话键的格式 `f:<sha1>:<size>`：Slint 版的磁盘交付缓存键（`RenderKey.content_hash`）
+  就是它，**只改注释里的「`comic://` 会话键」措辞，不改格式**；
+- `imaging` 里按区域解码/缩放的 helper（原 `comic://tile` 路径）：瓦片交付（R3）将来要用，
+  **只把注释里的协议名前缀去掉**，代码不动；
+- `RawOnlySource`（PDF 原始字节会话）：Slint 版目前绕过它（`is_pdf` → pdfium 探测 → 外部打开），
+  但它是「PDF 会话」的占位实现，等 P0-6 正式接入时再决定去留——**先保留，只改错误文案**。
+
+| 文件 | 命中 | 动作 |
+|---|---|---|
+| `rust/crates/core/src/error.rs` | 「领域错误与 IPC 错误协议」、`IpcError` 注释 | 改标题注释；`IpcError` 本身按 §3.1 删除 |
+| `rust/crates/library/src/lib.rs` | 「被谁消费：`apps/library`（Tauri 命令）」 | 改为「被 Slint 版书库消费」 |
+| `rust/crates/library/src/{third_party,stats,assign_numbers,comicvine,metadata_edit,maintenance,folder,organize,duplicates}.rs` | 「`library_*` IPC」「前端回传」「侧栏 IPC」等 | 改为 Slint 口径（「书库应用」/「设置面板」） |
+| `rust/crates/reader/src/{problems,queue,export,render,session}.rs` | 「IPC `reader_*`」「前端面板」「`apps/reader` 的 `comic://` 处理器」「`comic://raw` 交 WebView」「`comic://tile`」 | 改为「阅读器应用」/「按区域交付」；`session.rs` 的 raw-only 错误文案去掉协议名 |
+| `rust/crates/imaging/src/{decode,pipeline}.rs` | 「`comic://tile` 切片」「WebView 可直接显示」 | 改为「按区域交付（瓦片）」「可原样直通」 |
+
+清扫依据命令（执行时逐条改完再跑一遍，期望只剩 `docs/archive`、`CHANGELOG.md`）：
+
+```bash
+rg -n 'IPC|WebView|comic://|apps/' rust/crates --glob '!target'
+```
 
 ---
 
@@ -285,6 +338,14 @@ rg -n -i 'react|vite|vitest|pnpm|tsx' --glob '!CHANGELOG.md' --glob '!docs/archi
 # 3) Cargo 依赖树里没有 Tauri
 cargo tree --workspace -e normal | rg -i 'tauri|wry|muda|objc2-web-kit' || echo "OK: no tauri in tree"
 
+# 3b) 共享 crate 里不再有 Tauri 时代术语（IPC / WebView / comic:// / apps/）
+rg -n 'IPC|WebView|comic://|apps/' rust/crates slint-poc --glob '!target' --glob '!.toolchain'
+# 期望：无输出（§3.9 清扫完成后；`docs/archive`、CHANGELOG 不在扫描范围内）
+
+# 3c) 关键行为不变量（清扫只改文案，不改格式/签名）
+cargo test -p comic-reader-core --lib session::tests    # 会话键 f:<hash> 相关用例仍绿
+cargo test -p comic-imaging --lib                       # 按区域解码/缩放用例仍绿
+
 # 4) 门禁
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -354,3 +415,50 @@ for kw in Tauri WebUI pnpm React tsx server; do printf "%-8s " "$kw"; rg -c "$kw
   （P2-3 文件关联、P2-4 i18n、P3-2 截图回归、P3-3 性能基线、P3-4 打包）由新的路线文档或 issue 承接。
 - `13`（Slint 原型环境）：继续有效，是退役后唯一的开发环境说明（去掉 Tauri 对照后）。
 - `AGENTS.md`：退役后是唯一的代理规则来源（按 §3.6 重写）。
+
+---
+
+## 11. 删除安全性复核（2026-09-29）
+
+写本文档后做了一次「别删错、别影响 Slint 版」的复核，方法与结论如下；发现的问题已补回 §3.9、§3.7、§3.8。
+
+### 11.1 结论表（每一项都有命令证据）
+
+| 将删资产 | `slint-poc/` 引用 | 共享 crate 引用 | 结论 |
+|---|---|---|---|
+| `rust/apps/{library,reader}` | 只有注释；`common.rs::find_reader_binary()` 有一条指向仓库根 `target/{debug,release}/comic-reader` 的**兜底**（POC 自己的二进制优先、socket 优先） | 无（`library/src/lib.rs` 仅一句「被 apps/library 消费」的注释） | ✅ 可删；批次 5 删兜底 + 改注释 |
+| `rust/apps/server` | 无 | 无（只有它自己依赖 `desktop`/`ipc`） | ✅ 可删（WebUI 一并取消，D3） |
+| `rust/crates/desktop` | 仅注释（`settings/{mod,values,tests}.rs` 提到 `AppSettings` 快照与语法来源） | 无（`library`/`reader`/`archive`/`imaging` 都不引用） | ✅ 可删；快照按 §3.7 改名保留 |
+| `rust/crates/ipc` | 无 | 无（`core` 反向不依赖它；`ErrorCode` 属于 core） | ✅ 可删 |
+| `web/`（含 web-ui、ipc TS 包） | 无 | 无（全仓唯一命中是 `crates/ipc` 自己的 `GENERATED_DIR` 常量，随它一起删） | ✅ 可删 |
+| `scripts/` + Node 配置 | 无（POC 只用自带 `run.sh`/`bundle.sh`/`setup-toolchain.sh`） | 无 | ✅ 可删 |
+| `.cargo/config.toml` | 无（只有 `TS_RS_*`，POC 不用 ts-rs） | 无关 | ✅ 可删 |
+| `core` 的 `ts-rs` / `IpcError` / `jobs.rs` | 无（POC 只用 `core::{clock,open_channel,paths,settings}`） | `JobId`/`JobProgress` 仅 `core`+`ipc`；`IpcError` 仅 `apps`+`ipc`+`desktop`+`core` 自身测试 | ✅ 按 §3.1 删；**`ErrorCode` 保留**（archive/imaging/library/reader 的错误类型都在用） |
+
+### 11.2 「不影响 Slint 版功能」的三条硬证据
+
+1. **依赖层面**：`slint-poc/Cargo.toml` 的依赖里没有 `tauri`/`tauri-build`/`tauri-plugin-*`/`ts-rs`/
+   `comic-ipc`/`comic-desktop`（逐行核对）；`./run.sh clippy --all-targets` 在删除前的依赖图里也不含这些包。
+2. **代码层面**：`rg -n 'comic_ipc|comic_desktop|apps/|web/packages' slint-poc` 只命中注释（4 处路径引用），
+   **没有任何 `use`/路径依赖**；POC 用到的 core 模块只有 `clock`、`open_channel`、`paths`、`settings`，
+   全部在保留清单里。
+3. **运行层面**：书库打开阅读器走「socket 优先 → `slint-poc/target/debug/comic-reader`」；
+   PDF 走 `is_pdf` → pdfium 探测 → 外部打开；数据目录/设置文件/状态库都在 `~/Library/Application Support/ComicSuite`
+   与库内 `.comiclibrarian/`，与前端/服务器无关。
+
+### 11.3 本次复核发现并已补进清单的问题
+
+| # | 问题 | 落点 |
+|---|---|---|
+| 1 | 共享 crate 里还有 18 个文件的 `IPC` / `comic://` / WebView / `apps/` 注释与文案（含 `session.rs` 的用户可见错误文案） | 新增 §3.9（含「只改文案不改格式」的边界与逐文件清单） |
+| 2 | `.gitignore` 里的 `rust/apps/*/gen/`、`rust/apps/*/target/` 会变成死规则 | 补进 §3.8 |
+| 3 | `slint-poc` 的 24 个文件清单与「两处指向已删路径」的注释（`preference.rs`、`nav.rs`）没有落到文件级 | 补进 §3.7 |
+| 4 | 验收断言缺少「共享 crate 术语清零」与「关键不变量（会话键格式、按区域解码）仍绿」两条 | 补进 §6 的断言 3b / 3c |
+
+### 11.4 执行前仍建议人工确认的三点
+
+1. `rust/apps/server` 的 HTTP API 是否有人（含手机浏览器书签）在用 —— 判断依据是「没有对外交付版本」，
+   若无异议就按 D3 删除；
+2. `RawOnlySource`（PDF 原始字节会话）与 `comic://tile` 对应的按区域解码 helper：本方案**保留只改文案**，
+   等 P0-6（PDF 正式会话）/ R3（瓦片交付）落地后再决定是否合并或删除；
+3. `assets/app-icon.png` 是否在 P3-4 打包里使用 —— 用不上就随批次 2 一起删。
