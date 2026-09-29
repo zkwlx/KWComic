@@ -3,7 +3,7 @@
 
 import { AboutSlint, ComboBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, Consts, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SidebarItem, StatsBucketRow, StatsComicRow, TaxoItem, TraySettings } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, Consts, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, TaxoItem, TraySettings } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -178,6 +178,9 @@ export component AppWindow inherits Window {
     in-out property <int> language-mode: 0;
     /// 第三方阅读器（LIB-34）：配置了命令模板才显示右键项
     in-out property <bool> third-party-configured: false;
+    /// 搜索语法帮助（LIB-10）
+    in-out property <bool> show-search-help: false;
+    in-out property <[SearchHelpRow]> search-help-rows;
     /// 命令模板的校验结果（设置面板里显示）
     in-out property <string> third-party-status: "";
     in-out property <string> third-party-template: "";
@@ -212,6 +215,8 @@ export component AppWindow inherits Window {
     callback set-language(int);
     /// 第三方阅读器命令模板（LIB-34）
     callback set-third-party(string);
+    /// 把示例填进搜索框（搜索语法帮助里点「用这个例子」）
+    callback use-search-example(string);
     callback select-comic-with(int, bool, bool);
     callback toggle-multi-select();
     callback select-all-view();
@@ -482,6 +487,7 @@ export component AppWindow inherits Window {
             open-library-menu => { root.open-library-menu(); }
             scan-library => { root.scan-library(); }
             search-changed(text) => { root.search-changed(text); }
+            open-search-help => { root.show-search-help = true; }
             sort-changed(index) => { root.sort-changed(index); }
             toggle-sort-direction => { root.toggle-sort-direction(); }
             toggle-multi-select => { root.toggle-multi-select(); }
@@ -625,6 +631,8 @@ export component AppWindow inherits Window {
             context-labels <=> root.context-labels;
             context-lists <=> root.context-lists;
             third-party-configured <=> root.third-party-configured;
+            show-search-help <=> root.show-search-help;
+            search-help-rows <=> root.search-help-rows;
             show-stats <=> root.show-stats;
             stats-totals <=> root.stats-totals;
             stats-reading <=> root.stats-reading;
@@ -660,6 +668,7 @@ export component AppWindow inherits Window {
             toggle-favorite(id) => { root.toggle-favorite(id); }
             reveal-comic(id) => { root.reveal-comic(id); }
             open-third-party(id) => { root.open-third-party(id); }
+            use-search-example(text) => { root.use-search-example(text); }
             select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
             pick-custom-cover(id) => { root.pick-custom-cover(id); }
             reset-cover(id) => { root.reset-cover(id); }

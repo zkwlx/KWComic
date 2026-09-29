@@ -31,6 +31,8 @@ export component LibraryToolbar inherits Rectangle {
     callback open-library-menu();
     callback scan-library();
     callback search-changed(string);
+    /// 打开「搜索语法帮助」对话框（LIB-10）
+    callback open-search-help();
     callback sort-changed(int);
     callback toggle-sort-direction();
     callback toggle-multi-select();
@@ -124,6 +126,13 @@ export component LibraryToolbar inherits Rectangle {
                     accepted(text) => {
                         root.search-changed(text);
                     }
+                }
+
+                // 搜索语法帮助（LIB-10）
+                ToolButton {
+                    text: "?";
+                    enabled: root.has-library;
+                    clicked => { root.open-search-help(); }
                 }
 
                 Rectangle {

@@ -612,6 +612,10 @@ static ENTRIES: &[(&str, &str)] = &[
         "Saved, but the program was not found: {}",
     ),
     ("已保存：{}", "Saved: {}"),
+    ("文本", "text"),
+    ("数值", "number"),
+    ("布尔", "boolean"),
+    ("距今天数", "days ago"),
     (
         "已清空第三方阅读器命令",
         "Cleared the third-party reader command",

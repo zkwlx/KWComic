@@ -3,7 +3,7 @@
 
 import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ComicDetail, Consts, MetadataForm, StatsBucketRow, StatsComicRow, TaxoItem } from "types.slint";
+import { ComicDetail, Consts, MetadataForm, SearchHelpRow, StatsBucketRow, StatsComicRow, TaxoItem } from "types.slint";
 import { MetaField, StatsBar, ToolButton } from "widgets.slint";
 
 export component LibraryContentDialogs inherits Rectangle {
@@ -25,6 +25,10 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <[TaxoItem]> context-lists;
     /// 第三方阅读器（LIB-34）：配置了模板才显示右键项
     in-out property <bool> third-party-configured: false;
+
+    /// 搜索语法帮助（LIB-10）
+    in-out property <bool> show-search-help: false;
+    in-out property <[SearchHelpRow]> search-help-rows;
 
     in-out property <bool> show-stats: false;
     in-out property <string> stats-totals: "";
@@ -65,6 +69,8 @@ export component LibraryContentDialogs inherits Rectangle {
     callback reveal-comic(int);
     /// 用第三方阅读器打开（LIB-34）
     callback open-third-party(int);
+    /// 把示例填进搜索框（帮助对话框里的「用这个例子」）
+    callback use-search-example(string);
     callback select-comic-with(int, bool, bool);
     callback pick-custom-cover(int);
     callback reset-cover(int);
@@ -221,6 +227,81 @@ export component LibraryContentDialogs inherits Rectangle {
     }
 
     // ── 右键菜单（GAP-P1-2）：自定义浮层（点心/上下文菜单都走这里） ──
+    // ── 搜索语法帮助（LIB-10）：字段表来自 core 的 SEARCH_FIELDS ──
+    if (root.show-search-help): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.show-search-help = false; }
+        }
+        help-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(720px, parent.width - 40px);
+            height: min(560px, parent.height - 40px);
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: @tr("搜索语法帮助（LIB-10）");
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: @tr("写法：字段 运算符 值；`:` 是包含、`=` 是完全相等、数值/日期字段支持 > >= < <=；空格等于 AND、`OR` 并列、`NOT` 或 `-` 取反、`\"引号\"` 保护空格；不带字段名时按全字段搜索。日期字段（added / lastTimeOpened / updated）按「距今天数」：added<7 = 最近 7 天。");
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for row in root.search-help-rows: HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                width: 130px;
+                                font-size: 11px;
+                                color: Theme.text;
+                                text: row.name + "（" + row.kind + "）";
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                width: 70px;
+                                font-size: 10px;
+                                color: Theme.text-2;
+                                text: row.category;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                font-size: 11px;
+                                color: Theme.text-2;
+                                text: row.example;
+                                vertical-alignment: center;
+                            }
+                            ToolButton {
+                                text: @tr("用这个例子");
+                                clicked => { root.use-search-example(row.example); root.show-search-help = false; }
+                            }
+                        }
+                    }
+                }
+                ToolButton {
+                    text: @tr("关闭");
+                    clicked => { root.show-search-help = false; }
+                }
+            }
+        }
+    }
+
     if (root.show-context-menu): Rectangle {
         width: 100%;
         height: 100%;

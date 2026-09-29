@@ -63,6 +63,15 @@ impl App {
         let this = Rc::clone(self);
         ui.on_open_third_party(move |comic_id| this.open_third_party(comic_id));
 
+        // 搜索语法帮助：把示例填进搜索框（走与输入框同一条 search_changed 链路）
+        let this = Rc::clone(self);
+        ui.on_use_search_example(move |example| {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_search_text(example.clone());
+            }
+            this.search_changed(example.to_string());
+        });
+
         let this = Rc::clone(self);
         ui.on_edit_metadata(move |comic_id| this.open_metadata_editor(comic_id as i64));
 

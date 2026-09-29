@@ -10,6 +10,7 @@ pub mod numbers_view;
 pub mod organize_view;
 pub mod preference;
 pub mod probe;
+pub mod search_help;
 pub mod selection;
 pub mod stats_view;
 

@@ -7,6 +7,18 @@ export struct TraySettings {
     start-hidden: bool,
 }
 
+/// 搜索语法帮助（LIB-10）里的一行字段；内容来自 core 的 `SEARCH_FIELDS`（单一事实来源）。
+export struct SearchHelpRow {
+    /// 字段名（用户输入用的规范名，如 `title` / `added`）
+    name: string,
+    /// 字段类型（文本 / 数值 / 布尔 / 日期）
+    kind: string,
+    /// 字段分组（常规 / 创作 / 剧情 / 出版 / 阅读与文件）
+    category: string,
+    /// 示例（可直接填进搜索框）
+    example: string,
+}
+
 /// 维护对话框（LIB-30，GAP-P1-5）里的一行备份记录。
 export struct BackupRow {
     id: int,

@@ -188,6 +188,13 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("设置对话框截图");
         assert_matches_baseline("library-settings", &snapshot);
         ui.set_show_settings(false);
+
+        // 搜索语法帮助（LIB-10）：字段表来自 core，例图防止表格排版被改坏
+        ui.set_show_search_help(true);
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("搜索帮助截图");
+        assert_matches_baseline("library-search-help", &snapshot);
+        ui.set_show_search_help(false);
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──

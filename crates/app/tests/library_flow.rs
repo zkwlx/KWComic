@@ -373,6 +373,16 @@ fn library_flow_smoke() {
     );
     assert_eq!(lines[1], "--page");
     assert_eq!(lines[2], "1", "没读过时页码按第 1 页");
+
+    // ── 9. 搜索语法帮助（LIB-10）：字段表来自 core，示例可以一键填进搜索框 ──
+    assert!(
+        ui.get_search_help_rows().row_count() >= 40,
+        "帮助表应列出 core 的全部字段（47 条闭集）"
+    );
+    ui.set_show_search_help(true);
+    assert!(ui.get_show_search_help(), "「?」应打开帮助对话框");
+    ui.invoke_use_search_example(SharedString::from("rating>=4"));
+    assert_eq!(ui.get_search_text(), "rating>=4", "示例应填进搜索框");
 }
 
 /// 单独验证 core 的扫描 + 我们的临时库构造没有踩到真实数据目录（防回归：测试必须自洽）。
