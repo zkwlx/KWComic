@@ -102,15 +102,16 @@ mod tests {
     fn back_and_forward_round_trip() {
         let mut stack = NavStack::new(50);
         assert!(!stack.can_go_back() && !stack.can_go_forward());
-        stack.push(entry("view:all"));
-        stack.push(entry("folder:1"));
+        // 语义：进入新视图**前**把当前视图压栈
+        stack.push(entry("view:all")); // 从「全部漫画」进「未读」
+        stack.push(entry("view:unread")); // 从「未读」进「目录 1」
         assert!(stack.can_go_back() && !stack.can_go_forward());
-        // 从 folder:1 后退 → view:all；此时 forward 里是 folder:1
-        let back = stack.go_back(entry("folder:2")).expect("应能后退");
-        assert_eq!(back.view_key, "view:all");
+        // 在「目录 1」里后退 → 回到「未读」；forward 里是「目录 1」
+        let back = stack.go_back(entry("folder:1")).expect("应能后退");
+        assert_eq!(back.view_key, "view:unread");
         assert!(stack.can_go_forward());
-        let forward = stack.go_forward(entry("view:all")).expect("应能前进");
-        assert_eq!(forward.view_key, "folder:2");
+        let forward = stack.go_forward(entry("view:unread")).expect("应能前进");
+        assert_eq!(forward.view_key, "folder:1");
     }
 
     #[test]
