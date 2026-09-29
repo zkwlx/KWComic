@@ -1,35 +1,35 @@
 # 02 架构设计
 
+
+
+> **状态标注（2026-09-29）**：本文含 Tauri/React 时代的实现描述（IPC、`comic://` 协议、WebView、pnpm/vitest、Tauri 打包）。
+> 这些**实现已整体退役**（见 [`docs/14`](./14-tauri-retirement.md)）；当前架构是 **Slint + Rust 单进程**，
+> 依赖 `crates/*` 与 `apps/`（见根 `README.md` 与 `AGENTS.md` §6）。本批已替换技术选型/命令/流程等硬事实，
+> 其余历史描述保留作追溯。
+
 ---
 
 ## 1. 技术选型与版本锁定
 
-> 版本为调研时（2026-09-23）的稳定版。**实现时必须锁定小版本**（Cargo `=` 精确锁定或提交 `Cargo.lock` / `pnpm-lock.yaml`），升级需单独提交并跑性能基准。
+> 版本为调研时（2026-09-23）的稳定版。**实现时必须锁定小版本**（Cargo `=` 精确锁定或提交 `Cargo.lock`），升级需单独提交并跑性能基准。
 
 ### 1.1 应用框架
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| Tauri（Rust crate） | `2.11.6` | 桌面框架，**不要用 3.x alpha** |
-| `tauri-build` | `2.6.3` | 构建脚本 |
-| `@tauri-apps/cli` (npm) | `2.11.5` | 命令行 |
-| `@tauri-apps/api` (npm) | `2.11.1` | 前端 API |
-| Rust | `1.95`（当前已装） | edition 2024 |
-| Node | `23.11`（当前已装） | 仅用于前端构建 |
-| pnpm | 最新 | 前端工作区管理 |
+| Slint | `1.18.1`（`compat-1-2`，只开 `renderer-skia`） | 桌面 UI 框架，编译进二进制（无 WebView/JS） |
+| Rust | `1.95.0`（`rust-toolchain.toml` 固定） | edition 2024 |
+| `rfd` | `0.15` | 原生文件/目录选择框（替代 Tauri dialog 插件） |
+| `pdfium-render` + bblanchon 预编译 pdfium | `0.9.4` | PDF 按页渲染（P0-6；动态库不进仓库） |
 
-### 1.2 Tauri 插件
+### 1.2 应用层依赖（Slint 栈）
 
 | 插件 | 版本 | 用途 |
 |---|---|---|
-| `tauri-plugin-dialog` | `2.7.3` | 文件/文件夹选择、消息框 |
-| `tauri-plugin-opener` | `2.5.5` | 打开外部程序/URL/Finder |
-| `tauri-plugin-store` | `2.4.5` | 每应用设置存储 |
-| `tauri-plugin-fs` | `2.5.2` | 前端少量文件访问（缩略图导出等） |
-| `tauri-plugin-clipboard-manager` | `2.3.3` | 复制路径/搜索语句 |
-| `tauri-plugin-single-instance` | `2.4.5` | 单实例与参数转发（阅读器"新实例"开关） |
-| ~~`tauri-plugin-window-state`~~ | `2.4.1` | **不引入**：两个应用每次启动都铺满显示器可用区域（`comic_desktop::window::apply_work_area`），不需要恢复上次尺寸，见 `07` 第 2 节 |
-| `tauri-plugin-log` | `2.9.2` | 日志落盘 |
+| `slint`（`system-tray`） | 1.18.1 | 原生托盘（LIB-35，`docs/12` GAP-P2-1） |
+| `notify` | 8.2.0 | 库目录文件监听 + 1.5s 去抖（GAP-P2-5） |
+| `tracing` + `tracing-subscriber` | 0.1 / 0.3 | 日志（应用自带级别，不走 `RUST_LOG`） |
+| `rusqlite` + `sha1` | 0.40 / 0.10 | 阅读器磁盘交付缓存索引与键 |
 
 ### 1.3 Rust 核心依赖
 
@@ -45,7 +45,7 @@
 | 高质量缩放 | `fast_image_resize` | `6.1.0` | Lanczos3 |
 | 文件监听 | `notify` | `8.2.0` | macOS 走 FSEvents |
 | HTTP 客户端 | `reqwest` | `0.13.5` | Comic Vine 抓取 |
-| 异步运行时 | `tokio` | `1.53.1` | Tauri 内置同版本线 |
+| 异步运行时 | — | — | 不用 tokio；Slint 单进程 + std 线程与 channel |
 | CPU 并行 | `rayon` | `1.12.0` | 图像管线 |
 | XML | `quick-xml` | `0.42.0` | ComicInfo.xml 读写 |
 | 哈希 | `sha1` | `0.10.7` | 内容哈希（兼容 YACReader） |
@@ -63,8 +63,8 @@
 | ID | 功能 | 本文档对应章节 |
 |---|---|---|
 | INF-01 | 工作区与双应用骨架、CI | 第 2 节（仓库结构）、`09` 第 4 节 |
-| INF-02 | IPC 命令层 + 类型生成 | 第 4 节（IPC 设计） |
-| INF-03 | `comic://` 图像流服务 | 第 5 节（自定义协议） |
+| INF-02 | ~~IPC 命令层 + ts-rs 类型生成~~ **已退役**（2026-09-29，进程内直调） | — |
+| INF-03 | ~~`comic://` 图像流服务~~ **已退役**（交付走渲染池像素路径） | — |
 | INF-04 | 日志、错误协议、panic 兜底 | 第 4.4 节（错误协议）、第 10 节（安全） |
 | INF-05 | 设置存储 | 第 3.2 节（状态管理）、`03` 第 7 节 |
 | INF-06 | i18n 框架 | `07` 第 7 节 |
@@ -89,7 +89,7 @@
 | `pdfjs-dist` | `6.3.289` | PDF 渲染 |
 | `i18next` + `react-i18next` | 最新 | 国际化 |
 | `vitest` + `@testing-library/react` | 最新 | 前端单元测试 |
-| `webdriverio` + `@wdio/tauri-service` | 最新 | E2E（macOS 走 embedded driver） |
+| `i-slint-backend-testing` | 1.18.1 | Slint 集成用例（书库主链路 / 阅读器翻页，GAP-P3-1） |
 
 ---
 
@@ -108,8 +108,8 @@ comic-suite/
 │   │   ├── metadata/          # ComicInfo.xml 解析/写回、Comic Vine 客户端
 │   │   ├── library/           # SQLite schema、查询、扫描器、组织、备份修复
 │   │   ├── readerstate/       # 独立模式状态库（无库时的进度/书签/滤镜）
-│   │   ├── ipc/               # 跨应用共享 DTO + ts-rs 导出
-│   │   ├── desktop/           # Tauri 外壳共享代码：协议注册、命令实现、应用状态
+│   │   ├── ui/                # Slint 组件 + 主题（仓库 apps/ui）
+│   │   └── …                  # 桌面应用见仓库 apps/（原 Tauri 壳与 ipc/desktop 已退役）
 │   │   └── platform/          # macOS 专有细节（词典、Finder 集成、路径）
 │   └── apps/
 │       ├── reader/            # 阅读器 Tauri 应用（src-tauri + tauri.conf.json）

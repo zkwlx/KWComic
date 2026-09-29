@@ -1,5 +1,12 @@
 # 05 书库应用（Comic Library）功能详规
 
+
+
+> **状态标注（2026-09-29）**：本文含 Tauri/React 时代的实现描述（IPC、`comic://` 协议、WebView、pnpm/vitest、Tauri 打包）。
+> 这些**实现已整体退役**（见 [`docs/14`](./14-tauri-retirement.md)）；当前架构是 **Slint + Rust 单进程**，
+> 依赖 `crates/*` 与 `apps/`（见根 `README.md` 与 `AGENTS.md` §6）。本批已替换技术选型/命令/流程等硬事实，
+> 其余历史描述保留作追溯。
+
 > 阅读本文件时，配合 `01-product-spec.md` 的优先级总表与 `03-data-model.md` 的字段定义。
 > 每个条目格式：**目标 / 交互 / 数据与接口 / 边界与错误 / 验收标准**。
 > 所有功能默认遵循 `10-agent-workflow.md` 的工程规范（TDD、i18n、错误码、性能门槛）。
@@ -296,7 +303,7 @@ characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）�
 
 **交互**
 
-- 虚拟化网格（`@tanstack/react-virtual`）：行虚拟化 + 固定列数（按容器宽度自适应 3–10 列）；单元格显示封面 + 标题 + 系列/期号 + 阅读状态角标 + 评分星标。
+- 虚拟化网格（Slint `ListView` 行级虚拟化）：固定列数（按容器宽度自适应 3–10 列）；单元格显示封面 + 标题 + 系列/期号 + 阅读状态角标 + 评分星标。
 - 悬停：显示简要信息卡（标题、系列、页数、体积、添加时间、标签），鼠标停留 600 ms 后出现。
 - 选择：单击选中、`⌘`/`Shift` 多选、`⌘A` 全选；选中项显示在底部状态条（"已选 N 部"）。
 - 右键菜单：打开、在访达中显示、设为已读/未读、设置评分、设为封面、编辑信息、添加到…、删除…。
@@ -1003,7 +1010,7 @@ GET /api/library/{uuid}/folders?path=
 GET /api/library/{uuid}/comics?folder=&sort=&offset=&limit=
 GET /api/comic/{hash}/cover?w=
 GET /api/comic/{hash}/pages            # 页清单 + 尺寸
-GET /api/comic/{hash}/page/{n}?w=&fmt=  # 与 comic:// 相同的图像管线
+# LIB-41 的 HTTP 端点已随 WebUI 取消（2026-09-29）；页面管线见 apps/src/reader/pages.rs
 GET /api/search?q=&library=
 POST /api/comic/{hash}/progress         # 回写进度/书签
 ```
@@ -1036,14 +1043,13 @@ POST /api/comic/{hash}/progress         # 回写进度/书签
 
 **交互**：设置项"关闭窗口时最小化到托盘""启动时不显示主窗口"；托盘菜单：打开书库、继续阅读（最近 5 部）、暂停/恢复更新、退出。
 
-**数据与接口**：`tauri-plugin-window-state` + 托盘 API（`TrayIconBuilder`）；macOS 上使用模板图标（适配深浅色）。
+**数据与接口（现状）**：Slint `SystemTrayIcon`（`apps/ui/tray.slint` + `apps/src/library/app/tray.rs`）；图标为代码生成的彩色徽标（Slint 1.18 在 macOS 上无模板图 API）。
 
 **边界与错误**：macOS 无托盘（Dock 模式）时降级为 Dock 菜单；退出应用需确保扫描/组织任务安全中止（提示"正在更新库，是否仍要退出"）。
 
 **验收标准**：关闭窗口后进程仍在、托盘菜单可用；退出后无残留进程与锁文件。
 
-**已实现（2026-09-27，核心 + IPC + UI）**：`rust/apps/library/src/tray.rs` 用 Tauri `TrayIconBuilder`
-（`tauri` 打开 `tray-icon` feature）建托盘，macOS 用模板图标（`icon_as_template`，自动适配深浅色）。
+**历史实现（已退役）**：Tauri 版用 `TrayIconBuilder` + 模板图标；旧壳已删除，当前实现见 `docs/12` GAP-P2-1 的记录。
 菜单：打开书库（显示并聚焦主窗口）、继续阅读（在读且最近打开的前 5 部，点击交给阅读器——复用 socket → 同目录
 `comic-reader` → `open -a` 的回退链）、暂停/恢复自动更新、退出。
 菜单在建立时、扫描结束后、进度写入/阅读器进度同步后重建，点托盘图标也会顺手刷新，因此「继续阅读」保持最新。

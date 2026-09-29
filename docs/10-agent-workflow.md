@@ -1,5 +1,12 @@
 # 10 AI 代理工作规范
 
+
+
+> **状态标注（2026-09-29）**：本文含 Tauri/React 时代的实现描述（IPC、`comic://` 协议、WebView、pnpm/vitest、Tauri 打包）。
+> 这些**实现已整体退役**（见 [`docs/14`](./14-tauri-retirement.md)）；当前架构是 **Slint + Rust 单进程**，
+> 依赖 `crates/*` 与 `apps/`（见根 `README.md` 与 `AGENTS.md` §6）。本批已替换技术选型/命令/流程等硬事实，
+> 其余历史描述保留作追溯。
+
 > 面向后续在本项目中工作的 AI 编码代理（以及人类开发者）。**动手前必须读完本文件。**
 
 ---
@@ -21,13 +28,13 @@
 
 | 位置 | 规则 |
 |---|---|
-| Rust crate | `crates/<领域>`，单数小写：`core`、`archive`、`imaging`、`library`、`metadata`、`readerstate`、`ipc`、`platform` |
+| Rust crate | `crates/<领域>`，单数小写：`core`、`archive`、`imaging`、`library`、`reader`；界面与两个 bin 在 `apps/` |
 | Rust 文件 | `snake_case.rs`，一个文件一个主题；**超过 600 行必须拆分**（按职责拆，不按类型拆） |
-| Rust 类型 | `PascalCase`；错误枚举 `XxxError`；DTO 后缀 `Dto` 或放于 `ipc::dto::*` |
-| Tauri 命令 | `snake_case`，带模块前缀（见 `02` 第 4.1 节） |
-| 前端包 | `web/packages/<名称>`（kebab-case）；组件文件 `PascalCase.tsx` |
+| Rust 类型 | `PascalCase`；错误枚举 `XxxError`；对外错误用 `AppError`/`ErrorCode` |
+| 应用入口 | `apps/` 的两个 bin：`comic-library-slint`、`comic-reader`（拆分见 `14` §12 阶段 2） |
+| Slint 组件 | `apps/ui/<主题>.slint`：一个文件一个主题，窗口文件只做装配 |
 | 前端工具函数 | `kebab-case.ts`，纯函数优先（便于单测） |
-| 测试文件 | Rust：同文件 `#[cfg(test)] mod tests` 或 `tests/<主题>.rs`；前端：`<name>.test.tsx` |
+| 测试文件 | 同文件 `#[cfg(test)] mod tests`，或 `apps/tests/<主题>.rs`（Slint testing backend 集成用例） |
 | 迁移脚本 | `crates/library/migrations/NNNN_<snake_case>.sql`，只增不改 |
 
 ---
@@ -41,7 +48,7 @@
 3. **写最小实现**：只满足当前测试，不提前抽象。
 4. **运行测试确认通过**。
 5. **重构**（保持测试通过）：去重、命名、拆分文件。
-6. **跑更上层验证**：`cargo test --workspace` / `pnpm -r test` / 相关 E2E。
+6. **跑更上层验证**：`./scripts/run.sh test --workspace` / 相关手工冒烟。
 7. **提交**（见第 4 节）。
 
 **测试必须覆盖**：正常路径、边界（空/最大/特殊字符）、错误路径（权限/损坏/锁）、以及本任务对应的验收标准。
@@ -63,7 +70,7 @@ Refs: M3-7
 ```
 
 - `type`：`feat` / `fix` / `perf` / `refactor` / `test` / `docs` / `chore` / `build`。
-- `scope`：`reader` / `library` / `archive` / `imaging` / `db` / `ui` / `ipc` / `docs` / `ci`。
+- `scope`：`reader` / `library` / `archive` / `imaging` / `db` / `ui` / `slint` / `docs` / `ci`。
 - 一次提交只做一件事；**测试与实现同一次提交**（不要拆成"先加实现后加测试"）。
 - 大改动拆成多个提交，每个提交都能独立通过测试。
 
@@ -74,9 +81,9 @@ Refs: M3-7
 任务只有满足以下全部条件才算完成：
 
 - [ ] 功能实现符合对应规格条目的**全部验收标准**（逐条核对，在 PR 描述中列出）。
-- [ ] 新增/修改代码有测试，`cargo test --workspace` 与 `pnpm -r test` 全绿。
-- [ ] `cargo clippy -- -D warnings`、`cargo fmt --check`、`pnpm lint`、`pnpm typecheck` 全绿。
-- [ ] 涉及 IPC/DTO 的改动已运行 `./scripts/gen-ipc.sh`，生成文件已提交，CI 无漂移。
+- [ ] 新增/修改代码有测试，`./scripts/run.sh test --workspace` 全绿。
+- [ ] `./scripts/run.sh clippy --workspace --all-targets -- -D warnings` 与 `fmt -- --check` 全绿。
+- [ ] 涉及 Slint 界面的改动已重新构建并在窗口里验证（无 dev server/HMR）。
 - [ ] 用户可见文本走 i18n key（zh-CN 与 en 都有值）；错误携带 `ErrorCode`。
 - [ ] 性能相关改动附基准数据（`cargo bench` 或 E2E 采样）。
 - [ ] 文档同步：行为/接口变化已更新 `02`/`03`/`05`/`06`；任务状态已在 `08` 更新。
@@ -90,7 +97,7 @@ Refs: M3-7
 ### Rust
 
 - `unwrap`/`expect`/`panic!` 仅限测试与"不可能失败"的初始化（并写注释说明理由）；业务路径一律返回 `Result`。
-- 错误用 `thiserror` 定义领域错误，向上层转换为 `IpcError`；禁止把 `anyhow::Error` 直接暴露给前端。
+- 错误用 `thiserror` 定义领域错误，向上层转换为 `AppError`/`ErrorCode`；禁止把 `anyhow::Error` 直接暴露给界面层。
 - 长耗时操作必须接受 `CancellationToken` 并检查取消。
 - 禁止在持锁时执行 IO；禁止在 `async` 上下文中执行阻塞 CPU 任务（用 `spawn_blocking` 或 worker pool）。
 - 公开函数必须有文档注释（`///`），说明用途、错误、并发与性能特性。
@@ -171,7 +178,7 @@ Refs: M3-7
 ```
 任务：M3-7 搜索（词法/AST/SQL + 预设 + 语法帮助）
 状态：已完成
-改动：crates/library/src/search/{lexer,parser,sql}.rs；web/.../SearchField.tsx
+改动：crates/library/src/search/{lexer,parser,sql}.rs；apps/ui/library-dialogs.slint
 验证：
   - cargo test -p library search：42 通过（含 6 条错误语法用例）
   - 基准：20k 库裸文本查询 118 ms（门槛 ≤ 150 ms）

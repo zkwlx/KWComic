@@ -1,5 +1,12 @@
 # 04 格式支持与图像管线
 
+
+
+> **状态标注（2026-09-29）**：本文含 Tauri/React 时代的实现描述（IPC、`comic://` 协议、WebView、pnpm/vitest、Tauri 打包）。
+> 这些**实现已整体退役**（见 [`docs/14`](./14-tauri-retirement.md)）；当前架构是 **Slint + Rust 单进程**，
+> 依赖 `crates/*` 与 `apps/`（见根 `README.md` 与 `AGENTS.md` §6）。本批已替换技术选型/命令/流程等硬事实，
+> 其余历史描述保留作追溯。
+
 > 这是本项目**技术含量最高、最容易做砸**的部分。任何改动都必须跑 `cargo bench -p imaging` 与性能基准脚本。
 
 ---

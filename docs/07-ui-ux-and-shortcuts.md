@@ -1,5 +1,12 @@
 # 07 界面、交互、快捷键与主题
 
+
+
+> **状态标注（2026-09-29）**：本文含 Tauri/React 时代的实现描述（IPC、`comic://` 协议、WebView、pnpm/vitest、Tauri 打包）。
+> 这些**实现已整体退役**（见 [`docs/14`](./14-tauri-retirement.md)）；当前架构是 **Slint + Rust 单进程**，
+> 依赖 `crates/*` 与 `apps/`（见根 `README.md` 与 `AGENTS.md` §6）。本批已替换技术选型/命令/流程等硬事实，
+> 其余历史描述保留作追溯。
+
 > 本文件是 UI 的**权威规范**。实现时优先复用 `web/packages/ui` 的组件，不允许在应用内私造同类组件。
 
 ---
@@ -20,7 +27,7 @@
 > **初始窗口（2026-09-27）**：书库与阅读器启动时都**铺满当前显示器的可用区域**
 > （菜单栏与 Dock 之外，`comic_desktop::window::apply_work_area` 按显示器 `work_area` 定位+取尺寸）。
 > 这样不必每次启动都手动双击标题栏放大；用户之后仍可自由缩放，`⌘W`/托盘行为不变。
-> 之所以不用 Tauri 的 `maximized: true`：macOS 的 zoom 会沿用窗口上次的「标准框」，
+> 之所以不用简单的 `maximized: true`：macOS 的 zoom 会沿用窗口上次的「标准框」，
 > 与 `center` 组合时可能把窗口推出屏幕（实测 `X=203 + 宽 1846 > 屏宽 1920`）。
 
 ```
@@ -243,7 +250,7 @@
 
 ## 7. 国际化（i18n）
 
-- 库：`i18next` + `react-i18next`，命名空间按模块：`common`、`library`、`reader`、`errors`、`search`、`organize`。
+- 库：命名空间按模块：`common`、`library`、`reader`、`errors`、`search`、`organize`（**Slint 版 i18n 未做**，见 `docs/12` P2-4；文案目前硬编码中文）。
 - 默认语言：`zh-CN`（简体中文）；同时提供 `en`。语言文件位于 `web/packages/*/locales/<lang>/<ns>.json`。
 - key 规则：`<模块>.<区域>.<语义>`，例如 `library.scan.progress_phase_metadata`、`errors.archive.encrypted`。
 - **禁止硬编码用户可见文本**；Rust 侧返回 `message_key` 而非文案（见 `02` 第 4.4 节）。
@@ -254,7 +261,7 @@
 
 **已实现（2026-09-27，基础设施 + 错误文案 + 书库外壳）**
 
-- 依赖：`i18next` + `react-i18next`（装在 `@comic-suite/ui`），`createI18n({ language, resources })` 每次返回
+- 计划：Slint 侧用 `@tr(...)` + gettext `.po` 或属性注入实现（`docs/12` P2-4）；当前接口描述（`createI18n(...)`）来自已退役的 React 实现，保留作参考：
   **同步初始化**的实例（`initAsync: false`，否则首帧会把 key 原样渲染出来），`nsSeparator` 取 `.`，
   因此 key 保持本文规定的 `<模块>.<区域>.<语义>` 形式（如 `library.empty.no_library_title`）。
 - 文案文件：共享命名空间在 `web/packages/ui/locales/<lang>/{common,errors}.json`，

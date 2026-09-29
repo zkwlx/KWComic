@@ -1,5 +1,12 @@
 # 09 测试、CI 与发布
 
+
+
+> **状态标注（2026-09-29）**：本文含 Tauri/React 时代的实现描述（IPC、`comic://` 协议、WebView、pnpm/vitest、Tauri 打包）。
+> 这些**实现已整体退役**（见 [`docs/14`](./14-tauri-retirement.md)）；当前架构是 **Slint + Rust 单进程**，
+> 依赖 `crates/*` 与 `apps/`（见根 `README.md` 与 `AGENTS.md` §6）。本批已替换技术选型/命令/流程等硬事实，
+> 其余历史描述保留作追溯。
+
 ---
 
 ## 1. 测试策略总览
@@ -9,9 +16,9 @@
 | 单元测试 | Rust 核心逻辑（archive/imaging/library/metadata） | `cargo test` | 每个公开函数有测试；纯逻辑覆盖率 ≥ 80% |
 | 集成测试 | 数据库、文件系统、扫描、整理、备份（真实临时目录） | `cargo test --test ...` | 关键流程端到端跑通 |
 | 基准测试 | 解码/缩放/编码/合成/瓦片/查询 | `cargo bench` | 与基线对比，劣化 > 15% 阻断 |
-| 前端单元 | 组件、store、格式化、快捷键映射 | `vitest` + Testing Library | 关键组件必须有测试 |
+| Slint 集成 | 组件属性/回调/模型与关键用户路径 | `i-slint-backend-testing`（与 Slint 版本锁死） | 书库主链路、阅读器翻页等关键路径必须有用例（GAP-P3-1） |
 | 契约测试 | IPC DTO 与生成类型一致性 | `ts-rs` 导出 + diff 检查 | CI 强制 |
-| E2E | 真实 Tauri 应用（打开文件、翻页、搜索、整理） | WebdriverIO + `@wdio/tauri-service` | 覆盖 P0 用户旅程 |
+| E2E（待做） | 真实 `.app` 的冒烟（打开库/漫画/托盘/退出） | 手工冒烟清单 + 截图回归（GAP-P3-2/3） | P0 用户旅程先按手工清单验收 |
 | 手工清单 | 手势、全屏、多显示器、托盘、公证包 | 人工 | 每版执行一次 |
 
 **E2E 说明（重要）**：macOS 上原生 `tauri-driver` 不可用（WKWebView 无 WebDriver 驱动），官方推荐路径是 WebdriverIO 的 `@wdio/tauri-service`，默认使用**内嵌 WebDriver 服务**，可在 macOS 直接驱动 Tauri 应用。CI 与本地统一采用该方案。
@@ -106,17 +113,15 @@ jobs:
       - cargo bench --workspace -- --quick      # 微基准，与基线对比
   web:
     steps:
-      - pnpm install --frozen-lockfile
-      - pnpm -r lint
-      - pnpm -r typecheck
-      - pnpm -r test -- --coverage
+      - ./scripts/run.sh fmt -- --check
+      - ./scripts/run.sh clippy --workspace --all-targets -- -D warnings
+      - ./scripts/run.sh test --workspace
   ipc-contract:
     steps:
       - ./scripts/gen-ipc.sh && git diff --exit-code
   e2e:
     steps:
-      - pnpm tauri build --debug
-      - pnpm test:e2e                           # WebdriverIO + tauri-service
+      - ./scripts/bundle.sh                       # 生成两个 .app（P3-4 打包待完善）
   fixtures:
     steps:
       - ./scripts/make-fixtures.sh --small
@@ -125,7 +130,7 @@ jobs:
 
 **门禁**：任一 job 失败阻断合并；`clippy -D warnings`、IPC 类型漂移、基准劣化 > 15% 均阻断。
 **环境**：macOS runner（Apple Silicon）；Rust 与 Node 版本由 `rust-toolchain.toml` 与 `.nvmrc` 固定。
-**缓存**：`~/.cargo`、`target/`、`~/.pnpm-store`、`node_modules`。
+**缓存**：`.toolchain/cargo/registry`、`target/`。
 **每日任务**：完整基准 + 大 fixture 扫描测试，结果归档到 `bench-results/<date>.json`。
 
 ---
@@ -136,8 +141,8 @@ jobs:
 
 ```bash
 # 在各自的应用目录中执行
-pnpm tauri build                     # 生成 .app 与 .dmg
-pnpm tauri build --target universal-apple-darwin   # 通用二进制（默认用于发布）
+./scripts/bundle.sh                  # 生成 target/*.app（.dmg/签名公证见 P3-4）
+# 通用二进制（x86_64 + arm64）与签名公证随 P3-4 落地
 ```
 
 产物：`Comic Reader.app` / `Comic Library.app` 与对应 `.dmg`。本地迭代可只构建 `aarch64-apple-darwin` 以节省时间。
@@ -154,7 +159,7 @@ export APPLE_PASSWORD="app-specific-password"   # App 专用密码
 export APPLE_TEAM_ID="TEAMID"
 ```
 
-3. 签名由 `tauri build` 完成；随后公证与装订：
+3. 签名与公证流程随 P3-4 落地（当前 `bundle.sh` 只生成未签名 .app）：
 
 ```bash
 xcrun notarytool submit "Comic Reader.dmg" \
@@ -167,14 +172,14 @@ spctl -a -vvv -t install "Comic Reader.dmg"     # 校验
 
 ### 5.3 版本与变更日志
 
-- 版本号 `MAJOR.MINOR.PATCH`，由 `scripts/bump-version.sh` 同步 `Cargo.toml`、`tauri.conf.json`、`package.json`。
+- 版本号 `MAJOR.MINOR.PATCH`：手工同步 `Cargo.toml` 与 `Cargo.lock`（版本脚本随 P3-4 补齐）。
 - `CHANGELOG.md` 按"新增 / 变更 / 修复 / 性能"分类，中文优先并附英文要点。
 - schema 版本记录在 `library_info` 与 `library.json`；升级时提示用户。
 
 ### 5.4 发布检查清单（每版执行）
 
-- [ ] 版本号已同步（Cargo / tauri.conf / package.json）
-- [ ] `cargo test --workspace`、`cargo clippy`、`pnpm -r test` 全绿
+- [ ] 版本号已同步（`Cargo.toml` / `Cargo.lock`）
+- [ ] `./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿
 - [ ] 完整基准通过，无未登记回归
 - [ ] E2E 全量通过
 - [ ] 手工清单全部执行（见第 6 节）

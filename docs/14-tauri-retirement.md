@@ -330,17 +330,17 @@ rg -n 'IPC|WebView|comic://|apps/' crates --glob '!target'
 git status --short                      # 应无 Tauri/前端相关改动残留
 git tag -l legacy-tauri                 # 归档 tag 存在
 
-# 1) 代码里不再有 Tauri / ts-rs / ipc / desktop
+# 1) 代码与当前入口文档里不再有 Tauri / ts-rs / ipc / desktop
+#（历史坐标：docs/02/04/05/06/07/09/10/11/12 仍含 Tauri 时代描述 + 状态标注，属预期）
 rg -n -i 'tauri|@tauri|ts-rs|ts_rs|comic_ipc|comic-ipc|comic_desktop|comic-desktop' \
-   --glob '!CHANGELOG.md' --glob '!docs/archive/**' --glob '!docs/14-tauri-retirement.md' .
-# 期望：无输出（剩余命中只允许出现在 CHANGELOG、docs/archive、本文档）
+   crates apps scripts README.md AGENTS.md .github
+# 期望：只剩「已退役」这类历史说明（AGENTS.md / README.md 的提示行）；代码与脚本零命中
 
 # 2) 仓库不再有前端/Node
 ls web pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc eslint.config.js tsconfig.base.json 2>&1 | grep -v 'No such file'
 # 期望：全部 "No such file"（无输出）
-rg -n -i 'react|vite|vitest|pnpm|tsx' --glob '!CHANGELOG.md' --glob '!docs/archive/**' \
-   --glob '!docs/14-tauri-retirement.md' --glob '!bench-results/**' .
-# 期望：无输出（bench-results/ 是历史测量记录，见其 README）
+rg -n -i 'react|vite|vitest|pnpm|tsx' crates apps scripts README.md AGENTS.md .github
+# 期望：无输出（bench-results/ 与历史文档里的记录不算）
 
 # 3) Cargo 依赖树里没有 Tauri
 cargo tree --workspace -e normal | rg -i 'tauri|wry|muda|objc2-web-kit' || echo "OK: no tauri in tree"
