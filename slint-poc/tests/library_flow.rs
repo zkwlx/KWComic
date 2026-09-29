@@ -59,10 +59,22 @@ fn wait_until_ui(
 }
 
 /// 造一个只有一页的 CBZ（写完立即可读，供扫描入库）。
-fn write_cbz(path: &Path, red: u8) {
+///
+/// `metadata` 为 `Some((series, number))` 时在包里写一份 `ComicInfo.xml`，
+/// 供「整理/重命名」这类需要元数据的路径使用。
+fn write_cbz_with_metadata(path: &Path, red: u8, metadata: Option<(&str, &str)>) {
     let file = std::fs::File::create(path).expect("创建 CBZ");
     let mut writer = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default();
+    if let Some((series, number)) = metadata {
+        writer.start_file("ComicInfo.xml", options).expect("写条目");
+        let xml = format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+             <ComicInfo><Series>{series}</Series><Number>{number}</Number>\
+             <Title>{series} 第 {number} 期</Title></ComicInfo>"
+        );
+        writer.write_all(xml.as_bytes()).expect("写 ComicInfo");
+    }
     writer.start_file("001.png", options).expect("写条目");
     let mut png = Vec::new();
     image::RgbaImage::from_pixel(8, 12, image::Rgba([red, 90, 40, 255]))
@@ -70,6 +82,10 @@ fn write_cbz(path: &Path, red: u8) {
         .expect("编码 PNG");
     writer.write_all(&png).expect("写图片");
     writer.finish().expect("收尾");
+}
+
+fn write_cbz(path: &Path, red: u8) {
+    write_cbz_with_metadata(path, red, None);
 }
 
 #[test]
@@ -80,8 +96,16 @@ fn library_flow_smoke() {
     let data_root = temp.path().join("data");
     let library_root = temp.path().join("lib");
     std::fs::create_dir_all(library_root.join("连载")).expect("建库目录");
-    write_cbz(&library_root.join("夜航西飞 001.cbz"), 10);
-    write_cbz(&library_root.join("夜航西飞 002.cbz"), 20);
+    write_cbz_with_metadata(
+        &library_root.join("夜航西飞 001.cbz"),
+        10,
+        Some(("夜航西飞", "1")),
+    );
+    write_cbz_with_metadata(
+        &library_root.join("夜航西飞 002.cbz"),
+        20,
+        Some(("夜航西飞", "2")),
+    );
     write_cbz(&library_root.join("城市之光 001.cbz"), 30);
     write_cbz(&library_root.join("连载").join("纸上王朝 001.cbz"), 40);
     // 先把库建出来并首扫（`switch_library` 回调走的是「打开已有库」路径）
@@ -207,6 +231,86 @@ fn library_flow_smoke() {
             == 0),
         "Esc 应清空多选"
     );
+
+    // ── 7. 整理：预览 → 应用 → 撤销（LIB-26 / GAP-P1-3 的回归网）──
+    let organize_source = library_root.join("夜航西飞 001.cbz");
+    let organize_target = library_root.join("夜航西飞 第1期.cbz");
+    let organize_comic_id = {
+        let comics = ui.get_comics();
+        (0..comics.row_count())
+            .filter_map(|index| comics.row_data(index))
+            .find(|card| card.title.contains("夜航西飞"))
+            .map(|card| card.id)
+            .expect("网格里应有夜航西飞")
+    };
+    ui.invoke_open_organize(organize_comic_id, 0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_show_organize()),
+        "右键「重命名文件…」应打开整理对话框"
+    );
+    ui.set_organize_template(SharedString::from("{series} 第{number}期"));
+    ui.invoke_preview_organize();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            let rows = ui.get_organize_rows();
+            (0..rows.row_count())
+                .filter_map(|index| rows.row_data(index))
+                .any(|row| row.status == "将重命名" && row.target_name == "夜航西飞 第1期.cbz")
+        }),
+        "预览应给出「将重命名 → 夜航西飞 第1期.cbz」"
+    );
+    ui.invoke_apply_organize();
+    let organize_source_probe = organize_source.clone();
+    let organize_target_probe = organize_target.clone();
+    assert!(
+        wait_until(Duration::from_secs(15), move || {
+            organize_target_probe.is_file() && !organize_source_probe.exists()
+        }),
+        "应用整理后磁盘应改名"
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_organize_run_id()
+            >= 0),
+        "应用后应拿到本次整理批次 id"
+    );
+    ui.invoke_undo_organize();
+    let organize_source_probe = organize_source.clone();
+    let organize_target_probe = organize_target.clone();
+    assert!(
+        wait_until(Duration::from_secs(15), move || {
+            organize_source_probe.is_file() && !organize_target_probe.exists()
+        }),
+        "撤销整理后文件名应还原"
+    );
+    ui.invoke_close_organize();
+
+    // ── 8. 重复检测：复制一份同内容 CBZ → 扫描 → 应有 1 个重复组 ──
+    std::fs::copy(
+        library_root.join("城市之光 001.cbz"),
+        library_root.join("城市之光 001 - 副本.cbz"),
+    )
+    .expect("复制副本");
+    ui.invoke_scan_library();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| ui.get_total_count() == 6),
+        "扫描后应有 6 部（含副本），实际 {}",
+        ui.get_total_count()
+    );
+    ui.invoke_open_duplicates();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_duplicates_summary().contains("重复组 1 个")
+        }),
+        "重复检测应报 1 个重复组，实际「{}」",
+        ui.get_duplicates_summary()
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_duplicates_rows().row_count() > 0
+        }),
+        "重复面板应有副本行"
+    );
+    ui.invoke_close_duplicates();
 }
 
 /// 单独验证 core 的扫描 + 我们的临时库构造没有踩到真实数据目录（防回归：测试必须自洽）。
