@@ -222,7 +222,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | ID | 任务 | 验收 | 预估 |
 |---|---|---|---|
 | GAP-P3-1 🟡 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 见 §7.2 记录：书库主链路 + 阅读器翻页已覆盖；整理/维护对话框与事件级用例仍缺 | 3–4 天 |
-| GAP-P3-2 | 截图回归（同一 fixture 同一尺寸 + 阈值） | 基线图入库，CI 可比对 | 2 天 |
+| GAP-P3-2 ✅ | 截图回归（同一 fixture 同一尺寸 + 阈值） | 见 §7.2：`crates/app/tests/screenshots.rs` + 基线 `tests/screenshots/{library-main,reader-single}.png`，跑在 `cargo test` 里（CI 的 apps 作业覆盖）；阈值 0.5% 差异像素 | 2 天 |
 | GAP-P3-3 ✅ | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion（`bench-results/p3-3-*.txt`）+ 应用级探针（`bench-results/p3-3-app-*.json`）都跑通并入库；**帧时间**暂缺（Slint 的 rendering notifier 在该组合下不回调，见 R9） | 3–4 天 |
 | GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出「图标 + 文件关联声明 + DMG」的 `package.sh`；签名/公证（需 Developer ID）与 Windows/Linux 产物仍缺 | 3–5 天 |
 | GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test 已接，打包与冒烟未接 | 2–3 天 |
@@ -234,6 +234,22 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P3-2 ✅ 截图回归（书库主窗口 + 阅读器单页）（2026-09-29）
+
+- **实现**：`crates/app/tests/screenshots.rs`（一个 `#[test]`，因为测试后端每进程只能初始化一次）：
+  - 后端用 `i_slint_backend_testing` 的 **Skia 光栅化**（dev-dependency 打开 `renderer-skia`，
+    与产品同一条渲染路径），窗口固定 1280×860，`Window::take_snapshot()` 拿 RGBA 缓冲；
+  - 场景 1「书库主窗口」：临时库 + 4 部脚本生成的 CBZ（颜色固定）→ 打开库 → 等网格 4 行 + 封面异步解码
+    → 截图；场景 2「阅读器单页」：同一 fixture → 打开 → 等 `has-comic && !page-loading` → 截图；
+  - 基线 `crates/app/tests/screenshots/{library-main,reader-single}.png`；判据「单通道差 > 12 的像素
+    占比 ≤ 0.5%」；失败时把实际图写到 `target/screenshot-diff/<名字>.png` 并打印差异比例；
+    `UPDATE_SCREENSHOTS=1` 重生成基线。
+- **验证**：连续 3 次运行都是 0 差异（同一台机器上是确定性的：固定 fixture、固定窗口、固定渲染器）；
+  故意把基线的一块区域涂红后跑测试 → `差异 10.901%（阈值 0.500%）` 失败、实际图落盘，恢复基线后重新通过
+  （证明这个门禁真的会拦）。
+- **注意**：基线是「macOS + Skia + 系统字体」的产物，换平台/大改字体时要重新生成；
+  没有做多 DPI 与多语言基线（英文界面目前靠 `i18n` 的检查脚本兜底）。
 
 #### GAP-P2-4 🟡 i18n：`.slint` 全量 `@tr` + 英文目录 + 语言设置 + 门禁（2026-09-29）
 

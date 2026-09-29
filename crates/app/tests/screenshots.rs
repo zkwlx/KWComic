@@ -1,0 +1,211 @@
+//! 截图回归（`docs/12` GAP-P3-2）：测试后端 + **Skia 光栅化** → `Window::take_snapshot()` → 与基线 PNG 比对。
+//!
+//! - 基线在 `crates/app/tests/screenshots/*.png`；重生成：`UPDATE_SCREENSHOTS=1 ./scripts/run.sh test -p comic-suite-desktop --test screenshots`
+//! - 阈值：单通道差 > 12 的像素占比 ≤ 0.5%（跨机器/字体光栅化会有细微差别，但布局变化一定超）
+//! - 失败时把实际截图写到 `target/screenshot-diff/<名字>.png`，方便和基线并排看
+//! - 基线是「macOS + Skia + 系统字体」的产物：换平台/大改字体时要重新生成（CI 目前就是 macOS）
+//!
+//! 为什么只放**一个** `#[test]`：测试后端每个进程只能初始化一次（装全局 platform）。
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::cell::Cell;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use comic_library_core::{LibraryStore, ScanOptions, scan_library};
+use comic_suite_desktop::settings::{AppScope, Settings};
+use comic_suite_desktop::{
+    AppWindow, ReaderWindow, library::app::App as LibraryApp, reader::app::App as ReaderApp,
+};
+use slint::{ComponentHandle, PhysicalSize, SharedPixelBuffer};
+
+/// 基线目录（相对 crate 根，测试进程的 cwd 不确定，所以用编译期路径）。
+const BASELINE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/screenshots");
+/// 允许的差异像素占比（单通道差 > [`CHANNEL_DELTA`] 才算差异）。
+const MAX_DIFF_RATIO: f64 = 0.005;
+const CHANNEL_DELTA: i16 = 12;
+/// 固定的窗口尺寸（逻辑像素 × 缩放因子 1）：两个场景都用它，保证基线与当前一致。
+const WINDOW_SIZE: (u32, u32) = (1280, 860);
+
+fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool + 'static) -> bool {
+    let satisfied = Rc::new(Cell::new(false));
+    let timer = slint::Timer::default();
+    let deadline = Instant::now() + timeout;
+    {
+        let satisfied = Rc::clone(&satisfied);
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(20),
+            move || {
+                let ok = condition();
+                if ok || Instant::now() >= deadline {
+                    satisfied.set(ok);
+                    let _ = slint::quit_event_loop();
+                }
+            },
+        );
+    }
+    slint::run_event_loop().expect("事件循环");
+    timer.stop();
+    satisfied.get()
+}
+
+fn settle(millis: u64) {
+    let done = Rc::new(Cell::new(false));
+    let flag = Rc::clone(&done);
+    slint::Timer::single_shot(Duration::from_millis(millis), move || {
+        flag.set(true);
+        let _ = slint::quit_event_loop();
+    });
+    slint::run_event_loop().expect("事件循环");
+    assert!(done.get(), "等待 {millis}ms 失败");
+}
+
+/// 写一个只有一页的 CBZ（颜色确定，保证封面可复现）。
+fn write_cbz(path: &Path, red: u8) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(60, 84, image::Rgba([red, 120, 60, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("编码 PNG");
+    writer.start_file("001.png", options).expect("写条目");
+    writer.write_all(&png).expect("写图片");
+    writer.finish().expect("收尾");
+}
+
+/// 把实际截图与基线比对；`UPDATE_SCREENSHOTS=1` 时只写基线。
+fn assert_matches_baseline(name: &str, snapshot: &SharedPixelBuffer<slint::Rgba8Pixel>) {
+    let baseline_path = Path::new(BASELINE_DIR).join(format!("{name}.png"));
+    let actual = image::RgbaImage::from_raw(
+        snapshot.width(),
+        snapshot.height(),
+        snapshot.as_bytes().to_vec(),
+    )
+    .expect("构造实际截图");
+    if std::env::var_os("UPDATE_SCREENSHOTS").is_some() {
+        std::fs::create_dir_all(BASELINE_DIR).expect("建基线目录");
+        actual.save(&baseline_path).expect("写基线");
+        println!("已更新基线：{}", baseline_path.display());
+        return;
+    }
+    let baseline = image::open(&baseline_path)
+        .unwrap_or_else(|error| panic!("读不到基线 {}：{error}", baseline_path.display()))
+        .to_rgba8();
+    assert_eq!(
+        (baseline.width(), baseline.height()),
+        (actual.width(), actual.height()),
+        "窗口尺寸变了（{name}）：请确认是有意调整后重生成基线"
+    );
+    let total = (baseline.width() * baseline.height()) as usize;
+    let differing = baseline
+        .pixels()
+        .zip(actual.pixels())
+        .filter(|(left, right)| {
+            left.0
+                .iter()
+                .zip(right.0.iter())
+                .any(|(a, b)| (*a as i16 - *b as i16).abs() > CHANNEL_DELTA)
+        })
+        .count();
+    let ratio = differing as f64 / total as f64;
+    if ratio > MAX_DIFF_RATIO {
+        let diff_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join("screenshot-diff");
+        let _ = std::fs::create_dir_all(&diff_dir);
+        let actual_path = diff_dir.join(format!("{name}.png"));
+        let _ = actual.save(&actual_path);
+        panic!(
+            "截图 {name} 与基线差异 {:.3}%（阈值 {:.3}%）：实际图在 {}",
+            ratio * 100.0,
+            MAX_DIFF_RATIO * 100.0,
+            actual_path.display()
+        );
+    }
+    println!(
+        "截图 {name} 通过（差异 {:.4}%，{}×{}）",
+        ratio * 100.0,
+        actual.width(),
+        actual.height()
+    );
+}
+
+#[test]
+fn screenshots_match_baseline() {
+    // 真实光栅化（Skia）+ 真实时间：截图要走到产品同一条渲染路径
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: false,
+            threading: true,
+            renderer_name: Some("skia".into()),
+        },
+    )))
+    .expect("设置测试后端");
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let library_root = temp.path().join("lib");
+    std::fs::create_dir_all(&library_root).expect("建库目录");
+    for (index, red) in [30u8, 90, 150, 210].into_iter().enumerate() {
+        write_cbz(&library_root.join(format!("样书 {index:03}.cbz")), red);
+    }
+    {
+        let store = LibraryStore::create(&library_root, "截图库").expect("建库");
+        let summary = scan_library(&store, ScanOptions::default()).expect("首扫");
+        assert_eq!(summary.added, 4, "首扫应入库 4 部");
+    }
+
+    // ── 场景 1：书库主窗口（网格 + 侧栏 + 工具栏 + 空信息面板）──
+    {
+        let data_root = temp.path().join("data-library");
+        let settings = Settings::load(AppScope::Library, &data_root);
+        let ui = AppWindow::new().expect("创建书库窗口");
+        let _app = LibraryApp::new(&ui, settings, data_root);
+        ui.window()
+            .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
+        ui.invoke_switch_library(slint::SharedString::from(
+            library_root.to_string_lossy().to_string(),
+        ));
+        let grid = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || grid.get_total_count() == 4),
+            "打开库后网格应有 4 部漫画"
+        );
+        // 封面是异步解码的，等它上屏（不同机器解码快慢不同，给足时间）
+        settle(500);
+        let snapshot = ui.window().take_snapshot().expect("书库截图");
+        assert_matches_baseline("library-main", &snapshot);
+    }
+
+    // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──
+    {
+        let data_root = temp.path().join("data-reader");
+        let settings = Settings::load(AppScope::Reader, &data_root);
+        let store = comic_reader_core::ReaderStateStore::in_memory().expect("内存状态库");
+        let manager = std::sync::Arc::new(comic_reader_core::SessionManager::new(
+            std::sync::Arc::new(store),
+        ));
+        let cache_root = temp.path().join("cache-reader");
+        let ui = ReaderWindow::new().expect("创建阅读器窗口");
+        let app = ReaderApp::new(&ui, manager, data_root, cache_root, settings);
+        ui.window()
+            .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
+        app.open_external_path(library_root.join("样书 000.cbz"));
+        let reader = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                reader.get_has_comic() && !reader.get_page_loading()
+            }),
+            "阅读器应打开第一页并结束加载态"
+        );
+        settle(300);
+        let snapshot = ui.window().take_snapshot().expect("阅读器截图");
+        assert_matches_baseline("reader-single", &snapshot);
+    }
+}

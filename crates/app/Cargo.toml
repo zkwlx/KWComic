@@ -61,8 +61,10 @@ slint-build = "1.18.1"
 [dev-dependencies]
 # 设置读写测试用临时目录（与主仓库测试同源，不引入新依赖）
 tempfile = "3.27.0"
-# Slint 官方无头后端（docs/12 P3-1）：集成测试里创建真实组件、驱动回调与事件循环，不弹窗口
-i-slint-backend-testing = "1.18.1"
+# Slint 官方无头后端（docs/12 P3-1）：集成测试里创建真实组件、驱动回调与事件循环，不弹窗口。
+# `renderer-skia` 打开真实光栅化：截图回归（GAP-P3-2）要能 `Window::take_snapshot()`，
+# 而且要和产品用同一个渲染器（Skia），否则基线没有意义。
+i-slint-backend-testing = { version = "1.18.1", features = ["renderer-skia"] }
 # 集成测试造 CBZ fixture（与 core 同版本：本来就在依赖树里，不新增下载）
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 
