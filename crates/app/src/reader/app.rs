@@ -343,6 +343,7 @@ impl App {
             webtoon,
             preset,
             software,
+            external_fallback,
         ) = {
             let settings = self.settings.borrow();
             let value = settings.value();
@@ -356,8 +357,14 @@ impl App {
                 value.continuous_mode == "webtoon",
                 value.thumbnail_flow_preset == "overlapped",
                 value.thumbnail_flow_software,
+                value.external_archive_fallback,
             )
         };
+        // 外部 7z / unrar 后备（docs/03 `externalArchiveFallback`）：内置解压失败时交给系统工具。
+        // 会话层每次打开漫画时读这个标记，所以改完设置**下次打开**生效（与 README 的说明一致）。
+        self.inner
+            .manager
+            .set_external_archive_fallback(external_fallback);
         if let Ok(mut spec) = self.inner.spec.lock() {
             spec.algorithm = algorithm;
             spec.low_performance = low_performance;
@@ -377,6 +384,7 @@ impl App {
             webtoon,
             thumb_overlapped = preset,
             thumb_software = software,
+            external_archive_fallback = external_fallback,
             "设置已应用"
         );
         let Some(ui) = self.ui.upgrade() else {
@@ -390,6 +398,7 @@ impl App {
         ui.set_continuous_gap(if webtoon { 0.0 } else { CONTINUOUS_GAP });
         ui.set_thumb_preset_index(if preset { 1 } else { 0 });
         ui.set_thumb_software(software);
+        ui.set_external_fallback(external_fallback);
         ui.set_page_cache_mb(page_cache_mb as i32);
         if let Ok(rgb) = parse_hex_color(&background) {
             ui.set_reader_background(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
@@ -943,6 +952,9 @@ impl App {
 
         let this = Rc::clone(self);
         ui.on_toggle_thumb_software(move || this.toggle_thumb_software());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_external_fallback(move || this.toggle_external_archive_fallback());
 
         let this = Rc::clone(self);
         ui.on_set_page_cache(move |megabytes| this.set_page_cache(megabytes));
@@ -2358,6 +2370,15 @@ impl App {
                 push_thumbs_for(&ui, &self.inner);
             }
         }
+    }
+
+    /// 外部 7z / unrar 后备（设置 `externalArchiveFallback`）：内置解压失败时调用系统工具。
+    fn toggle_external_archive_fallback(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().external_archive_fallback;
+        self.update_setting(
+            SettingKey::ExternalArchiveFallback,
+            SettingValue::Flag(next),
+        );
     }
 
     /// 磁盘交付缓存预算（设置 `pageCacheMb`；0 = 关闭并清空，docs/04 第 7.4 节）。

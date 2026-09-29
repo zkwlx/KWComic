@@ -978,6 +978,15 @@ msgstr "Cancel"
 msgid "导出到目录…"
 msgstr "Export to folder…"
 
+msgid "外部 7z / unrar 后备：开"
+msgstr "External 7z / unrar fallback: on"
+
+msgid "外部 7z / unrar 后备：关"
+msgstr "External 7z / unrar fallback: off"
+
+msgid "开启后，7z / RAR 用内置后端打不开时会调用系统的 7z / unrar（需自行安装；下一次打开生效）"
+msgstr "When enabled, 7z / RAR files that the built-in backend cannot open are handed to the system 7z / unrar (install them yourself; takes effect the next time a comic is opened)"
+
 msgid "自动滚动（⇧⌘↓）"
 msgstr "Auto-scroll (⇧⌘↓)"
 

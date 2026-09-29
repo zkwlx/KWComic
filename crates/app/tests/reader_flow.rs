@@ -506,4 +506,16 @@ fn reader_flow_smoke() {
     assert!(!ui.get_export_apply_filters(), "滤镜开关应能关掉");
     ui.invoke_escape_pressed();
     assert!(!ui.get_show_export(), "Esc 应关掉导出对话框（不退出应用）");
+
+    // ── 外部 7z / unrar 后备（docs/03 `externalArchiveFallback`）：面板开关落到 settings.json ──
+    ui.invoke_toggle_external_fallback();
+    assert!(
+        ui.get_external_fallback(),
+        "面板开关应把 external-fallback 置为开"
+    );
+    let settings_path = comic_core::paths::reader_settings_path(&data_root);
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings_path).expect("读 settings.json"))
+            .expect("解析 settings.json");
+    assert_eq!(written["externalArchiveFallback"], serde_json::json!(true));
 }

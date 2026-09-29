@@ -186,6 +186,8 @@ pub enum SettingKey {
     Language,
     /// 第三方阅读器命令模板（LIB-34；含 `{comic_file_path}` 等占位符）
     ThirdPartyReaderCommand,
+    /// 外部 7z / unrar 后备（`tray.externalArchiveFallback`；内置解压失败时用系统工具）
+    ExternalArchiveFallback,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -312,6 +314,9 @@ fn apply_setting(
                     .map_err(|error| error.to_string())?;
             }
             settings.third_party_reader_command = trimmed;
+        }
+        (SettingKey::ExternalArchiveFallback, SettingValue::Flag(flag)) => {
+            settings.external_archive_fallback = flag;
         }
         (key, value) => {
             return Err(format!(

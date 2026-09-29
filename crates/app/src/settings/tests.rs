@@ -126,6 +126,26 @@ fn tray_settings_persist_as_flags() {
 }
 
 #[test]
+fn external_archive_fallback_persists() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    assert!(!settings.value().external_archive_fallback, "默认关闭");
+    settings
+        .set(
+            SettingKey::ExternalArchiveFallback,
+            SettingValue::Flag(true),
+        )
+        .expect("写入 externalArchiveFallback");
+    let written: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(dir.path().join("reader/settings.json")).expect("读取"),
+    )
+    .expect("解析");
+    assert_eq!(written["externalArchiveFallback"], serde_json::json!(true));
+    let reloaded = reader_settings(dir.path());
+    assert!(reloaded.value().external_archive_fallback);
+}
+
+#[test]
 fn set_rejects_invalid_values_and_keeps_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut settings = reader_settings(dir.path());

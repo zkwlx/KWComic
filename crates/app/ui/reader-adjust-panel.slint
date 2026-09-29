@@ -22,6 +22,8 @@ export component ReaderAdjustPanel inherits Rectangle {
     in-out property <bool> webtoon-mode: false;
     in-out property <int> thumb-preset-index: 0;
     in-out property <bool> thumb-software: false;
+    /// 外部 7z / unrar 后备（设置 `externalArchiveFallback`）
+    in-out property <bool> external-fallback: false;
     in-out property <int> page-cache-mb: 1024;
     in-out property <string> cache-stats: "";
     in-out property <int> bookmark1: -1;
@@ -42,6 +44,7 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback set-continuous-mode(int);
     callback set-thumb-preset(int);
     callback toggle-thumb-software();
+    callback toggle-external-fallback();
     callback set-page-cache(int);
     callback clear-page-cache();
     callback save-filters-default();
@@ -392,6 +395,17 @@ export component ReaderAdjustPanel inherits Rectangle {
                         active: root.thumb-software;
                         clicked => { root.toggle-thumb-software(); }
                     }
+                }
+                ToolButton {
+                    text: root.external-fallback ? @tr("外部 7z / unrar 后备：开") : @tr("外部 7z / unrar 后备：关");
+                    active: root.external-fallback;
+                    clicked => { root.toggle-external-fallback(); }
+                }
+                Text {
+                    text: @tr("开启后，7z / RAR 用内置后端打不开时会调用系统的 7z / unrar（需自行安装；下一次打开生效）");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
                 Rectangle { height: 1px; background: Theme.border; }
                 Text { text: @tr("磁盘交付缓存（第二次打开同一本书命中）"); font-size: 10px; color: Theme.text-2; wrap: word-wrap; }

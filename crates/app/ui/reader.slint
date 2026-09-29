@@ -188,6 +188,8 @@ export component ReaderWindow inherits Window {
     /// 0 = stripe，1 = overlapped
     in-out property <int> thumb-preset-index: 0;
     in-out property <bool> thumb-software: false;
+    /// 外部 7z / unrar 后备（设置 `externalArchiveFallback`）
+    in-out property <bool> external-fallback: false;
     /// 磁盘交付缓存（GAP-P0-4）：上限 MB（0 = 关闭）与「已用 / 上限 / 条数」
     in-out property <int> page-cache-mb: 1024;
     in-out property <string> cache-stats: "";
@@ -274,6 +276,7 @@ export component ReaderWindow inherits Window {
     callback set-continuous-mode(int);
     callback set-thumb-preset(int);
     callback toggle-thumb-software();
+    callback toggle-external-fallback();
     callback set-page-cache(int);
     callback clear-page-cache();
     callback save-filters-default();
@@ -761,6 +764,7 @@ export component ReaderWindow inherits Window {
             webtoon-mode: root.webtoon-mode;
             thumb-preset-index: root.thumb-preset-index;
             thumb-software: root.thumb-software;
+            external-fallback: root.external-fallback;
             page-cache-mb: root.page-cache-mb;
             auto-scroll-speed <=> root.auto-scroll-speed;
             show-magnifier: root.show-magnifier;
@@ -784,6 +788,7 @@ export component ReaderWindow inherits Window {
             set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
             set-thumb-preset(index) => { root.set-thumb-preset(index); }
             toggle-thumb-software => { root.toggle-thumb-software(); }
+            toggle-external-fallback => { root.toggle-external-fallback(); }
             set-page-cache(mb) => { root.set-page-cache(mb); }
             set-auto-scroll-speed(tenths) => { root.set-auto-scroll-speed(tenths); }
             toggle-magnifier => { root.toggle-magnifier(); }
