@@ -221,7 +221,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 |---|---|---|---|
 | GAP-P3-1 🟡 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 见 §7.2 记录：书库主链路 + 阅读器翻页已覆盖；整理/维护对话框与事件级用例仍缺 | 3–4 天 |
 | GAP-P3-2 | 截图回归（同一 fixture 同一尺寸 + 阈值） | 基线图入库，CI 可比对 | 2 天 |
-| GAP-P3-3 | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 结果写入 `bench-results/` | 3–4 天 |
+| GAP-P3-3 🟡 | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion 脚本已就绪（`scripts/bench.sh`），数值与应用级探针待跑 | 3–4 天 |
 | GAP-P3-4 | 打包（图标、签名、公证、dmg/nsis/appimage） | 三端产物可安装启动 | 3–5 天 |
 | GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test 已接，打包与冒烟未接 | 2–3 天 |
 
@@ -232,6 +232,19 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P3-3 🟡 性能基线：脚本与口径就绪（2026-09-29）
+
+- **背景**：`docs/11` §10.4 定义了统一测量协议（冷启动 / 冷页 / 连翻 / 滚动 / 缩放 / 内存），
+  旧的 `bench-results/ui-perf.json` 口径不一致（已在其 README 标注为历史）。
+- **本轮落地**：新增 `scripts/bench.sh`：
+  - `./scripts/bench.sh` = 有界模式（criterion `--quick`，10 样本，几分钟）；
+  - `./scripts/bench.sh --full` = criterion 默认采样（正式基线，建议后台跑）；
+  - 覆盖 `comic-imaging`（render/encoding）与 `comic-library-core`（query/scan）；
+    控制台输出存 `bench-results/p3-3-<时间戳>.txt`，criterion 报告在 `target/criterion/`。
+- **为什么没在本轮给出数字**：默认采样下图像基准单轮就要数十分钟（实测 15 分钟未跑完一半），
+  为不阻塞其他工作改为「脚本就绪 + 下一轮后台跑完记录数值」；应用级指标（冷启动/连翻/滚动帧率/
+  内存）还需要在 `apps/` 里加真机探针（P3-3 的剩余部分）。
 
 #### GAP-P3-1 🟡 Slint testing backend 集成用例（第一批：书库主链路 + 阅读器翻页）（2026-09-29）
 
