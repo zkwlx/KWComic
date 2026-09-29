@@ -78,6 +78,24 @@ fn write_cbz(path: &Path, red: u8) {
     writer.finish().expect("收尾");
 }
 
+/// 写一个含 `pages` 页的 CBZ（平铺模式截图用；每页尺寸/颜色都固定）。
+fn write_cbz_pages(path: &Path, pages: u32) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    for page in 1..=pages {
+        writer
+            .start_file(format!("{page:03}.png"), options)
+            .expect("写条目");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(60, 84, image::Rgba([(page * 40) as u8, 120, 60, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码 PNG");
+        writer.write_all(&png).expect("写图片");
+    }
+    writer.finish().expect("收尾");
+}
+
 /// 把实际截图与基线比对；`UPDATE_SCREENSHOTS=1` 时只写基线。
 fn assert_matches_baseline(name: &str, snapshot: &SharedPixelBuffer<slint::Rgba8Pixel>) {
     let baseline_path = Path::new(BASELINE_DIR).join(format!("{name}.png"));
@@ -221,5 +239,22 @@ fn screenshots_match_baseline() {
         settle(300);
         let snapshot = ui.window().take_snapshot().expect("阅读器截图");
         assert_matches_baseline("reader-single", &snapshot);
+
+        // 场景 3：平铺总览（READ-29）—— 6 页铺成上下两条带
+        let tile_comic = library_root.join("平铺 006.cbz");
+        write_cbz_pages(&tile_comic, 6);
+        app.open_external_path(tile_comic);
+        let tiled = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                tiled.get_page_count() == 6
+            }),
+            "平铺截图用的 6 页漫画应打开"
+        );
+        ui.invoke_set_mode(3);
+        settle(600);
+        let snapshot = ui.window().take_snapshot().expect("平铺模式截图");
+        assert_matches_baseline("reader-tile", &snapshot);
+        ui.invoke_set_mode(0);
     }
 }

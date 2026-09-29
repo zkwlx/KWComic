@@ -11,6 +11,18 @@ export struct ReaderPageItem {
     status: int,
 }
 
+/// 平铺模式（READ-29）里的一格：位置/尺寸由 Rust 按窗口尺寸算好（逻辑像素）。
+export struct ReaderTileItem {
+    index: int,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    image: image,
+    /// 0 = 未加载，1 = 已就绪，2 = 读取失败。
+    status: int,
+}
+
 /// 缩略图条里的一格。
 export struct ReaderThumbItem {
     index: int,

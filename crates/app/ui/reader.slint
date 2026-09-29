@@ -7,8 +7,9 @@ import { ReaderBottomBar } from "reader-bottom-bar.slint";
 import { ReaderHelpOverlay } from "reader-help.slint";
 import { ReaderEmptyState } from "reader-empty-state.slint";
 import { ReaderThumbnails } from "reader-thumbnails.slint";
+import { ReaderTileBoard } from "reader-tile-board.slint";
 import { ReaderAdjustPanel } from "reader-adjust-panel.slint";
-import { ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
+import { ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component ReaderWindow inherits Window {
@@ -66,6 +67,12 @@ export component ReaderWindow inherits Window {
 
     // ── 连续模式 / 缩略图 / 最近 ──
     in-out property <[ReaderPageItem]> pages;
+    /// 平铺模式（READ-29）的一屏：位置/尺寸由 Rust 算好
+    in-out property <[ReaderTileItem]> tile-items;
+    /// 平铺模式的页码提示（其它模式为空，底栏显示「第 N / M 页」）
+    in-out property <string> page-hint: "";
+    /// 顶部工具栏高度（浮层）：平铺模式排版时给它让位，避免第一带被挡住
+    out property <length> toolbar-height: toolbar.height;
     in-out property <[ReaderThumbItem]> thumbs;
     in-out property <[ReaderRecentItem]> recents;
     /// 连续模式的滚动位置（Rust 侧跳页时写入）
@@ -152,6 +159,8 @@ export component ReaderWindow inherits Window {
     callback viewport-changed(length, length);
     callback continuous-viewport-changed(length, length);
     callback request-page(int);
+    /// 平铺里点某一页 → 切单页模式读它（READ-29）
+    callback open-tile-page(int);
     callback request-thumb(int);
     callback toggle-thumbs();
     callback toggle-settings();
@@ -394,6 +403,7 @@ export component ReaderWindow inherits Window {
         KeyBinding { keys: @keys(D); enabled: !root.input-focused; activated => { root.toggle-mode(); } }
         KeyBinding { keys: @keys(M); enabled: !root.input-focused; activated => { root.toggle-direction(); } }
         KeyBinding { keys: @keys(C); enabled: !root.input-focused; activated => { root.set-mode(2); } }
+        KeyBinding { keys: @keys(G); enabled: !root.input-focused; activated => { root.set-mode(3); } }
 
         // 旋转
         KeyBinding { keys: @keys(R); enabled: !root.input-focused; activated => { root.rotate(); } }
@@ -439,7 +449,7 @@ export component ReaderWindow inherits Window {
             background: root.reader-background;
 
             // 单页 / 双页
-            if (root.has-comic && root.mode-index != 2): single_flick := Flickable {
+            if (root.has-comic && root.mode-index != 2 && root.mode-index != 3): single_flick := Flickable {
                 width: 100%;
                 height: 100%;
                 interactive: root.zoom > 1.02;
@@ -460,6 +470,16 @@ export component ReaderWindow inherits Window {
                     changed content-x => { root.ui-activity(); }
                     changed content-y => { root.ui-activity(); }
                 }
+
+            // 平铺总览（READ-29）：两条带、带内从左到右，点一页进单页模式
+            if (root.has-comic && root.mode-index == 3): ReaderTileBoard {
+                width: 100%;
+                height: 100%;
+                items: root.tile-items;
+                page-index: root.page-index;
+                open-page(page) => { root.open-tile-page(page); }
+                viewport-changed(width, height) => { root.viewport-changed(width, height); }
+            }
 
             // 连续滚动
             if (root.has-comic && root.mode-index == 2): ListView {
@@ -679,7 +699,7 @@ export component ReaderWindow inherits Window {
 
 
     // ── 工具栏（实现在 ui/reader-toolbar.slint） ──
-    ReaderToolbar {
+    toolbar := ReaderToolbar {
         has-comic: root.has-comic;
         has-prev-comic: root.has-prev-comic;
         has-next-comic: root.has-next-comic;
@@ -711,6 +731,7 @@ export component ReaderWindow inherits Window {
     // ── 底部进度条（实现在 ui/reader-bottom-bar.slint） ──
     bottom := ReaderBottomBar {
         has-comic: root.has-comic;
+        page-hint: root.page-hint;
         page-index: root.page-index;
         page-count: root.page-count;
         page-slider <=> root.page-slider;

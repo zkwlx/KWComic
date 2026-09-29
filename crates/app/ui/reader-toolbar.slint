@@ -113,37 +113,43 @@ export component ReaderToolbar inherits Rectangle {
                     enabled: root.has-comic;
                     clicked => { root.set-mode(2); }
                 }
+                ToolButton {
+                    text: @tr("平铺");
+                    active: root.mode-index == 3;
+                    enabled: root.has-comic;
+                    clicked => { root.set-mode(3); }
+                }
 
                 Rectangle { width: 1px; height: 22px; background: Theme.border; }
 
                 ToolButton {
                     text: @tr("页面");
                     active: root.fit-index == 0;
-                    enabled: root.has-comic && root.mode-index != 2;
+                    enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.set-fit(0); }
                 }
                 ToolButton {
                     text: @tr("宽度");
                     active: root.fit-index == 1;
-                    enabled: root.has-comic && root.mode-index != 2;
+                    enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.set-fit(1); }
                 }
                 ToolButton {
                     text: @tr("高度");
                     active: root.fit-index == 2;
-                    enabled: root.has-comic && root.mode-index != 2;
+                    enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.set-fit(2); }
                 }
                 ToolButton {
                     text: @tr("原始");
                     active: root.fit-index == 3;
-                    enabled: root.has-comic && root.mode-index != 2;
+                    enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.set-fit(3); }
                 }
 
                 ToolButton {
                     text: "−";
-                    enabled: root.has-comic && root.mode-index != 2;
+                    enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.zoom-out(); }
                 }
                 Text {
@@ -156,7 +162,7 @@ export component ReaderToolbar inherits Rectangle {
                 }
                 ToolButton {
                     text: "＋";
-                    enabled: root.has-comic && root.mode-index != 2;
+                    enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.zoom-in(); }
                 }
 

@@ -8,6 +8,8 @@ import { ToolButton } from "widgets.slint";
 
 export component ReaderBottomBar inherits Rectangle {
     in-out property <bool> has-comic: false;
+    /// 平铺模式（READ-29）的页码提示；非空时优先显示（例如「第 1–8 页 · 共 300 页」）
+    in-out property <string> page-hint: "";
     in-out property <int> page-index: 1;
     in-out property <int> page-count: 0;
     in-out property <float> page-slider: 1;
@@ -61,9 +63,11 @@ export component ReaderBottomBar inherits Rectangle {
                     clicked => { root.next-page(); }
                 }
                 Text {
-                    text: root.has-comic
-                        ? ("第 " + root.page-index + " / " + root.page-count + " 页")
-                        : "—";
+                    text: !root.has-comic
+                        ? "—"
+                        : (root.page-hint != ""
+                            ? root.page-hint
+                            : ("第 " + root.page-index + " / " + root.page-count + " 页"));
                     font-size: 11px;
                     color: Theme.text;
                     vertical-alignment: center;

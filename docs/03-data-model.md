@@ -520,7 +520,7 @@ CREATE TABLE recent_file (
 | `doublePage.showCoverSingle` | `true` | 双页模式封面单独成页 |
 | `doublePage.readingDirection` | `ltr` | `ltr` / `rtl` |
 | `doublePage.offset` | `0` | 双页左右偏移（0 / 1 页） |
-| `view.mode` | `double` | **默认阅读模式：左到右双页**（用户偏好，2026-09-23 确认）；可选 `single` / `double` / `continuous` |
+| `view.mode` | `double` | **默认阅读模式：左到右双页**（用户偏好，2026-09-23 确认）；可选 `single` / `double` / `continuous` / `tile`（平铺总览，READ-29，2026-09-29） |
 | `continuous.mode` | `paged` | `paged` / `webtoon`（超长图连续滚动） |
 | `continuous.pageGap` | `0` | 页间距（px） |
 | `reader.singleInstance` | `true` | 关闭则每次新开实例 |

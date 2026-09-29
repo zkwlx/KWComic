@@ -637,6 +637,7 @@ pub(crate) fn view_mode_key(mode: ViewMode) -> &'static str {
         ViewMode::Single => "single",
         ViewMode::Double => "double",
         ViewMode::Continuous => "continuous",
+        ViewMode::Tile => "tile",
     }
 }
 
@@ -644,6 +645,7 @@ pub(crate) fn view_mode_from_key(key: &str) -> ViewMode {
     match key {
         "single" => ViewMode::Single,
         "continuous" => ViewMode::Continuous,
+        "tile" => ViewMode::Tile,
         _ => ViewMode::Double,
     }
 }

@@ -28,7 +28,10 @@ use crate::reader::pages::{Job, MAX_SCALE, PageService, RenderKey, RenderSpec, R
 use crate::settings::{
     SettingKey, SettingValue, Settings, format_filters, parse_filters, parse_hex_color,
 };
-use crate::{ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderThumbItem, ReaderWindow};
+use crate::{
+    ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderThumbItem, ReaderTileItem,
+    ReaderWindow,
+};
 
 /// 页面缓存预算的缺省值（MB）；启动后按设置 `memoryBudgetMb` 覆盖。
 const DEFAULT_CACHE_BUDGET_MB: usize = 768;
@@ -214,6 +217,8 @@ struct Inner {
     last_activity_ms: AtomicU64,
     /// 正在进行的导出（READ-22）：取消标记；`None` = 没有导出在跑。
     export_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// 平铺模式（READ-29）当前屏的起始页：窗口尺寸变化时按它重排
+    tile_start: Mutex<u32>,
 }
 
 /// 应用句柄（UI 线程持有）。
@@ -222,6 +227,9 @@ pub struct App {
     inner: Arc<Inner>,
     /// 设置只在 UI 线程读写（`App` 是 `Rc`）。
     settings: RefCell<Settings>,
+    /// 平铺模式（READ-29）的窗口尺寸看门狗：窗口尺寸变了就重排，
+    /// 不依赖某个控件是否在场/是否上报视口（见 `tile_viewport`）。
+    _tile_size_watch: slint::Timer,
 }
 
 impl App {
@@ -287,6 +295,7 @@ impl App {
             disk_cache,
             last_activity_ms: AtomicU64::new(now_millis()),
             export_cancel: Mutex::new(None),
+            tile_start: Mutex::new(1),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -294,10 +303,12 @@ impl App {
             ui: ui.as_weak(),
             inner,
             settings: RefCell::new(settings),
+            _tile_size_watch: slint::Timer::default(),
         });
         app.wire(ui);
         app.apply_settings();
         app.start_toolbar_watchdog();
+        app.start_tile_size_watch();
         app
     }
 
@@ -795,6 +806,13 @@ impl App {
         let this = Rc::clone(self);
         ui.on_request_page(move |page| this.request_continuous_page(page.max(1) as u32));
 
+        // 平铺里点某一页（READ-29）：切到单页模式读它
+        let this = Rc::clone(self);
+        ui.on_open_tile_page(move |page| {
+            this.set_mode(0);
+            this.goto_page(page.max(1) as u32);
+        });
+
         let this = Rc::clone(self);
         ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));
 
@@ -914,11 +932,15 @@ impl App {
                             .lock()
                             .ok()
                             .and_then(|state| {
-                                state
-                                    .as_ref()
-                                    .map(|current| current.layout.mode == ViewMode::Continuous)
+                                state.as_ref().map(|current| {
+                                    matches!(
+                                        current.layout.mode,
+                                        ViewMode::Continuous | ViewMode::Tile
+                                    )
+                                })
                             })
                             .unwrap_or(false);
+                        // 连续滚动与平铺总览都会自动隐藏工具栏（都是「沉浸看内容」的场景）
                         if !(fullscreen || continuous) || !ui.get_show_toolbar() {
                             return;
                         }
@@ -1230,6 +1252,16 @@ impl App {
         if self.current().is_none() {
             return;
         }
+        if self
+            .current()
+            .map(|current| current.layout.mode == ViewMode::Tile)
+            .unwrap_or(false)
+        {
+            // 平铺模式（READ-29）：窗口尺寸变了重排同一屏（内容随尺寸自动调整）
+            clear_image_cache();
+            push_tile_screen(&ui, &self.inner);
+            return;
+        }
         if continuous {
             // 宽度变了：清掉缓存重建页模型，让可见页按新宽度重新渲染
             clear_image_cache();
@@ -1256,6 +1288,14 @@ impl App {
             ui.set_continuous_scroll_y(-scroll_offset(&ui, page, width, gap));
             request_continuous_page(&ui, &self.inner, &current, page, true);
             mark_active_thumb(&ui, page);
+        } else if current.layout.mode == ViewMode::Tile {
+            // 平铺模式（READ-29）：把该页所在的「一屏」铺出来
+            set_tile_start(
+                &self.inner,
+                tile_screen_start(&ui, &self.inner, &current, page),
+            );
+            push_tile_screen(&ui, &self.inner);
+            mark_active_thumb(&ui, page);
         } else {
             mark_active_thumb(&ui, page);
             render_current(&ui, &self.inner);
@@ -1277,6 +1317,26 @@ impl App {
             return;
         };
         let page = ui.get_page_index().max(1) as u32;
+        if current.layout.mode == ViewMode::Tile {
+            // 平铺模式（READ-29）：一次翻一屏（一屏 = 上下两条带装下的所有页）
+            let start = tile_screen_start(&ui, &self.inner, &current, page);
+            let forward = delta
+                * if current.layout.direction == ReadingDirection::RightToLeft {
+                    -1
+                } else {
+                    1
+                };
+            let next = if forward > 0 {
+                let screen = tile_screen(&ui, &self.inner, &current, start);
+                screen.range().map(|(_, last)| last + 1).unwrap_or(start)
+            } else {
+                tile_previous_screen_start(&ui, &self.inner, &current, start)
+            };
+            if next != page {
+                self.goto_page(next.clamp(1, current.page_count.max(1)));
+            }
+            return;
+        }
         let next = step_target(
             &current.spreads,
             page,
@@ -1297,6 +1357,7 @@ impl App {
         let mode = match index {
             0 => ViewMode::Single,
             2 => ViewMode::Continuous,
+            3 => ViewMode::Tile,
             _ => ViewMode::Double,
         };
         if current.layout.mode == mode {
@@ -1316,6 +1377,8 @@ impl App {
         clear_image_cache();
         match mode {
             ViewMode::Continuous => {
+                ui.set_tile_items(ModelRc::new(VecModel::from(Vec::<ReaderTileItem>::new())));
+                ui.set_page_hint(SharedString::default());
                 push_pages_if_continuous(&ui, &self.inner, false);
                 let inner = Arc::clone(&self.inner);
                 let weak = self.ui.clone();
@@ -1336,13 +1399,54 @@ impl App {
                     });
                 });
             }
+            ViewMode::Tile => {
+                // 平铺总览（READ-29）：先清空连续模式的行模型，再按当前视口铺一屏
+                ui.set_pages(ModelRc::new(VecModel::from(Vec::<ReaderPageItem>::new())));
+                set_tile_start(&self.inner, ui.get_page_index().max(1) as u32);
+                push_tile_screen(&ui, &self.inner);
+            }
             _ => {
                 ui.set_pages(ModelRc::new(VecModel::from(Vec::<ReaderPageItem>::new())));
+                ui.set_tile_items(ModelRc::new(VecModel::from(Vec::<ReaderTileItem>::new())));
+                ui.set_page_hint(SharedString::default());
                 render_current(&ui, &self.inner);
                 // 切到单页/双页：确保宽幅跨页判定就绪（双页按它排版）
                 Self::ensure_wide_pages_async(Arc::clone(&self.inner), self.ui.clone());
             }
         }
+    }
+
+    /// 平铺模式（READ-29）的窗口尺寸看门狗：每 250ms 比一次窗口逻辑尺寸，变了就重排。
+    ///
+    /// 为什么不用控件回调：平铺模式下没有 Flickable 去上报视口，而 `changed width/height`
+    /// 只在控件真正参与布局时才发（无头测试里就不发）。直接问窗口最可靠。
+    fn start_tile_size_watch(self: &Rc<Self>) {
+        let weak = self.ui.clone();
+        let inner = Arc::clone(&self.inner);
+        let seen = Rc::new(RefCell::new((0.0f32, 0.0f32)));
+        let seen_for_timer = Rc::clone(&seen);
+        self._tile_size_watch.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(250),
+            move || {
+                let Some(ui) = weak.upgrade() else { return };
+                if ui.get_mode_index() != 3 {
+                    // 离开平铺模式：下次进来重新比一次
+                    *seen_for_timer.borrow_mut() = (0.0, 0.0);
+                    return;
+                }
+                let size = logical_window_size(&ui);
+                {
+                    let mut last = seen_for_timer.borrow_mut();
+                    if (last.0 - size.0).abs() < 1.0 && (last.1 - size.1).abs() < 1.0 {
+                        return;
+                    }
+                    *last = size;
+                }
+                clear_image_cache();
+                push_tile_screen(&ui, &inner);
+            },
+        );
     }
 
     /// 后台补齐逐页尺寸并判定宽幅跨页（READ-05 / `docs/12` R11 第①步）。
@@ -1572,7 +1676,8 @@ impl App {
         let next = match current.layout.mode {
             ViewMode::Single => 1,
             ViewMode::Double => 0,
-            ViewMode::Continuous => 1,
+            // 连续 / 平铺都是「离开本模式」：回到双页
+            ViewMode::Continuous | ViewMode::Tile => 1,
         };
         self.set_mode(next);
     }
@@ -2253,6 +2358,12 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                         mark_thumb_failed(&ui, *page);
                     }
                 }
+                2 => {
+                    // 平铺模式：这一格标红，其余格子照常
+                    if let Some(page) = result.key.pages.first() {
+                        update_tile_item(&ui, *page, Image::default(), 2);
+                    }
+                }
                 _ if result.key.continuous => {
                     if let Some(page) = result.key.pages.first() {
                         mark_page_failed(&ui, *page);
@@ -2278,6 +2389,14 @@ fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: Rend
                 if let Some(page) = result.key.pages.first() {
                     store_thumb(result.key.generation, *page, image.clone());
                     update_thumb_item(&ui, *page, image);
+                }
+            }
+            2 => {
+                // 平铺格子（READ-29）：进页面缓存，也回填到格子
+                let bytes = result.width as usize * result.height as usize * 4;
+                store_page(result.key.clone(), image.clone(), result.display, bytes);
+                if let Some(page) = result.key.pages.first() {
+                    update_tile_item(&ui, *page, image, 1);
                 }
             }
             _ => {
@@ -2422,6 +2541,241 @@ fn mark_active_thumb(ui: &ReaderWindow, page: u32) {
 }
 
 /// 连续模式页模型（`force=true` 时即使非连续模式也重建）。
+/// 平铺模式（`docs/06` READ-29）：两条带之间的间距与设备像素比上限。
+const TILE_GAP: f32 = 6.0;
+const TILE_MAX_SCALE: f32 = 1.5;
+
+/// 逐页「高 / 宽」；尺寸缺失时按 1.4 兜底（与连续模式的占位比例一致）。
+fn page_ratio(page_sizes: &[Option<(u32, u32)>], page: u32) -> f32 {
+    page_sizes
+        .get(page.saturating_sub(1) as usize)
+        .and_then(|size| *size)
+        .map(|(width, height)| {
+            if width == 0 {
+                1.4
+            } else {
+                height as f32 / width as f32
+            }
+        })
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.05)
+        .unwrap_or(1.4)
+}
+
+/// 窗口的逻辑尺寸（物理尺寸 ÷ 缩放因子）。
+fn logical_window_size(ui: &ReaderWindow) -> (f32, f32) {
+    let window = ui.window();
+    let scale = f64::from(window.scale_factor()).max(1.0) as f32;
+    let size = window.size();
+    (size.width as f32 / scale, size.height as f32 / scale)
+}
+
+/// 平铺模式的可用页面区（逻辑像素）：窗口尺寸扣掉顶部工具栏那条浮层。
+///
+/// 页面区就是整个窗口（工具栏/底栏都是浮层），所以**优先按窗口当前尺寸**算——
+/// 平铺模式下没有 Flickable 去上报视口，直接问窗口最可靠；窗口还没布局出来时退回 `spec.viewport`。
+/// 顶部固定留出工具栏高度：工具栏在平铺模式下也会显示/自动隐藏，固定预留可以让排版不跳。
+fn tile_viewport(ui: &ReaderWindow, inner: &Arc<Inner>) -> (f32, f32) {
+    let inset = ui.get_toolbar_height().max(0.0);
+    let logical = logical_window_size(ui);
+    if logical.0 >= 64.0 && logical.1 >= inset + 64.0 {
+        return (logical.0, logical.1 - inset);
+    }
+    let spec = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
+    (
+        spec.viewport.0.max(32.0),
+        (spec.viewport.1 - inset).max(32.0),
+    )
+}
+
+/// 平铺排版在窗口里的纵向起点（让开顶部工具栏）。
+fn tile_inset(ui: &ReaderWindow) -> f32 {
+    ui.get_toolbar_height().max(0.0)
+}
+
+/// 按起始页算一屏平铺（窗口尺寸决定一屏装几页）。
+fn tile_screen(
+    ui: &ReaderWindow,
+    inner: &Arc<Inner>,
+    current: &Current,
+    start: u32,
+) -> crate::reader::tile::TileScreen {
+    let sizes = current.page_sizes.clone();
+    crate::reader::tile::layout_screen(
+        start,
+        current.page_count,
+        tile_viewport(ui, inner),
+        TILE_GAP,
+        move |page| page_ratio(&sizes, page),
+    )
+}
+
+fn set_tile_start(inner: &Arc<Inner>, start: u32) {
+    if let Ok(mut slot) = inner.tile_start.lock() {
+        *slot = start;
+    }
+}
+
+/// 某页所在屏的起始页（从第 1 页往后推；平铺的一屏与页码不是固定倍数关系）。
+fn tile_screen_start(ui: &ReaderWindow, inner: &Arc<Inner>, current: &Current, page: u32) -> u32 {
+    let mut start = 1u32;
+    loop {
+        let Some((_, last)) = tile_screen(ui, inner, current, start).range() else {
+            return page;
+        };
+        if page <= last {
+            return start;
+        }
+        if last >= current.page_count {
+            return start;
+        }
+        start = last + 1;
+    }
+}
+
+/// 上一屏的起始页（已在第一屏时返回 1）。
+fn tile_previous_screen_start(
+    ui: &ReaderWindow,
+    inner: &Arc<Inner>,
+    current: &Current,
+    start: u32,
+) -> u32 {
+    if start <= 1 {
+        return 1;
+    }
+    let mut candidate = 1u32;
+    loop {
+        let Some((_, last)) = tile_screen(ui, inner, current, candidate).range() else {
+            return 1;
+        };
+        if last + 1 >= start || last >= current.page_count {
+            return candidate;
+        }
+        candidate = last + 1;
+    }
+}
+
+/// 按当前起始页铺一屏（UI 线程）：写模型 + 逐页请求 + 页码提示。
+fn push_tile_screen(ui: &ReaderWindow, inner: &Arc<Inner>) {
+    let Some(current) = inner.state.lock().ok().and_then(|state| state.clone()) else {
+        return;
+    };
+    if current.page_count == 0 {
+        ui.set_tile_items(ModelRc::new(VecModel::from(Vec::<ReaderTileItem>::new())));
+        return;
+    }
+    let start = inner
+        .tile_start
+        .lock()
+        .map(|start| *start)
+        .unwrap_or(1)
+        .clamp(1, current.page_count);
+    let screen = tile_screen(ui, inner, &current, start);
+    let Some((first, last)) = screen.range() else {
+        return;
+    };
+    set_tile_start(inner, first);
+    ui.set_page_index(first as i32);
+    ui.set_page_slider(first as f32);
+    ui.set_at_end(last >= current.page_count);
+    ui.set_page_hint(SharedString::from(crate::tr!(
+        "第 {}–{} 页 · 共 {} 页",
+        first,
+        last,
+        current.page_count
+    )));
+    let inset = tile_inset(ui);
+    let items: Vec<ReaderTileItem> = screen
+        .placements
+        .iter()
+        .map(|item| ReaderTileItem {
+            index: item.page as i32,
+            x: item.x,
+            y: item.y + inset,
+            width: item.width,
+            height: item.height,
+            image: Image::default(),
+            status: 0,
+        })
+        .collect();
+    ui.set_tile_items(ModelRc::new(VecModel::from(items)));
+    for item in &screen.placements {
+        request_tile_page(ui, inner, &current, item.page, (item.width, item.height));
+    }
+    mark_active_thumb(ui, first);
+}
+
+/// 请求平铺里的一页：`purpose = 2`，按它在屏里的格子尺寸渲染（命中缓存就直接用）。
+fn request_tile_page(
+    ui: &ReaderWindow,
+    inner: &Arc<Inner>,
+    current: &Current,
+    page: u32,
+    target: (f32, f32),
+) {
+    let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
+    let spec = RenderSpec {
+        viewport: (target.0.max(32.0), target.1.max(32.0)),
+        scale: spec_state.scale.clamp(1.0, TILE_MAX_SCALE),
+        fit: FitMode::Contain,
+        zoom: 1.0,
+        original: false,
+        filters: current.filters,
+        rotation: current.rotation,
+        direction: current.layout.direction,
+        algorithm: spec_state.algorithm,
+        low_performance: spec_state.low_performance,
+    };
+    let generation = inner.generation.load(Ordering::SeqCst);
+    let key = RenderKey::new(
+        generation,
+        &current.id,
+        &current.hash,
+        &[page],
+        &spec,
+        false,
+        2,
+    );
+    if let Some((image, _)) = cached_page(&key) {
+        update_tile_item(ui, page, image, 1);
+        return;
+    }
+    {
+        let Ok(mut pending) = inner.pending.lock() else {
+            return;
+        };
+        if !pending.insert(key.clone()) {
+            return;
+        }
+    }
+    inner.pages.submit(Job {
+        key,
+        session: Arc::clone(&current.handle),
+        pages: vec![page],
+        spec,
+        continuous: false,
+        // 平铺一屏就是「当前屏」：不做过期丢弃，避免快速换屏时整屏空白
+        prefetch: false,
+        request_id: 0,
+    });
+}
+
+/// 回填平铺里的一页（结果回到 UI 线程后调用）。
+fn update_tile_item(ui: &ReaderWindow, page: u32, image: Image, status: i32) {
+    let model = ui.get_tile_items();
+    for index in 0..model.row_count() {
+        let Some(mut item) = model.row_data(index) else {
+            continue;
+        };
+        if item.index != page as i32 {
+            continue;
+        }
+        item.image = image;
+        item.status = status;
+        model.set_row_data(index, item);
+        return;
+    }
+}
+
 fn push_pages_if_continuous(ui: &ReaderWindow, inner: &Arc<Inner>, force: bool) {
     let Some(current) = inner.state.lock().ok().and_then(|state| state.clone()) else {
         return;
@@ -2559,6 +2913,7 @@ fn mode_index(mode: ViewMode) -> i32 {
         ViewMode::Single => 0,
         ViewMode::Double => 1,
         ViewMode::Continuous => 2,
+        ViewMode::Tile => 3,
     }
 }
 

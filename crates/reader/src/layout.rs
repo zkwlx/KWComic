@@ -10,6 +10,10 @@ pub enum ViewMode {
     Single,
     Double,
     Continuous,
+    /// 平铺总览：窗口分上下两条「带」，带内页按顺序从左到右、每页按带高缩放
+    /// （`docs/06` READ-29）。**一屏装哪几页取决于窗口尺寸**，由应用层算
+    /// （`crates/app/src/reader/tile.rs`）；这里的 `spreads()` 只按「一页一屏」映射页码。
+    Tile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,7 +90,9 @@ pub fn spreads_with_wide_pages(
         return Vec::new();
     }
     match options.mode {
-        ViewMode::Single | ViewMode::Continuous => {
+        // 连续模式每页一屏；平铺模式的一「屏」由窗口尺寸决定，这里同样按一页一屏映射，
+        // 真正的分组在 `crates/app/src/reader/tile.rs` 里按视口算。
+        ViewMode::Single | ViewMode::Continuous | ViewMode::Tile => {
             (1..=page_count).map(|page| vec![page]).collect()
         }
         ViewMode::Double => {

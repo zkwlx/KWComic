@@ -645,6 +645,7 @@ static ENTRIES: &[(&str, &str)] = &[
         "检测到 {} 张宽幅跨页，已单独成屏",
         "Detected {} wide spreads; each gets its own screen",
     ),
+    ("第 {}–{} 页 · 共 {} 页", "Pages {}–{} of {}"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use comic_reader_core::{ReaderStateStore, SessionManager};
 use comic_suite_desktop::settings::{AppScope, Settings};
 use comic_suite_desktop::{ReaderWindow, reader::app::App};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 /// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
 fn wait_until_ui(
@@ -199,5 +199,63 @@ fn reader_flow_smoke() {
     assert!(
         (ratio - 2.0 / 3.0).abs() < 0.05,
         "宽页独占后第 2 页应单独成屏（比例 ≈ 0.67），实际 {ratio:.3}"
+    );
+
+    // ── 平铺模式（READ-29）：上下两条带、带内从左到右、点一页进单页模式 ──
+    // 用一本 9 页的普通竖版漫画：默认视口（900×700）下每带 3 页 → 一屏 6 页
+    let tile_comic = temp.path().join("平铺 009.cbz");
+    write_cbz_with_sizes(&tile_comic, &[(200u32, 300u32); 9]);
+    app.open_external_path(tile_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| ui.get_page_count() == 9),
+        "打开 9 页那本"
+    );
+    ui.invoke_set_mode(3);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_mode_index() == 3 && ui.get_tile_items().row_count() > 0
+        }),
+        "应切到平铺模式并铺出一屏"
+    );
+    let wide_viewport = ui.window().size();
+    let tiles = ui.get_tile_items();
+    let count = tiles.row_count();
+    assert!(
+        count == 8,
+        "9 页里前 8 页应铺满一屏（默认窗口 1280×860、让开工具栏：两条带各 4 页），实际 {count}"
+    );
+    let first = tiles.row_data(0).expect("第一格");
+    let last = tiles.row_data(count - 1).expect("最后一格");
+    assert_eq!(first.index, 1);
+    assert_eq!(first.y, 46.0, "第一格在第一条带（让开顶部工具栏）");
+    assert!(last.y > first.y, "最后一格落到第二条带（从上到下）");
+    assert_eq!(first.x, 0.0, "带内从左边开始");
+    assert!(
+        ui.get_page_hint().contains("第 1–8 页"),
+        "底栏应显示这一屏的页码范围，实际 {}",
+        ui.get_page_hint()
+    );
+    assert_eq!(first.width, 269.33334, "页宽 = 带高 / 比例（404 / 1.5）");
+    assert_eq!(first.height, 404.0, "页高 = 带高");
+    // 窗口变窄 → 每带装下的页数变少，自动重排（同一屏起始页仍是第 1 页）
+    ui.window()
+        .set_size(slint::PhysicalSize::new(700, wide_viewport.height));
+    // 无头后端不会自己重绘：催一次重绘，让平铺区拿到新尺寸（真机上是 resize 事件自动触发）
+    ui.window().request_redraw();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_tile_items().row_count() < count
+        }),
+        "窗口变窄后应重排成更少的一屏（窗口 {:?}，实际 {} 格）",
+        ui.window().size(),
+        ui.get_tile_items().row_count()
+    );
+    // 点某一页 → 切到单页模式读它
+    ui.invoke_open_tile_page(2);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_mode_index() == 0 && ui.get_page_index() == 2
+        }),
+        "点平铺里的第 2 页应切到单页模式并停在第 2 页"
     );
 }
