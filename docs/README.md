@@ -9,6 +9,10 @@
 
 **Comic Suite**（工作名，可随时改）是一套 macOS 优先的漫画管理与阅读应用，用 **Tauri 2 + Rust + React** 实现，功能对标开源项目 **YACReader**（C++/Qt，GPL-3.0）。参考源码已克隆在仓库外的兄弟目录：`/Users/zkw/ai/Comic/yacreader`（**只读参考，禁止复制其 GPL 代码进本项目**，见 `10-agent-workflow.md`）。
 
+> ⚠️ **架构现状（2026-09-29）**：项目已完全切换为 **Slint + Rust**（`slint-poc/` 的两个应用 + `rust/crates/*` 共享核心），
+> Tauri / React / TS 资产正在退役。清理清单与执行批次见 [`14-tauri-retirement.md`](./14-tauri-retirement.md)；
+> 本文正文里的「Tauri 2 + React」等旧描述会在退役批次里一并改写。
+
 它由**两个独立应用**组成，与 YACReader 的产品结构一致：
 
 | 应用 | 对标 | 职责 |
@@ -39,6 +43,7 @@
 | [`11-slint-migration-plan.md`](./11-slint-migration-plan.md) | Tauri → Slint 迁移方案：架构、里程碑、任务清单与验收门槛 | 所有人 |
 | [`12-slint-gap-analysis.md`](./12-slint-gap-analysis.md) | **Slint 原型 vs Tauri 版的功能差距盘点**：逐条命令映射、风险登记、P0–P3 补齐路线 | 所有人 |
 | [`13-slint-dev-setup.md`](./13-slint-dev-setup.md) | **Slint 原型开发环境搭建**（新机器从零到能改代码：本地工具链、Skia 预编译、换源、自检与排障） | 开发者/AI 代理 |
+| [`14-tauri-retirement.md`](./14-tauri-retirement.md) | **Tauri / TS 资产退役清理清单**（待执行的逐项删除与改写清单、依赖收敛、执行批次与验收断言） | 所有人 |
 | [`dev-setup.md`](./dev-setup.md) | 开发环境、常用命令、质量门禁、排障 | 开发者/AI 代理 |
 | [`appendix-a-yacreader-inventory.md`](./appendix-a-yacreader-inventory.md) | YACReader 源码功能盘点与证据（表结构、模块、字符串清单、变更日志要点） | 需要追溯需求来源时 |
 
