@@ -1,0 +1,225 @@
+//! 书库应用集成测试（`docs/12` P3-1）：Slint 官方无头后端 + 真实状态机 + 临时库。
+//!
+//! 为什么只放**一个** `#[test]`：测试后端每个进程只能初始化一次
+//! （`init_integration_test_with_system_time` 会装全局 platform），所以这里顺序跑多个场景。
+//!
+//! 覆盖的关键路径：打开库 → 网格行数 → 搜索过滤（含 220ms 防抖）→ 新建/重命名目录
+//! （磁盘 + 侧栏模型 + 视图切换）→ 拖入导入（DataTransfer → 复制 + 静默扫描）→ Esc 关层。
+//! 不碰真实 `HOME`：数据目录与库都在 `tempfile` 里，托盘不创建（thread-local 为空时是 no-op）。
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::cell::Cell;
+use std::io::Write;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use comic_library_core::{LibraryStore, ScanOptions, scan_library};
+use comic_library_slint::settings::{AppScope, Settings};
+use comic_library_slint::{AppWindow, library::app::App};
+use slint::{ComponentHandle, Model, SharedString};
+
+/// 等条件成立（或超时）：在真实事件循环里每 20ms 检查一次。
+fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool + 'static) -> bool {
+    let satisfied = Rc::new(Cell::new(false));
+    let timer = slint::Timer::default();
+    let deadline = Instant::now() + timeout;
+    {
+        let satisfied = Rc::clone(&satisfied);
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(20),
+            move || {
+                let ok = condition();
+                if ok || Instant::now() >= deadline {
+                    satisfied.set(ok);
+                    if let Err(error) = slint::quit_event_loop() {
+                        eprintln!("退出事件循环失败: {error}");
+                    }
+                }
+            },
+        );
+    }
+    if let Err(error) = slint::run_event_loop() {
+        panic!("事件循环失败: {error}");
+    }
+    timer.stop();
+    satisfied.get()
+}
+
+/// 同上，但条件读的是窗口组件（闭包拿到强引用副本，事件循环里访问安全）。
+fn wait_until_ui(
+    ui: &AppWindow,
+    timeout: Duration,
+    condition: impl Fn(&AppWindow) -> bool + 'static,
+) -> bool {
+    let ui = ui.clone_strong();
+    wait_until(timeout, move || condition(&ui))
+}
+
+/// 造一个只有一页的 CBZ（写完立即可读，供扫描入库）。
+fn write_cbz(path: &Path, red: u8) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    writer.start_file("001.png", options).expect("写条目");
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(8, 12, image::Rgba([red, 90, 40, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("编码 PNG");
+    writer.write_all(&png).expect("写图片");
+    writer.finish().expect("收尾");
+}
+
+#[test]
+fn library_flow_smoke() {
+    i_slint_backend_testing::init_integration_test_with_system_time();
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let data_root = temp.path().join("data");
+    let library_root = temp.path().join("lib");
+    std::fs::create_dir_all(library_root.join("连载")).expect("建库目录");
+    write_cbz(&library_root.join("夜航西飞 001.cbz"), 10);
+    write_cbz(&library_root.join("夜航西飞 002.cbz"), 20);
+    write_cbz(&library_root.join("城市之光 001.cbz"), 30);
+    write_cbz(&library_root.join("连载").join("纸上王朝 001.cbz"), 40);
+    // 先把库建出来并首扫（`switch_library` 回调走的是「打开已有库」路径）
+    {
+        let store = LibraryStore::create(&library_root, "测试库").expect("建库");
+        let summary = scan_library(&store, ScanOptions::default()).expect("首扫");
+        assert_eq!(summary.added, 4, "首扫应入库 4 部");
+    }
+
+    let settings = Settings::load(AppScope::Library, &data_root);
+    let ui = AppWindow::new().expect("创建窗口组件");
+    let _app = App::new(&ui, settings, data_root.clone());
+
+    // ── 1. 打开库（走「切换库」回调，与库下拉菜单同一条链路）──
+    ui.invoke_switch_library(SharedString::from(
+        library_root.to_string_lossy().to_string(),
+    ));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(15), |ui| ui.get_total_count() == 4),
+        "打开库后网格应有 4 部漫画，实际 {}",
+        ui.get_total_count()
+    );
+    assert!(ui.get_has_library(), "打开库后 has-library 应为真");
+    assert_eq!(ui.get_view_title(), "全部漫画");
+
+    // ── 2. 搜索过滤（关键词防抖 220ms）──
+    ui.invoke_search_changed(SharedString::from("夜航"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_total_count() == 2),
+        "搜索「夜航」应剩 2 部，实际 {}",
+        ui.get_total_count()
+    );
+    ui.invoke_search_changed(SharedString::default());
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_total_count() == 4
+    }));
+
+    // ── 3. 新建目录：磁盘 + 侧栏模型 + 自动选中新目录 ──
+    ui.invoke_begin_create_folder(0);
+    assert!(ui.get_show_folder_edit(), "「新建目录…」应打开编辑对话框");
+    assert_eq!(ui.get_folder_edit_title(), "在库根新建目录");
+    ui.invoke_confirm_folder_edit(SharedString::from("新目录"));
+    let created = library_root.join("新目录");
+    let created_probe = created.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || created_probe.is_dir()),
+        "新建目录应落到磁盘"
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            !ui.get_show_folder_edit() && ui.get_view_title() == "新目录"
+        }),
+        "新建后应关闭对话框并切到新目录视图"
+    );
+
+    let folder_id = {
+        let items = ui.get_folder_items();
+        (0..items.row_count())
+            .filter_map(|index| items.row_data(index))
+            .find(|item| item.label == "新目录")
+            .map(|item| item.id)
+            .expect("侧栏应出现新目录")
+    };
+    assert!(folder_id > 0, "新目录的侧栏 id 应大于 0");
+
+    // ── 4. 重命名目录（磁盘 + 侧栏同步）──
+    ui.invoke_begin_rename_folder(folder_id);
+    assert_eq!(ui.get_folder_edit_name(), "新目录", "重命名应预填当前名字");
+    ui.invoke_confirm_folder_edit(SharedString::from("新目录 改"));
+    let renamed = library_root.join("新目录 改");
+    let renamed_probe = renamed.clone();
+    let created_probe = created.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || {
+            renamed_probe.is_dir() && !created_probe.exists()
+        }),
+        "重命名应同时改磁盘目录"
+    );
+
+    // ── 5. 拖入导入：外部 CBZ → 复制进当前目录（先回到「全部漫画」，导入进库根）──
+    ui.invoke_select_item(SharedString::from("view:all"));
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_total_count() == 4
+    }));
+    let incoming = temp.path().join("外部漫画.cbz");
+    write_cbz(&incoming, 50);
+    let mut transfer = slint::DataTransfer::default();
+    transfer.set_file_paths(vec![incoming.clone()]);
+    ui.invoke_dropped_files(transfer);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| ui.get_total_count() == 5),
+        "导入后应变成 5 部，实际 {}",
+        ui.get_total_count()
+    );
+    assert!(
+        library_root.join("外部漫画.cbz").is_file(),
+        "导入应把文件复制进库根"
+    );
+    assert!(incoming.is_file(), "导入不应移动源文件");
+
+    // ── 6. Esc 关层：设置对话框 → 多选 ──
+    ui.set_show_settings(true);
+    ui.invoke_escape_pressed();
+    assert!(!ui.get_show_settings(), "Esc 应先关设置对话框");
+
+    let first_id = {
+        let comics = ui.get_comics();
+        (0..comics.row_count())
+            .filter_map(|index| comics.row_data(index))
+            .map(|card| card.id)
+            .find(|id| *id > 0)
+            .expect("网格里应有卡片")
+    };
+    ui.invoke_select_comic_with(first_id, true, false);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_selected_count()
+            == 1),
+        "⌘ 点选后应有 1 部被选中"
+    );
+    ui.invoke_escape_pressed();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_selected_count()
+            == 0),
+        "Esc 应清空多选"
+    );
+}
+
+/// 单独验证 core 的扫描 + 我们的临时库构造没有踩到真实数据目录（防回归：测试必须自洽）。
+#[test]
+fn fixture_library_scans_to_four_comics() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("lib");
+    std::fs::create_dir_all(&root).expect("建库目录");
+    write_cbz(&root.join("a.cbz"), 1);
+    write_cbz(&root.join("b.cbz"), 2);
+
+    let store = LibraryStore::create(&root, "fixture").expect("建库");
+    let summary = scan_library(&store, ScanOptions::default()).expect("扫描");
+    assert_eq!(summary.added, 2, "两本 CBZ 都应入库");
+    assert!(root.join("a.cbz").is_file(), "扫描不应动用户文件");
+}

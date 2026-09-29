@@ -37,7 +37,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &settings.value().theme_mode,
     ));
 
-    let application = app::App::new(&ui, manager, data_root.clone(), settings);
+    // 缓存根目录由上层注入（集成测试用临时目录，见 docs/12 P3-1）
+    let cache_root =
+        comic_core::paths::default_app_cache_root().unwrap_or_else(|| data_root.join("cache"));
+    let application = app::App::new(&ui, manager, data_root.clone(), cache_root, settings);
     application.start();
     // 单实例（docs/12 P2-2）：抢「打开通道」；抢不到说明已有实例在跑，把路径转发过去后退出。
     let socket_path = comic_core::open_channel::reader_open_socket_path(&data_root);

@@ -227,13 +227,12 @@ impl App {
         ui: &ReaderWindow,
         manager: Arc<SessionManager>,
         data_root: PathBuf,
+        cache_root: PathBuf,
         settings: Settings,
     ) -> Rc<Self> {
         // 磁盘交付缓存（GAP-P0-4）：目录与 Tauri 版分开（POC 存未编码 RGBA，格式不同，见 disk_cache 模块头）
         let disk_cache = {
             let capacity_mb = settings.value().page_cache_mb;
-            let cache_root = comic_core::paths::default_app_cache_root()
-                .unwrap_or_else(|| data_root.join("cache"));
             let poc_dir = cache_root.join("reader").join("poc");
             match DiskPageCache::open(
                 &poc_dir.join("page-cache.db"),
