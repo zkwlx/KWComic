@@ -30,10 +30,22 @@ use super::taxonomy::*;
 use super::view::*;
 use super::*;
 
-/// 扫描（LIB-02/LIB-03）：后台线程 + 进度回调（节流 100ms）。
+/// 手动扫描（LIB-02/LIB-03）：后台线程 + 进度回调（节流 100ms）。
 pub(super) fn scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
+    scan_async_inner(inner, weak, false);
+}
+
+/// 文件监听触发的自动增量扫描（GAP-P2-5）：不弹「已经在扫描」这类打扰性提示，
+/// 且已有扫描在跑时直接跳过（那次扫描本来就会带上新文件）。
+pub(super) fn auto_scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
+    scan_async_inner(inner, weak, true);
+}
+
+fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool) {
     let Some(store) = inner.store() else {
-        toast_async(&weak, "请先打开漫画库".to_string());
+        if !quiet {
+            toast_async(&weak, "请先打开漫画库".to_string());
+        }
         return;
     };
     let cancel = Arc::new(AtomicBool::new(false));
@@ -42,7 +54,11 @@ pub(super) fn scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
             return;
         };
         if slot.is_some() {
-            toast_async(&weak, "扫描已经在进行中".to_string());
+            if !quiet {
+                toast_async(&weak, "扫描已经在进行中".to_string());
+            } else {
+                tracing::debug!("自动扫描跳过：已有扫描在跑");
+            }
             return;
         }
         *slot = Some(Arc::clone(&cancel));
@@ -94,21 +110,24 @@ pub(super) fn scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
         if let Ok(mut slot) = inner.scan_cancel.lock() {
             *slot = None;
         }
-        let message = match summary {
-            Ok(summary) => format!(
-                "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}",
-                summary.added,
-                summary.updated,
-                summary.skipped,
-                summary.failed,
-                summary.missing,
-                if summary.cancelled {
-                    "（已取消）"
-                } else {
-                    ""
-                }
+        let (message, changed) = match summary {
+            Ok(summary) => (
+                format!(
+                    "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}",
+                    summary.added,
+                    summary.updated,
+                    summary.skipped,
+                    summary.failed,
+                    summary.missing,
+                    if summary.cancelled {
+                        "（已取消）"
+                    } else {
+                        ""
+                    }
+                ),
+                summary.added > 0 || summary.updated > 0 || summary.missing > 0,
             ),
-            Err(error) => format!("扫描失败：{error}"),
+            Err(error) => (format!("扫描失败：{error}"), true),
         };
         tracing::info!("{message}");
         let finish_weak = weak.clone();
@@ -117,7 +136,10 @@ pub(super) fn scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
                 ui.set_scanning(false);
                 ui.set_scan_progress(0.0);
                 ui.set_scan_text(SharedString::default());
-                ui.set_toast_text(SharedString::from(message));
+                // 自动扫描只在真的有变化（新增/更新/缺失/失败）时提示，避免每次都弹 toast
+                if !quiet || changed {
+                    ui.set_toast_text(SharedString::from(message));
+                }
             }
         });
         refresh_all_async(inner, weak);

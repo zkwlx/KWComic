@@ -320,6 +320,18 @@ pub fn find_reader_binary() -> Option<PathBuf> {
 
 /// 用阅读器打开漫画；找不到可执行文件时返回 `Err` 由调用方降级处理。
 pub fn open_in_reader(path: &Path) -> Result<(), String> {
+    // 单实例优先（docs/12 P2-2）：已有阅读器在监听打开通道时，直接把路径转发过去，
+    // 复用同一个窗口；连不上才回退到拉起新进程。
+    let socket_path = comic_core::open_channel::reader_open_socket_path(&data_root());
+    match comic_core::open_channel::send_open_request(&socket_path, path) {
+        Ok(()) => {
+            tracing::info!(path = %path.display(), "已把打开请求转发给运行中的阅读器");
+            return Ok(());
+        }
+        Err(error) => {
+            tracing::debug!(%error, "没有运行中的阅读器，回退到拉起新进程");
+        }
+    }
     let binary =
         find_reader_binary().ok_or_else(|| "没有找到 comic-reader 可执行文件".to_string())?;
     std::process::Command::new(binary)
@@ -327,6 +339,20 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("拉起阅读器失败：{error}"))
+}
+
+/// 启动时把窗口铺满显示器工作区（docs/12 P2-6）。
+///
+/// 用「最大化」（macOS 上就是 Zoom 到可见区域，自动避让菜单栏与 Dock），等价于 Tauri 版
+/// `apply_work_area` 的效果；多显示器与缩放因子交给系统处理。
+/// `--windowed` 保留固定 1440×900 的窗口（调试布局时用）。
+pub fn apply_work_area(window: &slint::Window) {
+    if std::env::args().any(|argument| argument == "--windowed") {
+        tracing::info!("--windowed：保留固定窗口尺寸");
+        return;
+    }
+    window.set_maximized(true);
+    tracing::info!("窗口已铺满显示器工作区（docs/12 P2-6；--windowed 可关）");
 }
 
 /// 去掉文件扩展名。

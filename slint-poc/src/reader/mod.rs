@@ -39,6 +39,68 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let application = app::App::new(&ui, manager, data_root.clone(), settings);
     application.start();
+    // 单实例（docs/12 P2-2）：抢「打开通道」；抢不到说明已有实例在跑，把路径转发过去后退出。
+    let socket_path = comic_core::open_channel::reader_open_socket_path(&data_root);
+    let listener = match comic_core::open_channel::bind_open_listener(&socket_path) {
+        Ok(listener) => {
+            tracing::info!(path = %socket_path.display(), "打开通道已监听（单实例）");
+            Some(listener)
+        }
+        Err(error) => {
+            // 已有一个阅读器在跑：把本次要打开的路径转给它，然后本进程直接退出
+            if let Some(path) = app::cli_path() {
+                match comic_core::open_channel::send_open_request(&socket_path, &path) {
+                    Ok(()) => {
+                        tracing::info!(path = %path.display(), "已有阅读器在运行，已转发打开请求");
+                        return Ok(());
+                    }
+                    Err(send_error) => {
+                        tracing::warn!(%error, %send_error, "打开通道被占用且转发失败，按独立进程启动");
+                    }
+                }
+            } else {
+                tracing::info!(%error, "已有阅读器在运行，本次没有要打开的文件");
+                return Ok(());
+            }
+            None
+        }
+    };
+
+    // 先把窗口映射出来，再设「铺满工作区」（docs/12 P2-6）
+    ui.show()?;
+    crate::common::apply_work_area(ui.window());
+
+    // 监听线程只负责收路径；跨到 UI 线程用 mpsc + Timer 轮询（`App` 是 Rc，不能跨线程）。
+    let _open_timer = listener.map(|listener| {
+        let (sender, receiver) = std::sync::mpsc::channel::<std::path::PathBuf>();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                match comic_core::open_channel::read_open_request(stream) {
+                    Ok(path) => {
+                        tracing::info!(path = %path.display(), "收到单实例打开请求");
+                        if sender.send(path).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "打开请求无效"),
+                }
+            }
+        });
+        let application = std::rc::Rc::clone(&application);
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(150),
+            move || {
+                while let Ok(path) = receiver.try_recv() {
+                    application.open_external_path(path);
+                }
+            },
+        );
+        timer
+    });
+
     tracing::info!("阅读器窗口已创建，进入事件循环");
     ui.run()?;
     Ok(())

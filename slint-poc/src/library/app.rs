@@ -174,6 +174,8 @@ struct Inner {
     pending_covers: Mutex<HashSet<i64>>,
     covers: CoverService,
     scan_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// 库目录文件监听的停止标记（GAP-P2-5；换库时停掉上一个）
+    watch_cancel: Mutex<Option<Arc<AtomicBool>>>,
     search_generation: AtomicU64,
     selected: AtomicI64,
     /// 元数据编辑器打开时的基准（id + 详情）：用于「只写改过的字段」与乐观锁；
@@ -269,6 +271,7 @@ impl App {
             pending_covers: Mutex::new(HashSet::new()),
             covers,
             scan_cancel: Mutex::new(None),
+            watch_cancel: Mutex::new(None),
             search_generation: AtomicU64::new(0),
             selected: AtomicI64::new(-1),
             meta_base: Mutex::new(None),
@@ -352,6 +355,7 @@ mod stats;
 mod status;
 mod taxonomy;
 mod view;
+mod watch;
 mod wire;
 
 // 子模块里的自由函数（刷新 / 网格 / 侧栏 / 扫描 / 状态）在 app.rs 里直接按名字调用。

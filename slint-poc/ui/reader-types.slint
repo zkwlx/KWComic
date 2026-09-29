@@ -24,6 +24,8 @@ export struct ReaderRecentItem {
     title: string,
     detail: string,
     path: string,
+    /// 文件已不在磁盘上（置灰 + 点击提示「重新定位」；GAP-P2-7）
+    missing: bool,
 }
 
 /// 帮助浮层里的一条快捷键（动作 + 键位）。

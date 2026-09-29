@@ -33,6 +33,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let application: Rc<app::App> = app::App::new(&ui, settings);
     application.start_progress_listener();
     application.start();
+    // 先把窗口映射出来，再设「铺满工作区」（docs/12 P2-6）
+    ui.show()?;
+    crate::common::apply_work_area(ui.window());
     tracing::info!("书库窗口已创建，进入事件循环");
     ui.run()
 }

@@ -387,12 +387,23 @@ impl App {
         }
     }
 
+    /// 单实例转发进来的路径（docs/12 P2-2）：在 UI 线程直接切到这本漫画。
+    pub fn open_external_path(self: &Rc<Self>, path: PathBuf) {
+        tracing::info!(path = %path.display(), "单实例转发：切换到这本漫画");
+        self.open_path(path, None, None);
+    }
+
     fn wire(self: &Rc<Self>, ui: &ReaderWindow) {
         let this = Rc::clone(self);
         ui.on_open_file(move || this.pick_file());
 
         let this = Rc::clone(self);
         ui.on_open_path(move |path| this.open_path(PathBuf::from(path.to_string()), None, None));
+
+        let this = Rc::clone(self);
+        ui.on_open_recent_entry(move |path, missing| {
+            this.open_recent_entry(path.to_string(), missing);
+        });
 
         let this = Rc::clone(self);
         ui.on_dropped_files(move |transfer| this.drop_files(&transfer));
@@ -701,18 +712,27 @@ impl App {
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
-            let entries = inner.manager.recent(8).unwrap_or_default();
+            // 20 条（GAP-P2-7，与 Tauri 版一致）；缺失文件置灰并提示
+            let entries = inner.manager.recent(20).unwrap_or_default();
             let items: Vec<ReaderRecentItem> = entries
                 .iter()
-                .map(|entry| ReaderRecentItem {
-                    title: SharedString::from(entry.title.clone()),
-                    detail: SharedString::from(format!(
-                        "第 {} / {} 页 · {}",
-                        entry.current_page,
-                        entry.page_count,
-                        util::format_added(entry.opened_at, util::now_unix())
-                    )),
-                    path: SharedString::from(entry.path.to_string_lossy().to_string()),
+                .map(|entry| {
+                    let missing = !entry.path.is_file();
+                    ReaderRecentItem {
+                        title: SharedString::from(entry.title.clone()),
+                        detail: SharedString::from(if missing {
+                            format!("文件已不在原位置：{}", entry.path.display())
+                        } else {
+                            format!(
+                                "第 {} / {} 页 · {}",
+                                entry.current_page,
+                                entry.page_count,
+                                util::format_added(entry.opened_at, util::now_unix())
+                            )
+                        }),
+                        path: SharedString::from(entry.path.to_string_lossy().to_string()),
+                        missing,
+                    }
                 })
                 .collect();
             let _ = slint::invoke_from_event_loop(move || {
@@ -1225,6 +1245,18 @@ impl App {
     }
 
     /// ⌃⌘O：打开最近一部（状态库里的最近记录）。
+    /// 最近列表里的点击入口（GAP-P2-7）：缺失项只提示，不打开。
+    fn open_recent_entry(self: &Rc<Self>, path: String, missing: bool) {
+        if missing {
+            toast_async(
+                &self.ui,
+                "这个文件已不在原位置；可以重新定位后再打开".to_string(),
+            );
+            return;
+        }
+        self.open_path(PathBuf::from(path), None, None);
+    }
+
     fn open_recent(self: &Rc<Self>) {
         match self.inner.manager.recent(1).unwrap_or_default().first() {
             Some(entry) => self.open_path(entry.path.clone(), None, None),
@@ -1724,6 +1756,11 @@ fn parse_arguments() -> (Option<PathBuf>, Option<u32>, Option<ViewMode>) {
         }
     }
     (path, page, mode)
+}
+
+/// 命令行里的漫画路径（启动早期判断「要不要把请求转发给已有实例」时用）。
+pub fn cli_path() -> Option<PathBuf> {
+    parse_arguments().0
 }
 
 /// 提交当前展开页的渲染（UI 线程）。

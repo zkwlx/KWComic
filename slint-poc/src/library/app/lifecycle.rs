@@ -28,6 +28,8 @@ use super::status::*;
 use super::taxonomy::*;
 #[allow(unused_imports)]
 use super::view::*;
+#[allow(unused_imports)]
+use super::watch::*;
 use super::*;
 
 /// 注册表里该路径的显示名（用户重命名过就以它为准；library.rs 的 `rename` 只改这里）。
@@ -294,6 +296,8 @@ impl App {
             });
 
             tracing::info!(path = %store.root().display(), "库已打开");
+            // 文件监听（GAP-P2-5）：拖进来的漫画 2s 内自动入库
+            start_watching(Arc::clone(&inner), weak.clone(), store.root().to_path_buf());
             refresh_all_async(Arc::clone(&inner), weak.clone());
             if create {
                 // 新建库后直接开扫（LIB-02 的首扫）
