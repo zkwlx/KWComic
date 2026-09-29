@@ -126,7 +126,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 项 | Tauri 版 | Slint 原型 | 差距 |
 |---|---|---|---|
 | 设置持久化 | `settings.json`，30+ 键（`SettingKey` 枚举，见 `docs/03` 第 7 节） | ✅ 读写**同一份** `settings.json`（复用 `comic_core::settings::SettingsStore`）；POC 可改 10 个键，其余键原样保留（GAP-P0-1） | ✅ |
-| i18n | zh-CN / en 两套 locale JSON + provider + `check-i18n.sh` | 中文硬编码 | ❌ |
+| i18n | zh-CN / en 两套 locale JSON + provider + `check-i18n.sh` | ✅ `.slint` 全量 `@tr` + en `.po`（297 条）+ 语言设置 + `scripts/check-i18n.sh` 门禁；Rust 侧 445 行中文按基线只降不升（GAP-P2-4） | 🟡 |
 | 主题 | CSS token 深浅两套 + 低性能模式 | Slint `Theme` 深浅两套（**启动时选择**） | 🟡 运行时切换有 Skia 重绘问题（R2） |
 | 快捷键 | 全表 + 用户覆盖 + 冲突检测编辑器 | 裸键走 `KeyBinding`、⌘/⌥ 组合走原生 `MenuBar`（见 R8）；书库 9 项 + 阅读器 22 项（GAP-P0-2）；**用户覆盖与冲突编辑器未做** | 🟡 |
 | 无障碍 | Web 侧 aria 标注 | Slint `accessibility` 已开启，但未加 `accessible-label` | 🟡 |
@@ -138,10 +138,10 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 更新检查 | 计划中，未实现 | 无 | 与 Tauri 对齐 |
 | 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/app.log`（`CS_LOG` 控制级别） | ✅ |
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
-| 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 69 项单测 + 3 条 Slint 集成用例（2026-09-29 起：书库主链路、阅读器翻页）；截图回归与性能基线未做 | 🟡 |
+| 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 单测 + 4 个集成用例（书库主链路、阅读器翻页、整理/重复、**截图回归**）+ criterion/应用级性能基线（2026-09-29 起） | ✅ |
 | 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | ✅ `scripts/package.sh`：release 构建 + 图标（`assets/app-icon.png` → `AppIcon.icns`）+ 文件关联声明 + `dist/Comic Suite/*.app` + 校验过的 DMG；**签名/公证与 Windows/Linux 产物待做**（GAP-P3-4） | 🟡 |
-| CI | GitHub Actions（fmt/clippy/test/打包） | 🟡 已接入 fmt/clippy/test（`ci.yml` 的 `apps` 作业）；打包与冒烟未接 | 🟡 |
-| 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | 定性观察 | ❌ |
+| CI | GitHub Actions（fmt/clippy/test/打包） | 🟡 已接入 fmt/clippy/test + `check-i18n.sh`（`ci.yml` 的 `apps` 作业）；打包与冒烟未接 | 🟡 |
+| 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | ✅ `bench-results/p3-3-*.txt`（criterion）+ `p3-3-app-*.json`（应用级探针）；4K 页 158.9 ms 未达 ≤120 ms 门槛，帧时间量不到（R9） | 🟡 |
 
 ---
 
@@ -225,7 +225,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P3-2 ✅ | 截图回归（同一 fixture 同一尺寸 + 阈值） | 见 §7.2：`crates/app/tests/screenshots.rs` + 基线 `tests/screenshots/{library-main,reader-single}.png`，跑在 `cargo test` 里（CI 的 apps 作业覆盖）；阈值 0.5% 差异像素 | 2 天 |
 | GAP-P3-3 ✅ | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion（`bench-results/p3-3-*.txt`）+ 应用级探针（`bench-results/p3-3-app-*.json`）都跑通并入库；**帧时间**暂缺（Slint 的 rendering notifier 在该组合下不回调，见 R9） | 3–4 天 |
 | GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出「图标 + 文件关联声明 + DMG」的 `package.sh`；签名/公证（需 Developer ID）与 Windows/Linux 产物仍缺 | 3–5 天 |
-| GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test 已接，打包与冒烟未接 | 2–3 天 |
+| GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test + i18n 门禁已接；打包与真机冒烟未接 | 2–3 天 |
 
 ### 7.1 建议的第一个迭代
 
