@@ -176,6 +176,11 @@ export component AppWindow inherits Window {
     in-out property <int> theme-index: 0;
     /// 0 = 跟随系统，1 = 简体中文，2 = English（重启后生效，docs/07 §7）
     in-out property <int> language-mode: 0;
+    /// 第三方阅读器（LIB-34）：配置了命令模板才显示右键项
+    in-out property <bool> third-party-configured: false;
+    /// 命令模板的校验结果（设置面板里显示）
+    in-out property <string> third-party-status: "";
+    in-out property <string> third-party-template: "";
     in-out property <string> settings-path: "";
     in-out property <string> search-text: "";
     in-out property <int> sort-index: 0;
@@ -198,11 +203,15 @@ export component AppWindow inherits Window {
     callback toggle-read(int);
     callback open-comic(int);
     callback reveal-comic(int);
+    /// 用第三方阅读器打开（LIB-34，只在配置了模板时出现）
+    callback open-third-party(int);
     callback layout-changed(length);
     callback dismiss-toast();
     callback set-theme-mode(int);
     /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效）
     callback set-language(int);
+    /// 第三方阅读器命令模板（LIB-34）
+    callback set-third-party(string);
     callback select-comic-with(int, bool, bool);
     callback toggle-multi-select();
     callback select-all-view();
@@ -585,12 +594,15 @@ export component AppWindow inherits Window {
         height: 100%;
         theme-index <=> root.theme-index;
         language-mode <=> root.language-mode;
+        third-party-template <=> root.third-party-template;
+        third-party-status <=> root.third-party-status;
         settings-path <=> root.settings-path;
         tray-settings <=> root.tray-settings;
         show-about <=> root.show-about;
         show-settings <=> root.show-settings;
         set-theme-mode(index) => { root.set-theme-mode(index); }
         set-language(index) => { root.set-language(index); }
+        set-third-party(text) => { root.set-third-party(text); }
         set-tray-setting(kind, enabled) => { root.set-tray-setting(kind, enabled); }
     }
 
@@ -612,6 +624,7 @@ export component AppWindow inherits Window {
             context-menu-y <=> root.context-menu-y;
             context-labels <=> root.context-labels;
             context-lists <=> root.context-lists;
+            third-party-configured <=> root.third-party-configured;
             show-stats <=> root.show-stats;
             stats-totals <=> root.stats-totals;
             stats-reading <=> root.stats-reading;
@@ -646,6 +659,7 @@ export component AppWindow inherits Window {
             toggle-read(id) => { root.toggle-read(id); }
             toggle-favorite(id) => { root.toggle-favorite(id); }
             reveal-comic(id) => { root.reveal-comic(id); }
+            open-third-party(id) => { root.open-third-party(id); }
             select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
             pick-custom-cover(id) => { root.pick-custom-cover(id); }
             reset-cover(id) => { root.reset-cover(id); }

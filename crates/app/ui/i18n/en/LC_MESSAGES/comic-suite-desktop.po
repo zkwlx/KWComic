@@ -935,3 +935,12 @@ msgstr "Pink"
 
 msgid "灰"
 msgstr "Gray"
+
+msgid "用第三方阅读器打开"
+msgstr "Open with a third-party reader"
+
+msgid "第三方阅读器（LIB-34）：命令模板（支持占位符 comic_file_path / page / library_root；参数按数组传给程序，不过 shell）"
+msgstr "Third-party reader (LIB-34): command template (placeholders comic_file_path / page / library_root; arguments are passed as an array, not through a shell)"
+
+msgid "/Applications/Panels.app/Contents/MacOS/Panels 漫画路径"
+msgstr "/Applications/Panels.app/Contents/MacOS/Panels <comic path>"

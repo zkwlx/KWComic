@@ -2,6 +2,22 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 书库：第三方阅读器集成（LIB-34）
+
+- **根因**：core 早有 `third_party` 模块（模板 → 参数数组、占位符、错误分类），但 Slint 版没有入口，
+  设置里的 `thirdPartyReaderCommand` 一直没人消费。
+- **实现**：
+  - 设置面板新增「第三方阅读器（LIB-34）」：命令模板输入框（提示占位符 `comic_file_path` / `page` /
+    `library_root`），**输入即校验**（模板非空、含 `{comic_file_path}`、引号闭合）——不通过不落盘并在
+    下方显示原因；通过后写入设置，并显示「已保存：<程序>」或「已保存，但找不到程序：<程序>」；
+  - 卡片右键新增「用第三方阅读器打开」，**只在配置了模板时出现**；点击取漫画绝对路径、阅读状态里的
+    当前页与库根，交给 core 的 `spawn_third_party`（参数数组，不经 shell，避免注入）；
+  - `SettingKey::ThirdPartyReaderCommand` 写入时再做一次 core 校验，坏模板进不了 `settings.json`。
+- **旧数据**：无 schema 变化；`settings.json` 的 `thirdPartyReaderCommand` 键从此生效。
+- **验证**：集成用例场景 8（`crates/app/tests/library_flow.rs`）把模板指向临时脚本 → 脚本收到的参数
+  正是 `["…/xx.cbz", "--page", "1"]`；截图回归新增 `library-settings` 基线（新区块可见）；
+  `fmt` / `clippy -D warnings` / `test --workspace` 全绿；i18n 门禁通过。
+
 ## 2026-09-29 — 阅读器：磁盘缓存写队列加上限（R10 第一步）
 
 - **根因**：磁盘交付缓存的写入队列是**无界** `mpsc`，渲染线程把每条交付图的 `Arc<Vec<u8>>`

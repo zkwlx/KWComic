@@ -115,7 +115,36 @@ fn library_flow_smoke() {
         assert_eq!(summary.added, 4, "首扫应入库 4 部");
     }
 
-    let settings = Settings::load(AppScope::Library, &data_root);
+    // 第三方阅读器（LIB-34）：拿一个记录参数的脚本当「阅读器」，验证参数数组与占位符替换
+    let recorder = temp.path().join("third-party.sh");
+    let recorder_args = temp.path().join("third-party.args");
+    std::fs::write(
+        &recorder,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
+            recorder_args.display()
+        ),
+    )
+    .expect("写脚本");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(&recorder)
+            .expect("脚本元数据")
+            .permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&recorder, permissions).expect("脚本可执行");
+    }
+    let mut settings = Settings::load(AppScope::Library, &data_root);
+    settings
+        .set(
+            comic_suite_desktop::settings::SettingKey::ThirdPartyReaderCommand,
+            comic_suite_desktop::settings::SettingValue::Text(format!(
+                "{} \"{{comic_file_path}}\" --page {{page}}",
+                recorder.display()
+            )),
+        )
+        .expect("第三方阅读器模板应能保存");
     let ui = AppWindow::new().expect("创建窗口组件");
     let _app = App::new(&ui, settings, data_root.clone());
 
@@ -311,6 +340,39 @@ fn library_flow_smoke() {
         "重复面板应有副本行"
     );
     ui.invoke_close_duplicates();
+
+    // ── 8. 第三方阅读器（LIB-34）：参数数组 + 占位符替换（不经 shell）──
+    assert!(
+        ui.get_third_party_configured(),
+        "设置模板后 should 允许显示「用第三方阅读器打开」"
+    );
+    let third_party_id = {
+        let comics = ui.get_comics();
+        (0..comics.row_count())
+            .filter_map(|index| comics.row_data(index))
+            .map(|card| card.id)
+            .find(|id| *id > 0)
+            .expect("网格里应有卡片")
+    };
+    ui.invoke_open_third_party(third_party_id);
+    let recorder_args = recorder_args.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || recorder_args.is_file()),
+        "第三方阅读器脚本应被调用并写下参数"
+    );
+    let recorded = std::fs::read_to_string(temp.path().join("third-party.args")).expect("读参数");
+    let lines: Vec<&str> = recorded.lines().collect();
+    assert_eq!(
+        lines.len(),
+        3,
+        "应传「漫画路径 + --page + 页码」三个参数：{lines:?}"
+    );
+    assert!(
+        lines[0].ends_with(".cbz"),
+        "第一个参数是漫画路径：{lines:?}"
+    );
+    assert_eq!(lines[1], "--page");
+    assert_eq!(lines[2], "1", "没读过时页码按第 1 页");
 }
 
 /// 单独验证 core 的扫描 + 我们的临时库构造没有踩到真实数据目录（防回归：测试必须自洽）。

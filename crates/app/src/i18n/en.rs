@@ -606,6 +606,37 @@ static ENTRIES: &[(&str, &str)] = &[
         "；恢复前的库另存于 {}",
         "; the pre-restore library is saved at {}",
     ),
+    ("取漫画路径失败：{}", "Could not resolve the comic path: {}"),
+    (
+        "已保存，但找不到程序：{}",
+        "Saved, but the program was not found: {}",
+    ),
+    ("已保存：{}", "Saved: {}"),
+    (
+        "已清空第三方阅读器命令",
+        "Cleared the third-party reader command",
+    ),
+    (
+        "已用第三方阅读器打开：{}",
+        "Opened with the third-party reader: {}",
+    ),
+    (
+        "第三方阅读器启动失败：{}",
+        "Failed to launch the third-party reader: {}",
+    ),
+    ("第三方阅读器命令已保存", "Third-party reader command saved"),
+    (
+        "第三方阅读器模板无效：{}",
+        "Invalid third-party reader template: {}",
+    ),
+    (
+        "还没有配置第三方阅读器命令",
+        "No third-party reader command is configured yet",
+    ),
+    (
+        "未配置（右键菜单里不会出现这一项）",
+        "Not configured (the context menu entry stays hidden)",
+    ),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

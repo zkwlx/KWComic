@@ -23,6 +23,8 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <length> context-menu-y: 0px;
     in-out property <[TaxoItem]> context-labels;
     in-out property <[TaxoItem]> context-lists;
+    /// 第三方阅读器（LIB-34）：配置了模板才显示右键项
+    in-out property <bool> third-party-configured: false;
 
     in-out property <bool> show-stats: false;
     in-out property <string> stats-totals: "";
@@ -61,6 +63,8 @@ export component LibraryContentDialogs inherits Rectangle {
     callback toggle-read(int);
     callback toggle-favorite(int);
     callback reveal-comic(int);
+    /// 用第三方阅读器打开（LIB-34）
+    callback open-third-party(int);
     callback select-comic-with(int, bool, bool);
     callback pick-custom-cover(int);
     callback reset-cover(int);
@@ -256,6 +260,11 @@ export component LibraryContentDialogs inherits Rectangle {
                 ToolButton {
                     text: @tr("在访达中显示");
                     clicked => { root.reveal-comic(root.context-menu-id); root.show-context-menu = false; }
+                }
+                // 第三方阅读器（LIB-34）：没配模板就不出现这一项
+                if (root.third-party-configured): ToolButton {
+                    text: @tr("用第三方阅读器打开");
+                    clicked => { root.open-third-party(root.context-menu-id); root.show-context-menu = false; }
                 }
                 ToolButton {
                     text: @tr("重新扫描这本");

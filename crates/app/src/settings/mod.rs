@@ -184,6 +184,8 @@ pub enum SettingKey {
     StartHidden,
     /// 界面语言：`system` / `zh-CN` / `en`（docs/07 §7；重启后生效）
     Language,
+    /// 第三方阅读器命令模板（LIB-34；含 `{comic_file_path}` 等占位符）
+    ThirdPartyReaderCommand,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -302,6 +304,14 @@ fn apply_setting(
                 return Err(crate::tr!("language 只能是 system / zh-CN / en：{}", text));
             }
             settings.language = text;
+        }
+        (SettingKey::ThirdPartyReaderCommand, SettingValue::Text(text)) => {
+            let trimmed = text.trim().to_string();
+            if !trimmed.is_empty() {
+                comic_library_core::validate_third_party_template(&trimmed)
+                    .map_err(|error| error.to_string())?;
+            }
+            settings.third_party_reader_command = trimmed;
         }
         (key, value) => {
             return Err(format!(

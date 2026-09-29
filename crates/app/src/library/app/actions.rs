@@ -169,4 +169,50 @@ impl App {
             util::reveal_in_finder(&path);
         }
     }
+
+    /// 用第三方阅读器打开（LIB-34）：模板来自设置，占位符在 core 里替换成参数数组。
+    pub(super) fn open_third_party(self: &Rc<Self>, comic_id: i32) {
+        let template = self
+            .settings
+            .borrow()
+            .value()
+            .third_party_reader_command
+            .clone();
+        if template.trim().is_empty() {
+            set_toast(&self.ui, crate::tr!("还没有配置第三方阅读器命令"));
+            return;
+        }
+        let Some(store) = self.inner.store() else {
+            return;
+        };
+        let path = match store.comic_absolute_path(comic_id as i64) {
+            Ok(path) => path,
+            Err(error) => {
+                set_toast(&self.ui, crate::tr!("取漫画路径失败：{}", error));
+                return;
+            }
+        };
+        // 当前页：阅读状态里有进度就用它，否则按第 1 页
+        let page = self
+            .inner
+            .store()
+            .and_then(|store| store.reading_state(comic_id as i64).ok())
+            .map(|state| state.current_page.max(1))
+            .unwrap_or(1);
+        let values = comic_library_core::ThirdPartyValues {
+            comic_file_path: path.to_string_lossy().to_string(),
+            page: Some(page),
+            library_root: store.root().to_string_lossy().to_string(),
+        };
+        match comic_library_core::spawn_third_party(&template, &values) {
+            Ok(()) => {
+                tracing::info!(path = %path.display(), "已用第三方阅读器打开");
+                set_status(
+                    &self.ui,
+                    crate::tr!("已用第三方阅读器打开：{}", path.display()),
+                );
+            }
+            Err(error) => set_toast(&self.ui, crate::tr!("第三方阅读器启动失败：{}", error)),
+        }
+    }
 }

@@ -328,6 +328,50 @@ impl App {
             close_to_tray: value.close_to_tray,
             start_hidden: value.start_hidden,
         });
+        // 第三方阅读器（LIB-34）：模板 + 校验结果 + 右键项是否出现
+        ui.set_third_party_template(SharedString::from(value.third_party_reader_command.clone()));
+        ui.set_third_party_status(SharedString::from(third_party_status(&value)));
+        ui.set_third_party_configured(!value.third_party_reader_command.trim().is_empty());
+    }
+
+    /// 第三方阅读器命令模板（LIB-34）：校验通过才落盘，结果写回设置面板。
+    fn set_third_party_template(self: &Rc<Self>, template: String) {
+        let trimmed = template.trim().to_string();
+        if !trimmed.is_empty() {
+            if let Err(error) = comic_library_core::validate_third_party_template(&trimmed) {
+                // 没通过校验就不落盘：界面里立刻给出原因
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_third_party_template(SharedString::from(trimmed));
+                    ui.set_third_party_status(SharedString::from(crate::tr!(
+                        "第三方阅读器模板无效：{}",
+                        error
+                    )));
+                }
+                return;
+            }
+        }
+        let result = self.settings.borrow_mut().set(
+            SettingKey::ThirdPartyReaderCommand,
+            SettingValue::Text(trimmed.clone()),
+        );
+        match result {
+            Ok(()) => {
+                let value = self.settings.borrow().value().clone();
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_third_party_configured(!trimmed.is_empty());
+                    ui.set_third_party_status(SharedString::from(third_party_status(&value)));
+                }
+                set_toast(
+                    &self.ui,
+                    if trimmed.is_empty() {
+                        crate::tr!("已清空第三方阅读器命令")
+                    } else {
+                        crate::tr!("第三方阅读器命令已保存")
+                    },
+                );
+            }
+            Err(error) => set_toast(&self.ui, crate::tr!("设置未保存：{}", error)),
+        }
     }
 
     /// 主题偏好（设置 `theme.mode`）：0 = 跟随系统，1 = 浅色，2 = 深色。
@@ -371,6 +415,31 @@ impl App {
             }
             Err(error) => set_toast(&self.ui, crate::tr!("设置未保存：{}", error)),
         }
+    }
+}
+
+/// 第三方阅读器命令模板的状态文案（LIB-34）：空 / 校验失败 / 程序存在与否。
+fn third_party_status(value: &crate::settings::AppSettings) -> String {
+    let template = value.third_party_reader_command.trim();
+    if template.is_empty() {
+        return crate::tr!("未配置（右键菜单里不会出现这一项）");
+    }
+    match comic_library_core::build_third_party_command(
+        template,
+        &comic_library_core::ThirdPartyValues {
+            comic_file_path: "/tmp/comic.cbz".to_string(),
+            page: Some(1),
+            library_root: "/tmp".to_string(),
+        },
+    ) {
+        Ok(command) => {
+            if std::path::Path::new(&command.program).exists() {
+                crate::tr!("已保存：{}", command.program)
+            } else {
+                crate::tr!("已保存，但找不到程序：{}", command.program)
+            }
+        }
+        Err(error) => crate::tr!("第三方阅读器模板无效：{}", error),
     }
 }
 

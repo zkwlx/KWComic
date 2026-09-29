@@ -181,6 +181,13 @@ fn screenshots_match_baseline() {
         settle(500);
         let snapshot = ui.window().take_snapshot().expect("书库截图");
         assert_matches_baseline("library-main", &snapshot);
+
+        // 设置对话框（含 LIB-34 第三方阅读器区块与 i18n/托盘开关）单独留一张基线
+        ui.set_show_settings(true);
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("设置对话框截图");
+        assert_matches_baseline("library-settings", &snapshot);
+        ui.set_show_settings(false);
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──

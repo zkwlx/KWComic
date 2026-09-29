@@ -1,7 +1,7 @@
 // 书库应用级对话框：关于 / 设置。
 // 属性与回调由 AppWindow 双向绑定并转发（AGENTS.md 规模控制：由 app.slint 拆出）。
 
-import { AboutSlint } from "std-widgets.slint";
+import { AboutSlint, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TraySettings } from "types.slint";
 import { ToolButton } from "widgets.slint";
@@ -11,6 +11,9 @@ export component AppDialogs inherits Rectangle {
     in-out property <int> theme-index: 0;
     /// 0 = 跟随系统，1 = 简体中文，2 = English（重启后生效，docs/07 §7）
     in-out property <int> language-mode: 0;
+    /// 第三方阅读器（LIB-34）：命令模板 + 校验结果
+    in-out property <string> third-party-template: "";
+    in-out property <string> third-party-status: "";
     in-out property <string> settings-path: "";
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
@@ -19,6 +22,7 @@ export component AppDialogs inherits Rectangle {
 
     callback set-theme-mode(int);
     callback set-language(int);
+    callback set-third-party(string);
     callback set-tray-setting(int, bool);
 
     // 关于对话框：按 docs/11 的 MIG-71，Royalty-free 许可要求 About 里带 AboutSlint
@@ -74,8 +78,8 @@ export component AppDialogs inherits Rectangle {
         settings-panel := Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 440px;
-            height: 330px;
+            width: 460px;
+            height: 470px;
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
@@ -154,6 +158,27 @@ export component AppDialogs inherits Rectangle {
                         active: root.tray-settings.start-hidden;
                         clicked => { root.set-tray-setting(1, !root.tray-settings.start-hidden); }
                     }
+                }
+                Text {
+                    text: @tr("第三方阅读器（LIB-34）：命令模板（支持占位符 comic_file_path / page / library_root；参数按数组传给程序，不过 shell）");
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    third-party-input := LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.third-party-template;
+                        placeholder-text: @tr("/Applications/Panels.app/Contents/MacOS/Panels 漫画路径");
+                        edited(text) => { root.set-third-party(text); }
+                    }
+                }
+                Text {
+                    text: root.third-party-status;
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
                 Text {
                     text: @tr("设置文件：") + root.settings-path;
