@@ -230,7 +230,7 @@ impl App {
         cache_root: PathBuf,
         settings: Settings,
     ) -> Rc<Self> {
-        // 磁盘交付缓存（GAP-P0-4）：目录与 Tauri 版分开（POC 存未编码 RGBA，格式不同，见 disk_cache 模块头）
+        // 磁盘交付缓存（GAP-P0-4）：POC 存未编码 RGBA，目录见 disk_cache 模块头
         let disk_cache = {
             let capacity_mb = settings.value().page_cache_mb;
             let poc_dir = cache_root.join("reader").join("poc");
@@ -934,7 +934,7 @@ impl App {
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
-            // 20 条（GAP-P2-7，与 Tauri 版一致）；缺失文件置灰并提示
+            // 20 条（GAP-P2-7）；缺失文件置灰并提示
             let entries = inner.manager.recent(20).unwrap_or_default();
             let items: Vec<ReaderRecentItem> = entries
                 .iter()

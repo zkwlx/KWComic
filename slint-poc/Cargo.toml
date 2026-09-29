@@ -33,11 +33,11 @@ comic-library-core = { path = "../rust/crates/library" }
 comic-reader-core = { path = "../rust/crates/reader" }
 # 页面像素类型（渲染服务的返回值）；解码器集合与主仓库一致
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
-# 原生文件夹选择框（docs/11 第 2.2 节：Tauri dialog → rfd）
+# 原生文件夹选择框（rfd；不用 WebView，见 docs/11 第 2.2 节）
 rfd = "0.15"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# 设置文件与 Tauri 版共用（docs/03 第 7 节）：serde 与 core 的 SettingsStore 同一套契约
+# 设置文件与旧版同形（docs/03 第 7 节）：serde 与 core 的 SettingsStore 同一套契约
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 # 磁盘交付缓存（docs/04 第 7.4 节 / GAP-P0-4）：索引用 SQLite（与主仓库同版本、同 bundled 特性），

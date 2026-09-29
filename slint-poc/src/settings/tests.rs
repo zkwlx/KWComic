@@ -1,7 +1,7 @@
 // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-//! 设置模块单元测试：与 Tauri 版共用同一个 `settings.json` 的兼容性契约。
+//! 设置模块单元测试：`settings.json` 的兼容性契约（字段名/默认值与历史版本逐字段一致）。
 
 use std::fs;
 
@@ -9,8 +9,8 @@ use comic_imaging::Filters;
 
 use super::{AppScope, AppSettings, SettingKey, SettingValue, Settings, parse_filters};
 
-/// Tauri 版 `comic_desktop::state::AppSettings::default()` 的 JSON（逐字段核对过）。
-const TAURI_DEFAULT_JSON: &str = r##"{
+/// 历史版本（已退役）的默认 `settings.json` 快照（逐字段核对过，保持兼容性期望）。
+const LEGACY_DEFAULT_JSON: &str = r##"{
   "language": "system",
   "themeMode": "system",
   "backgroundColor": "#202020",
@@ -44,10 +44,10 @@ fn reader_settings(data_root: &std::path::Path) -> Settings {
 }
 
 #[test]
-fn defaults_match_tauri_defaults() {
-    let tauri: serde_json::Value = serde_json::from_str(TAURI_DEFAULT_JSON).expect("快照 JSON");
+fn defaults_match_legacy_snapshot() {
+    let legacy: serde_json::Value = serde_json::from_str(LEGACY_DEFAULT_JSON).expect("快照 JSON");
     let ours = serde_json::to_value(AppSettings::default()).expect("序列化默认值");
-    assert_eq!(ours, tauri, "POC 的默认值必须与 Tauri 版逐字段一致");
+    assert_eq!(ours, legacy, "POC 的默认值必须与历史快照逐字段一致");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn load_reads_file_and_save_preserves_untouched_keys() {
     fs::create_dir_all(dir.path().join("reader")).expect("建目录");
     let path = dir.path().join("reader/settings.json");
     // 混入 POC 暂时没有功能、但必须原样保留的键（pageCacheMb / serverPort / language）
-    let mut value: serde_json::Value = serde_json::from_str(TAURI_DEFAULT_JSON).expect("快照");
+    let mut value: serde_json::Value = serde_json::from_str(LEGACY_DEFAULT_JSON).expect("快照");
     value["themeMode"] = serde_json::json!("dark");
     value["pageCacheMb"] = serde_json::json!(2048);
     value["serverPort"] = serde_json::json!(9999);

@@ -229,7 +229,7 @@ impl App {
 
     /// 阅读列表视图里把一部漫画前移 / 后移一位（LIB-16）。
     ///
-    /// Tauri 版用拖拽排序；Slint 网格里没有拖拽，这里用卡片上的 ◀/▶ 做等价操作，
+    /// 旧版用拖拽排序；Slint 网格里没有拖拽，这里用卡片上的 ◀/▶ 做等价操作，
     /// 仍然写同一份 `comic_reading_list.ordering`。
     pub(super) fn move_in_list(self: &Rc<Self>, comic_id: i64, delta: i32) {
         let Some(store) = self.inner.store() else {

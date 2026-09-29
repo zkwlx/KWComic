@@ -37,7 +37,7 @@ impl App {
     }
 
     /// 设置面板「后台与托盘」的两个开关（0 = closeToTray，1 = startHidden；
-    /// 写入 `settings.json`，与 Tauri 版同键）。
+    /// 写入 `settings.json`，键见 docs/03 第 7 节）。
     pub(super) fn set_tray_setting(self: &Rc<Self>, kind: i32, enabled: bool) {
         let key = if kind == 0 {
             SettingKey::CloseToTray
@@ -92,10 +92,10 @@ thread_local! {
 const TRAY_ICON_PX: u32 = 36;
 /// 「继续阅读」最多列几项（docs/05 LIB-35：最近 5 部）。
 const CONTINUE_LIMIT: u32 = 5;
-/// 退出前等待扫描收尾的上限（与 Tauri 版一致）。
+/// 退出前等待扫描收尾的上限（2s，给扫描线程收尾）。
 const QUIT_WAIT: std::time::Duration = std::time::Duration::from_millis(2_000);
 
-/// 「继续阅读」菜单项文案：`系列 期号 — 文件名`（缺项自动省略，与 Tauri 版同一口径）。
+/// 「继续阅读」菜单项文案：`系列 期号 — 文件名`（缺项自动省略，见 docs/05 LIB-35）。
 pub(super) fn continue_reading_label(series: &str, number: &str, file_name: &str) -> String {
     let index = format!("{} {}", series.trim(), number.trim());
     let index = index.trim();

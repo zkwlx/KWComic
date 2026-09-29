@@ -38,7 +38,7 @@ pub fn default_selection(group: &DuplicateGroup) -> GroupSelection {
     }
 }
 
-/// 切换保留项：其它副本全部标为待删（与 Tauri 版的 `setKeeper` 一致）。
+/// 切换保留项：其它副本全部标为待删（LIB-29 的验收口径）。
 pub fn select_keeper(group: &DuplicateGroup, comic_id: i64) -> GroupSelection {
     GroupSelection {
         keep_comic_id: comic_id,

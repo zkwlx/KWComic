@@ -1,4 +1,4 @@
-//! 设置基础设施：与 Tauri 版共用同一份 `settings.json`（`docs/03` 第 7 节、`docs/12` GAP-P0-1）。
+//! 设置基础设施：读写同一份 `settings.json`（`docs/03` 第 7 节、`docs/12` GAP-P0-1）。
 //!
 //! 字段的角色（`AGENTS.md` 数据流约定）：
 //! - **类型定义**：本模块的 [`AppSettings`]，字段名/顺序/默认值与
@@ -7,8 +7,8 @@
 //! - **唯一写入方**：本模块的 [`Settings::set`]（类型校验 → 文件级校验 → 原子落盘 → 更新内存缓存）；
 //! - **消费方**：书库/阅读器的状态机在启动与设置面板回调里读 [`Settings::value`]；
 //! - **暂未消费的键**：`language`、`pageCacheMb`、`shortcuts`、`imageVsync`、`metadataWritebackMode`
-//!   等仍是 Tauri 版功能（i18n / GAP-P0-4 / GAP-P0-2 / P1）的地盘。它们**必须**留在结构体里：
-//!   两个应用共用同一个 JSON 文件，结构体缺字段会让 POC 保存时把 Tauri 版的设置悄悄删掉。
+//!   等仍是后续任务（i18n / GAP-P0-4 / GAP-P0-2 / P1）的地盘。它们**必须**留在结构体里：
+//!   两个应用共用同一个 JSON 文件，结构体缺字段会让 POC 保存时把其它应用的设置悄悄删掉。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -30,7 +30,7 @@ pub enum AppScope {
 }
 
 impl AppScope {
-    /// 设置文件路径（与 Tauri 版同一份文件）。
+    /// 设置文件路径。
     pub fn settings_path(self, data_root: &Path) -> PathBuf {
         match self {
             AppScope::Library => comic_core::paths::library_settings_path(data_root),
@@ -46,7 +46,7 @@ impl AppScope {
     }
 }
 
-/// 应用设置（与 Tauri 版同形；默认值见 `docs/03` 第 7 节）。
+/// 应用设置（与 `settings.json` 同形；默认值见 `docs/03` 第 7 节）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
@@ -116,7 +116,7 @@ impl Default for AppSettings {
 }
 
 impl SettingsSpec for AppSettings {
-    /// 文件级校验：口径与 Tauri 版一致（比它宽松会写坏同一个文件，更严会把正常文件判成损坏）。
+    /// 文件级校验：口径与历史版本一致（比它宽松会写坏同一个文件，更严会把正常文件判成损坏）。
     fn validate(&self) -> Result<(), String> {
         if self.prefetch_pages > 8 {
             return Err("prefetchPages 必须在 0..=8".into());
@@ -181,7 +181,7 @@ pub enum SettingKey {
     StartHidden,
 }
 
-/// 设置值（与 Tauri 版 `SettingValue` 同形）。
+/// 设置值（与 `settings.json` 的 JSON 表示同形）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingValue {
     Text(String),

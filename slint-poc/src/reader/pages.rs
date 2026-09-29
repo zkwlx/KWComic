@@ -366,7 +366,7 @@ impl PageService {
                         }
                         Err(failure) => {
                             if let RenderFailure::Page { page, message } = &failure {
-                                // 登记进会话的问题清单（内存态，与 Tauri 版一致）
+                                // 登记进会话的问题清单（内存态，见 docs/06 READ-30）
                                 if let Ok(mut guard) = job.session.lock() {
                                     guard.note_problem(
                                         *page,

@@ -108,7 +108,7 @@ export component ReaderWindow inherits Window {
         { action: "关闭窗口 / 退出", keys: "⌘W / Esc（先关浮层）" },
     ];
 
-    // ── 设置（读写 Tauri 版同一份 settings.json，docs/12 GAP-P0-1） ──
+    // ── 设置（读写 settings.json，docs/12 GAP-P0-1） ──
     /// 0 = 最近邻，1 = 双线性，2 = Lanczos3
     in-out property <int> scaling-index: 2;
     /// 预取屏数（前后各 N 屏）
@@ -360,7 +360,7 @@ export component ReaderWindow inherits Window {
         }
     }
 
-    // 裸键快捷键（docs/07 第 5 节；默认键位与 Tauri 版 reader-shortcuts.ts 对齐）
+    // 裸键快捷键（docs/07 第 5 节）
     keys := FocusScope {
         init => { keys.focus(); }
         // 任何按键都算活动（自动隐藏倒计时用；capture 阶段先于 KeyBinding）

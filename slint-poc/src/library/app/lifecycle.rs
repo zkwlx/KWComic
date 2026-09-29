@@ -261,7 +261,7 @@ impl App {
                 slot.clear();
             }
             if let Ok(mut slot) = inner.query.lock() {
-                // 恢复该库上次的排序偏好（LIB-11；键与 Tauri 版一致）
+                // 恢复该库上次的排序偏好（LIB-11；键见 docs/03 第 7 节）
                 let mut query = QueryState::default();
                 if let Ok(Some(name)) = store.setting("sortKey") {
                     query.sort = preference::sort_key_from_name(&name);

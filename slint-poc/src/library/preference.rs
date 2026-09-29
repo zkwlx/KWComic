@@ -1,6 +1,6 @@
 //! 每库偏好（`docs/05` LIB-11）：排序键与方向的持久化映射。
 //!
-//! 数据来源：`library_settings` 表的 `sortKey` / `sortDirection`（键名与 Tauri 版一致，
+//! 数据来源：`library_settings` 表的 `sortKey` / `sortDirection`（键名见 `docs/03` 第 7 节，
 //! 见 `rust/apps/library/src/lib.rs` 的 `library_sort_preference`）。
 //! 被谁消费：书库打开库时恢复排序、排序变化时写回。
 
@@ -8,7 +8,7 @@
 
 use comic_library_core::{SortDirection, SortKey};
 
-/// 排序键 → 存储用的名字（与 Tauri 版 `library_set_sort_preference` 完全相同）。
+/// 排序键 → 存储用的名字（LIB-11 的持久化键）。
 pub fn sort_key_name(key: SortKey) -> &'static str {
     match key {
         SortKey::FileName => "fileName",
@@ -26,7 +26,7 @@ pub fn sort_key_name(key: SortKey) -> &'static str {
     }
 }
 
-/// 存储里的名字 → 排序键（未知值回退到文件名，与 Tauri 版一致）。
+/// 存储里的名字 → 排序键（未知值回退到文件名）。
 pub fn sort_key_from_name(name: &str) -> SortKey {
     match name {
         "title" => SortKey::Title,

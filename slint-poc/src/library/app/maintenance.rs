@@ -271,7 +271,7 @@ impl App {
         });
     }
 
-    /// 对任意库目录做轻微修复（等价于 Tauri 的 `library_maintenance_repair_path`）。
+    /// 对任意库目录做轻微修复（「修复库目录…」入口，LIB-30）。
     pub(super) fn repair_path(self: &Rc<Self>) {
         let dialog = rfd::FileDialog::new().set_title("选择要修复的库目录");
         let Some(dir) = dialog.pick_folder() else {

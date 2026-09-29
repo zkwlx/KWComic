@@ -2,6 +2,33 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 退役 Tauri/TS 资产：仓库只剩 Rust 核心 + Slint 应用
+
+- **根因**：项目已完全切到 Slint + Rust（`slint-poc/` 两个应用 + `rust/crates/*` 共享核心），
+  且从未对外交付过 Tauri 版本；旧桌面壳、React/TSX 前端、M7 服务器与 WebUI 都不再需要。
+  完整清单与执行批次见 `docs/14-tauri-retirement.md`。
+- **实现（批次 1–3、5）**：
+  - 删除 `rust/apps/{library,reader,server}`（两个 Tauri 壳 + axum 服务器）与
+    `rust/crates/{desktop,ipc}`（Tauri 壳、跨进程 DTO、ts-rs 导出）；
+  - 根 `Cargo.toml` 删除 tauri / tauri-build / tauri-plugin-dialog / ts-rs / axum / tokio
+    与两个已删包的 profile；`Cargo.lock` 574 → 224 个包，`cargo tree` 里再无 tauri/wry/muda；
+  - `comic-core` 去 TS 化：删 ts-rs、`IpcError`、`jobs.rs`（`ErrorCode`/`AppError` 保留）；
+  - `comic-reader-core` 删 PDF raw-only 会话（Tauri 用来把原始字节交给 WebView），
+    PDF 改为返回明确错误；Slint 版在 `is_pdf` 处就分流到 pdfium/外部打开，行为不变；
+  - 删除整个 `web/`（5 个包、247 个文件）、`scripts/`（5 个脚本与 i18n 基线）、
+    `pnpm-lock.yaml`、`pnpm-workspace.yaml`、`package.json`、`.npmrc`、`eslint.config.js`、
+    `tsconfig.base.json`、`.cargo/config.toml`；本地 `node_modules`（221 MB）已清理；
+  - CI 只保留 `rust` 与 `slint-poc` 两个作业（删 web / ipc-contract / app-build 与全部 node/pnpm 步骤）；
+  - 共享 crate 与 Slint 版源码/文档清扫：去掉 40+ 处 IPC / `comic://` / WebView / 「Tauri 版」表述
+    （只改文字：会话键 `f:<hash>` 格式、按区域解码 helper、公开签名与行为都不动）。
+- **旧数据**：库目录（`.comiclibrarian/library.db`）、阅读状态库与 `settings.json` 的 schema 都没变，
+  **不需要重建**；上一版已移除的 `.ydb` 信息包不再读写。
+- **验证**：根 workspace `cargo fmt --check` / `clippy --workspace --all-targets -D warnings` /
+  `test --workspace` 全绿（11 个测试套件）；`slint-poc` 的 `./run.sh fmt / clippy / test` 全绿
+  （69 单测 + `library_flow` 2 条 + `reader_flow` 1 条）；`rg -i 'tauri|ts-rs|comic_ipc|comic_desktop'`
+  在代码里零命中。归档点：tag `legacy-tauri`。
+- **仍待办**：文档批（`01`–`10`/`13`/`README` 改写、`11`/`12` 归档）与 `AGENTS.md` 重写（docs/14 批次 4）。
+
 ## 2026-09-29 — 移除 YDB 漫画信息包导入/导出（LIB-31）
 
 - **根因**：`.ydb` 信息包（SQLite 子集）当初是为了跟 YACReader 互通而做，但反向互通一直没验证（我们导出的

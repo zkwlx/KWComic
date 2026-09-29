@@ -316,7 +316,7 @@ impl App {
         });
     }
 
-    /// 「自动更新」开关（Tauri 版在托盘里，GAP-P2-1）：暂停后文件监听不再触发自动扫描。
+    /// 「自动更新」开关（托盘菜单与「文件」菜单共用，GAP-P2-1）：暂停后文件监听不再触发自动扫描。
     pub(super) fn set_auto_update(self: &Rc<Self>, enabled: bool) {
         self.inner
             .auto_scan_paused

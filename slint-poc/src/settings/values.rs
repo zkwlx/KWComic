@@ -1,6 +1,6 @@
 //! 设置值的语法：图像调整串、颜色、数字与快捷键覆盖的校验。
 //!
-//! 这些语法的权威定义在 Tauri 版（`rust/crates/desktop/src/{state,protocol/url}.rs`），
+//! 这些语法的权威定义在 `docs/03` 第 7 节（与 `settings.json` 的字段语义同源），
 //! 这里必须逐条对齐：校验比它宽松会写坏共用的 `settings.json`，比它严格会把正常文件判成损坏。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

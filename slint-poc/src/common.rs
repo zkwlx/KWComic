@@ -94,7 +94,7 @@ fn system_prefers_dark() -> Option<bool> {
 
 /// 应用数据根目录（macOS: `~/Library/Application Support/ComicSuite`）。
 ///
-/// 与 Tauri 版共用同一份数据目录：设置、库注册表、阅读状态库都在这里（docs/11 第 8 节）。
+/// 两个应用共用同一份数据目录：设置、库注册表、阅读状态库都在这里（docs/11 第 8 节）。
 pub fn data_root() -> PathBuf {
     comic_core::paths::default_app_data_root().unwrap_or_else(|| PathBuf::from(".comic-suite"))
 }
@@ -284,9 +284,7 @@ pub fn reveal_in_finder(path: &Path) {
     }
 }
 
-/// 找阅读器可执行文件：环境变量 → 同目录 → 主仓库 target/{debug,release}。
-///
-/// POC 不重做阅读器（见 docs/11 的 M2），所以这里只是把现有 Tauri 版阅读器拉起来。
+/// 找阅读器可执行文件：环境变量 `CS_READER_BIN` → 可执行文件同目录 → `slint-poc/target/{debug,release}`。
 pub fn find_reader_binary() -> Option<PathBuf> {
     if let Ok(value) = std::env::var("CS_READER_BIN") {
         let candidate = PathBuf::from(value);
@@ -301,20 +299,12 @@ pub fn find_reader_binary() -> Option<PathBuf> {
         candidates.push(dir.join("comic-reader"));
         if let Some(target) = dir.parent() {
             candidates.push(target.join("release").join("comic-reader"));
-            if let Some(repo) = target.parent() {
-                candidates.push(repo.join("target").join("debug").join("comic-reader"));
-                candidates.push(repo.join("target").join("release").join("comic-reader"));
-            }
         }
     }
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // POC 自己的构建目录（书库以 .app 启动时，找不到同级二进制，要走这里）
+    // 自己的构建目录（书库以 .app 启动时，找不到同级二进制，要走这里）
     candidates.push(manifest.join("target").join("debug").join("comic-reader"));
     candidates.push(manifest.join("target").join("release").join("comic-reader"));
-    if let Some(repo) = manifest.parent() {
-        candidates.push(repo.join("target").join("debug").join("comic-reader"));
-        candidates.push(repo.join("target").join("release").join("comic-reader"));
-    }
     candidates.into_iter().find(|path| path.is_file())
 }
 
@@ -343,7 +333,7 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
 
 /// 启动时把窗口铺满显示器工作区（docs/12 P2-6）。
 ///
-/// 用「最大化」（macOS 上就是 Zoom 到可见区域，自动避让菜单栏与 Dock），等价于 Tauri 版
+/// 用「最大化」（macOS 上就是 Zoom 到可见区域，自动避让菜单栏与 Dock），等价于旧版的
 /// `apply_work_area` 的效果；多显示器与缩放因子交给系统处理。
 /// `--windowed` 保留固定 1440×900 的窗口（调试布局时用）。
 pub fn apply_work_area(window: &slint::Window) {

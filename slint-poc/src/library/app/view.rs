@@ -121,7 +121,7 @@ impl App {
         if let Ok(mut query) = self.inner.query.lock() {
             query.sort = key;
         }
-        // 按库记忆（LIB-11；键与 Tauri 版一致）
+        // 按库记忆（LIB-11；键见 docs/03 第 7 节）
         if let Some(store) = self.inner.store()
             && let Err(error) = store.set_setting("sortKey", preference::sort_key_name(key))
         {
