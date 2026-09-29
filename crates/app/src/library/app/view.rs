@@ -131,6 +131,13 @@ impl App {
     }
 
     pub(super) fn select_item(self: &Rc<Self>, key: String) {
+        // 导航历史（LIB-38）：范围切换前先把当前视图压栈（搜索/排序属于就地替换，不压）
+        self.push_nav_entry();
+        self.select_item_without_nav(key);
+    }
+
+    /// 切范围的具体实现（不带导航压栈——恢复历史时用）。
+    pub(super) fn select_item_without_nav(self: &Rc<Self>, key: String) {
         let folders = self
             .inner
             .folders
@@ -167,6 +174,7 @@ impl App {
                     query.filter = LibraryFilter::All;
                     query.favorites_only = true;
                     query.folder_id = None;
+                    title = crate::tr!("收藏").to_string();
                 }
                 "view:unread" => {
                     query.filter = LibraryFilter::Unread;
@@ -263,5 +271,115 @@ impl App {
         ui.set_columns(columns);
         ui.set_card_width(card_width);
         rebuild_rows(&ui);
+    }
+
+    /// 采集当前视图状态（LIB-38）。
+    pub(super) fn nav_entry(&self) -> crate::library::nav_stack::NavEntry {
+        let query = self
+            .inner
+            .query
+            .lock()
+            .map(|query| query.clone())
+            .unwrap_or_default();
+        let (search_text, sort_index, sort_ascending, scroll_y, selected_id) = self
+            .ui
+            .upgrade()
+            .map(|ui| {
+                (
+                    ui.get_search_text().to_string(),
+                    ui.get_sort_index(),
+                    ui.get_sort_ascending(),
+                    ui.get_grid_scroll_y(),
+                    ui.get_selected_id(),
+                )
+            })
+            .unwrap_or_default();
+        crate::library::nav_stack::NavEntry {
+            view_key: query.view_key,
+            search_text,
+            sort_index,
+            sort_ascending,
+            selected_id,
+            scroll_y,
+        }
+    }
+
+    /// 把当前视图压进后退栈（进入新范围前调用）。
+    pub(super) fn push_nav_entry(self: &Rc<Self>) {
+        if let Ok(mut nav) = self.inner.nav.lock() {
+            nav.push(self.nav_entry());
+        }
+        self.refresh_nav_buttons();
+    }
+
+    /// 后退（LIB-38）。
+    pub(super) fn go_back(self: &Rc<Self>) {
+        let current = self.nav_entry();
+        let entry = self
+            .inner
+            .nav
+            .lock()
+            .ok()
+            .and_then(|mut nav| nav.go_back(current));
+        if let Some(entry) = entry {
+            self.apply_nav_entry(entry);
+        }
+    }
+
+    /// 前进（LIB-38）。
+    pub(super) fn go_forward(self: &Rc<Self>) {
+        let current = self.nav_entry();
+        let entry = self
+            .inner
+            .nav
+            .lock()
+            .ok()
+            .and_then(|mut nav| nav.go_forward(current));
+        if let Some(entry) = entry {
+            self.apply_nav_entry(entry);
+        }
+    }
+
+    /// 恢复一层导航记录：范围（会触发一次 `select_item`，但那次不再压栈）+ 搜索/排序/选中/滚动。
+    fn apply_nav_entry(self: &Rc<Self>, entry: crate::library::nav_stack::NavEntry) {
+        // 恢复范围：select_item 会刷新网格与侧栏
+        self.select_item_without_nav(entry.view_key.clone());
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_search_text(SharedString::from(entry.search_text.clone()));
+            ui.set_sort_index(entry.sort_index);
+            ui.set_sort_ascending(entry.sort_ascending);
+            ui.set_selected_id(entry.selected_id);
+            // 滚动位置等行模型重建之后再落（刷新是异步的，见 refresh_rows_async）
+            ui.set_grid_scroll_y(entry.scroll_y);
+        }
+        if let Ok(mut query) = self.inner.query.lock() {
+            query.sort = SORT_KEYS
+                .get(entry.sort_index.max(0) as usize)
+                .copied()
+                .unwrap_or(SortKey::FileName);
+            query.direction = if entry.sort_ascending {
+                SortDirection::Asc
+            } else {
+                SortDirection::Desc
+            };
+        }
+        if let Ok(mut pending) = self.inner.pending_scroll.lock() {
+            *pending = Some(entry.scroll_y);
+        }
+        self.refresh_nav_buttons();
+    }
+
+    /// 按窗口上的前进/后退可用性刷新按钮状态（LIB-38）。
+    pub(super) fn refresh_nav_buttons(&self) {
+        let (back, forward) = self
+            .inner
+            .nav
+            .lock()
+            .map(|nav| (nav.can_go_back(), nav.can_go_forward()))
+            .unwrap_or((false, false));
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_can_go_back(back);
+            ui.set_can_go_forward(forward);
+        }
     }
 }

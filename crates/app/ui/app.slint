@@ -181,6 +181,10 @@ export component AppWindow inherits Window {
     /// 搜索语法帮助（LIB-10）
     in-out property <bool> show-search-help: false;
     in-out property <[SearchHelpRow]> search-help-rows;
+    /// 导航历史（LIB-38）：前进/后退是否可用 + 网格滚动位置（每层保存/恢复）
+    in-out property <bool> can-go-back: false;
+    in-out property <bool> can-go-forward: false;
+    in-out property <length> grid-scroll-y: 0px;
     /// 命令模板的校验结果（设置面板里显示）
     in-out property <string> third-party-status: "";
     in-out property <string> third-party-template: "";
@@ -217,6 +221,9 @@ export component AppWindow inherits Window {
     callback set-third-party(string);
     /// 把示例填进搜索框（搜索语法帮助里点「用这个例子」）
     callback use-search-example(string);
+    /// 导航历史（LIB-38）
+    callback go-back();
+    callback go-forward();
     callback select-comic-with(int, bool, bool);
     callback toggle-multi-select();
     callback select-all-view();
@@ -378,6 +385,19 @@ export component AppWindow inherits Window {
         Menu {
             title: @tr("编辑");
             MenuItem {
+                title: @tr("后退");
+                shortcut: @keys(Control + OpenBracket);
+                enabled: root.can-go-back;
+                activated => { root.go-back(); }
+            }
+            MenuItem {
+                title: @tr("前进");
+                shortcut: @keys(Control + CloseBracket);
+                enabled: root.can-go-forward;
+                activated => { root.go-forward(); }
+            }
+            MenuSeparator {}
+            MenuItem {
                 title: @tr("搜索");
                 shortcut: @keys(Control + F);
                 enabled: root.has-library;
@@ -488,6 +508,10 @@ export component AppWindow inherits Window {
             scan-library => { root.scan-library(); }
             search-changed(text) => { root.search-changed(text); }
             open-search-help => { root.show-search-help = true; }
+            can-go-back <=> root.can-go-back;
+            can-go-forward <=> root.can-go-forward;
+            go-back => { root.go-back(); }
+            go-forward => { root.go-forward(); }
             sort-changed(index) => { root.sort-changed(index); }
             toggle-sort-direction => { root.toggle-sort-direction(); }
             toggle-multi-select => { root.toggle-multi-select(); }
@@ -524,6 +548,7 @@ export component AppWindow inherits Window {
             selected-id: root.selected-id;
             columns: root.columns;
             card-width: root.card-width;
+            grid-scroll-y <=> root.grid-scroll-y;
             view-items: root.view-items;
             label-items: root.label-items;
             folder-items: root.folder-items;

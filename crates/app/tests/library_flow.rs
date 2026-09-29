@@ -383,6 +383,44 @@ fn library_flow_smoke() {
     assert!(ui.get_show_search_help(), "「?」应打开帮助对话框");
     ui.invoke_use_search_example(SharedString::from("rating>=4"));
     assert_eq!(ui.get_search_text(), "rating>=4", "示例应填进搜索框");
+
+    // ── 10. 导航历史（LIB-38）：范围切换压栈，前进/后退恢复视图 ──
+    ui.invoke_search_changed(SharedString::default());
+    ui.invoke_select_item(SharedString::from("view:unread"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_view_title() == "未读" && ui.get_can_go_back()
+        }),
+        "切到「未读」后应能后退"
+    );
+    ui.invoke_select_item(SharedString::from("view:favorites"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_view_title() == "收藏"
+        }),
+        "再切到「收藏」"
+    );
+    ui.invoke_go_back();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_view_title() == "未读" && ui.get_can_go_forward()
+        }),
+        "后退应回到「未读」，并且可以再前进"
+    );
+    ui.invoke_go_forward();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_view_title() == "收藏" && !ui.get_can_go_forward()
+        }),
+        "前进应回到「收藏」"
+    );
+    ui.invoke_go_back();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_view_title() == "未读"
+        }),
+        "再后退一次仍在「未读」"
+    );
 }
 
 /// 单独验证 core 的扫描 + 我们的临时库构造没有踩到真实数据目录（防回归：测试必须自洽）。

@@ -948,6 +948,12 @@ msgstr "/Applications/Panels.app/Contents/MacOS/Panels <comic path>"
 msgid "搜索语法帮助（LIB-10）"
 msgstr "Search syntax help (LIB-10)"
 
+msgid "后退"
+msgstr "Back"
+
+msgid "前进"
+msgstr "Forward"
+
 msgid "用这个例子"
 msgstr "Use this example"
 

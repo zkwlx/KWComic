@@ -6,6 +6,7 @@ pub mod duplicates_view;
 pub mod folder_view;
 pub mod maintenance_view;
 pub mod meta_form;
+pub mod nav_stack;
 pub mod numbers_view;
 pub mod organize_view;
 pub mod preference;

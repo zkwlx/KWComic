@@ -122,6 +122,15 @@ pub(super) fn refresh_rows_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>
                         push_rows(&ui, &inner, rows);
                         push_sidebar(&ui, &inner);
                         ui.set_status_text(SharedString::from(status_line(&inner)));
+                        // 导航历史恢复（LIB-38）：行模型重建完再把滚动位置落回去
+                        if let Some(scroll_y) = inner
+                            .pending_scroll
+                            .lock()
+                            .ok()
+                            .and_then(|mut slot| slot.take())
+                        {
+                            ui.set_grid_scroll_y(scroll_y);
+                        }
                     }
                 });
             }

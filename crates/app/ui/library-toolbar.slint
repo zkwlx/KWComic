@@ -33,6 +33,11 @@ export component LibraryToolbar inherits Rectangle {
     callback search-changed(string);
     /// 打开「搜索语法帮助」对话框（LIB-10）
     callback open-search-help();
+    /// 导航历史（LIB-38）
+    in-out property <bool> can-go-back: false;
+    in-out property <bool> can-go-forward: false;
+    callback go-back();
+    callback go-forward();
     callback sort-changed(int);
     callback toggle-sort-direction();
     callback toggle-multi-select();
@@ -98,6 +103,17 @@ export component LibraryToolbar inherits Rectangle {
                     text: @tr("库 ▾");
                     enabled: root.has-library;
                     clicked => { root.open-library-menu(); }
+                }
+                // 导航历史（LIB-38）：越界时禁用
+                ToolButton {
+                    text: "◀";
+                    enabled: root.can-go-back;
+                    clicked => { root.go-back(); }
+                }
+                ToolButton {
+                    text: "▶";
+                    enabled: root.can-go-forward;
+                    clicked => { root.go-forward(); }
                 }
                 ToolButton {
                     text: @tr("更新库");

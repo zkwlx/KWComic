@@ -52,6 +52,8 @@ const SORT_KEYS: [SortKey; 12] = [
 const COVER_WORKERS: usize = 4;
 /// 封面上限（LRU）：150 张 × ~400KB ≈ 60 MB。
 const COVER_CACHE_LIMIT: usize = 150;
+/// 导航历史上限（LIB-38：最多 50 层）
+const NAV_STACK_LIMIT: usize = 50;
 const SIDEBAR_WIDTH: f32 = 236.0;
 const INSPECTOR_WIDTH: f32 = 320.0;
 
@@ -201,6 +203,10 @@ struct Inner {
     delete_targets: Mutex<Vec<i64>>,
     /// 「自动更新」暂停标记（GAP-P2-1）：暂停后文件监听不触发自动扫描
     auto_scan_paused: AtomicBool,
+    /// 导航历史（LIB-38）：范围切换时压栈，前进/后退恢复视图 + 选中 + 滚动位置
+    nav: Mutex<crate::library::nav_stack::NavStack>,
+    /// 待恢复的网格滚动位置（行模型是异步重建的，刷新完再落这个值）
+    pending_scroll: Mutex<Option<f32>>,
 }
 
 impl Inner {
@@ -293,6 +299,8 @@ impl App {
             duplicate_selection: Mutex::new(HashMap::new()),
             delete_targets: Mutex::new(Vec::new()),
             auto_scan_paused: AtomicBool::new(false),
+            nav: Mutex::new(crate::library::nav_stack::NavStack::new(NAV_STACK_LIMIT)),
+            pending_scroll: Mutex::new(None),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 

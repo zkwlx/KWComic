@@ -24,6 +24,8 @@ export component LibraryBody inherits HorizontalLayout {
     in-out property <int> selected-id: -1;
     in-out property <int> columns: 5;
     in-out property <length> card-width: 160px;
+    /// 网格滚动位置（LIB-38 导航栈保存/恢复它）
+    in-out property <length> grid-scroll-y: 0px;
     in-out property <[SidebarItem]> view-items;
     in-out property <[SidebarItem]> label-items;
     in-out property <[SidebarItem]> folder-items;
@@ -140,6 +142,7 @@ export component LibraryBody inherits HorizontalLayout {
                     // 封面网格（ListView 虚拟化：只为可视行创建元素 → 封面懒加载）
                     if (root.total-count > 0): ListView {
                         vertical-stretch: 1;
+                        content-y <=> root.grid-scroll-y;
                         for row in root.rows: ComicRow {
                             row-index: row;
                             columns: root.columns;

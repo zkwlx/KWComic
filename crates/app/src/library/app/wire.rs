@@ -72,6 +72,13 @@ impl App {
             this.search_changed(example.to_string());
         });
 
+        // 导航历史（LIB-38）
+        let this = Rc::clone(self);
+        ui.on_go_back(move || this.go_back());
+
+        let this = Rc::clone(self);
+        ui.on_go_forward(move || this.go_forward());
+
         let this = Rc::clone(self);
         ui.on_edit_metadata(move |comic_id| this.open_metadata_editor(comic_id as i64));
 
