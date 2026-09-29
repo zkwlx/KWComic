@@ -1,10 +1,11 @@
 # 13 Slint 版开发环境搭建（另一台 Mac 从零开始）
 
-> **读者**：换一台 macOS 继续 `slint-poc/`（Slint 书库 + 阅读器原型）开发的开发者或 AI 代理。
-> **目标**：不改动系统环境、不污染 `~/.cargo` / `~/.rustup`，**全部依赖只装在 `slint-poc/` 目录内**，
+> **读者**：换一台 macOS 继续开发（`crates/*` 核心 + `apps/` 桌面应用）的开发者或 AI 代理。
+> **目标**：不改动系统环境、不污染 `~/.cargo` / `~/.rustup`，**工具链与缓存只装在仓库根的
+> `.toolchain/` 与 `target/`**，
 > 装完能编译、能跑、能改代码、能自检，删目录即可整体回退。
 >
-> 相关文档：`11`（迁移方案，历史）、`12`（功能差距与补齐路线）、`14`（旧资产退役记录）、`slint-poc/README.md`。
+> 相关文档：`11`（迁移方案，历史）、`12`（功能差距与补齐路线）、`14`（旧资产退役记录）、`README.md`。
 
 ---
 
@@ -13,14 +14,14 @@
 假设仓库已经克隆到 `~/project/KWComic`（路径随意，命令里换成实际路径）：
 
 ```bash
-cd ~/project/KWComic/slint-poc
+cd ~/project/KWComic/apps
 
-./setup-toolchain.sh        # ① 装本地 Rust 工具链（1.95.0 + clippy/rustfmt）+ 预取依赖
-./run.sh build              # ② 首次构建：下载 Skia 预编译包并链接（约 10–20 分钟）
-./run.sh demo/comics        # ③ 跑书库（首次会建库并首扫；没有 demo/comics 时见 §8）
-./run.sh reader "demo/comics/光年之外/光年之外 001.cbz"   # ④ 跑阅读器
+./scripts/setup-toolchain.sh        # ① 装本地 Rust 工具链（1.95.0 + clippy/rustfmt）+ 预取依赖
+./scripts/run.sh build              # ② 首次构建：下载 Skia 预编译包并链接（约 10–20 分钟）
+./scripts/run.sh fixtures/demo/comics        # ③ 跑书库（首次会建库并首扫；没有 fixtures/demo/comics 时见 §8）
+./scripts/run.sh reader "fixtures/demo/comics/光年之外/光年之外 001.cbz"   # ④ 跑阅读器
 
-./run.sh clippy --all-targets && ./run.sh fmt -- --check   # ⑤ 质量门禁（必须全绿）
+./scripts/run.sh clippy --all-targets && ./scripts/run.sh fmt -- --check   # ⑤ 质量门禁（必须全绿）
 ```
 
 **这台机器上除了 Xcode Command Line Tools（一般已有）之外，不需要预装任何东西**：不需要 Node/pnpm，
@@ -49,42 +50,39 @@ cd ~/project/KWComic/slint-poc
 
 ### 3.1 准备仓库
 
-`slint-poc` 通过相对路径依赖主仓库的 5 个核心 crate，**两者必须一起存在**：
+`apps` 通过相对路径依赖主仓库的 5 个核心 crate，**两者必须一起存在**：
 
 ```bash
 git clone <仓库地址> KWComic
 cd KWComic
-ls slint-poc rust/crates            # 两个目录都要在
-git status --porcelain              # 干净，或只多一个未跟踪的 slint-poc/
+ls apps crates            # 两个目录都要在
+git status --porcelain              # 干净（.toolchain/ 与 target/ 已被 gitignore）
 ```
 
 需要的最小目录结构（缺一不可）：
 
 ```
 KWComic/
-├── rust/crates/{core,archive,imaging,library,reader}/   ← 路径依赖
-└── slint-poc/                                           ← 本次开发的全部内容
+├── crates/{core,archive,imaging,library,reader}/   ← 共享核心（路径依赖）
+├── apps/                                           ← 桌面应用包（两个 bin：书库 / 阅读器）
+├── scripts/{run,setup-toolchain,bundle}.sh         ← 开发与打包入口
+└── fixtures/ demo/                                 ← 测试夹具与演示库生成脚本
 ```
 
-`slint-poc/` 是**独立 Cargo workspace**（有自己的 `Cargo.lock` 与 `[workspace]`），
-不在主仓库的 `members` 里，因此对它编译不会改动主仓库的 `Cargo.lock`。
-
-> 小提示：因为 `slint-poc/` 位于仓库目录内，主仓库的 `.cargo/config.toml` 会**被继承**
-> （里面有 `TS_RS_EXPORT_DIR` 之类的环境变量）。它们只影响 ts-rs 的 TypeScript 导出，
-> 而 POC 不做导出，可以忽略；如果看到相关警告不必处理。
+`crates/*` 与 `apps` 是**同一个 Cargo workspace**（根 `Cargo.toml` 的 `members`），
+只有一份 `Cargo.lock` 与一份 `target/`：`./scripts/run.sh test --workspace` 会一次跑完核心与应用的测试。
 
 ### 3.2 安装本地工具链
 
 ```bash
-cd slint-poc
-./setup-toolchain.sh
+./scripts/setup-toolchain.sh
 ```
 
-它做的事情（全部落在 `slint-poc/` 内）：
+它做的事情（全部落在仓库根的 `.toolchain/` 内）：
 
 1. 下载 `rustup-init` 到 `.toolchain/rustup-init`（可用 `RUSTUP_UPDATE_ROOT` / `POC_RUSTUP_INIT_URL` 换源）；
 2. 以 `RUSTUP_HOME=.toolchain/rustup`、`CARGO_HOME=.toolchain/cargo` 安装 **Rust 1.95.0**（minimal profile）；
-3. 补装 `clippy` 与 `rustfmt` 组件（`./run.sh clippy` / `fmt` 需要）；
+3. 补装 `clippy` 与 `rustfmt` 组件（`./scripts/run.sh clippy` / `fmt` 需要）；
 4. `cargo fetch` 预取全部依赖源码（含 Skia 相关 crate）。
 
 预期结尾输出：
@@ -92,13 +90,13 @@ cd slint-poc
 ```
 → 工具链就绪：cargo 1.95.0 (...)
 → 组件：clippy 0.1.95 (...) / rustfmt 1.95.0 (...)
-完成。接着运行：./run.sh …
+完成。接着运行：./scripts/run.sh …
 ```
 
 ### 3.3 首次构建
 
 ```bash
-./run.sh build
+./scripts/run.sh build
 ```
 
 首次构建会做两件耗时的事：
@@ -112,15 +110,15 @@ cd slint-poc
 ### 3.4 跑起来
 
 ```bash
-./run.sh                     # 书库：空状态，从界面里「打开库 / 新建库」
-./run.sh demo/comics         # 书库 + 演示库（会写库注册表并首扫）
-./run.sh reader "路径/漫画.cbz"   # 阅读器（可加 --page N / --mode single|double|continuous）
+./scripts/run.sh                     # 书库：空状态，从界面里「打开库 / 新建库」
+./scripts/run.sh fixtures/demo/comics         # 书库 + 演示库（会写库注册表并首扫）
+./scripts/run.sh reader "路径/漫画.cbz"   # 阅读器（可加 --page N / --mode single|double|continuous）
 ```
 
 打包成可双击的 `.app`（也让 macOS 把它当正规应用，便于截图与自动化）：
 
 ```bash
-./bundle.sh                  # → target/SlintComicLibrary.app 与 target/SlintComicReader.app
+./scripts/bundle.sh                  # → target/SlintComicLibrary.app 与 target/SlintComicReader.app
 open target/SlintComicReader.app --args /绝对路径/漫画.cbz
 ```
 
@@ -130,15 +128,15 @@ open target/SlintComicReader.app --args /绝对路径/漫画.cbz
 
 | 内容 | 位置 | 体积参考 | 删除方式 |
 |---|---|---|---|
-| rustup 工具链（含 std/clippy/rustfmt） | `slint-poc/.toolchain/rustup` | ~1.1 GB | 删目录 |
-| cargo registry（源码 + 下载缓存） | `slint-poc/.toolchain/cargo` | ~0.5 GB | 删目录 |
-| 构建产物（含 Skia 静态库与两个 `.app`） | `slint-poc/target` | ~5 GB | `./run.sh clean` 或删目录 |
-| 运行日志 | `slint-poc/target/poc.log` | 很小 | 可随时删 |
-| 演示漫画库（gitignore，不在仓库里） | `slint-poc/demo/comics` | ~5 MB | 删目录 |
+| rustup 工具链（含 std/clippy/rustfmt） | `.toolchain/rustup` | ~1.1 GB | 删目录 |
+| cargo registry（源码 + 下载缓存） | `.toolchain/cargo` | ~0.5 GB | 删目录 |
+| 构建产物（含 Skia 静态库与两个 `.app`） | `target` | ~5 GB | `./scripts/run.sh clean` 或删目录 |
+| 运行日志 | `target/poc.log` | 很小 | 可随时删 |
+| 演示漫画库（gitignore，不在仓库里） | `fixtures/demo/comics` | ~5 MB | 删目录 |
 
-**整体回退**：`rm -rf slint-poc`（主仓库其它文件不受影响；`~/.cargo`、`~/.rustup` 从头到尾没被写过）。
+**整体回退**：`rm -rf apps`（主仓库其它文件不受影响；`~/.cargo`、`~/.rustup` 从头到尾没被写过）。
 
-只想重建产物、保留工具链：`./run.sh clean && ./run.sh build`。
+只想重建产物、保留工具链：`./scripts/run.sh clean && ./scripts/run.sh build`。
 
 ---
 
@@ -146,22 +144,22 @@ open target/SlintComicReader.app --args /绝对路径/漫画.cbz
 
 | 目的 | 命令 |
 |---|---|
-| 构建（两个二进制） | `./run.sh build` |
-| 跑书库 / 带库启动 | `./run.sh` / `./run.sh demo/comics` |
-| 跑阅读器 | `./run.sh reader <路径> [--page N] [--mode single\|double\|continuous]` |
-| 静态检查（与主仓库同口径） | `./run.sh clippy --all-targets` |
-| 格式检查 / 自动格式化 | `./run.sh fmt -- --check` / `./run.sh fmt` |
-| 查看依赖特性（确认 Skia） | `./run.sh tree -p comic-library-slint -e features` |
-| 打包 `.app` | `./bundle.sh`（`./bundle.sh --release` 用 release 构建） |
-| 任意 cargo 子命令 | `./run.sh <子命令> …`（`build/check/clippy/fmt/test/doc/clean/update/tree/metadata/fetch` 直通 cargo） |
+| 构建（两个二进制） | `./scripts/run.sh build` |
+| 跑书库 / 带库启动 | `./scripts/run.sh` / `./scripts/run.sh fixtures/demo/comics` |
+| 跑阅读器 | `./scripts/run.sh reader <路径> [--page N] [--mode single\|double\|continuous]` |
+| 静态检查（与主仓库同口径） | `./scripts/run.sh clippy --all-targets` |
+| 格式检查 / 自动格式化 | `./scripts/run.sh fmt -- --check` / `./scripts/run.sh fmt` |
+| 查看依赖特性（确认 Skia） | `./scripts/run.sh tree -p comic-library-slint -e features` |
+| 打包 `.app` | `./scripts/bundle.sh`（`./scripts/bundle.sh --release` 用 release 构建） |
+| 任意 cargo 子命令 | `./scripts/run.sh <子命令> …`（`build/check/clippy/fmt/test/doc/clean/update/tree/metadata/fetch` 直通 cargo） |
 
-**这些命令必须通过 `./run.sh` 走**：系统里没有 Rust，直接敲 `cargo` 会 `command not found`；
+**这些命令必须通过 `./scripts/run.sh` 走**：系统里没有 Rust，直接敲 `cargo` 会 `command not found`；
 `run.sh` 负责设置 `RUSTUP_HOME` / `CARGO_HOME` / `CARGO_TARGET_DIR` / `PATH` / `SLINT_BACKEND`。
 
 代码布局（改哪儿）：
 
 ```
-slint-poc/
+apps/
 ├── ui/            界面（.slint）：all.slint 是唯一编译入口
 │   ├── app.slint / card.slint / sidebar.slint / inspector.slint      # 书库
 │   └── reader.slint / reader-types.slint                             # 阅读器
@@ -174,7 +172,7 @@ slint-poc/
 └── build.rs       编译 ui/all.slint
 ```
 
-改 `.slint` 或 Rust 之后都要重新 `./run.sh build`（没有 dev server / HMR，UI 是编译进二进制的）。
+改 `.slint` 或 Rust 之后都要重新 `./scripts/run.sh build`（没有 dev server / HMR，UI 是编译进二进制的）。
 
 ---
 
@@ -182,8 +180,8 @@ slint-poc/
 
 | 变量 | 作用 | 默认 |
 |---|---|---|
-| `RUSTUP_HOME` / `CARGO_HOME` | 本地工具链位置 | `run.sh` 设为 `slint-poc/.toolchain/{rustup,cargo}` |
-| `CARGO_TARGET_DIR` | 构建产物位置 | `slint-poc/target` |
+| `RUSTUP_HOME` / `CARGO_HOME` | 本地工具链位置 | `run.sh` 设为 `.toolchain/{rustup,cargo}` |
+| `CARGO_TARGET_DIR` | 构建产物位置 | `target` |
 | `POC_LOG` | 日志级别（**不是** `RUST_LOG`） | `debug` |
 | `POC_THEME=light` | 启动即浅色主题 | 深色 |
 | `SLINT_BACKEND` | 后端名（`run.sh` 设 `winit-skia`，代码里还会显式要求 skia） | `winit-skia` |
@@ -194,7 +192,7 @@ slint-poc/
 
 > ⚠️ **有意不读 `RUST_LOG`**：开发机上常有全局 `RUST_LOG=warn`，会把 POC 的调试日志全部过滤掉
 > （上一台机器上就踩过：日志文件一直是空的）。看日志请用 `POC_LOG=debug`（默认）。
-> 日志同时写到 stderr 与 `slint-poc/target/poc.log`——`.app` 由 `open` 拉起时终端看不到输出，
+> 日志同时写到 stderr 与 `target/poc.log`——`.app` 由 `open` 拉起时终端看不到输出，
 > 排查问题直接 `tail -f target/poc.log`。
 
 ---
@@ -212,48 +210,48 @@ Slint 原型沿用主仓库约定的数据目录（`docs/11` 第 8 节），两�
 
 两点注意：
 
-1. 原型启动时会**往共用注册表里写演示库路径**；不需要时编辑 `libraries.json` 删掉该条目或删掉 `demo/comics`。
-2. 库与阅读状态 schema 由 `rust/crates/*` 统一定义（见 `docs/03`）。
+1. 原型启动时会**往共用注册表里写演示库路径**；不需要时编辑 `libraries.json` 删掉该条目或删掉 `fixtures/demo/comics`。
+2. 库与阅读状态 schema 由 `crates/*` 统一定义（见 `docs/03`）。
 
 ---
 
-## 8. 演示库（`demo/comics` 不在仓库里）
+## 8. 演示库（`fixtures/demo/comics` 不在仓库里）
 
-`slint-poc/demo/comics/` 是 **gitignore** 的，换机器后不存在。三种选择：
+`fixtures/demo/comics/` 是 **gitignore** 的，换机器后不存在。三种选择：
 
 1. **自己生成**（需要 Pillow，只装在本目录）：
 
    ```bash
-   cd slint-poc
+   cd apps
    python3 -m venv .venv && .venv/bin/pip install pillow
-   .venv/bin/python demo/make-demo-library.py     # → demo/comics（8 系列 / 28 部 / 含 ComicInfo.xml）
-   ./run.sh demo/comics
+   .venv/bin/python demo/make-demo-library.py     # → fixtures/demo/comics（8 系列 / 28 部 / 含 ComicInfo.xml）
+   ./scripts/run.sh fixtures/demo/comics
    ```
 
-2. **用自己的库**：`./run.sh /path/to/你的库`（目录里没有 `.comiclibrarian` 时会当新建库并首扫）。
-3. **只用阅读器**：`./run.sh reader /path/to/任意.cbz`，不依赖书库。
+2. **用自己的库**：`./scripts/run.sh /path/to/你的库`（目录里没有 `.comiclibrarian` 时会当新建库并首扫）。
+3. **只用阅读器**：`./scripts/run.sh reader /path/to/任意.cbz`，不依赖书库。
 
 ---
 
 ## 9. 装完后的自检清单
 
 ```bash
-cd slint-poc
+cd apps
 
 # 1. Skia 是唯一编入的渲染后端（应只有 i-slint-renderer-skia，没有 femtovg）
-./run.sh tree -p comic-library-slint -e features | grep -E "i-slint-renderer-(skia|femtovg)" | sort -u
+./scripts/run.sh tree -p comic-library-slint -e features | grep -E "i-slint-renderer-(skia|femtovg)" | sort -u
 
 # 2. Skia 预编译静态库已就位
 ls -lh target/debug/build/skia-bindings-*/out/skia/libskia.a
 
 # 3. 构建通过 + 两个二进制产出
-./run.sh build && ls -lh target/debug/comic-library-slint target/debug/comic-reader
+./scripts/run.sh build && ls -lh target/debug/comic-library-slint target/debug/comic-reader
 
 # 4. 质量门禁全绿
-./run.sh clippy --all-targets && ./run.sh fmt -- --check
+./scripts/run.sh clippy --all-targets && ./scripts/run.sh fmt -- --check
 
 # 5. 真跑一次：窗口出现 + 日志有「渲染后端：winit + skia」
-./run.sh reader "demo/comics/光年之外/光年之外 001.cbz" &
+./scripts/run.sh reader "fixtures/demo/comics/光年之外/光年之外 001.cbz" &
 sleep 5 && tail -5 target/poc.log
 ```
 
@@ -271,7 +269,7 @@ sleep 5 && tail -5 target/poc.log
   ```
 
   裸二进制（`target/debug/comic-reader`）不会出现在 macOS 的应用/辅助功能列表里，
-  要做 UI 自动化或窗口截图请用 `./bundle.sh` 产出的 `.app`。
+  要做 UI 自动化或窗口截图请用 `./scripts/bundle.sh` 产出的 `.app`。
 
 ---
 
@@ -282,14 +280,14 @@ sleep 5 && tail -5 target/poc.log
 ```bash
 export RUSTUP_DIST_SERVER=https://<镜像地址>
 export RUSTUP_UPDATE_ROOT=https://<镜像地址>/rustup
-./setup-toolchain.sh
+./scripts/setup-toolchain.sh
 ```
 
 ### 10.2 crates.io（拉依赖）
 
-⚠️ 本 POC 的 `CARGO_HOME` 在 `slint-poc/.toolchain/cargo`，所以
+⚠️ 本 POC 的 `CARGO_HOME` 在 `.toolchain/cargo`，所以
 **写在 `~/.cargo/config.toml` 的镜像不会被读取**，必须写到
-`slint-poc/.toolchain/cargo/config.toml`（示例，按需替换镜像地址）：
+`.toolchain/cargo/config.toml`（示例，按需替换镜像地址）：
 
 ```toml
 [source.crates-io]
@@ -313,7 +311,7 @@ git-fetch-with-cli = true
 
 ```bash
 export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
-./run.sh build
+./scripts/run.sh build
 ```
 
 （`file://` 前缀支持本地文件；详见 skia-bindings README 的
@@ -325,15 +323,15 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 
 | 症状 | 原因 | 处理 |
 |---|---|---|
-| `cargo: command not found` | 没走 `run.sh`，系统里没有 Rust | 用 `./run.sh …`，或手动导出 `RUSTUP_HOME`/`CARGO_HOME`/`PATH` |
-| `./run.sh clippy` 报 `cargo-clippy is not installed` | minimal profile 不含该组件 | 重新跑 `./setup-toolchain.sh`（已含补装），或 `.toolchain/cargo/bin/rustup component add clippy rustfmt` |
-| `target/poc.log` 是空的 | `POC_LOG` 被设成 `off`，或应用没走到日志初始化 | 确认启动走 `./run.sh`；`POC_LOG=debug` 重试 |
+| `cargo: command not found` | 没走 `run.sh`，系统里没有 Rust | 用 `./scripts/run.sh …`，或手动导出 `RUSTUP_HOME`/`CARGO_HOME`/`PATH` |
+| `./scripts/run.sh clippy` 报 `cargo-clippy is not installed` | minimal profile 不含该组件 | 重新跑 `./scripts/setup-toolchain.sh`（已含补装），或 `.toolchain/cargo/bin/rustup component add clippy rustfmt` |
+| `target/poc.log` 是空的 | `POC_LOG` 被设成 `off`，或应用没走到日志初始化 | 确认启动走 `./scripts/run.sh`；`POC_LOG=debug` 重试 |
 | 构建卡在 `skia-bindings` 很久，或报缺 python/ninja | 预编译包下载失败，退化成源码编译 | 见 §10.3 设 `SKIA_BINARIES_URL`，或先修好到 GitHub 的网络 |
-| 链接报找不到 `skia` 之类的符号/库 | 预编译包与架构/特性不匹配，或 `target/` 被清了一半 | `./run.sh clean && ./run.sh build`；仍失败则删 `target/debug/build/skia-bindings-*` 后重试 |
-| 应用启动即退出、日志停在「渲染后端」之前 | Skia 后端不可用（feature 被裁掉，或 `SLINT_BACKEND` 被改） | 检查 `SLINT_BACKEND`；`./run.sh tree -p comic-library-slint -e features \| grep renderer-skia` |
+| 链接报找不到 `skia` 之类的符号/库 | 预编译包与架构/特性不匹配，或 `target/` 被清了一半 | `./scripts/run.sh clean && ./scripts/run.sh build`；仍失败则删 `target/debug/build/skia-bindings-*` 后重试 |
+| 应用启动即退出、日志停在「渲染后端」之前 | Skia 后端不可用（feature 被裁掉，或 `SLINT_BACKEND` 被改） | 检查 `SLINT_BACKEND`；`./scripts/run.sh tree -p comic-library-slint -e features \| grep renderer-skia` |
 | 窗口发黑 / 局部不刷新 | 已知问题：**运行时整窗换主题**在 macOS + Skia 下有局部不重绘（`docs/12` R2） | 主题用启动参数（`--light` / `POC_THEME=light`）；其它渲染路径正常 |
 | `.app` 双击没反应 | `open` 传参要用 `--args`；或路径不是绝对路径 | `open target/SlintComicReader.app --args /绝对路径/漫画.cbz` |
-| 书库「打开阅读器」提示找不到可执行文件 | 阅读器二进制没构建，或不在候选路径 | `./run.sh build`；必要时 `CS_READER_BIN=$PWD/target/debug/comic-reader` |
+| 书库「打开阅读器」提示找不到可执行文件 | 阅读器二进制没构建，或不在候选路径 | `./scripts/run.sh build`；必要时 `CS_READER_BIN=$PWD/target/debug/comic-reader` |
 | 截图失败（`could not create image from window`） | 终端没有「屏幕录制」权限 | 系统设置 → 隐私与安全性 → 屏幕录制 勾选终端；或改用 `-R x,y,w,h` 区域截图 |
 | 中文显示成方框 | 目标机器缺中文字体（极少见） | 安装任一中文字体；界面默认字体是 `PingFang SC`（`ui/theme.slint`） |
 
@@ -342,23 +340,23 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 ## 12. 给接手 AI 代理的工作约定
 
 > 接手前请按 `docs/README.md` 的阅读顺序加载：`11`（迁移方案）→ `12`（差距与任务 ID）→ 本文档 →
-> `slint-poc/README.md`（原型现状）。**任务来源与验收口径以 `12` 为准。**
+> `README.md`（原型现状）。**任务来源与验收口径以 `12` 为准。**
 
-1. **工作范围就是 `slint-poc/`**：不要改主仓库的 `Cargo.toml` / `Cargo.lock` / workspace 成员
-   （POC 是独立 workspace）；核心 crate 的改动按 `docs/10` 的流程走——
+1. **工作范围就是 `apps/`**：不要改主仓库的 `Cargo.toml` / `Cargo.lock` / workspace 成员
+   （与核心 crate 同一个 workspace）；核心 crate 的改动按 `docs/10` 的流程走——
    原型的目标是"核心一行不改"。确有必要时，先写进 `docs/12` 的风险项并说明理由。
-2. **不要用系统级工具链**：所有 `cargo` 命令走 `./run.sh`，依赖只装在 `slint-poc/` 内。
-3. **改完必须跑三件套**：`./run.sh fmt && ./run.sh clippy --all-targets && ./run.sh build`。
+2. **不要用系统级工具链**：所有 `cargo` 命令走 `./scripts/run.sh`，依赖只装在 `apps/` 内。
+3. **改完必须跑三件套**：`./scripts/run.sh fmt && ./scripts/run.sh clippy --all-targets && ./scripts/run.sh build`。
    自己写的模块（`src/{common.rs,library/*,reader/*}`）禁止 `unwrap/expect/panic`；
    Slint 生成的代码在 crate 级 `allow` 里放行。
-4. **验证要"看得见"**：UI 改动用 `./bundle.sh` + `screencapture -l`（§9）截图确认，别只看编译通过；
+4. **验证要"看得见"**：UI 改动用 `./scripts/bundle.sh` + `screencapture -l`（§9）截图确认，别只看编译通过；
    数据层改动请查 `library.db` / `reader-state.db` 的实际行。
 5. **日志优先**：行为不符预期先 `tail -f target/poc.log`（默认 debug 级，渲染路径有详细日志：
    提交渲染任务 / 命中缓存 / 预取结果 等）。
 6. **文档要同步**：功能对照与缺口在 `docs/12-slint-gap-analysis.md`（含 P0–P3 任务 ID）；
-   完成一项就更新对应状态列，并同步 `slint-poc/README.md` 的"已实现 / 已知限制"。
-7. **提交前**：`git status` 应只看到 `slint-poc/` 与 `docs/` 的改动；不要提交 `.toolchain/`、`target/`、
-   `demo/comics/`（都已在 `.gitignore` 里）。
+   完成一项就更新对应状态列，并同步 `README.md` 的"已实现 / 已知限制"。
+7. **提交前**：`git status` 应只看到 `apps/` 与 `docs/` 的改动；不要提交 `.toolchain/`、`target/`、
+   `fixtures/demo/comics/`（都已在 `.gitignore` 里）。
 
 ---
 
@@ -366,9 +364,9 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 
 | 想做什么 | 命令 |
 |---|---|
-| 只清构建产物（保留工具链） | `cd slint-poc && ./run.sh clean` |
-| 重置工具链与依赖缓存 | `rm -rf slint-poc/.toolchain && ./setup-toolchain.sh` |
-| 完全回退（不再需要原型） | `rm -rf slint-poc` |
+| 只清构建产物（保留工具链） | `cd apps && ./scripts/run.sh clean` |
+| 重置工具链与依赖缓存 | `rm -rf .toolchain && ./scripts/setup-toolchain.sh` |
+| 完全回退（不再需要原型） | `rm -rf apps` |
 | 清理演示库在注册表里的记录 | 编辑 `~/Library/Application Support/ComicSuite/library/libraries.json`，删掉对应条目 |
 
 ---

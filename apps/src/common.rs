@@ -23,7 +23,9 @@ pub fn init_logging() {
                     "debug,wgpu_core=warn,wgpu_hal=warn,naga=warn,softbuffer=info,i-slint=info,slint=info",
                 )
             });
+        // 日志落在 workspace 的 target/（合并 workspace 后只有仓库根一份，见 docs/14 §12）
         let log_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
             .join("target")
             .join("poc.log");
         let file = std::fs::OpenOptions::new()
@@ -284,7 +286,7 @@ pub fn reveal_in_finder(path: &Path) {
     }
 }
 
-/// 找阅读器可执行文件：环境变量 `CS_READER_BIN` → 可执行文件同目录 → `slint-poc/target/{debug,release}`。
+/// 找阅读器可执行文件：环境变量 `CS_READER_BIN` → 可执行文件同目录 → `target/{debug,release}`。
 pub fn find_reader_binary() -> Option<PathBuf> {
     if let Ok(value) = std::env::var("CS_READER_BIN") {
         let candidate = PathBuf::from(value);
@@ -301,10 +303,11 @@ pub fn find_reader_binary() -> Option<PathBuf> {
             candidates.push(target.join("release").join("comic-reader"));
         }
     }
+    // workspace 的构建目录（书库以 .app 启动时，找不到同级二进制，要走这里）
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // 自己的构建目录（书库以 .app 启动时，找不到同级二进制，要走这里）
-    candidates.push(manifest.join("target").join("debug").join("comic-reader"));
-    candidates.push(manifest.join("target").join("release").join("comic-reader"));
+    let workspace_target = manifest.join("..").join("target");
+    candidates.push(workspace_target.join("debug").join("comic-reader"));
+    candidates.push(workspace_target.join("release").join("comic-reader"));
     candidates.into_iter().find(|path| path.is_file())
 }
 

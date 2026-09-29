@@ -52,12 +52,12 @@
 
 | crate | 职责 | 迁移动作 |
 |---|---|---|
-| `rust/crates/core` | 领域类型、错误、i18n key、设置、路径、日志、jobs、panic 兜底 | 无 |
-| `rust/crates/archive` | zip / rar / 7z / tar / epub / folder / 外部后备 | 无 |
-| `rust/crates/imaging` | 解码（含 macOS ImageIO 快路径）、缩放、滤镜、合成、瓦片、缓存 | 新增"输出像素"入口（见 3.3） |
-| `rust/crates/library` | SQLite、扫描、查询、元数据、整理、维护、Comic Vine | 无 |
-| `rust/crates/reader` | 会话、翻页队列、渲染编排、独立状态库、导出、问题面板 | 无 |
-| `rust/crates/ipc` | DTO（ts-rs）+ HTTP 适配用类型 | 保留给 server/WebUI；桌面不再导出 TS |
+| `crates/core` | 领域类型、错误、i18n key、设置、路径、日志、jobs、panic 兜底 | 无 |
+| `crates/archive` | zip / rar / 7z / tar / epub / folder / 外部后备 | 无 |
+| `crates/imaging` | 解码（含 macOS ImageIO 快路径）、缩放、滤镜、合成、瓦片、缓存 | 新增"输出像素"入口（见 3.3） |
+| `crates/library` | SQLite、扫描、查询、元数据、整理、维护、Comic Vine | 无 |
+| `crates/reader` | 会话、翻页队列、渲染编排、独立状态库、导出、问题面板 | 无 |
+| `crates/ipc` | DTO（ts-rs）+ HTTP 适配用类型 | 保留给 server/WebUI；桌面不再导出 TS |
 | `rust/apps/server` | axum 服务器（M7 已完成） | 无 |
 | `fixtures/`、`bench-results/`、criterion 基准 | 测试与性能资产 | 无 |
 
@@ -102,7 +102,7 @@
 |---|---|---|
 | `rust/apps/reader/src/lib.rs` | 29 | 29 个中有 20 个是 `comic-reader-core` 的薄封装 |
 | `rust/apps/library/src/lib.rs` | 103 | 绝大多数是 `comic-library-core` 的薄封装 |
-| `rust/crates/desktop/src/commands.rs` | 4 | app_info / ping / settings_get / settings_set |
+| `crates/desktop/src/commands.rs` | 4 | app_info / ping / settings_get / settings_set |
 
 **结论：命令数量看着吓人（136 个），但其中约 90% 是"一层函数调用 + 错误转换"，迁移时变成直接调用，工作量集中在 UI 侧和平台集成侧。**
 
@@ -245,7 +245,7 @@ Slint 默认后端是 **femtovg（OpenGL）**，`renderer-skia` 为可选；三�
 
 - `.slint` 里用 `@tr("..." )` 或 `Property<string>`（由 Rust 注入）两种方式二选一：**推荐字符串走 `@tr` + `init_translations!`（gettext）**，动态内容走 model；
 - Rust 侧错误继续沿用 `comic-core` 的 i18n key（`errors.*`），由 UI 层翻译；
-- `scripts/check-i18n.sh` 的扫描目录从 `web/packages/*/src` 扩展到 `rust/crates/ui/**/*.slint`。
+- `scripts/check-i18n.sh` 的扫描目录从 `web/packages/*/src` 扩展到 `crates/ui/**/*.slint`。
 
 **主题**：`docs/07` 的 token（颜色/圆角/间距）落到一个 Slint `global Theme`：`Theme.dark`、`Theme.accent`、`Theme.radius` 等；自定义主题 JSON 解析保留在 Rust 侧，解析后写主题属性。CSS Modules 与 Tailwind 全部废弃。
 

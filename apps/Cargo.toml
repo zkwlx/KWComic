@@ -4,14 +4,10 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 publish = false
-# 本 workspace 有两个 bin（书库 src/main.rs、阅读器 src/bin/comic-reader.rs），
-# 缺这个键时 `cargo run` 会因“无法确定默认二进制”直接报错，run.sh 的默认分支就走不通。
+# 本包有两个 bin（书库 src/main.rs、阅读器 src/bin/comic-reader.rs）：`cargo run` 需要 -p/--bin
+# 指定，`scripts/run.sh` 已经带好参数。
 default-run = "comic-library-slint"
-description = "书库应用的 Slint 原型（Skia 渲染后端）"
-
-# 独立 workspace：整个原型（含 target/ 与本地工具链）都放在本目录下，
-# 方案不可行时直接删除 slint-poc/ 即可，不影响主仓库的 Cargo.lock。
-[workspace]
+description = "Comic Suite 桌面应用（Slint + Skia，书库与阅读器两个 bin；拆分见 docs/14 阶段 2）"
 
 [dependencies]
 # 渲染后端固定走 Skia（macOS 上通过 Metal 层提交，见 docs/11 第 3.5 节）。
@@ -26,11 +22,11 @@ slint = { version = "1.18.1", default-features = false, features = [
     # Linux 走 ksni，无托盘宿主时 Slint 内部降级为 dummy（不建图标、不保活事件循环）
     "system-tray",
 ] }
-comic-core = { path = "../rust/crates/core" }
-comic-archive = { path = "../rust/crates/archive" }
-comic-imaging = { path = "../rust/crates/imaging" }
-comic-library-core = { path = "../rust/crates/library" }
-comic-reader-core = { path = "../rust/crates/reader" }
+comic-core = { path = "../crates/core" }
+comic-archive = { path = "../crates/archive" }
+comic-imaging = { path = "../crates/imaging" }
+comic-library-core = { path = "../crates/library" }
+comic-reader-core = { path = "../crates/reader" }
 # 页面像素类型（渲染服务的返回值）；解码器集合与主仓库一致
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 # 原生文件夹选择框（rfd；不用 WebView，见 docs/11 第 2.2 节）
@@ -58,10 +54,6 @@ tempfile = "3.27.0"
 i-slint-backend-testing = "1.18.1"
 # 集成测试造 CBZ fixture（与 core 同版本：本来就在依赖树里，不新增下载）
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
-
-# 封面解码是逐像素热路径，开发构建下也开优化（与主仓库一致的取舍）
-[profile.dev.package.comic-imaging]
-opt-level = 2
 
 [lints.rust]
 # Slint 生成的代码内部用 #[allow(unsafe_code)] 包住它自己的 unsafe，因此这里只能是 deny

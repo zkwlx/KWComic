@@ -10,6 +10,13 @@ bench-results/2*.json
 *.rs.bk
 fixtures/generated/
 
+# 自带工具链（scripts/setup-toolchain.sh 安装到根目录；可整体删除）
+/.toolchain/
+# 应用自带的 pdfium 预编译动态库（GAP-P0-6；不进仓库）
+/apps/vendor/
+# 演示用的合成漫画库（脚本见 fixtures/demo/make-demo-library.py）
+/fixtures/demo/comics/
+
 # 本地环境
 .env
 .env.local

@@ -13,8 +13,9 @@
 - 目标架构：**Slint + Rust 单进程**，无 WebView、无 JS；业务逻辑复用现有 Rust 核心 crate（`docs/11`）。
 - 现状（2026-09-29 起）：Tauri / React / TS 资产**已退役**（清单与批次见 `docs/14-tauri-retirement.md`），
   仓库只剩：
-  - **Slint 应用**：`slint-poc/`（独立 workspace、自带工具链；环境搭建 `docs/13`，功能差距 `docs/12`）；
-  - **共享核心**：`rust/crates/{core,archive,imaging,library,reader}`。
+  - **桌面应用**：`apps/`（与核心 crate 同一个 workspace，两个 bin：书库 / 阅读器；
+    自带工具链见 `scripts/setup-toolchain.sh`，环境搭建 `docs/13`，功能差距 `docs/12`）；
+  - **共享核心**：`crates/{core,archive,imaging,library,reader}`。
 - 需求与设计的唯一来源是 `docs/`（入口 `docs/README.md` 的文档地图）；`docs/11`/`12`/`13` 是迁移期文档，
   **原地保留作历史与路线参考**（Tauri 基线已删除，对照描述以 `docs/14` 为准）。
 
@@ -143,7 +144,7 @@
 ### 5.7 提交前自检
 
 1. 改动是否最小、是否只碰相关文件？
-2. 门禁是否全绿（`fmt` / `clippy` / `test`；Slint 版走 `./run.sh`）？
+2. 门禁是否全绿（`fmt` / `clippy` / `test`；Slint 版走 `./scripts/run.sh`）？
 3. 是否真的验证过（窗口跑起来、日志、数据库、截图各取其适用者）？
 4. 是否留下调试输出、TODO、注释掉的大段代码？
 5. 文档与 `CHANGELOG.md` 是否同步？改数据结构时是否写明"旧数据需要重建"？
@@ -153,15 +154,15 @@
 依赖只能向下，**反向依赖与循环依赖一律禁止**（`docs/02` §2、`docs/11` §3.1）：
 
 ```
-rust/crates/core      领域类型 / 错误 / 设置 / 路径 / 日志 / 打开通道（不依赖任何本项目 crate）
-rust/crates/archive   PageSource：zip / rar / 7z / tar / epub / 目录
-rust/crates/imaging   解码 / 缩放 / 滤镜 / 合成 / 瓦片 / 缓存
-rust/crates/library   SQLite / 扫描 / 查询 / 元数据 / 整理 / 维护
-rust/crates/reader    会话 / 分页版式 / 渲染编排 / 阅读状态库
-slint-poc/            两个 Slint 应用（书库、阅读器）+ 自带工具链 + 测试
+crates/core      领域类型 / 错误 / 设置 / 路径 / 日志 / 打开通道（不依赖任何本项目 crate）
+crates/archive   PageSource：zip / rar / 7z / tar / epub / 目录
+crates/imaging   解码 / 缩放 / 滤镜 / 合成 / 瓦片 / 缓存
+crates/library   SQLite / 扫描 / 查询 / 元数据 / 整理 / 维护
+crates/reader    会话 / 分页版式 / 渲染编排 / 阅读状态库
+apps/            桌面应用包（两个 bin：书库 / 阅读器）+ Slint UI + 单测与集成测试
 ```
 
-- 依赖只能向下：`slint-poc` 依赖全部 5 个核心 crate；核心 crate 之间按上表从下往上依赖，禁止反向与循环。
+- 依赖只能向下：`apps` 依赖全部 5 个核心 crate；核心 crate 之间按上表从下往上依赖，禁止反向与循环。
 - **核心 crate 一行不改**曾是迁移目标（`docs/11` §1.2）；迁移已完成，现在改动核心 crate 需按本节与
   `docs/10` 的流程补测试与文档。
 - 只导出跨模块需要的东西；内部 helper 不 export，也不为测试新增临时导出。
@@ -172,11 +173,11 @@ slint-poc/            两个 Slint 应用（书库、阅读器）+ 自带工具�
 
 **先确认用哪套工具链**：
 
-- 根 workspace（5 个共享 crate）：系统 Rust 1.95.0（`rust-toolchain.toml` 固定），
+- 唯一 workspace（`crates/*` + `apps`）：`rust-toolchain.toml` 固定 1.95.0；
   门禁为 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、
   `cargo test --workspace`；图像/查询/扫描相关改动另跑 `cargo bench`。
-- Slint 原型（`slint-poc/`，独立 workspace）：**自带本地工具链，所有命令走 `./run.sh`**
-  （`./run.sh build` / `clippy --all-targets` / `fmt -- --check`）；机器上没有系统 Rust 也能跑，
+- 推荐统一走 `./scripts/run.sh`：它把仓库自带的本地工具链（`.toolchain/`）与目标目录（`target/`）
+  设好，机器上没有系统 Rust 也能跑（`build` / `clippy --all-targets` / `fmt -- --check` / `test`）；
   环境搭建与自检见 `docs/13`。
 
 - **禁止**非测试代码里的 `unwrap()` / `expect()` / `panic!()`（workspace lints 已 `deny`）与 `unsafe`（`forbid`）。
@@ -250,9 +251,8 @@ slint-poc/            两个 Slint 应用（书库、阅读器）+ 自带工具�
 - 不要为了过检查而放宽/跳过检查，或手工编辑基线文件；不要留下 TODO 与调试输出。
 - 不要未经确认改动项目名称、bundle id、许可证与签名配置。
 - 不要复制 YACReader 源码（GPL-3.0）；只能参考其功能意图，实现必须独立编写。
-- 不要提交构建产物与本地依赖：`target/`、`slint-poc/.toolchain/`、`slint-poc/target/`、
-  `slint-poc/demo/comics/`（后三者已在 `slint-poc/.gitignore` 里忽略，见 `docs/13`），
-  以及 `.gitignore` 里列出的其它产物与缓存。
+- 不要提交构建产物与本地依赖：`target/`（含 `apps/target/` 旧原型遗留）、`.toolchain/`、
+  `apps/vendor/`（pdfium 动态库）、`fixtures/demo/comics/`（演示库）与 `.gitignore` 里列出的其它产物。
 - 不要提交真实漫画文件（`fixtures/` 之外）、用户库副本、日志与缓存目录；单个文件 >5 MB 不进 git
   （测试夹具用脚本生成）。
 - 不要手工编辑自动生成的文件（生成的类型、生成的数据、基线文件）；改生成脚本再重跑。

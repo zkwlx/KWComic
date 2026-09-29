@@ -66,7 +66,7 @@
 ## 2. `PageSource` 抽象
 
 ```rust
-// rust/crates/archive/src/source.rs（接口示意，实际以代码为准）
+// crates/archive/src/source.rs（接口示意，实际以代码为准）
 pub trait PageSource: Send + Sync {
     fn page_count(&self) -> usize;
     fn page_name(&self, index: usize) -> Option<&str>;

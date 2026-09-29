@@ -220,7 +220,7 @@ state_*      state_get_progress / state_set_progress / state_set_bookmark / stat
 
 ### 4.2 DTO 与类型生成
 
-- 所有跨边界 DTO 定义在 `rust/crates/ipc/src/dto/*.rs`，`#[derive(Serialize, Deserialize, TS)]`，用 `#[ts(export)]` 生成到 `web/packages/ipc/generated/`。
+- 所有跨边界 DTO 定义在 `crates/ipc/src/dto/*.rs`，`#[derive(Serialize, Deserialize, TS)]`，用 `#[ts(export)]` 生成到 `web/packages/ipc/generated/`。
 - 生成命令：`./scripts/gen-ipc.sh`（内部执行 `cargo test -p ipc export_bindings`）。CI 会运行一次并检查 git diff 为空，防止前后端类型漂移。
 - 前端**只**通过 `web/packages/ipc/client.ts` 调用命令；禁止在组件里直接写 `invoke("...")` 字符串。
 - 参数与返回值不允许使用 `any`/未知 JSON；分页结果统一为 `Page<T> { items, total, offset, limit }`。
@@ -245,7 +245,7 @@ state_*      state_get_progress / state_set_progress / state_set_bookmark / stat
 所有命令返回 `Result<T, IpcError>`，`IpcError` 结构：
 
 ```rust
-// rust/crates/core/src/error.rs（示意，实际以代码为准）
+// crates/core/src/error.rs（示意，实际以代码为准）
 pub struct IpcError {
     pub code: ErrorCode,      // 枚举，前端据此做分支
     pub message_key: String,  // i18n key，前端翻译
@@ -379,7 +379,7 @@ comic-reader <path-to-comic> [--page <n>]
 ## 8. 并发与任务队列
 
 ```rust
-// rust/crates/core/src/jobs.rs（接口示意）
+// crates/core/src/jobs.rs（接口示意）
 pub trait Job {
     fn id(&self) -> JobId;
     fn run(&self, ctx: JobContext) -> Result<JobOutcome>;

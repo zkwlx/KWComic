@@ -1,17 +1,17 @@
 #!/bin/bash
-# 安装本原型专用、且**只装在本目录**的 Rust 工具链：
+# 安装本仓库专用、且**只装在仓库根**的 Rust 工具链：
 #   .toolchain/rustup  — rustup 的 toolchain 目录
 #   .toolchain/cargo   — cargo 的 registry/缓存目录
 #
 # 不写 ~/.cargo、不写 ~/.rustup、不改 PATH（run.sh 会自己设好环境变量）。
-# 想彻底回退：删掉整个 slint-poc/ 即可（工具链、构建产物、演示库都在里面）。
+# 想彻底回退：删掉 .toolchain/ 与 target/ 即可（都是本地产物，不进 git）。
 set -euo pipefail
 
-poc_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-toolchain="$poc_dir/.toolchain"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+toolchain="$root/.toolchain"
 rustup_home="$toolchain/rustup"
 cargo_home="$toolchain/cargo"
-channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$poc_dir/rust-toolchain.toml")"
+channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$root/rust-toolchain.toml")"
 channel="${channel:-1.95.0}"
 
 mkdir -p "$toolchain"
@@ -38,17 +38,17 @@ export RUSTUP_HOME="$rustup_home"
 export CARGO_HOME="$cargo_home"
 export PATH="$cargo_home/bin:$PATH"
 
-# clippy / rustfmt：`./run.sh clippy` 与 `./run.sh fmt` 需要（minimal profile 不带）
+# clippy / rustfmt：`./scripts/run.sh clippy` 与 `./scripts/run.sh fmt` 需要（minimal profile 不带）
 if ! "$cargo_home/bin/cargo" clippy --version >/dev/null 2>&1; then
     echo "→ 补装 clippy / rustfmt 组件"
     "$cargo_home/bin/rustup" component add clippy rustfmt
 fi
 
-cd "$poc_dir"
+cd "$root"
 echo "→ 工具链就绪：$(cargo --version)"
 echo "→ 组件：$(cargo clippy --version 2>/dev/null || echo 'clippy 缺失') / $(cargo fmt --version 2>/dev/null || echo 'rustfmt 缺失')"
 echo "→ 预取依赖（含 Skia 预编译二进制，下载到 ./target 下）"
 cargo fetch
 echo
-echo "完成。接着运行：./run.sh            # 空状态启动"
-echo "             ./run.sh demo/comics  # 用演示库启动（首次会建库+扫描）"
+echo "完成。接着运行：./scripts/run.sh            # 空状态启动"
+echo "             ./scripts/run.sh fixtures/fixtures/demo/comics  # 用演示库启动（首次会建库+扫描）"

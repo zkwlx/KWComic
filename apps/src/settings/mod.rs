@@ -2,7 +2,7 @@
 //!
 //! 字段的角色（`AGENTS.md` 数据流约定）：
 //! - **类型定义**：本模块的 [`AppSettings`]，字段名/顺序/默认值与
-//!   `rust/crates/desktop/src/state.rs` 的 `AppSettings` 一一对应（JSON 都是 camelCase 扁平对象）；
+//!   `crates/desktop/src/state.rs` 的 `AppSettings` 一一对应（JSON 都是 camelCase 扁平对象）；
 //! - **初始化**：首次启动由 `comic_core::settings::SettingsStore` 写入默认值（`Created`）；
 //! - **唯一写入方**：本模块的 [`Settings::set`]（类型校验 → 文件级校验 → 原子落盘 → 更新内存缓存）；
 //! - **消费方**：书库/阅读器的状态机在启动与设置面板回调里读 [`Settings::value`]；

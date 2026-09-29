@@ -53,7 +53,7 @@
 
 ## 2. 数据库 DDL（权威定义）
 
-> 迁移脚本位于 `rust/crates/library/migrations/NNNN_<name>.sql`，按序号在事务中应用。以下为最终形态（`0001_init.sql`）。
+> 迁移脚本位于 `crates/library/migrations/NNNN_<name>.sql`，按序号在事务中应用。以下为最终形态（`0001_init.sql`）。
 > 命名约定：列名 `snake_case`；时间统一 `INTEGER`（Unix 秒，UTC）；布尔用 `INTEGER 0/1`。
 
 ### 2.1 元信息
@@ -374,7 +374,7 @@ CREATE TABLE backup_history (
 ## 4. ComicInfo.xml 映射（anansi-project v2.0）
 
 权威 schema：`https://github.com/anansi-project/comicinfo` → `schema/v2.0/ComicInfo.xsd`。
-实现时把该 XSD 复制到 `rust/crates/metadata/schema/ComicInfo.v2.0.xsd` 供测试校验（**运行时不做严格校验**，用宽容解析）。
+实现时把该 XSD 复制到 `crates/metadata/schema/ComicInfo.v2.0.xsd` 供测试校验（**运行时不做严格校验**，用宽容解析）。
 
 ### 4.1 字段对照表
 

@@ -1,10 +1,10 @@
 #!/bin/bash
 # 把 debug 构建打包成两个最小 .app（只为方便双击启动 / 让 macOS 当成正规应用）。
-#   ./bundle.sh            # 构建 + 打包 → target/{SlintComicLibrary,SlintComicReader}.app
-#   ./bundle.sh --release  # 用 release 构建（启动更快，首次编译更久）
+#   ./scripts/bundle.sh            # 构建 + 打包 → target/{SlintComicLibrary,SlintComicReader}.app
+#   ./scripts/bundle.sh --release  # 用 release 构建（启动更快，首次编译更久）
 set -euo pipefail
 
-poc_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 profile="debug"
 cargo_args=()
 if [ "${1:-}" = "--release" ]; then
@@ -12,18 +12,19 @@ if [ "${1:-}" = "--release" ]; then
     cargo_args=(--release)
 fi
 
+# bash 3.2（macOS 自带）在 set -u 下对空数组会报 unbound variable，这里分开写
 if [ "${#cargo_args[@]}" -gt 0 ]; then
-    "$poc_dir/run.sh" build "${cargo_args[@]}"
+    "$root/scripts/run.sh" build -p comic-library-slint --bins "${cargo_args[@]}"
 else
-"$poc_dir/run.sh" build --bins
+    "$root/scripts/run.sh" build -p comic-library-slint --bins
 fi
 
 make_bundle() {
     local name="$1" binary="$2" bundle_id="$3" display="$4"
-    local app="$poc_dir/target/$name.app"
+    local app="$root/target/$name.app"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS"
-    cp "$poc_dir/target/$profile/$binary" "$app/Contents/MacOS/$binary"
+    cp "$root/target/$profile/$binary" "$app/Contents/MacOS/$binary"
     cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -56,5 +57,5 @@ PLIST
 make_bundle "SlintComicLibrary" "comic-library-slint" "dev.kwcomic.slint-library-poc" "Slint 漫画库"
 make_bundle "SlintComicReader" "comic-reader" "dev.kwcomic.slint-reader-poc" "Slint 漫画阅读器"
 
-echo "启动书库：open \"$poc_dir/target/SlintComicLibrary.app\" --args /绝对路径/漫画库"
-echo "启动阅读器：open \"$poc_dir/target/SlintComicReader.app\" --args /绝对路径/漫画.cbz"
+echo "启动书库：open \"$root/target/SlintComicLibrary.app\" --args /绝对路径/漫画库"
+echo "启动阅读器：open \"$root/target/SlintComicReader.app\" --args /绝对路径/漫画.cbz"

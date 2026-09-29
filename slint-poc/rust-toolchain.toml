@@ -1,5 +1,0 @@
-# 与主仓库一致的工具链版本；本文件也避免继承 ../rust-toolchain.toml 的 targets/components。
-[toolchain]
-channel = "1.95.0"
-profile = "minimal"
-

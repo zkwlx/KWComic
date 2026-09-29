@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   rust:
-    name: Rust 核心（fmt / clippy / test）
+    name: Rust 核心 crate（fmt / clippy / test）
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -21,27 +21,27 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # 核心 crate 的门禁：排除桌面应用包，避免在核心作业里编译 Skia
+      - run: cargo clippy --workspace --exclude comic-library-slint --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude comic-library-slint
 
-  slint-poc:
-    name: Slint 原型（fmt / clippy / test）
+  apps:
+    name: 桌面应用（Slint：clippy / test）
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
-      # 原型用自带工具链（slint-poc/.toolchain，见 slint-poc/setup-toolchain.sh 与 docs/13），
+      # 桌面应用用仓库自带工具链（.toolchain/，见 scripts/setup-toolchain.sh 与 docs/13），
       # 不依赖 runner 上预装的 Rust；首次构建会下载 skia-safe 的预编译二进制（较慢，靠缓存摊销）。
       - name: 安装原型专用工具链
-        run: ./slint-poc/setup-toolchain.sh
+        run: ./scripts/setup-toolchain.sh
       - name: 缓存工具链注册表、target 与 skia 二进制
         uses: actions/cache@v4
         with:
           path: |
-            slint-poc/.toolchain/cargo/registry
-            slint-poc/target
-          key: slint-poc-${{ runner.os }}-${{ hashFiles('slint-poc/Cargo.lock') }}
-          restore-keys: slint-poc-${{ runner.os }}-
-      - run: ./slint-poc/run.sh fmt -- --check
-      - run: ./slint-poc/run.sh clippy --all-targets
-      # 含 69 项单测 + Slint testing backend 集成用例（书库主链路 / 阅读器翻页，docs/12 GAP-P3-1）
-      - run: ./slint-poc/run.sh test
+            .toolchain/cargo/registry
+            target
+          key: apps-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: apps-${{ runner.os }}-
+      - run: ./scripts/run.sh clippy -p comic-library-slint --all-targets
+      # 含应用单测 + Slint testing backend 集成用例（书库主链路 / 阅读器翻页，docs/12 GAP-P3-1）
+      - run: ./scripts/run.sh test -p comic-library-slint

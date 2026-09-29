@@ -41,7 +41,7 @@
 
 **规则**：fixtures 必须可再生成（脚本化）；不得包含受版权保护的漫画内容（使用生成的色块/文字图）。
 
-**当前状态（M1）**：ZIP、7Z、目录、自然排序、过滤规则、错误路径的 fixture 均由测试内联生成（见 `rust/crates/archive/src/*.rs` 的 `test_support`）；`sample.cbr` 因无法用纯 Rust 生成，**尚未纳入仓库**，`RarPageSource` 目前只覆盖错误路径与多卷命名，需要一份手工 RAR fixture（含分卷 `.part1.rar`/`.r00` 与加密包）后补测。
+**当前状态（M1）**：ZIP、7Z、目录、自然排序、过滤规则、错误路径的 fixture 均由测试内联生成（见 `crates/archive/src/*.rs` 的 `test_support`）；`sample.cbr` 因无法用纯 Rust 生成，**尚未纳入仓库**，`RarPageSource` 目前只覆盖错误路径与多卷命名，需要一份手工 RAR fixture（含分卷 `.part1.rar`/`.r00` 与加密包）后补测。
 
 ---
 

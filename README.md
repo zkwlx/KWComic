@@ -1,11 +1,19 @@
-# Slint 漫画套件原型：书库 + 阅读器（`slint-poc/`）
+# Comic Suite：漫画书库 + 阅读器（Slint + Rust）
 
-> 按 `docs/11-slint-migration-plan.md` 做的 Slint 原型：**书库**与**阅读器**两个应用都换成
-> Slint 1.18 + **Skia** 渲染后端，业务逻辑直接复用现有核心 crate（一行未改）：
-> `comic-library-core`（书库）与 `comic-reader-core`（阅读器会话/分屏/持久化）。
+> 两个桌面应用（**书库**与**阅读器**）用 Slint 1.18 + **Skia** 渲染，编译进单个二进制（无 WebView、无 JS）；
+> 业务逻辑复用 `crates/*` 的 Rust 核心（`comic-library-core` / `comic-reader-core` / `archive` / `imaging` / `core`）。
 >
-> **功能对照、逐条命令映射与补齐路线见 [`docs/12-slint-gap-analysis.md`](../docs/12-slint-gap-analysis.md)。**
-> **换机器继续开发（装什么、装在哪、怎么自检）见 [`docs/13-slint-dev-setup.md`](../docs/13-slint-dev-setup.md)。**
+> **怎么跑**：`./scripts/setup-toolchain.sh`（装仓库自带工具链）→ `./scripts/run.sh`（空状态启动）或
+> `./scripts/run.sh fixtures/demo/comics`（用演示库启动）。门禁：`./scripts/run.sh fmt -- --check`、
+> `./scripts/run.sh clippy --workspace --all-targets -- -D warnings`、`./scripts/run.sh test --workspace`。
+>
+> **目录导览**：`crates/*` 共享核心；`apps/` 桌面应用（`src/library`、`src/reader`、`ui/*.slint`、`tests/`）；
+> `scripts/` 开发与打包脚本；`fixtures/` 测试夹具与演示库；`docs/` 规格与过程文档；
+> `bench-results/` 基准记录；`assets/` 应用图标。
+>
+> **功能对照与补齐路线见 [`docs/12-slint-gap-analysis.md`](./docs/12-slint-gap-analysis.md)；换机器继续开发见
+> [`docs/13-slint-dev-setup.md`](./docs/13-slint-dev-setup.md)；旧 Tauri/TS 资产退役记录见
+> [`docs/14-tauri-retirement.md`](./docs/14-tauri-retirement.md)。**
 
 ---
 
@@ -15,33 +23,33 @@
 |---|---|
 | **两个应用都可行** | 书库：建库 → 扫描 → 网格 → 详情 → 评分/收藏/已读 → 搜索 → 目录过滤；阅读器：单页/双页/连续、缩放平移、滤镜旋转、书签、缩略图、最近列表、进度回写书库，全部实测跑通 |
 | **Skia 后端可用** | `slint` 只编入 `renderer-skia`（没有 femtovg、没有软件渲染器），启动时 `BackendSelector` 强制 `winit + skia`，选不到就直接启动失败 |
-| **核心代码零改动** | 只 `use` 了 `comic-core` / `comic-archive` / `comic-imaging` / `comic-library-core` / `comic-reader-core`；主仓库的 `Cargo.toml`、`Cargo.lock`、工作区成员都没动（本目录是独立 workspace） |
-| **依赖可整体删除** | 工具链、crates 缓存、Skia 预编译库、构建产物、演示库全在 `slint-poc/` 内，`rm -rf slint-poc` 即可回退 |
+| **核心代码零改动** | 只 `use` 了 `comic-core` / `comic-archive` / `comic-imaging` / `comic-library-core` / `comic-reader-core`；核心 crate 未为界面开洞 |
+| **依赖可整体删除** | 工具链、crates 缓存、Skia 预编译库、构建产物、演示库全在 `apps/` 内，`rm -rf apps` 即可回退 |
 
 ---
 
 ## 2. 快速开始
 
 ```bash
-cd slint-poc
+cd apps
 
-./setup-toolchain.sh                # 只装到 ./.toolchain（不碰 ~/.cargo、~/.rustup、不改 PATH）
+./scripts/setup-toolchain.sh                # 只装到 ./.toolchain（不碰 ~/.cargo、~/.rustup、不改 PATH）
 
-./run.sh                            # 书库（空状态，从界面里选库）
-./run.sh demo/comics                # 书库 + 演示库（首次会建库并首扫，约 1 秒）
-./run.sh demo/comics --light        # 浅色主题启动（默认深色）
-./run.sh demo/comics --windowed     # 不铺满工作区（固定 1440×900，调布局用）
+./scripts/run.sh                            # 书库（空状态，从界面里选库）
+./scripts/run.sh fixtures/demo/comics                # 书库 + 演示库（首次会建库并首扫，约 1 秒）
+./scripts/run.sh fixtures/demo/comics --light        # 浅色主题启动（默认深色）
+./scripts/run.sh fixtures/demo/comics --windowed     # 不铺满工作区（固定 1440×900，调布局用）
 
-./run.sh reader "demo/comics/光年之外/光年之外 001.cbz"     # 阅读器
-./run.sh reader <路径> --page 5 --mode double               # 起始页 + 模式（single/double/continuous）
+./scripts/run.sh reader "fixtures/demo/comics/光年之外/光年之外 001.cbz"     # 阅读器
+./scripts/run.sh reader <路径> --page 5 --mode double               # 起始页 + 模式（single/double/continuous）
 
 python3 demo/make-demo-library.py   # 重新生成演示库（8 个系列 / 28 部 / 带 ComicInfo.xml）
-./bundle.sh                         # 打包成两个 .app，可双击启动
+./scripts/bundle.sh                         # 打包成两个 .app，可双击启动
 open target/SlintComicLibrary.app --args /绝对路径/漫画库
 open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
 ```
 
-其他命令（都走本地工具链）：`./run.sh build`、`./run.sh clippy --all-targets`、`./run.sh fmt -- --check`。
+其他命令（都走本地工具链）：`./scripts/run.sh build`、`./scripts/run.sh clippy --all-targets`、`./scripts/run.sh fmt -- --check`。
 
 有用的环境变量：
 
@@ -64,13 +72,13 @@ open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
 | cargo registry / 源码缓存 | `.toolchain/cargo` | ~0.5 GB |
 | Skia 预编译静态库（首次构建自动下载） | `target/debug/build/skia-bindings-*/out/skia/libskia.a` | ~14 MB ×2 |
 | 构建产物 + 两个 `.app` | `target/` | ~5 GB（debug） |
-| 演示漫画库 | `demo/comics/`（含 `.comiclibrarian/`） | ~5 MB |
+| 演示漫画库 | `fixtures/demo/comics/`（含 `.comiclibrarian/`） | ~5 MB |
 
-回退：删掉整个 `slint-poc/`。主仓库只多了这一个未跟踪目录（`git status` 可验证）。
+回退：删掉整个 `apps/`。主仓库只多了这一个未跟踪目录（`git status` 可验证）。
 
 数据目录沿用主仓库约定（`~/Library/Application Support/ComicSuite`）：两个 Slint 应用
 **共用同一份库注册表、库文件与阅读状态库**（`docs/11` 第 8 节）。演示库会被登记进
-`libraries.json`，删掉 `demo/comics` 后从注册表移除即可。
+`libraries.json`，删掉 `fixtures/demo/comics` 后从注册表移除即可。
 
 ---
 
@@ -242,8 +250,8 @@ open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
 ## 9. 目录结构
 
 ```
-slint-poc/
-├── Cargo.toml            # 独立 workspace；slint 只开 renderer-skia
+apps/
+├── Cargo.toml            # workspace 成员；slint 只开 renderer-skia
 ├── rust-toolchain.toml   # 1.95.0（与主仓库一致）
 ├── build.rs              # slint-build 编译 ui/all.slint（两个窗口一次编入）
 ├── src/

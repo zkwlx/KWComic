@@ -10,8 +10,8 @@
 **Comic Suite**（工作名，可随时改）是一套 macOS 优先的漫画管理与阅读应用，用 **Slint + Rust** 实现（单进程本体，无 WebView、无 JS），功能对标开源项目 **YACReader**（C++/Qt，GPL-3.0）。参考源码已克隆在仓库外的兄弟目录：`/Users/zkw/ai/Comic/yacreader`（**只读参考，禁止复制其 GPL 代码进本项目**，见 `10-agent-workflow.md`）。
 
 > **架构现状（2026-09-29）**：Tauri / React / TS 资产**已退役**（清单与执行记录见
-> [`14-tauri-retirement.md`](./14-tauri-retirement.md)），仓库只剩 `rust/crates/*` 共享核心与
-> `slint-poc/` 的两个 Slint 应用；`11`/`12`/`13` 是迁移期的过程文档，原地保留作历史与路线参考。
+> [`14-tauri-retirement.md`](./14-tauri-retirement.md)），仓库只剩 `crates/*` 共享核心与
+> `apps/` 的两个 Slint 应用；`11`/`12`/`13` 是迁移期的过程文档，原地保留作历史与路线参考。
 
 它由**两个独立应用**组成，与 YACReader 的产品结构一致：
 

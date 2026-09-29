@@ -2,6 +2,28 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 目录结构收敛：`slint-poc/` → `apps/`，全仓合并为单一 workspace
+
+- **根因**：迁移完成后 `slint-poc/` 已经不是原型而是产品代码；两个 Cargo workspace（根 + 原型）
+  意味着两份 `Cargo.lock`、两套工具链、两个 `target/`，且根 `cargo test --workspace` 覆盖不到应用。
+- **实现**（全部 `git mv` 保历史；细节见 `docs/14` §12）：
+  - `slint-poc/` → `apps/`；`rust/crates/*` → `crates/*`；`run.sh`/`bundle.sh`/`setup-toolchain.sh`
+    → `scripts/`（改为仓库根视角）；`slint-poc/README.md` → 仓库根 `README.md`；
+    `slint-poc/demo/` → `fixtures/demo/`；
+  - 删除 `apps/Cargo.lock`、`apps/rust-toolchain.toml`、`apps/.gitignore`（规则并入根 `.gitignore`）；
+    根 `Cargo.toml` 的 `members` 变为 `["crates/*", "apps"]`，全仓库一份锁文件、一份工具链声明、
+    一份 `target/`（自带工具链搬到根 `.toolchain/`，仍然不依赖系统 Rust）；
+  - `apps/Cargo.toml` 去掉 `[workspace]` 与重复的 profile；路径依赖指向 `../crates/*`；
+  - CI 拆成 `rust`（核心 crate，`--exclude comic-library-slint` 避免在核心作业里编译 Skia）与
+    `apps`（`./scripts/run.sh clippy/test -p comic-library-slint`）；
+  - 全仓文档与 `AGENTS.md` 的路径引用同步；`CHANGELOG.md` 历史条目保持原样。
+- **旧数据**：无 schema 变化；应用的数据目录、库目录、阅读状态库、`settings.json` 都不变。
+- **验证**：`./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` /
+  `test --workspace` 全绿（核心 417 项 + 应用 69 单测 + `library_flow` 2 条 + `reader_flow` 1 条）；
+  `rg 'slint-poc|rust/crates'` 在代码与文档里零命中（CHANGELOG 历史除外）。
+- **仍待办**：阶段 2（拆 `apps/{library,reader}`、抽 `crates/ui` 与 `crates/app-common`、
+  包名/bundle id 规范化、清 POC 标识）见 `docs/14` §12。
+
 ## 2026-09-29 — 退役 Tauri/TS 资产：仓库只剩 Rust 核心 + Slint 应用
 
 - **根因**：项目已完全切到 Slint + Rust（`slint-poc/` 两个应用 + `rust/crates/*` 共享核心），

@@ -21,14 +21,14 @@
 
 | 位置 | 规则 |
 |---|---|
-| Rust crate | `rust/crates/<领域>`，单数小写：`core`、`archive`、`imaging`、`library`、`metadata`、`readerstate`、`ipc`、`platform` |
+| Rust crate | `crates/<领域>`，单数小写：`core`、`archive`、`imaging`、`library`、`metadata`、`readerstate`、`ipc`、`platform` |
 | Rust 文件 | `snake_case.rs`，一个文件一个主题；**超过 600 行必须拆分**（按职责拆，不按类型拆） |
 | Rust 类型 | `PascalCase`；错误枚举 `XxxError`；DTO 后缀 `Dto` 或放于 `ipc::dto::*` |
 | Tauri 命令 | `snake_case`，带模块前缀（见 `02` 第 4.1 节） |
 | 前端包 | `web/packages/<名称>`（kebab-case）；组件文件 `PascalCase.tsx` |
 | 前端工具函数 | `kebab-case.ts`，纯函数优先（便于单测） |
 | 测试文件 | Rust：同文件 `#[cfg(test)] mod tests` 或 `tests/<主题>.rs`；前端：`<name>.test.tsx` |
-| 迁移脚本 | `rust/crates/library/migrations/NNNN_<snake_case>.sql`，只增不改 |
+| 迁移脚本 | `crates/library/migrations/NNNN_<snake_case>.sql`，只增不改 |
 
 ---
 
