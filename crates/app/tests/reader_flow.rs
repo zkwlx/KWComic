@@ -64,6 +64,24 @@ fn write_cbz(path: &Path, pages: u32) {
     writer.finish().expect("收尾");
 }
 
+/// 造一个每页尺寸可指定的 CBZ（宽幅跨页测试用）。
+fn write_cbz_with_sizes(path: &Path, sizes: &[(u32, u32)]) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    for (index, (width, height)) in sizes.iter().enumerate() {
+        writer
+            .start_file(format!("{:03}.png", index + 1), options)
+            .expect("写条目");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(*width, *height, image::Rgba([40, 80, 120, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码 PNG");
+        writer.write_all(&png).expect("写图片");
+    }
+    writer.finish().expect("收尾");
+}
+
 #[test]
 fn reader_flow_smoke() {
     i_slint_backend_testing::init_integration_test_with_system_time();
@@ -153,4 +171,33 @@ fn reader_flow_smoke() {
         slint::run_event_loop().expect("事件循环");
     }
     assert_eq!(persisted_page, 3, "翻到第 3 页后应写进阅读状态库");
+
+    // ── 宽幅跨页（READ-05 / docs/12 R11 第①步）──
+    // 6 页：第 3 页是 400×200 的宽幅页，其余是 200×300 竖版。
+    // 判定跑在后台：打开后应弹「检测到 1 张宽幅跨页」，且第 2 页单独成屏（显示比例不再是拼版）。
+    let wide_comic = temp.path().join("宽幅 006.cbz");
+    let mut sizes = vec![(200u32, 300u32); 6];
+    sizes[2] = (400, 200);
+    write_cbz_with_sizes(&wide_comic, &sizes);
+    app.open_external_path(wide_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 6 && ui.get_toast_text().contains("宽幅跨页")
+        }),
+        "打开后应探测到宽幅跨页并提示，实际 toast={}",
+        ui.get_toast_text()
+    );
+    // 第 2 页原本会和第 3 页拼成一屏；宽页独占后它自己一屏 → 显示比例回到 2:3 的竖版
+    ui.invoke_goto_page(2);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 2 && !ui.get_page_loading()
+        }),
+        "跳到第 2 页并渲染完成"
+    );
+    let ratio = ui.get_page_display_width() / ui.get_page_display_height().max(1.0);
+    assert!(
+        (ratio - 2.0 / 3.0).abs() < 0.05,
+        "宽页独占后第 2 页应单独成屏（比例 ≈ 0.67），实际 {ratio:.3}"
+    );
 }

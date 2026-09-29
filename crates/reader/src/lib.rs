@@ -24,7 +24,10 @@ pub use export::{
     ExportFormat, ExportJob, ExportNaming, ExportProgress, ExportRequest, ExportSummary,
     OverwritePolicy, parse_range,
 };
-pub use layout::{LayoutOptions, ReadingDirection, ViewMode, spread_index, spread_label, spreads};
+pub use layout::{
+    LayoutOptions, ReadingDirection, ViewMode, spread_index, spread_label, spreads,
+    spreads_with_wide_pages,
+};
 pub use problems::{PageProblem, ProblemKind, error_page, problem_kind};
 pub use queue::{QueueDirection, ReadingQueue, queue_title};
 pub use render::{

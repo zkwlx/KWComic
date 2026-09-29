@@ -17,7 +17,7 @@ use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
 use comic_reader_core::{
     ExportFormat, ExportJob, ExportNaming, ExportRequest, LayoutOptions, OverwritePolicy,
     ProblemKind, QueueDirection, ReaderSession, ReadingDirection, SessionManager, ViewMode,
-    spread_index, spreads,
+    spread_index, spreads_with_wide_pages,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 
@@ -175,11 +175,13 @@ struct Current {
     spreads: Vec<Vec<u32>>,
     /// 逐页尺寸（连续模式占位；惰性探测后缓存）。
     page_sizes: Vec<Option<(u32, u32)>>,
+    /// 宽幅跨页页码（升序，1 起）：这些页在双页模式里独占一屏（READ-05 / R11 第①步）
+    wide_pages: Vec<u32>,
 }
 
 impl Current {
     fn refresh_spreads(&mut self) {
-        self.spreads = spreads(self.page_count, &self.layout);
+        self.spreads = spreads_with_wide_pages(self.page_count, &self.layout, &self.wide_pages);
     }
 
     /// 当前页所在的展开页（1 起页码数组）。
@@ -1100,6 +1102,7 @@ impl App {
                     bookmarks: opened.bookmarks,
                     spreads: Vec::new(),
                     page_sizes: page_sizes.clone(),
+                    wide_pages: crate::reader::wide_pages::detect(&page_sizes),
                 };
                 current.refresh_spreads();
                 let spreads = current.spreads.clone();
@@ -1153,6 +1156,9 @@ impl App {
                     push_problems(&ui, &inner);
                 }
                 render_current(&ui, &inner);
+                // 宽幅跨页（READ-05 / docs/12 R11 第①步）：单页/双页打开时逐页尺寸还没探测，
+                // 后台补齐后按新的屏划分重排（探测只读文件头，命中缓存时几乎瞬时）
+                Self::ensure_wide_pages_async(Arc::clone(&inner), weak.clone());
             });
         });
     }
@@ -1323,6 +1329,8 @@ impl App {
                             && let Some(stored) = slot.as_mut()
                         {
                             stored.page_sizes = sizes.clone();
+                            stored.wide_pages =
+                                crate::reader::wide_pages::detect(&stored.page_sizes);
                             push_pages_if_continuous(&ui, &inner, true);
                         }
                     });
@@ -1331,8 +1339,71 @@ impl App {
             _ => {
                 ui.set_pages(ModelRc::new(VecModel::from(Vec::<ReaderPageItem>::new())));
                 render_current(&ui, &self.inner);
+                // 切到单页/双页：确保宽幅跨页判定就绪（双页按它排版）
+                Self::ensure_wide_pages_async(Arc::clone(&self.inner), self.ui.clone());
             }
         }
+    }
+
+    /// 后台补齐逐页尺寸并判定宽幅跨页（READ-05 / `docs/12` R11 第①步）。
+    ///
+    /// 单页/双页打开时逐页尺寸还没探测过；拿到后重排当前屏（页码不变，只是「屏」的划分变了）。
+    /// 连续模式每页一屏、不需要；已经探测过（`page_sizes` 非空）就直接返回。
+    /// 注意：这里只收 `Arc<Inner>` + `Weak`（两者都是 `Send`），因为调用点常常在
+    /// `invoke_from_event_loop` 的闭包里——那里不能带 `Rc<App>`。
+    fn ensure_wide_pages_async(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>) {
+        let Some((session_id, mode, has_sizes)) = inner
+            .state
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+            .map(|current| {
+                (
+                    current.id.clone(),
+                    current.layout.mode,
+                    !current.page_sizes.is_empty(),
+                )
+            })
+        else {
+            return;
+        };
+        if has_sizes || mode == ViewMode::Continuous {
+            return;
+        }
+        std::thread::spawn(move || {
+            let sizes = inner.manager.page_sizes(&session_id).unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else { return };
+                let Ok(mut slot) = inner.state.lock() else {
+                    return;
+                };
+                let Some(stored) = slot.as_mut() else { return };
+                // 换了本书 / 尺寸已经补过：丢弃这次结果
+                if stored.id != session_id || !stored.page_sizes.is_empty() {
+                    return;
+                }
+                stored.page_sizes = sizes;
+                let wide = crate::reader::wide_pages::detect(&stored.page_sizes);
+                let is_double = stored.layout.mode == ViewMode::Double;
+                if wide == stored.wide_pages {
+                    return;
+                }
+                stored.wide_pages = wide;
+                stored.refresh_spreads();
+                let wide_count = stored.wide_pages.len();
+                drop(slot);
+                if wide_count > 0 {
+                    set_status_toast(
+                        &weak,
+                        crate::tr!("检测到 {} 张宽幅跨页，已单独成屏", wide_count),
+                    );
+                }
+                if is_double {
+                    // 屏划分变了：按新的展开页重渲染当前屏
+                    render_current(&ui, &inner);
+                }
+            });
+        });
     }
 
     fn set_fit(self: &Rc<Self>, index: i32) {

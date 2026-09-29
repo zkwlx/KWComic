@@ -101,7 +101,8 @@
 
 **交互**：菜单/快捷键 `D` 切换；配对规则与 `04` 第 6 节的 spread 一致；"显示为单页封面"、"偏移对齐（左右各偏移 1 页）"；跨页页（`is_double_page`）独占一行并填充整个视口宽度。
 
-> **状态（2026-09-29）**：Slint 版**未实现宽页独占**——`page_index` 表与 `is_double_page` 在当前代码里都不存在（只有本文与 `03`/`04` 的规格），已登记为 `docs/12` **R11**。
+> **状态（2026-09-29）**：**第①步已实现**——按宽高比启发式（`docs/04` §4.2 的第 3 条）识别宽页，并在双页排版里让它们独占一屏（`crates/app/src/reader/wide_pages.rs` + `spreads_with_wide_pages`），打开漫画后台探测尺寸后会提示「检测到 N 张宽幅跨页」。
+> **仍未做**（`docs/12` R11 第②步）：`page_index` 表与 `is_double_page` 落库、手动标记跨页状态、文件名启发式（`1011.jpg`）与 ComicInfo `Pages` 元数据、展开顺延的写回。
 
 **数据与接口**：`comic://spread/<key>/<left>/<right>?w=&h=&q=`；页面配对计算在 Rust 侧（共享 `PageLayout` 逻辑，前端不重复实现）。
 

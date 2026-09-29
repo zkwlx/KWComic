@@ -70,6 +70,18 @@ impl LayoutOptions {
 /// - 双页 + 封面单页：`[1]`，`[2,3]`，`[4,5]`…；
 /// - 双页 + `offset = 1`：`[1,2]`，`[3,4]`…。
 pub fn spreads(page_count: u32, options: &LayoutOptions) -> Vec<Vec<u32>> {
+    spreads_with_wide_pages(page_count, options, &[])
+}
+
+/// 与 [`spreads`] 相同，但把 `wide_pages` 里的页当成**宽幅跨页**：它们独占一屏，相邻页顺延
+/// （`docs/04` §4.2 / `docs/06` READ-05）。
+///
+/// `wide_pages` 需要是**升序**页码（调用方保证；这里用二分查找判断）。
+pub fn spreads_with_wide_pages(
+    page_count: u32,
+    options: &LayoutOptions,
+    wide_pages: &[u32],
+) -> Vec<Vec<u32>> {
     if page_count == 0 {
         return Vec::new();
     }
@@ -78,6 +90,7 @@ pub fn spreads(page_count: u32, options: &LayoutOptions) -> Vec<Vec<u32>> {
             (1..=page_count).map(|page| vec![page]).collect()
         }
         ViewMode::Double => {
+            let is_wide = |page: u32| wide_pages.binary_search(&page).is_ok();
             let mut result = Vec::new();
             let mut cursor = 1u32;
             if options.effective_cover_single() {
@@ -85,12 +98,17 @@ pub fn spreads(page_count: u32, options: &LayoutOptions) -> Vec<Vec<u32>> {
                 cursor = 2;
             }
             while cursor <= page_count {
-                if cursor < page_count {
+                if is_wide(cursor) {
+                    // 宽页独占一屏，下一页顺延
+                    result.push(vec![cursor]);
+                    cursor += 1;
+                } else if cursor < page_count && !is_wide(cursor + 1) {
                     result.push(vec![cursor, cursor + 1]);
+                    cursor += 2;
                 } else {
                     result.push(vec![cursor]);
+                    cursor += 1;
                 }
-                cursor += 2;
             }
             result
         }
@@ -197,5 +215,49 @@ mod tests {
     fn labels_are_human_readable() {
         assert_eq!(spread_label(&[1]), "第 1 页");
         assert_eq!(spread_label(&[2, 3]), "第 2–3 页");
+    }
+
+    #[test]
+    fn wide_page_occupies_its_own_spread() {
+        let options = LayoutOptions::default(); // 双页 + 封面单页
+        // 第 4 页是宽幅跨页：它独占一屏，后面的页顺延
+        assert_eq!(
+            spreads_with_wide_pages(8, &options, &[4]),
+            vec![vec![1], vec![2, 3], vec![4], vec![5, 6], vec![7, 8],]
+        );
+        // 没有宽页时与旧行为一致
+        assert_eq!(
+            spreads_with_wide_pages(8, &options, &[]),
+            spreads(8, &options)
+        );
+    }
+
+    #[test]
+    fn wide_pages_at_edges_and_with_offset_pairing() {
+        let options = LayoutOptions::default();
+        // 封面本身是宽页：仍然只占一屏，且不影响后面的配对
+        assert_eq!(
+            spreads_with_wide_pages(6, &options, &[1]),
+            vec![vec![1], vec![2, 3], vec![4, 5], vec![6]]
+        );
+        // 末页是宽页
+        assert_eq!(
+            spreads_with_wide_pages(5, &options, &[5]),
+            vec![vec![1], vec![2, 3], vec![4], vec![5]]
+        );
+        // 取消封面单页（offset=1）时同样生效
+        let pairing_from_first = LayoutOptions {
+            cover_single: false,
+            ..options
+        };
+        assert_eq!(
+            spreads_with_wide_pages(6, &pairing_from_first, &[3]),
+            vec![vec![1, 2], vec![3], vec![4, 5], vec![6]]
+        );
+        // 连续两页都是宽页：各自独占
+        assert_eq!(
+            spreads_with_wide_pages(6, &options, &[3, 4]),
+            vec![vec![1], vec![2], vec![3], vec![4], vec![5, 6]]
+        );
     }
 }

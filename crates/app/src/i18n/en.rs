@@ -641,6 +641,10 @@ static ENTRIES: &[(&str, &str)] = &[
         "未配置（右键菜单里不会出现这一项）",
         "Not configured (the context menu entry stays hidden)",
     ),
+    (
+        "检测到 {} 张宽幅跨页，已单独成屏",
+        "Detected {} wide spreads; each gets its own screen",
+    ),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。
