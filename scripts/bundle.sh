@@ -1,6 +1,6 @@
 #!/bin/bash
 # 把 debug 构建打包成两个最小 .app（只为方便双击启动 / 让 macOS 当成正规应用）。
-#   ./scripts/bundle.sh            # 构建 + 打包 → target/{SlintComicLibrary,SlintComicReader}.app
+#   ./scripts/bundle.sh            # 构建 + 打包 → target/{ComicSuiteLibrary,ComicSuiteReader}.app
 #   ./scripts/bundle.sh --release  # 用 release 构建（启动更快，首次编译更久）
 set -euo pipefail
 
@@ -14,9 +14,9 @@ fi
 
 # bash 3.2（macOS 自带）在 set -u 下对空数组会报 unbound variable，这里分开写
 if [ "${#cargo_args[@]}" -gt 0 ]; then
-    "$root/scripts/run.sh" build -p comic-library-slint --bins "${cargo_args[@]}"
+    "$root/scripts/run.sh" build -p comic-suite-desktop --bins "${cargo_args[@]}"
 else
-    "$root/scripts/run.sh" build -p comic-library-slint --bins
+    "$root/scripts/run.sh" build -p comic-suite-desktop --bins
 fi
 
 make_bundle() {
@@ -54,8 +54,8 @@ PLIST
     echo "已生成：$app"
 }
 
-make_bundle "SlintComicLibrary" "comic-library-slint" "dev.kwcomic.slint-library-poc" "Slint 漫画库"
-make_bundle "SlintComicReader" "comic-reader" "dev.kwcomic.slint-reader-poc" "Slint 漫画阅读器"
+make_bundle "ComicSuiteLibrary" "comic-library" "dev.kwcomic.library" "Comic Suite 漫画库"
+make_bundle "ComicSuiteReader" "comic-reader" "dev.kwcomic.reader" "Comic Suite 漫画阅读器"
 
-echo "启动书库：open \"$root/target/SlintComicLibrary.app\" --args /绝对路径/漫画库"
-echo "启动阅读器：open \"$root/target/SlintComicReader.app\" --args /绝对路径/漫画.cbz"
+echo "启动书库：open \"$root/target/ComicSuiteLibrary.app\" --args /绝对路径/漫画库"
+echo "启动阅读器：open \"$root/target/ComicSuiteReader.app\" --args /绝对路径/漫画.cbz"

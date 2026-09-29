@@ -1,7 +1,7 @@
 // 开发小工具：列出某个进程的窗口号（用来给 screencapture -l 截图做视觉检查）。
 //
 //   clang -framework CoreGraphics -framework CoreFoundation tools/window-id.c -o /tmp/window-id
-//   /tmp/window-id comic-library-slint
+//   /tmp/window-id comic-library
 //
 // 只读取 CGWindowList 元数据（窗口号/尺寸），不抓屏内容。
 

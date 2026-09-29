@@ -24,7 +24,7 @@ if [ ! -x "$cargo_home/bin/cargo" ]; then
         x86_64) host_triple="x86_64-apple-darwin" ;;
         *) host_triple="$(uname -m)-apple-darwin" ;;
     esac
-    rustup_url="${POC_RUSTUP_INIT_URL:-$update_root/dist/$host_triple/rustup-init}"
+    rustup_url="${CS_RUSTUP_INIT_URL:-$update_root/dist/$host_triple/rustup-init}"
     echo "→ 下载 rustup-init（仅一次，放在 $toolchain/rustup-init）"
     echo "  $rustup_url"
     curl --proto '=https' --tlsv1.2 -sSfL "$rustup_url" -o "$toolchain/rustup-init"

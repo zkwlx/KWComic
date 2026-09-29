@@ -12,9 +12,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use comic_library_slint::settings::{AppScope, Settings};
-use comic_library_slint::{ReaderWindow, reader::app::App};
 use comic_reader_core::{ReaderStateStore, SessionManager};
+use comic_suite_desktop::settings::{AppScope, Settings};
+use comic_suite_desktop::{ReaderWindow, reader::app::App};
 use slint::ComponentHandle;
 
 /// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
@@ -97,7 +97,7 @@ fn reader_flow_smoke() {
     );
     assert_eq!(ui.get_page_index(), 1, "打开后停在第 1 页");
     assert!(
-        cache_root.join("reader/poc/page-cache.db").is_file(),
+        cache_root.join("reader/rgba/page-cache.db").is_file(),
         "磁盘缓存应建在注入的目录里"
     );
 

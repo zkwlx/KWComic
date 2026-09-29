@@ -45,8 +45,8 @@ cd apps
 
 python3 demo/make-demo-library.py   # 重新生成演示库（8 个系列 / 28 部 / 带 ComicInfo.xml）
 ./scripts/bundle.sh                         # 打包成两个 .app，可双击启动
-open target/SlintComicLibrary.app --args /绝对路径/漫画库
-open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
+open target/ComicSuiteLibrary.app --args /绝对路径/漫画库
+open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
 ```
 
 其他命令（都走本地工具链）：`./scripts/run.sh build`、`./scripts/run.sh clippy --all-targets`、`./scripts/run.sh fmt -- --check`。
@@ -55,7 +55,7 @@ open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
 
 | 变量 | 作用 |
 |---|---|
-| `POC_LOG` | 日志级别（默认 `debug`），日志同时写到 stderr 与 `target/poc.log` |
+| `CS_LOG` | 日志级别（默认 `debug`），日志同时写到 stderr 与 `target/app.log` |
 | `POC_THEME=light` | 等价于 `--light`：启动即浅色 |
 | `SLINT_BACKEND` | `run.sh` 已设为 `winit-skia`；代码里还会再显式 `renderer_name("skia")` |
 | `CS_READER_BIN` | 指定书库「打开阅读器」要拉起的可执行文件 |
@@ -82,7 +82,7 @@ open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
 
 ---
 
-## 4. 书库应用（`comic-library-slint`）
+## 4. 书库应用（bin `comic-library`，包 `comic-suite-desktop`）
 
 对照 `docs/05` 与 `docs/11` 的 M3（`MIG-40`–`MIG-53`）子集：
 
@@ -121,7 +121,7 @@ open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
 | 导航 | ←/→、PgUp/PgDn、空格、Home/End；底部滑杆、页码跳转输入、缩略图条点击跳页；上一部/下一部（同目录自然序队列） |
 | 全屏与工具栏 | `⌃⌘F` 原生全屏、`⌘⇧T` 手动显隐；工具栏与底部进度条是 **overlay**（y 位移 + 淡入淡出 150ms，不重排页面）；全屏或连续滚动时空闲 2s 自动隐藏，按键/指针移动/滚动/拖拽即恢复；系统侧退出全屏（绿灯/Esc）由看门狗同步回 UI |
 | 渲染 | 解码 → 双页合成 → 滤镜 → 旋转 → 缩放 → RGBA → `Image::from_rgba8`（**不经 JPEG 编解码**，docs/11 §3.3）；3 个工作线程 + 页面 LRU（按 `memoryBudgetMb` 字节预算淘汰）+ 解码 LRU + 前后各 N 屏预取 |
-| 磁盘交付缓存 | 渲染成功的 RGBA 落盘（`~/Library/Caches/ComicSuite/reader/poc/`，与旧版目录分开：POC 存未编码像素）；键 = 内容哈希 + 页 + 视口 + 设备像素比 + 滤镜 + 旋转 + 算法 + 低性能；SQLite 索引 + `used_tick` LRU + `pageCacheMb` 上限（0 = 关闭并清空）；设置面板显示「已用 / 上限 / 条数」并可一键清空。**第二次打开同一本书实测 9/9 命中，跳过解码/滤镜/缩放** |
+| 磁盘交付缓存 | 渲染成功的 RGBA 落盘（`~/Library/Caches/ComicSuite/reader/rgba/`，与旧版目录分开：POC 存未编码像素）；键 = 内容哈希 + 页 + 视口 + 设备像素比 + 滤镜 + 旋转 + 算法 + 低性能；SQLite 索引 + `used_tick` LRU + `pageCacheMb` 上限（0 = 关闭并清空）；设置面板显示「已用 / 上限 / 条数」并可一键清空。**第二次打开同一本书实测 9/9 命中，跳过解码/滤镜/缩放** |
 | 文件问题面板 | 坏页在渲染失败时登记进会话（加密/损坏/截断/不支持/未知，原因已脱敏）；工具栏「⚠ 问题 N」→ 面板列出页码/类型/原因，可「跳转 / 跳过」；跳过页交付**占位图**（深灰底 + 边框）不再重试，翻页与滚动不被坏页卡住（清单是会话内存态；规格里的 `problem` 表尚未落库） |
 | PDF | spike 已验证：`pdfium-render 0.9.4` 动态加载 bblanchon 预编译 `libpdfium.dylib`（放 `vendor/pdfium/`，gitignore），能读页数并把一页渲染成 RGBA（`src/reader/pdf.rs` + 单测）。**内嵌阅读尚未接入**：打开 `.pdf` 现在是「探测 pdfium → 日志页数 → 用系统程序打开」；缺库也不崩，同样降级外部打开 |
 | 调整 | 亮度/对比度/伽马（LUT，与 core 的 `Filters` 一致）、整体旋转 90°、三种阅读背景色 |
@@ -226,7 +226,7 @@ open target/SlintComicReader.app  --args /绝对路径/漫画.cbz
   属于后续任务，POC 会原样保留、不会写坏。
 - **磁盘交付缓存（GAP-P0-4）与旧版目录分开**：POC 交付的是未编码 RGBA（不做 JPEG 往返），
   旧版缓存的是编码后的交付字节——格式不同、互相读会花屏，所以 POC 用自己的
-  `~/Library/Caches/ComicSuite/reader/poc/`。大页在预算偏小时会被淘汰（例如双页 Retina 交付图
+  `~/Library/Caches/ComicSuite/reader/rgba/`。大页在预算偏小时会被淘汰（例如双页 Retina 交付图
   单张 12.8MB，预算 8MB 就一条都留不住），这是「超预算就淘汰」的语义。
 - **⚠️ 快捷键必须走原生菜单（GAP-P0-2 / docs/12 R8）**：Slint 1.18.1 的 winit 后端在 macOS 上
   **不投递修饰键状态**（事件探针实测：按 ⌘F 收到的是纯 `f`，`modifiers` 全 0），并且 Apple 平台
@@ -277,5 +277,5 @@ apps/
 ├── demo/                 # 演示库生成脚本 + 生成的演示库（gitignore）
 ├── tools/window-id.c     # 开发小工具：查窗口号（截图用）
 ├── setup-toolchain.sh / run.sh / bundle.sh
-└── target/poc.log        # 运行日志（两个应用共用）
+└── target/app.log        # 运行日志（两个应用共用）
 ```

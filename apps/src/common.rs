@@ -7,14 +7,14 @@ use std::sync::OnceLock;
 
 /// 初始化日志（两个应用共用；重复调用无副作用）。
 ///
-/// 输出到 stderr，同时追加到 `target/poc.log`：`.app` 由 `open` 拉起时看不到终端输出，
-/// 排查问题时直接看这个文件。级别用 `POC_LOG` 控制（默认 debug）——
+/// 输出到 stderr，同时追加到 `target/app.log`：`.app` 由 `open` 拉起时看不到终端输出，
+/// 排查问题时直接看这个文件。级别用 `CS_LOG` 控制（默认 debug）——
 /// 有意不读 `RUST_LOG`：开发机上的全局 `RUST_LOG=warn` 会把 POC 的调试日志全过滤掉。
 pub fn init_logging() {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
         use tracing_subscriber::fmt::writer::{BoxMakeWriter, MakeWriterExt};
-        let filter = std::env::var("POC_LOG")
+        let filter = std::env::var("CS_LOG")
             .ok()
             .and_then(|value| tracing_subscriber::EnvFilter::try_new(value).ok())
             .unwrap_or_else(|| {
@@ -27,7 +27,7 @@ pub fn init_logging() {
         let log_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("target")
-            .join("poc.log");
+            .join("app.log");
         let file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

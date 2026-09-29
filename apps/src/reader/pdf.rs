@@ -4,7 +4,7 @@
 //! 动态加载预编译 `libpdfium.dylib` → 打开 PDF → 按目标宽度渲染成 RGBA（与页面渲染池同一交付形态）。
 //!
 //! 数据来源：`vendor/pdfium/lib/libpdfium.dylib`（bblanchon/pdfium-binaries，gitignore，不进仓库）
-//! 或环境变量 `POC_PDFIUM_LIB` / 可执行文件同级目录。
+//! 或环境变量 `CS_PDFIUM_LIB` / 可执行文件同级目录。
 //! 被谁消费：阅读器打开 `.pdf` 时做能力探测（能渲染就打印页数）；真正的「PDF 会话」尚未接入，
 //! 失败/未接入都降级为「用系统程序打开」（`docs/11` §3.6 的降级要求）。
 //!
@@ -20,13 +20,13 @@ use image::RgbaImage;
 use pdfium_render::prelude::{PdfRenderConfig, Pdfium};
 
 /// 查找 pdfium 动态库（按优先级）：
-/// 1. `POC_PDFIUM_LIB` 环境变量；
+/// 1. `CS_PDFIUM_LIB` 环境变量；
 /// 2. 应用数据目录 `<data>/pdfium/libpdfium.dylib`（打包后的正式位置）；
 /// 3. 仓库内 `vendor/pdfium/lib/libpdfium.dylib`（开发用，gitignore）。
 pub fn locate_library() -> Option<PathBuf> {
     let file_name = library_file_name();
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(value) = std::env::var("POC_PDFIUM_LIB") {
+    if let Ok(value) = std::env::var("CS_PDFIUM_LIB") {
         candidates.push(PathBuf::from(value));
     }
     if let Some(data_root) = comic_core::paths::default_app_data_root() {

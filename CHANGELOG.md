@@ -2,6 +2,28 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 命名规范化：包名/二进制/bundle id 去掉 slint 与 poc 字样
+
+- **背景**：目录结构收敛后（上一提交），包名 `comic-library-slint`、`.app` 的 bundle id
+  `dev.kwcomic.slint-*-poc`、环境变量 `POC_LOG`/`POC_PDFIUM_LIB`、日志 `poc.log`、
+  缓存目录 `reader/poc/` 仍带着原型时代的字样。
+- **实现**：
+  - 包名 `comic-library-slint` → `comic-suite-desktop`；显式声明两个 bin：
+    `comic-library`（书库）与 `comic-reader`（阅读器）；lib 名 `comic_suite_desktop`；
+  - `.app` 改为 `target/ComicSuiteLibrary.app` / `target/ComicSuiteReader.app`，
+    bundle id 改为 `dev.kwcomic.library` / `dev.kwcomic.reader`（用户 2026-09-29 授权）；
+  - 环境变量 `POC_LOG` → `CS_LOG`、`POC_PDFIUM_LIB` → `CS_PDFIUM_LIB`、
+    `POC_RUSTUP_INIT_URL` → `CS_RUSTUP_INIT_URL`；日志文件 `target/poc.log` → `target/app.log`；
+  - 阅读器磁盘交付缓存目录 `reader/poc/` → `reader/rgba/`（明确交付形态是未编码 RGBA；
+    旧目录作废、首次访问会重新填充）；
+  - 脚本 / CI / 文档 / `apps/tools/window-id.c` 的引用同步。
+- **旧数据**：库/状态库/settings 无变化；只有阅读器的磁盘缓存目录换了名字，旧缓存可删。
+- **验证**：`./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` /
+  `test --workspace` 全绿（17 个套件）；`./scripts/bundle.sh` 产出 `target/ComicSuite*.app`；
+  真机冒烟：`.app` 启动、日志写 `target/app.log`、托盘与演示库正常；
+  `rg 'comic-library-slint|comic_library_slint|POC_|poc\.log|reader/poc'` 零命中（CHANGELOG 历史除外）。
+- **仍待办**：拆包 `apps/{library,reader}` + `crates/{ui,app-common}`（docs/14 §12 阶段 2b）。
+
 ## 2026-09-29 — 目录结构收敛：`slint-poc/` → `apps/`，全仓合并为单一 workspace
 
 - **根因**：迁移完成后 `slint-poc/` 已经不是原型而是产品代码；两个 Cargo workspace（根 + 原型）

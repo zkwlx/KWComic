@@ -16,8 +16,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use comic_library_core::{LibraryStore, ScanOptions, scan_library};
-use comic_library_slint::settings::{AppScope, Settings};
-use comic_library_slint::{AppWindow, library::app::App};
+use comic_suite_desktop::settings::{AppScope, Settings};
+use comic_suite_desktop::{AppWindow, library::app::App};
 use slint::{ComponentHandle, Model, SharedString};
 
 /// 等条件成立（或超时）：在真实事件循环里每 20ms 检查一次。

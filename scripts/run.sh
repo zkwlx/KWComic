@@ -26,13 +26,13 @@ fi
 cd "$root"
 if [ "${1:-}" = "reader" ]; then
     shift
-    exec cargo run --quiet -p comic-library-slint --bin comic-reader -- "$@"
+    exec cargo run --quiet -p comic-suite-desktop --bin comic-reader -- "$@"
 fi
 case "${1:-}" in
     build|check|clippy|fmt|test|doc|clean|update|tree|metadata|fetch|search|add|remove)
         exec cargo "$@"
         ;;
     *)
-        exec cargo run --quiet -p comic-library-slint --bin comic-library-slint -- "$@"
+        exec cargo run --quiet -p comic-suite-desktop --bin comic-library -- "$@"
         ;;
 esac

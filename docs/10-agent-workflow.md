@@ -31,7 +31,7 @@
 | Rust crate | `crates/<领域>`，单数小写：`core`、`archive`、`imaging`、`library`、`reader`；界面与两个 bin 在 `apps/` |
 | Rust 文件 | `snake_case.rs`，一个文件一个主题；**超过 600 行必须拆分**（按职责拆，不按类型拆） |
 | Rust 类型 | `PascalCase`；错误枚举 `XxxError`；对外错误用 `AppError`/`ErrorCode` |
-| 应用入口 | `apps/` 的两个 bin：`comic-library-slint`、`comic-reader`（拆分见 `14` §12 阶段 2） |
+| 应用入口 | 包 `comic-suite-desktop`（`apps/`）的两个 bin：`comic-library`、`comic-reader`（拆包见 `14` §12 阶段 2） |
 | Slint 组件 | `apps/ui/<主题>.slint`：一个文件一个主题，窗口文件只做装配 |
 | 前端工具函数 | `kebab-case.ts`，纯函数优先（便于单测） |
 | 测试文件 | 同文件 `#[cfg(test)] mod tests`，或 `apps/tests/<主题>.rs`（Slint testing backend 集成用例） |

@@ -80,7 +80,7 @@ KWComic/
 
 它做的事情（全部落在仓库根的 `.toolchain/` 内）：
 
-1. 下载 `rustup-init` 到 `.toolchain/rustup-init`（可用 `RUSTUP_UPDATE_ROOT` / `POC_RUSTUP_INIT_URL` 换源）；
+1. 下载 `rustup-init` 到 `.toolchain/rustup-init`（可用 `RUSTUP_UPDATE_ROOT` / `CS_RUSTUP_INIT_URL` 换源）；
 2. 以 `RUSTUP_HOME=.toolchain/rustup`、`CARGO_HOME=.toolchain/cargo` 安装 **Rust 1.95.0**（minimal profile）；
 3. 补装 `clippy` 与 `rustfmt` 组件（`./scripts/run.sh clippy` / `fmt` 需要）；
 4. `cargo fetch` 预取全部依赖源码（含 Skia 相关 crate）。
@@ -118,8 +118,8 @@ KWComic/
 打包成可双击的 `.app`（也让 macOS 把它当正规应用，便于截图与自动化）：
 
 ```bash
-./scripts/bundle.sh                  # → target/SlintComicLibrary.app 与 target/SlintComicReader.app
-open target/SlintComicReader.app --args /绝对路径/漫画.cbz
+./scripts/bundle.sh                  # → target/ComicSuiteLibrary.app 与 target/ComicSuiteReader.app
+open target/ComicSuiteReader.app --args /绝对路径/漫画.cbz
 ```
 
 ---
@@ -131,7 +131,7 @@ open target/SlintComicReader.app --args /绝对路径/漫画.cbz
 | rustup 工具链（含 std/clippy/rustfmt） | `.toolchain/rustup` | ~1.1 GB | 删目录 |
 | cargo registry（源码 + 下载缓存） | `.toolchain/cargo` | ~0.5 GB | 删目录 |
 | 构建产物（含 Skia 静态库与两个 `.app`） | `target` | ~5 GB | `./scripts/run.sh clean` 或删目录 |
-| 运行日志 | `target/poc.log` | 很小 | 可随时删 |
+| 运行日志 | `target/app.log` | 很小 | 可随时删 |
 | 演示漫画库（gitignore，不在仓库里） | `fixtures/demo/comics` | ~5 MB | 删目录 |
 
 **整体回退**：`rm -rf apps`（主仓库其它文件不受影响；`~/.cargo`、`~/.rustup` 从头到尾没被写过）。
@@ -149,7 +149,7 @@ open target/SlintComicReader.app --args /绝对路径/漫画.cbz
 | 跑阅读器 | `./scripts/run.sh reader <路径> [--page N] [--mode single\|double\|continuous]` |
 | 静态检查（与主仓库同口径） | `./scripts/run.sh clippy --all-targets` |
 | 格式检查 / 自动格式化 | `./scripts/run.sh fmt -- --check` / `./scripts/run.sh fmt` |
-| 查看依赖特性（确认 Skia） | `./scripts/run.sh tree -p comic-library-slint -e features` |
+| 查看依赖特性（确认 Skia） | `./scripts/run.sh tree -p comic-suite-desktop -e features` |
 | 打包 `.app` | `./scripts/bundle.sh`（`./scripts/bundle.sh --release` 用 release 构建） |
 | 任意 cargo 子命令 | `./scripts/run.sh <子命令> …`（`build/check/clippy/fmt/test/doc/clean/update/tree/metadata/fetch` 直通 cargo） |
 
@@ -182,18 +182,18 @@ apps/
 |---|---|---|
 | `RUSTUP_HOME` / `CARGO_HOME` | 本地工具链位置 | `run.sh` 设为 `.toolchain/{rustup,cargo}` |
 | `CARGO_TARGET_DIR` | 构建产物位置 | `target` |
-| `POC_LOG` | 日志级别（**不是** `RUST_LOG`） | `debug` |
+| `CS_LOG` | 日志级别（**不是** `RUST_LOG`） | `debug` |
 | `POC_THEME=light` | 启动即浅色主题 | 深色 |
 | `SLINT_BACKEND` | 后端名（`run.sh` 设 `winit-skia`，代码里还会显式要求 skia） | `winit-skia` |
 | `CS_READER_BIN` | 书库「打开阅读器」要拉起的可执行文件 | 自动找 `target/{debug,release}/comic-reader` |
 | `SKIA_BINARIES_URL` | Skia 预编译包地址（可 `file://` 指向本地 tar.gz，见 §10.3） | GitHub releases |
 | `RUSTUP_UPDATE_ROOT` / `RUSTUP_DIST_SERVER` | rustup 本体 / 工具链下载源（换镜像用） | 官方 |
-| `POC_RUSTUP_INIT_URL` | 直接指定 `rustup-init` 下载地址 | 由上面的源推导 |
+| `CS_RUSTUP_INIT_URL` | 直接指定 `rustup-init` 下载地址 | 由上面的源推导 |
 
 > ⚠️ **有意不读 `RUST_LOG`**：开发机上常有全局 `RUST_LOG=warn`，会把 POC 的调试日志全部过滤掉
-> （上一台机器上就踩过：日志文件一直是空的）。看日志请用 `POC_LOG=debug`（默认）。
-> 日志同时写到 stderr 与 `target/poc.log`——`.app` 由 `open` 拉起时终端看不到输出，
-> 排查问题直接 `tail -f target/poc.log`。
+> （上一台机器上就踩过：日志文件一直是空的）。看日志请用 `CS_LOG=debug`（默认）。
+> 日志同时写到 stderr 与 `target/app.log`——`.app` 由 `open` 拉起时终端看不到输出，
+> 排查问题直接 `tail -f target/app.log`。
 
 ---
 
@@ -239,25 +239,25 @@ Slint 原型沿用主仓库约定的数据目录（`docs/11` 第 8 节），两�
 cd apps
 
 # 1. Skia 是唯一编入的渲染后端（应只有 i-slint-renderer-skia，没有 femtovg）
-./scripts/run.sh tree -p comic-library-slint -e features | grep -E "i-slint-renderer-(skia|femtovg)" | sort -u
+./scripts/run.sh tree -p comic-suite-desktop -e features | grep -E "i-slint-renderer-(skia|femtovg)" | sort -u
 
 # 2. Skia 预编译静态库已就位
 ls -lh target/debug/build/skia-bindings-*/out/skia/libskia.a
 
 # 3. 构建通过 + 两个二进制产出
-./scripts/run.sh build && ls -lh target/debug/comic-library-slint target/debug/comic-reader
+./scripts/run.sh build && ls -lh target/debug/comic-library target/debug/comic-reader
 
 # 4. 质量门禁全绿
 ./scripts/run.sh clippy --all-targets && ./scripts/run.sh fmt -- --check
 
 # 5. 真跑一次：窗口出现 + 日志有「渲染后端：winit + skia」
 ./scripts/run.sh reader "fixtures/demo/comics/光年之外/光年之外 001.cbz" &
-sleep 5 && tail -5 target/poc.log
+sleep 5 && tail -5 target/app.log
 ```
 
 补充：
 
-- **应用起不来又没报错**：先看 `target/poc.log`。如果日志里没有「渲染后端：winit + skia」，
+- **应用起不来又没报错**：先看 `target/app.log`。如果日志里没有「渲染后端：winit + skia」，
   说明卡在后端选择——此时进程会**直接退出**（`main.rs` 用 `renderer_name("skia")` 强制选择，
   失败即返回错误，不静默降级到别的渲染器）。
 - **截图做视觉检查**（建议用 `.app`）：
@@ -325,12 +325,12 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 |---|---|---|
 | `cargo: command not found` | 没走 `run.sh`，系统里没有 Rust | 用 `./scripts/run.sh …`，或手动导出 `RUSTUP_HOME`/`CARGO_HOME`/`PATH` |
 | `./scripts/run.sh clippy` 报 `cargo-clippy is not installed` | minimal profile 不含该组件 | 重新跑 `./scripts/setup-toolchain.sh`（已含补装），或 `.toolchain/cargo/bin/rustup component add clippy rustfmt` |
-| `target/poc.log` 是空的 | `POC_LOG` 被设成 `off`，或应用没走到日志初始化 | 确认启动走 `./scripts/run.sh`；`POC_LOG=debug` 重试 |
+| `target/app.log` 是空的 | `CS_LOG` 被设成 `off`，或应用没走到日志初始化 | 确认启动走 `./scripts/run.sh`；`CS_LOG=debug` 重试 |
 | 构建卡在 `skia-bindings` 很久，或报缺 python/ninja | 预编译包下载失败，退化成源码编译 | 见 §10.3 设 `SKIA_BINARIES_URL`，或先修好到 GitHub 的网络 |
 | 链接报找不到 `skia` 之类的符号/库 | 预编译包与架构/特性不匹配，或 `target/` 被清了一半 | `./scripts/run.sh clean && ./scripts/run.sh build`；仍失败则删 `target/debug/build/skia-bindings-*` 后重试 |
-| 应用启动即退出、日志停在「渲染后端」之前 | Skia 后端不可用（feature 被裁掉，或 `SLINT_BACKEND` 被改） | 检查 `SLINT_BACKEND`；`./scripts/run.sh tree -p comic-library-slint -e features \| grep renderer-skia` |
+| 应用启动即退出、日志停在「渲染后端」之前 | Skia 后端不可用（feature 被裁掉，或 `SLINT_BACKEND` 被改） | 检查 `SLINT_BACKEND`；`./scripts/run.sh tree -p comic-suite-desktop -e features \| grep renderer-skia` |
 | 窗口发黑 / 局部不刷新 | 已知问题：**运行时整窗换主题**在 macOS + Skia 下有局部不重绘（`docs/12` R2） | 主题用启动参数（`--light` / `POC_THEME=light`）；其它渲染路径正常 |
-| `.app` 双击没反应 | `open` 传参要用 `--args`；或路径不是绝对路径 | `open target/SlintComicReader.app --args /绝对路径/漫画.cbz` |
+| `.app` 双击没反应 | `open` 传参要用 `--args`；或路径不是绝对路径 | `open target/ComicSuiteReader.app --args /绝对路径/漫画.cbz` |
 | 书库「打开阅读器」提示找不到可执行文件 | 阅读器二进制没构建，或不在候选路径 | `./scripts/run.sh build`；必要时 `CS_READER_BIN=$PWD/target/debug/comic-reader` |
 | 截图失败（`could not create image from window`） | 终端没有「屏幕录制」权限 | 系统设置 → 隐私与安全性 → 屏幕录制 勾选终端；或改用 `-R x,y,w,h` 区域截图 |
 | 中文显示成方框 | 目标机器缺中文字体（极少见） | 安装任一中文字体；界面默认字体是 `PingFang SC`（`ui/theme.slint`） |
@@ -351,7 +351,7 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
    Slint 生成的代码在 crate 级 `allow` 里放行。
 4. **验证要"看得见"**：UI 改动用 `./scripts/bundle.sh` + `screencapture -l`（§9）截图确认，别只看编译通过；
    数据层改动请查 `library.db` / `reader-state.db` 的实际行。
-5. **日志优先**：行为不符预期先 `tail -f target/poc.log`（默认 debug 级，渲染路径有详细日志：
+5. **日志优先**：行为不符预期先 `tail -f target/app.log`（默认 debug 级，渲染路径有详细日志：
    提交渲染任务 / 命中缓存 / 预取结果 等）。
 6. **文档要同步**：功能对照与缺口在 `docs/12-slint-gap-analysis.md`（含 P0–P3 任务 ID）；
    完成一项就更新对应状态列，并同步 `README.md` 的"已实现 / 已知限制"。

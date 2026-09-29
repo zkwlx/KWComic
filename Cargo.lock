@@ -1123,7 +1123,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "comic-library-slint"
+name = "comic-reader-core"
+version = "0.1.0"
+dependencies = [
+ "comic-archive",
+ "comic-core",
+ "comic-imaging",
+ "fs4",
+ "image",
+ "nanoid",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tracing",
+ "zip",
+]
+
+[[package]]
+name = "comic-suite-desktop"
 version = "0.1.0"
 dependencies = [
  "comic-archive",
@@ -1145,25 +1164,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "tracing-subscriber",
- "zip",
-]
-
-[[package]]
-name = "comic-reader-core"
-version = "0.1.0"
-dependencies = [
- "comic-archive",
- "comic-core",
- "comic-imaging",
- "fs4",
- "image",
- "nanoid",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.20",
- "tracing",
  "zip",
 ]
 

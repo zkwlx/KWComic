@@ -136,7 +136,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 文件关联 | `tauri.conf.json` 声明 cbz/cbr/cb7/cbt/pdf | `.app` 未声明 `CFBundleDocumentTypes`；双击投递要接 macOS Apple Event（`application:openURLs:`），Slint/winit 不暴露，需引 `objc2-app-kit`（unsafe）——**待决策** | ❌ |
 | 剪贴板 | 未接入 | 无 | 与 Tauri 对齐 |
 | 更新检查 | 计划中，未实现 | 无 | 与 Tauri 对齐 |
-| 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/poc.log`（`POC_LOG` 控制级别） | ✅ |
+| 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/app.log`（`CS_LOG` 控制级别） | ✅ |
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
 | 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 69 项单测 + 3 条 Slint 集成用例（2026-09-29 起：书库主链路、阅读器翻页）；截图回归与性能基线未做 | 🟡 |
 | 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | 最小 `.app`，无图标/签名/关联 | ❌ |
@@ -643,7 +643,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 - **做法**：按 `docs/11` §3.6 选 `pdfium-render 0.9.4`（MIT/Apache 系）+ bblanchon/pdfium-binaries 的
   macOS arm64 预编译包（`pdfium-mac-arm64.tgz`，本机实测版本 **156.0.8066**，`libpdfium.dylib` 7.3 MB、
   ad-hoc 签名）。库放在 `apps/vendor/pdfium/`（**gitignore，不进仓库**），
-  运行时按 `POC_PDFIUM_LIB` → `<data>/pdfium/` → 仓库 `vendor/` → 可执行文件同级/Frameworks 的顺序查找。
+  运行时按 `CS_PDFIUM_LIB` → `<data>/pdfium/` → 仓库 `vendor/` → 可执行文件同级/Frameworks 的顺序查找。
 - **已验证**（`apps/src/reader/pdf.rs` + 1 项单测 + 真机）：
   - `Pdfium::bind_to_library` 动态加载成功；`load_pdf_from_file` 读出**页数**；
     `render_with_config(set_target_width(400))` 把一页渲染成 RGBA，单测断言尺寸与「有白底、有黑字像素」；
@@ -721,7 +721,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
   它是每次启动新生成的 `sess-…` 随机号，改用会话语义里的内容哈希 `f:<sha1>:<size>` 后命中正常。
 - **与 Tauri 版的有意差异**：POC 交付的是**未编码 RGBA**（`docs/11` §3.3 不做 JPEG 往返），
   Tauri 版缓存的是编码后的交付字节；两者格式不同、互相读会花屏，所以目录分开
-  （`~/Library/Caches/ComicSuite/reader/poc/`，Tauri 是 `.../reader/pages/`）。
+  （`~/Library/Caches/ComicSuite/reader/rgba/`，Tauri 是 `.../reader/pages/`）。
 - **验证**（沙盒 `HOME`，demo 漫画 7 页）：
   - 冷启动写 9 条（首屏 + 前后各 2 屏预取），**第二次打开 9/9 全部命中磁盘缓存**（日志逐条
     「命中磁盘交付缓存 …digest=… bytes=…」）；

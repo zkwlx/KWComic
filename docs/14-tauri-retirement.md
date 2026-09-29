@@ -513,7 +513,7 @@ KWComic/
 ├── Cargo.toml / Cargo.lock / rust-toolchain.toml   # 唯一 workspace（members = crates/* + apps）
 ├── .toolchain/  target/                            # 仓库自带工具链与唯一构建目录（gitignore）
 ├── crates/{core,archive,imaging,library,reader}/    # 原 rust/crates/*（前缀拍平）
-├── apps/                                            # 原 slint-poc/*（包名暂留 comic-library-slint）
+├── apps/                                            # 原 slint-poc/*（包名 comic-suite-desktop，两个 bin）
 │   ├── src/{library,reader,common.rs,settings/}     # 两个 bin：书库 / 阅读器
 │   ├── ui/*.slint  tests/*.rs  tools/window-id.c
 │   └── vendor/（pdfium，gitignore）
@@ -528,17 +528,23 @@ KWComic/
   本地产物不进仓库（`.gitignore` 已合并原 `apps/.gitignore` 的规则）；
 - 删除 `apps/Cargo.lock` 与 `apps/rust-toolchain.toml`，全仓库只剩一份锁文件与一份工具链声明；
 - `scripts/run.sh` / `setup-toolchain.sh` / `bundle.sh` 改为仓库根视角（工具链 `.toolchain/`、
-  目标目录 `target/`、`cargo run -p comic-library-slint --bin …`）；
-- CI 拆成 `rust`（核心 crate，`--exclude comic-library-slint` 避开 Skia）与 `apps`
-  （`./scripts/run.sh clippy/test -p comic-library-slint`）两个作业；
+  目标目录 `target/`、`cargo run -p comic-suite-desktop --bin …`）；
+- CI 拆成 `rust`（核心 crate，`--exclude comic-suite-desktop` 避开 Skia）与 `apps`
+  （`./scripts/run.sh clippy/test -p comic-suite-desktop`）两个作业；
 - 全仓文档与 `AGENTS.md` 的路径引用同步（`slint-poc/` → `apps/`、`rust/crates/` → `crates/`、
   `./run.sh` → `./scripts/run.sh`），`CHANGELOG.md` 的历史条目保持原样；
 - 验证：`./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` /
   `test --workspace` 全绿（核心 417 项 + 应用 69 单测 + 2 条书库集成 + 1 条阅读器集成）；
   `rg 'slint-poc|rust/crates'` 在代码与文档里零命中（CHANGELOG 历史除外）。
 
-**阶段 2（未做，建议单独一轮）**：把 `apps` 拆成 `apps/library` + `apps/reader`，抽出
+**阶段 2a（已完成，同日）**：包名 `comic-library-slint` → `comic-suite-desktop`（显式 bin
+`comic-library` / `comic-reader`）；`.app` → `target/ComicSuite*.app`、bundle id →
+`dev.kwcomic.library` / `dev.kwcomic.reader`；`POC_LOG`/`POC_PDFIUM_LIB`/`POC_RUSTUP_INIT_URL` →
+`CS_*`；日志 `target/app.log`；缓存目录 `reader/poc/` → `reader/rgba/`（旧目录作废）。
+脚本、CI、文档与测试同步更新，门禁 + 打包 + 真机冒烟全绿（见 `CHANGELOG.md` 同日条目）。
+
+**阶段 2b（未做，建议单独一轮）**：把 `apps` 拆成 `apps/library` + `apps/reader`，抽出
 `crates/ui`（.slint 组件）与 `crates/app-common`（`common.rs` + settings 包装）；包名/二进制名改为
 `comic-library` / `comic-reader`，`.app` 的 bundle id 从 `dev.kwcomic.slint-*-poc` 换成正式值
-（bundle id 改动需用户确认）；同时清掉内部标识里的 POC 字样（`POC_LOG`、`poc.log`、
-缓存目录 `reader/poc/` 等）。
+（bundle id 改动需用户确认）；同时清掉内部标识里的 POC 字样（`CS_LOG`、`app.log`、
+缓存目录 `reader/rgba/` 等）。

@@ -233,16 +233,17 @@ impl App {
         // 磁盘交付缓存（GAP-P0-4）：POC 存未编码 RGBA，目录见 disk_cache 模块头
         let disk_cache = {
             let capacity_mb = settings.value().page_cache_mb;
-            let poc_dir = cache_root.join("reader").join("poc");
+            // 交付的是未编码 RGBA（与历史版本编码格式不同，见 disk_cache 模块头）
+            let cache_dir = cache_root.join("reader").join("rgba");
             match DiskPageCache::open(
-                &poc_dir.join("page-cache.db"),
-                &poc_dir.join("pages"),
+                &cache_dir.join("page-cache.db"),
+                &cache_dir.join("pages"),
                 u64::from(capacity_mb) * 1024 * 1024,
             ) {
                 Ok(cache) => {
                     let stats = cache.stats();
                     tracing::info!(
-                        path = %poc_dir.display(),
+                        path = %cache_dir.display(),
                         capacity_mb,
                         entries = stats.entries,
                         used_bytes = stats.bytes,

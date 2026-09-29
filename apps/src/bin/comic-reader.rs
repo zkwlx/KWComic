@@ -4,5 +4,5 @@
 //!   comic-reader <漫画文件|图片目录> [--page N] [--mode single|double|continuous]
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    comic_library_slint::reader::run()
+    comic_suite_desktop::reader::run()
 }

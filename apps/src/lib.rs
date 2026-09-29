@@ -2,7 +2,7 @@
 //!
 //! 结构：
 //! - `ui/all.slint` 是唯一编译入口，两个窗口组件都在里面导出；
-//! - `library/` 是书库应用（`src/main.rs` → `comic-library-slint` 二进制）；
+//! - `library/` 是书库应用（`src/main.rs` → `comic-library` 二进制）；
 //! - `reader/` 是阅读器应用（`src/bin/comic-reader.rs` → `comic-reader` 二进制）；
 //! - `common` 放两边共用的小工具。
 //!
