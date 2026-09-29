@@ -22,27 +22,29 @@
 
 ### 1.2 一句话结论
 
-Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆盖了 Tauri 版约 **1/4 的代码量**：
-差距集中在三块——**书库的管理类对话框**、**阅读器的高级阅读能力**、**两侧的横切基础设施
-（设置持久化 / i18n / 快捷键全表 / 托盘 / 单实例 / 测试打包）**。其中只有一项必须换方案而不是照搬：
-**PDF**（Tauri 靠 WebView 的原生查看器，Slint 没有 WebView，必须接 pdfium，见 §5 R1）。
+Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（命令面：书库 86% / 阅读器 83%，见 §1.3），
+差距收敛到三块——**书库的少数长尾功能**（ComicVine / 第三方阅读器 / 导航栈 / 搜索语法帮助）、
+**阅读器的高级能力**（瓦片交付 / 放大镜 / 自动滚动 / 完整设置面板）、
+**横切与工程**（i18n / 文件关联 / 测试 / 截图回归 / 性能基线 / 打包 / CI）。
+其中只有一项必须换方案而不是照搬：**PDF**（Tauri 靠 WebView 的原生查看器，Slint 没有 WebView，
+必须接 pdfium，见 §5 R1）。
 
 ### 1.3 覆盖度数字
 
 | 层 | Tauri 版 | Slint 原型 | 覆盖 |
 |---|---|---|---|
-| 书库命令 | 103 条 | ✅45 / 🟡7 / ❌51 | **44%** |
-| 阅读器命令 | 29 条 | ✅10 / 🟡3 / ❌16 | **34%** |
-| 书库 UI 代码 | 约 7,886 行非测试 TS/TSX | `ui/app.slint` + `card/sidebar/inspector/widgets` 约 1,290 行 | 约 16% |
-| 阅读器 UI 代码 | 约 4,231 行非测试 TS/TSX | `ui/reader.slint` + `reader-types.slint` 约 760 行 | 约 18% |
-| Rust 应用层 | 5,652 行（`rust/apps/{library,reader}`，含 `renderer`/`page_cache`） | 3,704 行（含两个状态机与渲染池） | — |
-| 测试 | core 单测 + 前端 vitest 约 5,081 行 + criterion 基准 | **0** | **0%** |
+| 书库命令 | 103 条（其中 3 条 YDB 已移除、2 条同进程下 n/a） | ✅84 / 🟡5 / ❌9 | **88%** |
+| 阅读器命令 | 29 条 | ✅21 / 🟡3 / ❌3（另 2 条同进程下 n/a，不计入） | **83%** |
+| 书库 UI 代码 | 约 7,886 行非测试 TS/TSX | 书库侧 21 个 `.slint`（app / card / sidebar / inspector / widgets / 9 个对话框与浮层）约 6,300 行 | 约 80% |
+| 阅读器 UI 代码 | 约 4,231 行非测试 TS/TSX | 阅读器侧 8 个 `.slint`（reader + 工具栏/底栏/浮层）约 1,630 行 | 约 39% |
+| Rust 应用层 | 5,652 行（`rust/apps/{library,reader}`，含 `renderer`/`page_cache`） | 12,641 行（`slint-poc/src`，含两个状态机、渲染池、磁盘缓存与单测） | — |
+| 测试 | core 单测 + 前端 vitest 约 5,081 行 + criterion 基准 | 69 项单测 + 3 条 Slint 集成用例（书库：打开/搜索/目录/导入/Esc；阅读器：翻页与进度落库）；截图回归与性能基线仍未做 | 约 35% |
 
 ### 1.4 差距分类（决定补齐顺序）
 
 1. **能力缺口（做不到）**：PDF、瓦片交付、磁盘交付缓存 —— 影响"迁移后少功能"的风险最高。
 2. **基础设施缺口（缺了会返工）**：设置持久化、i18n、快捷键全表 —— 每个后续功能都会踩到。
-3. **管理类功能缺口（量大但机械）**：元数据编辑、整理、编号、重复、维护、ComicVine、YDB、统计。
+3. **管理类功能缺口（量大但机械）**：元数据编辑、整理、编号、重复、维护、ComicVine、统计。
 4. **平台集成缺口**：托盘、单实例、文件关联、文件监听、窗口铺满。
 5. **工程缺口**：测试、截图回归、性能基线、打包签名、CI。
 
@@ -55,9 +57,9 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 | 功能块 | Tauri 版 | Slint 原型 | 差距 |
 |---|---|---|---|
 | 库生命周期 | 建/开/信息/注册表 + 重命名 + 移除 + 重新定位 + 侧栏库下拉 | ✅ 工具栏「库 ▾」下拉切换（当前库打勾）+ 库管理对话框（重命名 / 重新定位 / 移除）+ 排序偏好持久化（GAP-P1-9） | ✅ |
-| 扫描 | 增量 + 暂停/恢复 + 单本重扫 + 失败明细（`scan_error`） | 增量 + 进度（100ms 节流）+ 取消 + 封面生成 | ❌ 暂停/恢复、单本重扫、失败明细 |
-| 导入 | `library_import_paths`（把外部路径拖进库） | 无 | ❌ |
-| 目录操作 | 新建/重命名/删除目录 + 目录访达定位 | 只读目录树（展开、筛选） | ❌ |
+| 扫描 | 增量 + 暂停/恢复 + 单本重扫 + 失败明细（`scan_error`） | 增量 + 进度（100ms 节流）+ 取消 + 封面生成 + 单本重扫（GAP-LIB-A）+ 自动更新暂停（菜单「文件 → 自动更新」，GAP-LIB-B） | 🟡 失败明细仍缺（core 的 `ScanSummary` 只有计数，无逐文件错误） |
+| 导入 | `library_import_paths`（把外部路径拖进库） | ✅ 拖入文件/文件夹 → 复制进**当前目录**（无目录视图时进库根）→ 静默增量扫描（GAP-LIB-A） | ✅ |
+| 目录操作 | 新建/重命名/删除目录 + 目录访达定位 | ✅ 侧栏目录右键：新建子目录 / 重命名 / 删除（废纸篓）/ 在访达中显示；新建后自动选中新目录（GAP-LIB-A） | ✅ |
 | 网格交互 | 多选（⌘/⇧）+ 批量条 + 右键菜单（打开/已读/收藏/标签/列表/重扫/删除）+ 悬停信息卡 | ✅ ⌘/⇧ 多选 + 工具栏「多选」模式（勾选框）+ 批量条（全选/清空/已读/收藏/批量编辑）+ 右键菜单（打开/编辑信息/已读/收藏/访达/加入选择）+ 悬停信息卡（页数/体积/进度/评分）（GAP-P1-2）。标签/列表/重扫/删除等右键项随各自任务补 | ✅ |
 | 详情面板 | 元数据 + 标签/列表归属 + 封面页/自定义封面/重置 + 第三方阅读器命令 | ComicInfo 字段（只读）+ 进度 + 评分 + 收藏/已读 + 打开阅读器 + 访达 | ❌ 归属编辑、封面操作、第三方阅读器 |
 | 搜索 | 语法引擎（47 字段）+ 语法帮助对话框 + 独立计数缓存 | 语法引擎 + 220ms 防抖 | ❌ 语法帮助对话框 |
@@ -74,14 +76,14 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 | 重复检测 | `duplicates*` 4 条 + 对话框 | ✅ 工具栏「重复」：分组清单 + 保留项/待删勾选 + 删除副本（废纸篓）+ 忽略/取消忽略 + 导出 CSV + 清理缺失（GAP-P1-4） | ✅ |
 | 维护 | `maintenance_*` 9 条 + 对话框（备份/恢复/修复/重建/诊断） | ✅ 「库管理 → 维护…」：立即备份 + 备份列表（恢复/删除）+ 快速/深度检查 + 重建索引 + 体检当前库/任意库目录 + 修复库目录（GAP-P1-5） | ✅ |
 | Comic Vine | 3 条 + 对话框（API Key 设置） | 无 | ❌ |
-| YDB | 3 条 + 导入导出对话框 | 无 | ❌ |
+| YDB（LIB-31） | 3 条 + 导入导出对话框 | **功能取消（2026-09-29）**：Tauri 版的 3 条命令、core `ydb` 模块、IPC DTO/生成类型、前端对话框已整体删除（见 `docs/05` LIB-31 与 `CHANGELOG.md`） | n/a |
 | 统计 | `library_stats` + 统计对话框 | ✅ 工具栏「📊 统计」对话框：总量/页数/体积、阅读状态、库信息（库目录/数据库/封面缓存体积）、评分/出版社/年代分布条形图、最近 30 天阅读量、最大 10 部、采样标注；另有「更新库/打开库目录/刷新」（GAP-P1-8） | ✅ |
 | 删除 | 单删 / 批量删 / 清理缺失 / 缺失计数 | ✅ 右键/批量条「删除…」→ 移入废纸篓 或 仅移除记录（二次确认）+ 清理缺失记录（GAP-P1-4） | ✅ |
 | 第三方阅读器 | `check_third_party` / `open_third_party` + 命令模板设置 | 无 | ❌ |
 | 背景图 / 继续阅读 | 封面背景层（LIB-37）+ 继续阅读横幅（LIB-17） | 无 | ❌ |
 | 服务器面板 | `ServerPanel`（绑定/端口/配对/二维码，M7） | 无（`apps/server` 是独立应用，不在桌面迁移范围） | 🟡 见第 4 节 |
-| 托盘 | 打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出 | 无 | ❌ |
-| 文件监听 | `notify` + 1.5s 去抖 + 自动增量扫描 + 前端刷新 | ✅ `app/watch.rs`（notify 递归 + 1.5s 去抖 + 自动增量扫描，忽略 `.comiclibrarian/` 避免自触发）（GAP-P2-5） | ✅ |
+| 托盘 | 打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出 | ✅ 原生系统托盘：图标 + 四项菜单 + `closeToTray`/`startHidden` 两个设置；「暂停自动更新」与主菜单同一份状态（GAP-P2-1） | ✅ |
+| 文件监听 | `notify` + 1.5s 去抖 + 自动增量扫描 + 前端刷新 | ✅ `app/watch.rs`（notify 递归 + 1.5s 去抖 + 自动增量扫描，忽略 `.comiclibrarian/` 避免自触发；可暂停）（GAP-P2-5 / GAP-LIB-B） | ✅ |
 | 窗口 | 启动铺满显示器工作区（`apply_work_area`） | ✅ 启动时最大化到工作区（`--windowed` 关；多显示器/缩放交给系统）（GAP-P2-6） | 🟡 用「最大化」等价 |
 | 损坏库处理 | 修复/重建/重新定位对话框 | 打开失败只弹提示 | ❌ |
 
@@ -124,14 +126,14 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 | 快捷键 | 全表 + 用户覆盖 + 冲突检测编辑器 | 裸键走 `KeyBinding`、⌘/⌥ 组合走原生 `MenuBar`（见 R8）；书库 9 项 + 阅读器 22 项（GAP-P0-2）；**用户覆盖与冲突编辑器未做** | 🟡 |
 | 无障碍 | Web 侧 aria 标注 | Slint `accessibility` 已开启，但未加 `accessible-label` | 🟡 |
 | 原生菜单 | 未使用（工具栏在页面内） | ✅ 两个应用都加了 macOS 原生 `MenuBar`（文件/编辑/显示…）；**不是为了对齐 Tauri，而是 ⌘ 组合键在 Slint 下唯一的可用通道**（见 R8） | 🟡 有意偏离 |
-| 托盘 | 有 | 无 | ❌ |
-| 单实例 / 参数转发 | reader open socket + `pending_path` | 每次拉起新进程 | ❌ |
+| 托盘 | `tray.rs`（Tauri tray-icon） | ✅ Slint `SystemTrayIcon`（Cargo 打开 `system-tray` feature）：macOS 走 NSStatusBar、Linux 走 ksni，无托盘宿主时 Slint 内部降级（不建图标、不保活事件循环） | ✅ |
+| 单实例 / 参数转发 | reader open socket + `pending_path` | ✅ 阅读器抢 `reader/open.sock`，第二个实例转发路径后退出；书库 `open_in_reader` socket 优先（GAP-P2-2） | ✅ |
 | 文件关联 | `tauri.conf.json` 声明 cbz/cbr/cb7/cbt/pdf | `.app` 未声明 `CFBundleDocumentTypes`；双击投递要接 macOS Apple Event（`application:openURLs:`），Slint/winit 不暴露，需引 `objc2-app-kit`（unsafe）——**待决策** | ❌ |
 | 剪贴板 | 未接入 | 无 | 与 Tauri 对齐 |
 | 更新检查 | 计划中，未实现 | 无 | 与 Tauri 对齐 |
 | 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/poc.log`（`POC_LOG` 控制级别） | ✅ |
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
-| 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 0 | ❌ |
+| 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 69 项单测 + 3 条 Slint 集成用例（2026-09-29 起：书库主链路、阅读器翻页）；截图回归与性能基线未做 | 🟡 |
 | 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | 最小 `.app`，无图标/签名/关联 | ❌ |
 | CI | GitHub Actions（fmt/clippy/test/打包） | 无 | ❌ |
 | 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | 定性观察 | ❌ |
@@ -148,7 +150,7 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 | R4 | 设置与 i18n 基础设施缺失 | 原型无 settings 读写、文案硬编码 | 中高（后续每个功能都要返工） | 先做 GAP-P0-1 / GAP-P2-4 |
 | R5 | 20,000 项库未验证 | 原型一次查询建全量模型，未做滑动窗口 | 中（`docs/11` §10.2 门槛未达） | 补滑动窗口 model + 按 `docs/11` §10.4 协议测冷启动/滚动帧时间 |
 | R6 | 无障碍标注缺失 | Slint accessibility 已开，但未标注 | 低（`docs/08` M8-8 已决定不专项） | 随手标注关键元素即可 |
-| R7 | 测试与 CI 为空 | 原型 0 测试 | 中（回归无保护） | 按 GAP-P3-1/2/5 补 |
+| R7 | 测试与 CI 为空 | 原型已有 69 项单测 + 3 条 Slint 集成用例，但截图回归/性能基线与 CI 仍缺 | 中（回归无保护） | 按 GAP-P3-1/2/5 继续补 |
 | R8 | **Slint 1.18.1 的 winit 后端在 macOS 上不投递修饰键状态**，且 Apple 平台沿用 Qt 约定把 **⌘ 与 ⌃ 对调** | 事件探针实测：按 ⌘F 收到的 `KeyEvent` 是 `text="f"、meta=0/ctrl=0/shift=0`（纯裸键），`i-slint-backend-winit` 的 `KeyboardInput` 分支只设 `text`、从不设置 `modifiers`；`muda.rs` 又把 slint 的 `control` 映射成 macOS 的 ⌘、`meta` 映射成 ⌃ | 高（`docs/07` §5 的快捷键表绝大多数是 ⌘ 组合，2–3 天的 GAP-P0-2 会因为"按了没反应"直接卡住） | 两个应用加原生 `MenuBar`：⌘/⌥ 组合交给系统菜单（muda → NSMenu，实测 ⌘F/⌘W/⌥⌘I/⌘, 生效），裸键继续用 `KeyBinding`；`.slint` 里 **写 `Control` 才等于 mac 的 ⌘**。升级 Slint 时优先复查这一条 |
 
 ---
@@ -193,12 +195,14 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 | GAP-P1-7 ✅ | 标签与阅读列表 CRUD + 归属编辑 + 拖拽排序（Slint 用 ◀/▶ 等价交互） | 与 Tauri 版行为一致；计数同步 | 3–4 天 |
 | GAP-P1-8 ✅ | 统计对话框 + 库信息面板 | 统计值与直接 SQL 一致 | 1–2 天 |
 | GAP-P1-9 ✅ | 库生命周期补齐（库下拉切换/重命名/移除/重新定位；损坏库向导仍缺） | 多库切换 ≤300ms；重新定位后进度不丢 | 2–3 天 |
+| GAP-LIB-A ✅ | 拖入导入（LIB-08）+ 库内目录操作（LIB-33）+ 单本重扫（LIB-03）+ Esc 关层顺序搬进 Rust | 见 §7.2 记录 | 3–4 天 |
+| GAP-LIB-B 🟡 | 文件监听「暂停自动更新」（托盘 GAP-P2-1 的前置语义，UI 暂放「文件」菜单） | 见 §7.2 记录 | 0.5 天 |
 
 ### P2：平台集成（约 1–2 人周）
 
 | ID | 任务 | 验收 | 预估 |
 |---|---|---|---|
-| GAP-P2-1 | 托盘（打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出） | 三端可用，Linux 无托盘宿主时降级 | 2–3 天 |
+| GAP-P2-1 ✅ | 托盘（打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出） | 见 §7.2 记录 | 2–3 天 |
 | GAP-P2-2 ✅ | 单实例 + 参数转发（reader open socket + `pending_path`） | 第二次打开复用同一窗口并跳转 | 1–2 天 |
 | GAP-P2-3 | 文件关联（cbz/cbr/cb7/cbt/pdf）+ "打开方式" | 双击文件进入阅读 | 1–2 天 |
 | GAP-P2-4 | i18n（locale JSON → Translator + `@tr`/属性注入，扩展 `check-i18n.sh` 扫描 `.slint`） | zh-CN/en 切换；缺失键检查进 CI | 2–3 天 |
@@ -210,7 +214,7 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 
 | ID | 任务 | 验收 | 预估 |
 |---|---|---|---|
-| GAP-P3-1 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 关键路径有自动化用例 | 3–4 天 |
+| GAP-P3-1 🟡 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 见 §7.2 记录：书库主链路 + 阅读器翻页已覆盖；整理/维护对话框与事件级用例仍缺 | 3–4 天 |
 | GAP-P3-2 | 截图回归（同一 fixture 同一尺寸 + 阈值） | 基线图入库，CI 可比对 | 2 天 |
 | GAP-P3-3 | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 结果写入 `bench-results/` | 3–4 天 |
 | GAP-P3-4 | 打包（图标、签名、公证、dmg/nsis/appimage） | 三端产物可安装启动 | 3–5 天 |
@@ -223,6 +227,118 @@ Slint 原型已经打通**书库浏览链路**与**阅读主链路**，但只覆
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### GAP-P3-1 🟡 Slint testing backend 集成用例（第一批：书库主链路 + 阅读器翻页）（2026-09-29）
+
+- **背景**：P3-1 的原口径是「打开/翻页/搜索/整理关键路径有自动化用例」。此前原型 0 集成测试，
+  托盘、导入、目录操作、维护这些功能全靠人工点。
+- **实现**：
+  - 依赖加 `i-slint-backend-testing = "1.18.1"`（与 Slint 版本锁死）与 `zip`（造 CBZ fixture 的
+    dev-dependency，本来就在依赖树里）；测试后端每个进程只能初始化一次，所以**一个测试二进制一个
+    `#[test]`**，内部顺序跑多个场景。
+  - **注入数据目录**（`docs/11` 的依赖注入口径）：`library::app::App::new` 增加 `data_root` 参数、
+    `reader::app::App::new` 增加 `cache_root` 参数；两个 `mod.rs` 各自传真实路径，测试传 `tempfile`
+    目录——不再依赖进程 `HOME`（Rust 2024 里 `std::env::set_var` 是 unsafe，测试里不用它）。
+  - `tests/library_flow.rs`：打开库（走「切换库」回调，与库下拉同链路）→ 网格 4 部 → 搜索「夜航」剩 2 部
+    （含 220ms 防抖）→ 新建目录（磁盘 + 侧栏模型 + 自动切到新目录视图）→ 重命名目录（磁盘同步）→
+    拖入导入（构造 `DataTransfer` → 复制进库根 + 静默扫描，5 部，源文件不动）→ Esc 关设置对话框 / 清多选。
+  - `tests/reader_flow.rs`：打开 3 页 CBZ（真实会话 + 渲染池）→ 页数 3、停在第 1 页、磁盘缓存落在注入目录 →
+    切单页模式 → `next-page` 推进到 2、3（末页不越界）→ 进度 350ms 防抖落进阅读状态库。
+  - 事件循环用「20ms 定时器轮询 + 条件成立就 `quit_event_loop`」的 `wait_until_ui` 辅助函数，
+    配合 `init_integration_test_with_system_time()`（真实时间，后台线程的 `invoke_from_event_loop` 才会被处理）。
+- **验证**：`./run.sh fmt -- --check`、`./run.sh clippy --all-targets`（无警告）、`./run.sh test`
+  → 单测 69 条 + 集成 `library_flow` 2 条 + `reader_flow` 1 条全部通过（单次全跑 ≈ 2s）。
+- **未做（P3-1 剩余）**：整理/编号/维护/重复这些对话框路径没有用例（需要先给这些流程补可注入的入口）；
+  鼠标/键盘事件级用例（`ElementHandle` 点击、`send_keyboard_string_sequence`）只覆盖了回调层；
+  CI 里还没接这条命令（P3-5）。
+
+#### YDB 导入/导出整体移除（LIB-31）（2026-09-29）
+
+- **决定**：`.ydb` 信息包（含与 YACReader 互通）不再作为产品能力（见 `docs/05` LIB-31 与 `CHANGELOG.md`）。
+- **改动**：core 删 `ydb` 模块与其导出；IPC 删 3 条命令与 6 个 DTO（导出类型 115 → 109）、
+  `web/packages/ipc/generated/` 重新生成；前端删工具栏入口、`YdbImportDialog` 与测试、i18n 文案与 mock；
+  `scripts/i18n-baseline.json` 下调；规格 `01`/`03`/`05`/`08`/`11` 同步标注。
+- **对本文档的影响**：附录 A 的第 73–75 行改为 `n/a（已移除）`，书库命令有效条数 103 → 98，
+  覆盖率按剔除后重算为 **88%**。
+
+#### GAP-P2-1 ✅ 系统托盘（打开书库 / 继续阅读 / 自动更新 / 退出）（2026-09-29）
+
+- **实现**：新 `ui/tray.slint`（`export component LibraryTray inherits SystemTrayIcon`；Slint 的托盘是**顶层组件**，
+  不能放进 `Window`），由 `library/app/tray.rs` 在启动时创建并保存在 UI 线程的 thread-local 里；
+  Cargo 打开 slint 的 `system-tray` feature（macOS → NSStatusBar，Linux/BSD → ksni，无宿主时 Slint 内部降级为 dummy）。
+  - **菜单**：打开书库（显示 + 取消最小化）/ 继续阅读（`LibraryFilter::InProgress` + `SortKey::LastOpened` 前 5 部，
+    文案 `系列 期号 — 文件名`，点击走 `open_in_reader` 的 socket→新进程回退链）/ 自动更新（checkable，与主菜单「文件 → 自动更新」
+    共用 `auto_scan_paused`）/ 退出（先给扫描置取消标志、最多等 2s，再 `quit_event_loop()`）。
+  - **刷新时机**：库打开、扫描结束（`refresh_all_async`）与阅读器进度同步后各刷一次；后台查 SQLite，
+    结果经 `invoke_from_event_loop` 回投；换库后用「查询用的 `Arc<LibraryStore>` 是否仍是当前 store」判定丢弃过期结果。
+  - **设置**：`tray.closeToTray` 与 `tray.startHidden`（此前只保留、未消费）接进「设置 → 后台与托盘」；
+    关闭窗口时 `closeToTray && 托盘可用` → 默认的「隐藏窗口」（托盘保活进程），否则显式 `quit_event_loop()`；
+    `startHidden` 时走 `slint::run_event_loop()`（不能用 `ui.run()`，它内部会先 `show()`）。
+  - **图标**：代码生成的 36px 圆角蓝底 + 白色书页（无二进制资源）。Slint 1.18 的 macOS 托盘不做模板图
+    （没有 `icon_as_template`），所以用彩色徽标，深浅色菜单栏都能看清。
+- **踩到的两个坑（留痕）**：
+  1. `.slint` 里对**只读 `in` 属性**的绑定会被常量折叠：`icon: root.tray-icon` 编译成 `set_constant()`，
+     Rust 侧 `set_tray_icon` 传不进去 → 平台托盘句柄根本不会创建（表现为「日志说有托盘、菜单栏没图标」）。
+     托盘组件里被 Rust 写入的属性必须声明成 `in-out`，生成代码才走 `set_property_binding_erased`。
+  2. 「继续阅读」的启动首刷会和 `App::start()` 抢跑：库还没写进 `Inner.library` 时按 root 路径比对会把结果全丢，
+     改成按 store 句柄比对（见上）。
+- **验证**（沙盒 `HOME` + 真机 .app + CUA + `screencapture`）：
+  - 托盘图标确实由系统创建并渲染：`screencapture` + 像素扫描（换成洋红探针跑一遍）确认运行时出现 364 个
+    图标像素、退出后只剩 6 个背景像素；图标本体是 36px 圆角蓝底 + 白色书页（≈15pt）；
+  - 继续阅读：书库右键「打开」拉起阅读器 → 翻到 `第 6 / 7 页` → `⌘W` 关闭 → 库日志
+    `已同步阅读器进度 … count=1` → `托盘「继续阅读」已刷新 count=1 has_library=true`，侧栏/状态条同步为「在读 1」；
+  - `closeToTray=true`：点关闭按钮 → 日志 `关闭窗口：隐藏到托盘（tray.closeToTray）`，**进程仍在**
+    （说明平台托盘句柄在保活事件循环）；
+  - `closeToTray=false`：关闭窗口 → 日志 `关闭窗口：退出应用`，进程退出、无残留；
+  - `startHidden=true`：启动日志 `按设置启动：不显示主窗口，只留托盘（tray.startHidden）`，窗口不出现、进程在事件循环里；
+  - 设置面板「后台与托盘」两个开关写入 `settings.json` 的 `closeToTray`/`startHidden`（与 Tauri 版同键）。
+- **未验证 / 未做**：**原生托盘菜单本体没有用自动化点开过**——CUA 只能绑定到窗口，状态栏条目不在 app 的 AX 树里，
+  所以只验证了「图标可见 + 菜单模型与勾选态由 Rust 写入 + 依赖托盘的关闭/启动行为」；
+  菜单项点击（打开书库 / 继续阅读 / 退出）需要人工点一次复核。「关闭窗口时正在扫描」的二次确认弹框没做
+  （按 Tauri 版口径先取消扫描 + 最多等 2s）。
+
+#### GAP-LIB-A 拖入导入 / 目录操作 / 单本重扫（LIB-08 / LIB-33 / LIB-03）（2026-09-29）
+
+- **实现**：
+  - **拖入导入（LIB-08）**：新 `ui/library-drop-target.slint` 铺满窗口接 `DropArea`（拖入时整窗高亮提示），
+    回调交给 `library/app/folders.rs` 的 `import_transfer` → 用 core 的 `import_paths` 把外部文件/文件夹
+    **复制进当前目录**（无目录视图时进库根，同名追加 ` (2)`，只认受支持的扩展名），随后走**静默增量扫描**
+    并弹「已导入 N 个文件…」；跳过项逐条写日志（`library/folder_view.rs` 的文案单测锁 4 种组合）。
+  - **目录操作（LIB-33）**：侧栏目录行右键（`SidebarRow` 的 `pointer-event` 判 `PointerButton.right`）→
+    `ui/folder-dialogs.slint`：新建子目录 / 重命名 / 在访达中显示 / 删除目录。名字由 core 的
+    `validate_folder_name` 校验（空、`/`、`:`、以 `.` 开头、重名都会**留在对话框里**显示原因，可改后重试）；
+    删除走二次确认（文案含「N 部漫画」）→ `delete_folder`（整棵树移入废纸篓 + 删库记录）；
+    新建成功后按 LIB-33 的要求**直接选中新目录**（面包屑与空状态都给出反馈）。
+  - **单本重扫（LIB-03）**：卡片右键「重新扫描这本」→ core 的 `rescan_comic`（忽略 size/mtime 强制刷新页数、
+    元数据与封面；文件不在磁盘时标记 `missing` 并提示），成功后失效内存封面并重取。
+  - **Esc 关层顺序搬进 Rust**：`ui/app.slint` 的 FocusScope 只把 `escape-pressed` 转发给
+    `library/app/view.rs::escape_pressed`（设置/关于 → 维护/删除/重复/整理/编号 → 目录菜单与三个目录对话框 →
+    卡片右键菜单 → 清空多选 → 清空搜索）。顺带把**浮层移进 FocusScope**（对话框里的输入框拿到焦点时 Esc 仍能冒泡），
+    并在关闭路径调新增的 `public function refocus()`——输入框随对话框销毁会让键盘焦点丢失，
+    之后 Esc / Return 等裸键会全部失效（本次实测踩到并修掉）。
+- **验证**（沙盒 `HOME` + 临时库 + 真机 .app + CUA）：
+  - 目录右键出现「新建子目录… / 重命名… / 在访达中显示 / 删除目录…」（`全部目录` 行只有新建与访达）；
+  - 新建：标题「在「连载」下新建目录」→ 输入 `第三卷` → 侧栏出现该目录、目录数 4→5、
+    toast「已新建目录「第三卷」」，磁盘上 `lib/连载/第三卷` 存在；
+  - 非法名 `第三卷/坏名字` → 对话框不关，红字「参数非法: 目录名不能包含 / 或 :」；改成 `第三卷 改` →
+    toast 确认、磁盘与侧栏同步（core 日志 `已重命名为目录 from=连载/第三卷 to=连载/第三卷 改`）；
+  - 删除：确认框文案「删除目录「第三卷 改」？…（0 部漫画）」→ **按 Esc 取消**（本次没有真删，避免动用户数据）；
+  - 新建根目录 `导入测试` → 视图自动切到该目录（`导入测试 · 0 部` + 空状态）；
+  - 单本重扫：卡片右键 → toast「已重新扫描这本书」，信息面板封面/元数据/进度照常；
+  - Esc：重命名对话框（输入框有焦点）与删除确认框都能关掉；卡片右键菜单也能关掉。
+- **未验证 / 未做**：真机**拖放**没有跑完整链路（需要 Finder 跨应用拖拽，本次只验证了 DropArea 的接线与
+  core 的 `import_paths` 单测）；拖图片到卡片设封面与拖卡片到目录移文件（LIB-08 的另两条）仍未做；
+  重命名「磁盘成功但 DB 失败」的故障注入没做（core 的 `rename_folder` 在同一事务里改路径，失败会回滚）。
+
+#### GAP-LIB-B 文件监听「暂停自动更新」（托盘语义的一部分）（2026-09-29）
+
+- **实现**：`Inner` 加 `auto_scan_paused: AtomicBool`；`library/app/watch.rs` 在去抖结束后先看这个标记，
+  暂停时只记 debug 日志、不触发 `auto_scan_async`（手动「更新库」不受影响）。UI 入口放在菜单
+  **「文件 → 自动更新（库目录监听）」**（checkable；Tauri 版这项在托盘里，见 GAP-P2-1），
+  切换时写日志并按状态弹提示。
+- **验证**（沙盒 `HOME`）：菜单勾掉 → toast「自动更新已暂停（仍可手动「更新库」）」，往库里 `cp` 一个 CBZ，
+  5s 内**没有**「检测到库目录变化」日志、网格仍是 4 部；重新勾上 → toast「自动更新已恢复」，
+  再 `cp` 一个文件 → 1.5s 去抖后 `扫描完成：新增 2 · 跳过 4`，网格变 6 部。
 
 #### 阅读器导出（READ-22）+ `reader.slint` 拆分（2026-09-29）
 
@@ -616,14 +732,14 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 
 ---
 
-## 附录 A：书库命令逐条映射（103 条）
+## 附录 A：书库命令逐条映射（103 条；其中 YDB 3 条已于 2026-09-29 移除，标记为 n/a）
 
 | # | 命令 | 领域 | 原型 | 备注 |
 |---|---|---|---|---|
 | 1 | `app_info` | 基础 | 🟡 | 原型只有硬编码的「关于」对话框 |
 | 2 | `ping` | 基础 | n/a | 同进程无意义（`11` 附录 A） |
-| 3 | `settings_get` | 基础 | ❌ | GAP-P0-1 |
-| 4 | `settings_set` | 基础 | ❌ | GAP-P0-1 |
+| 3 | `settings_get` | 基础 | ✅ | 同进程直接读 `SettingsStore`（无 IPC 命令）；GAP-P0-1 |
+| 4 | `settings_set` | 基础 | ✅ | 同上（写 `settings.json`，与 Tauri 版同文件同字段） |
 | 5 | `library_create` | 库管理 | ✅ | 目录名建库 + 自动首扫 |
 | 6 | `library_open` | 库管理 | ✅ | 绝对路径规范化 + 注册 |
 | 7 | `library_info` | 库管理 | ✅ | 顶部库名/计数/路径 |
@@ -635,17 +751,17 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 13 | `library_open_third_party` | 外部 | ❌ | |
 | 14 | `library_search_count` | 查询 | ✅ | 与查询同批返回 |
 | 15 | `library_continue_reading` | 列表 | ❌ | |
-| 16 | `library_reveal_folder` | 外部 | ❌ | 只有漫画级的"在访达中显示" |
+| 16 | `library_reveal_folder` | 外部 | ✅ | 目录右键「在访达中显示」（含「全部目录」= 库根）（GAP-LIB-A）；信息面板另有库根入口 |
 | 17 | `library_set_sort_preference` | 导航 | ✅ | 同上，排序变化写回库设置（GAP-P1-9） |
 | 18 | `library_registry_rename` | 库管理 | ✅ | 库管理对话框（GAP-P1-9） |
 | 19 | `library_registry_remove` | 库管理 | ✅ | 二次确认，磁盘文件保留（GAP-P1-9） |
 | 20 | `library_registry_relocate` | 库管理 | ✅ | 选新目录 → 校验 library.db → 打开新位置（GAP-P1-9） |
 | 21 | `library_scan` | 扫描 | ✅ | |
 | 22 | `library_scan_start` | 扫描 | ✅ | 后台线程 + 进度 |
-| 23 | `library_import_paths` | 扫描 | ❌ | |
-| 24 | `library_create_folder` | 目录 | ❌ | |
-| 25 | `library_rename_folder` | 目录 | ❌ | |
-| 26 | `library_delete_folder` | 目录 | ❌ | |
+| 23 | `library_import_paths` | 扫描 | ✅ | 拖入文件/文件夹 → 复制进当前目录（GAP-LIB-A）；没有「选择文件…」对话框（Tauri 版也只有拖放） |
+| 24 | `library_create_folder` | 目录 | ✅ | 侧栏目录右键「新建子目录…」；新建后自动选中（GAP-LIB-A） |
+| 25 | `library_rename_folder` | 目录 | ✅ | 侧栏目录右键「重命名…」，非法名字留在对话框里报错（GAP-LIB-A） |
+| 26 | `library_delete_folder` | 目录 | ✅ | 侧栏目录右键「删除目录…」→ 二次确认 → 移入废纸篓（GAP-LIB-A） |
 | 27 | `library_scan_cancel` | 扫描 | ✅ | 状态条取消按钮 |
 | 28 | `library_comics` | 查询 | ✅ | |
 | 29 | `library_search` | 查询 | ✅ | 完整语法 |
@@ -653,11 +769,11 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 31 | `library_folders` | 查询 | ✅ | 目录树 |
 | 32 | `library_view_counts` | 查询 | ✅ | 侧栏计数 |
 | 33 | `library_comic_taxonomy` | 分类 | ✅ | `taxonomy_of_comic` 驱动右键勾选态（GAP-P1-7） |
-| 34 | `library_rename_label` | 分类 | ❌ | |
-| 35 | `library_rename_list` | 分类 | ❌ | |
-| 36 | `library_set_label_color` | 分类 | ❌ | |
+| 34 | `library_rename_label` | 分类 | ✅ | 「标签」管理对话框行内「改名」（GAP-P1-7） |
+| 35 | `library_rename_list` | 分类 | ✅ | 同一对话框的列表区「改名」（GAP-P1-7） |
+| 36 | `library_set_label_color` | 分类 | ✅ | 同一对话框的调色板（GAP-P1-7） |
 | 37 | `library_reorder_list` | 分类 | 🟡 | 卡片 `◀/▶` 前移/后移（Tauri 是拖拽，GAP-P1-7） |
-| 38 | `library_rescan_comic` | 扫描 | ❌ | |
+| 38 | `library_rescan_comic` | 扫描 | ✅ | 卡片右键「重新扫描这本」，封面与详情一起刷新（GAP-LIB-A） |
 | 39 | `library_set_favorite` | 状态 | ✅ | 卡片角标 + 侧栏计数 |
 | 40 | `library_delete_metadata` | 元数据 | ✅ | 编辑器「清空元数据」+ 二次确认（GAP-P1-1） |
 | 41 | `library_comic_metadata` | 元数据 | ✅ | 编辑器读 `metadata_detail` 全字段；信息面板也改为**读库内字段**（不再读文件） |
@@ -692,9 +808,9 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 70 | `library_maintenance_diagnose` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
 | 71 | `library_maintenance_repair_path` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
 | 72 | `library_maintenance_restore_path` | 维护 | 🟡 | 恢复走已打开库的 `restore_backup`；损坏库启动向导未做 |
-| 73 | `library_export_ydb` | YDB | ❌ | |
-| 74 | `library_ydb_preview` | YDB | ❌ | |
-| 75 | `library_ydb_import` | YDB | ❌ | |
+| 73 | `library_export_ydb` | YDB | n/a | **已移除**（2026-09-29 决定不做，命令与 core 实现一并删除） |
+| 74 | `library_ydb_preview` | YDB | n/a | 同上 |
+| 75 | `library_ydb_import` | YDB | n/a | 同上 |
 | 76 | `library_set_progress` | 状态 | 🟡 | 由阅读器同步触发，无直接 UI |
 | 77 | `library_set_read` | 状态 | ✅ | |
 | 78 | `library_set_rating` | 状态 | ✅ | 五星点选 |
@@ -719,8 +835,8 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 97 | `library_reveal_in_finder` | 外部 | ✅ | |
 | 98 | `library_open_in_reader` | 外部 | ✅ | 拉起 `target/debug/comic-reader` |
 | 99 | `library_cli_path` | 基础 | ✅ | 命令行目录参数 |
-| 100 | `library_scan_paused` | 扫描 | ❌ | |
-| 101 | `library_set_scan_paused` | 扫描 | ❌ | |
+| 100 | `library_scan_paused` | 扫描 | ✅ | 菜单「文件 → 自动更新（库目录监听）」的勾选态（GAP-LIB-B） |
+| 101 | `library_set_scan_paused` | 扫描 | ✅ | 暂停后文件监听不再触发自动扫描；手动「更新库」不受影响（GAP-LIB-B） |
 | 102 | `library_stats` | 统计 | ✅ | 「统计」对话框（GAP-P1-8） |
 | 103 | `frontend_log` | 基础 | n/a | 同进程直接 `tracing` |
 
@@ -730,8 +846,8 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 |---|---|---|---|
 | 1 | `app_info` | ❌ | 无「关于」 |
 | 2 | `ping` | n/a | 同进程 |
-| 3 | `settings_get` | ❌ | GAP-P0-1 |
-| 4 | `settings_set` | ❌ | GAP-P0-1 |
+| 3 | `settings_get` | ✅ | 同进程直接读 `SettingsStore`；GAP-P0-1 |
+| 4 | `settings_set` | ✅ | 同上 |
 | 5 | `open_comic` | ✅ | CLI / 对话框 / 拖放 |
 | 6 | `reader_queue_info` | 🟡 | 只有"上一部/下一部"可用性，无队列信息 |
 | 7 | `reader_open_adjacent` | ✅ | 同目录自然序 |
@@ -755,7 +871,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 25 | `reader_problems` | ✅ | 工具栏「⚠ 问题 N」→「文件问题」面板（GAP-P0-5） |
 | 26 | `reader_skip_problem` | ✅ | 面板「跳过」→ 登记 skipped + 跳下一可读页 + 交付占位图（GAP-P0-5） |
 | 27 | `reader_clear_cache` | 🟡 | 有内存缓存清理，无 UI/磁盘 |
-| 28 | `reader_take_pending_path` | ❌ | GAP-P2-2 |
+| 28 | `reader_take_pending_path` | ✅ | 单实例 socket 直接投递路径，不再需要 `pending_path`（GAP-P2-2） |
 | 29 | `frontend_log` | n/a | 同进程 |
 
 ## 附录 C：非命令能力对照
