@@ -254,9 +254,9 @@ pub fn format_added(unix_seconds: i64, now_unix: i64) -> String {
     let delta = now_unix.saturating_sub(unix_seconds).max(0);
     let days = delta / 86_400;
     match days {
-        0 if delta < 3_600 => "刚刚".to_string(),
-        0 => format!("{} 小时前", delta / 3_600),
-        1..=6 => format!("{days} 天前"),
+        0 if delta < 3_600 => crate::tr!("刚刚").to_string(),
+        0 => crate::tr!("{} 小时前", delta / 3_600),
+        1..=6 => crate::tr!("{} 天前", days),
         _ => format_date(unix_seconds),
     }
 }
@@ -370,8 +370,9 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
         }
     }
     let Some(binary) = find_reader_binary() else {
-        let message =
-            "没有找到阅读器可执行文件（开发时先 ./scripts/run.sh build，或设置 CS_READER_BIN）";
+        let message = crate::tr!(
+            "没有找到阅读器可执行文件（开发时先 ./scripts/run.sh build，或设置 CS_READER_BIN）"
+        );
         tracing::warn!("{message}");
         return Err(message.to_string());
     };
@@ -381,7 +382,7 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
         .map(|_| ())
         .map_err(|error| {
             tracing::warn!(%error, "拉起阅读器失败");
-            format!("拉起阅读器失败：{error}")
+            crate::tr!("拉起阅读器失败：{}", error,)
         })
 }
 
@@ -434,7 +435,7 @@ pub fn open_externally(path: &Path) -> Result<(), String> {
         .args(command.1)
         .spawn()
         .map(|_| ())
-        .map_err(|error| format!("拉起系统程序失败：{error}"))
+        .map_err(|error| crate::tr!("拉起系统程序失败：{}", error))
 }
 
 #[cfg(test)]

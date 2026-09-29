@@ -12,7 +12,7 @@ pub fn parse_filters(raw: &str) -> Result<Filters, String> {
     if raw.is_empty() {
         return Ok(Filters::NONE);
     }
-    let invalid = || "形如 b-10c0g20，每项取值 -100..=100".to_string();
+    let invalid = || crate::tr!("形如 b-10c0g20，每项取值 -100..=100").to_string();
     let bytes = raw.as_bytes();
     let mut filters = Filters::NONE;
     let mut index = 0usize;
@@ -59,7 +59,7 @@ pub fn format_filters(filters: &Filters) -> String {
 
 /// `#rrggbb` → RGB 分量；其它形式（简写、命名色、函数式）一律拒绝。
 pub fn parse_hex_color(raw: &str) -> Result<[u8; 3], String> {
-    let invalid = || format!("颜色必须是 #rrggbb 形式：{raw}");
+    let invalid = || crate::tr!("颜色必须是 #rrggbb 形式：{}", raw);
     let digits = raw.strip_prefix('#').ok_or_else(invalid)?;
     if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(invalid());
@@ -73,10 +73,10 @@ pub fn parse_hex_color(raw: &str) -> Result<[u8; 3], String> {
 /// 数字类设置的取值校验：必须是整数且在范围内（避免 `as` 静默截断）。
 pub fn whole_number(value: f64, min: f64, max: f64, name: &str) -> Result<f64, String> {
     if !value.is_finite() || value.fract() != 0.0 {
-        return Err(format!("{name} 必须是整数"));
+        return Err(crate::tr!("{} 必须是整数", name));
     }
     if !(min..=max).contains(&value) {
-        return Err(format!("{name} 必须在 {min}..={max}"));
+        return Err(crate::tr!("{} 必须在 {}..={}", name, min, max));
     }
     Ok(value)
 }
@@ -88,20 +88,22 @@ pub fn validate_shortcuts(raw: &str) -> Result<(), String> {
         return Ok(());
     }
     if raw.len() > MAX_LENGTH {
-        return Err("shortcuts 过大（应只保存与默认值不同的项）".into());
+        return Err(crate::tr!("shortcuts 过大（应只保存与默认值不同的项）"));
     }
-    let parsed: serde_json::Value =
-        serde_json::from_str(raw).map_err(|error| format!("shortcuts 不是合法 JSON: {error}"))?;
+    let parsed: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|error| crate::tr!("shortcuts 不是合法 JSON: {}", error))?;
     let Some(object) = parsed.as_object() else {
-        return Err("shortcuts 必须是 JSON 对象".into());
+        return Err(crate::tr!("shortcuts 必须是 JSON 对象"));
     };
     for (action_id, binding) in object {
         if action_id.trim().is_empty() {
-            return Err("shortcuts 的动作 id 不能为空".into());
+            return Err(crate::tr!("shortcuts 的动作 id 不能为空"));
         }
         match binding.as_str() {
             Some(value) if !value.trim().is_empty() => {}
-            _ => return Err(format!("shortcuts[{action_id}] 必须是非空键位字符串")),
+            _ => {
+                return Err(crate::tr!("shortcuts[{}] 必须是非空键位字符串", action_id));
+            }
         }
     }
     Ok(())

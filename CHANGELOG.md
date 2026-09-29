@@ -2,6 +2,25 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 界面语言补全：Rust 侧文案（toast / 对话框 / 状态条 / 错误）也走 i18n
+
+- **根因**：上一轮只迁了 `.slint` 的 297 条界面文案，切到英文后 toast、状态条、侧栏默认列表、
+  对话框标题与错误文案仍是中文。
+- **实现**：
+  - `crates/app/src/i18n.rs` 新增 Rust 通道：`tr()` / `tr_fmt()` + `tr!` 宏
+    （`crate::tr!("已导入 {} 个文件", count)`，占位符只支持 `{}`）；`crates/app/src/i18n/en.rs`
+    是显式目录（323 条 `(msgid, msgstr)`，没列到的回退中文）；
+  - 迁移工具 `scripts/i18n_wrap_rust.py`（自动包 `crate::tr!`，命名占位符转位置式、日志不动），
+    本次共迁 ~320 处（书库/阅读器/toast/对话框/状态条/校验与错误文案），`.slint` 侧同步补到 308 条；
+  - `scripts/check-i18n.sh` 增加「`tr!` 用到的 msgid 必须在 Rust 目录里有译文、目录不能有死条目」；
+    硬编码中文基线 445 → **44 行**（剩下的都是多行日志、按中文关键词归类 core 错误的数据字面量等）。
+- **旧数据**：无变化。
+- **验证**：`language=en` 下书库窗口截图——侧栏 All comics/Favorites/Unread/In progress/Highly rated/
+  Recently added、All folders、卡片 `8 pages`、排序 `File name`、状态条
+  `comics · 28 comics · 21 unread · 6 in progress · 1 favorites · 0 missing · 8 folders` 全英文；
+  `zh-CN` 下回中文；`check-i18n` 通过；fmt / clippy -D warnings / test --workspace 全绿。
+- **仍待办**：运行时不重启切换语言（需要重建窗口）。
+
 ## 2026-09-29 — 文档：docs/12 的 P2/P3 待办收口（文件关联 / i18n / 截图回归 / 性能基线 / 打包）
 
 - **背景**：`docs/12` 是迁移差距盘点的唯一来源，本轮把 P2-3、P2-4、P3-2、P3-3、P3-4 的进展写回去，

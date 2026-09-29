@@ -181,18 +181,18 @@ export global Consts {
     out property <[int]> slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     out property <[int]> stars: [1, 2, 3, 4, 5];
     out property <[string]> sort-options: [
-        "文件名",
-        "标题",
-        "系列",
-        "期号",
-        "卷",
-        "出版社",
-        "年份",
-        "评分",
-        "页数",
-        "体积",
-        "添加时间",
-        "最近打开",
+        @tr("文件名"),
+        @tr("标题"),
+        @tr("系列"),
+        @tr("期号"),
+        @tr("卷"),
+        @tr("出版社"),
+        @tr("年份"),
+        @tr("评分"),
+        @tr("页数"),
+        @tr("体积"),
+        @tr("添加时间"),
+        @tr("最近打开"),
     ];
     /// 标签调色板（与 core 的 LABEL_COLORS 一一对应，LIB-15）
     out property <[color]> label-colors: [
@@ -200,5 +200,14 @@ export global Consts {
     ];
     out property <[int]> label-color-indexes: [0, 1, 2, 3, 4, 5, 6, 7];
     /// 调色板的可读名称（AX 里能点到，也当图例）
-    out property <[string]> label-color-names: ["红", "橙", "黄绿", "绿", "蓝", "紫", "粉", "灰"];
+    out property <[string]> label-color-names: [
+        @tr("红"),
+        @tr("橙"),
+        @tr("黄绿"),
+        @tr("绿"),
+        @tr("蓝"),
+        @tr("紫"),
+        @tr("粉"),
+        @tr("灰"),
+    ];
 }

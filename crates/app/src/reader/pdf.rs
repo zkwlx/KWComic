@@ -70,7 +70,7 @@ pub struct PdfSpike {
 impl PdfSpike {
     pub fn new(library: &Path, pdf: &Path) -> Result<Self, String> {
         let bindings = Pdfium::bind_to_library(library)
-            .map_err(|error| format!("加载 pdfium 失败（{}）：{error}", library.display()))?;
+            .map_err(|error| crate::tr!("加载 pdfium 失败（{}）：{}", library.display(), error))?;
         Ok(Self {
             pdfium: Pdfium::new(bindings),
             path: pdf.to_path_buf(),
@@ -81,7 +81,7 @@ impl PdfSpike {
         let document = self
             .pdfium
             .load_pdf_from_file(&self.path, None)
-            .map_err(|error| format!("打开 PDF 失败：{error}"))?;
+            .map_err(|error| crate::tr!("打开 PDF 失败：{}", error))?;
         Ok(document.pages().len() as usize)
     }
 
@@ -90,18 +90,18 @@ impl PdfSpike {
         let document = self
             .pdfium
             .load_pdf_from_file(&self.path, None)
-            .map_err(|error| format!("打开 PDF 失败：{error}"))?;
+            .map_err(|error| crate::tr!("打开 PDF 失败：{}", error))?;
         let page = document
             .pages()
             .get((index as u16).into())
-            .map_err(|error| format!("取第 {} 页失败：{error}", index + 1))?;
+            .map_err(|error| crate::tr!("取第 {} 页失败：{}", index + 1, error))?;
         let config = PdfRenderConfig::new().set_target_width(target_width.max(16) as i32);
         let bitmap = page
             .render_with_config(&config)
-            .map_err(|error| format!("渲染第 {} 页失败：{error}", index + 1))?;
+            .map_err(|error| crate::tr!("渲染第 {} 页失败：{}", index + 1, error))?;
         let image = bitmap
             .as_image()
-            .map_err(|error| format!("转成图像失败：{error}"))?;
+            .map_err(|error| crate::tr!("转成图像失败：{}", error))?;
         Ok(image.to_rgba8())
     }
 }

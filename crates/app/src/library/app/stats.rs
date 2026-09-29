@@ -48,7 +48,7 @@ impl App {
         let weak = self.ui.clone();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_show_stats(true);
-            ui.set_stats_totals(SharedString::from("正在统计…"));
+            ui.set_stats_totals(SharedString::from(crate::tr!("正在统计…")));
         }
         std::thread::spawn(move || {
             let stats = store.stats(util::now_unix());
@@ -60,7 +60,7 @@ impl App {
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else { return };
                 let Ok(stats) = stats else {
-                    ui.set_stats_totals(SharedString::from("统计失败（见日志）"));
+                    ui.set_stats_totals(SharedString::from(crate::tr!("统计失败（见日志）")));
                     return;
                 };
                 ui.set_stats_totals(SharedString::from(format!(
@@ -70,9 +70,12 @@ impl App {
                     util::format_bytes(stats.size_bytes),
                     stats.pages,
                 )));
-                ui.set_stats_reading(SharedString::from(format!(
+                ui.set_stats_reading(SharedString::from(crate::tr!(
                     "已读 {} · 在读 {} · 未读 {} · 收藏 {}",
-                    stats.read, stats.in_progress, stats.unread, stats.favorite
+                    stats.read,
+                    stats.in_progress,
+                    stats.unread,
+                    stats.favorite,
                 )));
                 ui.set_stats_library_info(SharedString::from(format!(
                     "库目录：{} · 数据库 {} · 封面缓存 {}",
@@ -81,9 +84,9 @@ impl App {
                     util::format_bytes(thumbs_bytes as i64),
                 )));
                 ui.set_stats_sample_note(SharedString::from(if stats.sampled {
-                    format!(
+                    crate::tr!(
                         "近似统计：分布类数据按 1/{} 采样，总数与体积仍是精确值",
-                        stats.sample_step.max(1)
+                        stats.sample_step.max(1),
                     )
                 } else {
                     String::new()
@@ -105,13 +108,13 @@ impl App {
                     .iter()
                     .map(|comic| StatsComicRow {
                         title: SharedString::from(comic.file_name.clone()),
-                        detail: SharedString::from(format!(
+                        detail: SharedString::from(crate::tr!(
                             "{} · {} 页",
                             util::format_bytes(comic.size_bytes),
                             comic
                                 .page_count
                                 .map(|pages| pages.to_string())
-                                .unwrap_or_else(|| "?".to_string())
+                                .unwrap_or_else(|| "?".to_string()),
                         )),
                     })
                     .collect();

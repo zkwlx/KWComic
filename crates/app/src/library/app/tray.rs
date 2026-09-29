@@ -62,11 +62,11 @@ impl App {
                     if enabled {
                         ok_message.to_string()
                     } else {
-                        format!("{label}已恢复默认")
+                        crate::tr!("{}已恢复默认", label,)
                     },
                 );
             }
-            Err(error) => set_toast(&self.ui, format!("设置未保存：{error}")),
+            Err(error) => set_toast(&self.ui, crate::tr!("设置未保存：{}", error)),
         }
     }
 
@@ -207,7 +207,9 @@ pub(crate) fn setup(app: &Rc<App>) -> bool {
             *slot = Some(tray);
             tracing::debug!("托盘：组件已登记到 UI 线程");
         }
-        Err(error) => tracing::warn!(%error, "托盘：登记组件失败（thread-local 被占用）"),
+        Err(error) => {
+            tracing::warn!(%error, "托盘：登记组件失败（thread-local 被占用）")
+        }
     });
     tracing::info!("系统托盘已创建");
     true

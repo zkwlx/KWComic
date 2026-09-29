@@ -108,7 +108,7 @@ pub(super) fn subtitle_of(row: &ComicRow) -> String {
         }
     }
     if row.page_count > 0 {
-        parts.push(format!("{} 页", row.page_count));
+        parts.push(crate::tr!("{} 页", row.page_count));
     }
     if parts.is_empty() {
         util::format_bytes(row.size_bytes)

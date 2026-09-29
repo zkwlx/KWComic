@@ -48,18 +48,23 @@ pub fn patch_from_form(
     set_text(&mut patch.notes, &form.notes, &base.notes);
     set_text(&mut patch.summary, &form.summary, &base.summary);
 
-    set_number(&mut patch.count, &form.count, base.count, "册数")?;
+    set_number(
+        &mut patch.count,
+        &form.count,
+        base.count,
+        &crate::tr!("册数"),
+    )?;
     set_number(
         &mut patch.alternate_count,
         &form.alternate_count,
         base.alternate_count,
-        "副刊册数",
+        &crate::tr!("副刊册数"),
     )?;
-    set_number(&mut patch.year, &form.year, base.year, "年份")?;
+    set_number(&mut patch.year, &form.year, base.year, &crate::tr!("年份"))?;
     if let Some(Some(year)) = patch.year
         && !(MIN_YEAR..=MAX_YEAR).contains(&year)
     {
-        return Err(format!("年份必须在 {MIN_YEAR}–{MAX_YEAR} 之间"));
+        return Err(crate::tr!("年份必须在 {}–{} 之间", MIN_YEAR, MAX_YEAR));
     }
     Ok(patch)
 }
@@ -121,7 +126,7 @@ fn set_number(
         Some(
             trimmed
                 .parse::<i64>()
-                .map_err(|_| format!("{label}必须是整数（收到 {trimmed}）"))?,
+                .map_err(|_| crate::tr!("{}必须是整数（收到 {}）", label, trimmed))?,
         )
     };
     if parsed != base {

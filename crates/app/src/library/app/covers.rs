@@ -38,11 +38,11 @@ impl App {
         };
         let comic_id = ui.get_cover_target_id() as i64;
         let Ok(page) = ui.get_cover_page_text().trim().parse::<u32>() else {
-            set_toast(&self.ui, "页码必须是整数".to_string());
+            set_toast(&self.ui, crate::tr!("页码必须是整数").to_string());
             return;
         };
         if page == 0 {
-            set_toast(&self.ui, "页码从 1 开始".to_string());
+            set_toast(&self.ui, crate::tr!("页码从 1 开始").to_string());
             return;
         }
         let Some(store) = self.inner.store() else {
@@ -55,8 +55,8 @@ impl App {
             let result = store.set_cover_page(comic_id, page);
             let ok = result.is_ok();
             let message = match &result {
-                Ok(()) => format!("已把第 {page} 页设为封面"),
-                Err(error) => format!("设置封面失败：{error}"),
+                Ok(()) => crate::tr!("已把第 {} 页设为封面", page),
+                Err(error) => crate::tr!("设置封面失败：{}", error),
             };
             let inner_ui = Arc::clone(&inner);
             let weak_ui = weak.clone();
@@ -76,8 +76,11 @@ impl App {
             return;
         };
         let dialog = rfd::FileDialog::new()
-            .set_title("选择封面图片")
-            .add_filter("图片", &["jpg", "jpeg", "png", "webp", "bmp", "gif"]);
+            .set_title(crate::tr!("选择封面图片"))
+            .add_filter(
+                crate::tr!("图片"),
+                &["jpg", "jpeg", "png", "webp", "bmp", "gif"],
+            );
         let Some(path) = dialog.pick_file() else {
             return;
         };
@@ -92,8 +95,8 @@ impl App {
                         .map_err(|error| error.to_string())
                 });
             let message = match &result {
-                Ok(()) => "已设置自定义封面".to_string(),
-                Err(error) => format!("设置自定义封面失败：{error}"),
+                Ok(()) => crate::tr!("已设置自定义封面").to_string(),
+                Err(error) => crate::tr!("设置自定义封面失败：{}", error),
             };
             let ok = result.is_ok();
             let inner_ui = Arc::clone(&inner);
@@ -118,8 +121,8 @@ impl App {
         std::thread::spawn(move || {
             let result = store.reset_cover(comic_id);
             let message = match &result {
-                Ok(()) => "已重置封面".to_string(),
-                Err(error) => format!("重置封面失败：{error}"),
+                Ok(()) => crate::tr!("已重置封面").to_string(),
+                Err(error) => crate::tr!("重置封面失败：{}", error),
             };
             let ok = result.is_ok();
             let inner_ui = Arc::clone(&inner);
@@ -143,7 +146,7 @@ impl App {
         let Some(store) = self.inner.store() else {
             return;
         };
-        let dialog = rfd::FileDialog::new().set_title("导出封面到目录");
+        let dialog = rfd::FileDialog::new().set_title(crate::tr!("导出封面到目录"));
         let Some(dir) = dialog.pick_folder() else {
             return;
         };
@@ -151,13 +154,13 @@ impl App {
         std::thread::spawn(move || {
             let message = match store.export_covers(&ids, &dir, CoverExportFormat::Jpeg, Some(2000))
             {
-                Ok(summary) => format!(
+                Ok(summary) => crate::tr!(
                     "已导出 {} 张封面到 {}（跳过 {}）",
                     summary.written,
                     summary.dir.display(),
-                    summary.skipped
+                    summary.skipped,
                 ),
-                Err(error) => format!("导出封面失败：{error}"),
+                Err(error) => crate::tr!("导出封面失败：{}", error),
             };
             tracing::info!("{message}");
             set_toast(&weak, message);
@@ -173,8 +176,8 @@ impl App {
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let message = match store.clear_cover_cache() {
-                Ok(removed) => format!("已清理 {removed} 个封面缓存文件"),
-                Err(error) => format!("清理封面缓存失败：{error}"),
+                Ok(removed) => crate::tr!("已清理 {} 个封面缓存文件", removed),
+                Err(error) => crate::tr!("清理封面缓存失败：{}", error),
             };
             let weak_ui = weak.clone();
             let _ = slint::invoke_from_event_loop(move || {

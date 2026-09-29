@@ -44,7 +44,7 @@ pub(super) fn auto_scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
 fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool) {
     let Some(store) = inner.store() else {
         if !quiet {
-            toast_async(&weak, "请先打开漫画库".to_string());
+            toast_async(&weak, crate::tr!("请先打开漫画库").to_string());
         }
         return;
     };
@@ -55,7 +55,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         };
         if slot.is_some() {
             if !quiet {
-                toast_async(&weak, "扫描已经在进行中".to_string());
+                toast_async(&weak, crate::tr!("扫描已经在进行中").to_string());
             } else {
                 tracing::debug!("自动扫描跳过：已有扫描在跑");
             }
@@ -66,7 +66,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
     if let Some(ui) = weak.upgrade() {
         ui.set_scanning(true);
         ui.set_scan_progress(0.0);
-        ui.set_scan_text(SharedString::from("正在枚举文件…"));
+        ui.set_scan_text(SharedString::from(crate::tr!("正在枚举文件…")));
     }
     std::thread::spawn(move || {
         let last = Arc::new(AtomicU64::new(0));
@@ -88,14 +88,14 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                 } else {
                     progress.scanned as f32 / progress.total as f32
                 };
-                let text = format!(
+                let text = crate::tr!(
                     "{}/{} · 新增 {} · 更新 {} · 跳过 {} · 失败 {}",
                     progress.scanned,
                     progress.total,
                     progress.added,
                     progress.updated,
                     progress.skipped,
-                    progress.failed
+                    progress.failed,
                 );
                 let weak = progress_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -112,7 +112,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         }
         let (message, changed) = match summary {
             Ok(summary) => (
-                format!(
+                crate::tr!(
                     "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}",
                     summary.added,
                     summary.updated,
@@ -123,11 +123,11 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                         "（已取消）"
                     } else {
                         ""
-                    }
+                    },
                 ),
                 summary.added > 0 || summary.updated > 0 || summary.missing > 0,
             ),
-            Err(error) => (format!("扫描失败：{error}"), true),
+            Err(error) => (crate::tr!("扫描失败：{}", error), true),
         };
         tracing::info!("{message}");
         let finish_weak = weak.clone();

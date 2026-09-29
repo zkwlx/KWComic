@@ -69,17 +69,17 @@ pub fn rows(
         };
         let summary = group_summary(group);
         for (index, copy) in group.copies.iter().enumerate() {
-            let mut detail = format!(
+            let mut detail = crate::tr!(
                 "{} · {} · {} 页",
                 copy.path,
                 crate::common::format_bytes(copy.size_bytes),
-                copy.num_pages.unwrap_or(0)
+                copy.num_pages.unwrap_or(0),
             );
             if copy.read {
-                detail.push_str(" · 已读");
+                detail.push_str(&crate::tr!(" · 已读"));
             }
             if copy.missing {
-                detail.push_str(" · 缺失");
+                detail.push_str(&crate::tr!(" · 缺失"));
             }
             if !group.differences.is_empty() {
                 detail.push_str(" · ");
@@ -107,15 +107,19 @@ pub fn group_summary(group: &DuplicateGroup) -> String {
     let diff = if group.differences.is_empty() {
         String::new()
     } else {
-        format!(" · 差异：{}", group.differences.join("、"))
+        crate::tr!(" · 差异：{}", group.differences.join("、"))
     };
-    let state = if group.ignored { " · 已忽略" } else { "" };
-    format!(
+    let state = if group.ignored {
+        crate::tr!(" · 已忽略")
+    } else {
+        String::new()
+    };
+    crate::tr!(
         "{} 份副本 · 可释放 {}{}{}",
         group.copies.len(),
         crate::common::format_bytes(group.wasted_bytes),
         diff,
-        state
+        state,
     )
 }
 
@@ -123,14 +127,14 @@ pub fn group_summary(group: &DuplicateGroup) -> String {
 pub fn report_summary(report: &DuplicatesReport) -> String {
     if report.groups.is_empty() {
         if report.ignored_group_count > 0 {
-            return format!(
+            return crate::tr!(
                 "没有未忽略的重复组（已忽略 {} 组，可勾选「包含已忽略」查看）。",
-                report.ignored_group_count
+                report.ignored_group_count,
             );
         }
-        return "没有发现重复项（按内容哈希分组）。".to_string();
+        return crate::tr!("没有发现重复项（按内容哈希分组）。").to_string();
     }
-    format!(
+    crate::tr!(
         "重复组 {} 个 · 可释放 {}{}",
         report.groups.len(),
         crate::common::format_bytes(report.total_wasted_bytes),
@@ -138,7 +142,7 @@ pub fn report_summary(report: &DuplicatesReport) -> String {
             format!("（另有 {} 组已忽略）", report.ignored_group_count)
         } else {
             String::new()
-        }
+        },
     )
 }
 
@@ -164,7 +168,7 @@ mod tests {
         DuplicateCopy {
             comic_id: id,
             file_name: format!("{id}.cbz"),
-            path: format!("目录/{id}.cbz"),
+            path: crate::tr!("目录/{}.cbz", id,),
             size_bytes: size,
             num_pages: Some(7),
             mtime: 0,

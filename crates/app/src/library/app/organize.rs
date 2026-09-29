@@ -63,9 +63,9 @@ impl App {
         ui.set_organize_only_changes(false);
         ui.set_organize_rows(ModelRc::default());
         ui.set_organize_run_id(-1);
-        ui.set_organize_status(SharedString::from(format!(
+        ui.set_organize_status(SharedString::from(crate::tr!(
             "将对 {} 部漫画整理文件；先点「预览」确认结果。",
-            targets.len()
+            targets.len(),
         )));
         ui.set_show_organize(true);
         self.refresh_organize_unfinished();
@@ -114,7 +114,7 @@ impl App {
         if targets.is_empty() {
             return;
         }
-        ui.set_organize_status(SharedString::from("正在生成预览…"));
+        ui.set_organize_status(SharedString::from(crate::tr!("正在生成预览…")));
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let preview = if folder_mode {
@@ -124,7 +124,7 @@ impl App {
             };
             let payload = match preview {
                 Ok(rows) => Ok((rows.clone(), view::preview_summary(&rows))),
-                Err(error) => Err(format!("预览失败：{error}")),
+                Err(error) => Err(crate::tr!("预览失败：{}", error)),
             };
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else {
@@ -161,7 +161,7 @@ impl App {
         if targets.is_empty() {
             return;
         }
-        ui.set_organize_status(SharedString::from("正在应用…"));
+        ui.set_organize_status(SharedString::from(crate::tr!("正在应用…")));
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
@@ -194,7 +194,10 @@ impl App {
                         refresh_organize_unfinished_of(&inner, &weak);
                     }
                     Err(error) => {
-                        ui.set_organize_status(SharedString::from(format!("应用失败：{error}")));
+                        ui.set_organize_status(SharedString::from(crate::tr!(
+                            "应用失败：{}",
+                            error
+                        )));
                     }
                 }
             });
@@ -209,7 +212,7 @@ impl App {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
-        ui.set_organize_status(SharedString::from("正在撤销…"));
+        ui.set_organize_status(SharedString::from(crate::tr!("正在撤销…")));
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
@@ -229,7 +232,10 @@ impl App {
                         refresh_organize_unfinished_of(&inner, &weak);
                     }
                     Err(error) => {
-                        ui.set_organize_status(SharedString::from(format!("撤销失败：{error}")));
+                        ui.set_organize_status(SharedString::from(crate::tr!(
+                            "撤销失败：{}",
+                            error
+                        )));
                     }
                 }
             });

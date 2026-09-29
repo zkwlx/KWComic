@@ -48,7 +48,7 @@ impl App {
         }
         if targets.is_empty() {
             if let Some(ui) = self.ui.upgrade() {
-                ui.set_toast_text(SharedString::from("当前视图没有可编号的漫画"));
+                ui.set_toast_text(SharedString::from(crate::tr!("当前视图没有可编号的漫画")));
             }
             return;
         }
@@ -63,7 +63,9 @@ impl App {
         ui.set_numbers_only_empty(true);
         ui.set_numbers_rows(ModelRc::default());
         ui.set_numbers_run_id(-1);
-        ui.set_numbers_status(SharedString::from("先点「预览」确认要写入的期号。"));
+        ui.set_numbers_status(SharedString::from(crate::tr!(
+            "先点「预览」确认要写入的期号。"
+        )));
         self.refresh_numbers_last();
         ui.set_show_numbers(true);
         self.preview_numbers();
@@ -90,7 +92,7 @@ impl App {
             only_empty: ui.get_numbers_only_empty(),
         };
         if let Err(error) = options.validate() {
-            ui.set_numbers_status(SharedString::from(format!("参数不合法：{error}")));
+            ui.set_numbers_status(SharedString::from(crate::tr!("参数不合法：{}", error)));
             return None;
         }
         Some(options)
@@ -116,7 +118,7 @@ impl App {
         if targets.is_empty() {
             return;
         }
-        ui.set_numbers_status(SharedString::from("正在生成预览…"));
+        ui.set_numbers_status(SharedString::from(crate::tr!("正在生成预览…")));
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let payload = match store.assign_numbers_preview(&targets, options) {
@@ -124,7 +126,7 @@ impl App {
                     preview.rows.clone(),
                     view::preview_summary(&preview.rows, preview.conflicts.len()),
                 )),
-                Err(error) => Err(format!("预览失败：{error}")),
+                Err(error) => Err(crate::tr!("预览失败：{}", error)),
             };
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else {
@@ -162,7 +164,7 @@ impl App {
         if targets.is_empty() {
             return;
         }
-        ui.set_numbers_status(SharedString::from("正在写入…"));
+        ui.set_numbers_status(SharedString::from(crate::tr!("正在写入…")));
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
@@ -185,7 +187,10 @@ impl App {
                         refresh_numbers_last_of(&inner, &weak);
                     }
                     Err(error) => {
-                        ui.set_numbers_status(SharedString::from(format!("写入失败：{error}")));
+                        ui.set_numbers_status(SharedString::from(crate::tr!(
+                            "写入失败：{}",
+                            error
+                        )));
                     }
                 }
             });
@@ -200,13 +205,15 @@ impl App {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
-        ui.set_numbers_status(SharedString::from("正在撤销…"));
+        ui.set_numbers_status(SharedString::from(crate::tr!("正在撤销…")));
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let outcome = store
                 .assign_numbers_undo(run_id, util::now_unix())
-                .map(|summary| format!("已撤销 {} 部（失败 {}）", summary.restored, summary.failed))
+                .map(|summary| {
+                    crate::tr!("已撤销 {} 部（失败 {}）", summary.restored, summary.failed,)
+                })
                 .map_err(|error| error.to_string());
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else {
@@ -220,7 +227,10 @@ impl App {
                         refresh_numbers_last_of(&inner, &weak);
                     }
                     Err(error) => {
-                        ui.set_numbers_status(SharedString::from(format!("撤销失败：{error}")));
+                        ui.set_numbers_status(SharedString::from(crate::tr!(
+                            "撤销失败：{}",
+                            error
+                        )));
                     }
                 }
             });
@@ -240,7 +250,9 @@ impl App {
         };
         let list_id = ui.get_current_list_id() as i64;
         let Some(list_id) = (list_id > 0).then_some(list_id) else {
-            ui.set_toast_text(SharedString::from("只有阅读列表视图能调整列表顺序"));
+            ui.set_toast_text(SharedString::from(crate::tr!(
+                "只有阅读列表视图能调整列表顺序"
+            )));
             return;
         };
         let mut ids: Vec<i64> = self
@@ -259,10 +271,10 @@ impl App {
         ids.swap(index, target as usize);
         match store.reorder_reading_list(list_id, &ids) {
             Ok(()) => {
-                ui.set_toast_text(SharedString::from("已调整列表顺序"));
+                ui.set_toast_text(SharedString::from(crate::tr!("已调整列表顺序")));
                 refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
             }
-            Err(error) => ui.set_toast_text(SharedString::from(format!("调整失败：{error}"))),
+            Err(error) => ui.set_toast_text(SharedString::from(crate::tr!("调整失败：{}", error))),
         }
     }
 
@@ -275,12 +287,15 @@ impl App {
             Ok(Some(run)) => self.undo_numbers_run(run.run_id),
             Ok(None) => {
                 if let Some(ui) = self.ui.upgrade() {
-                    ui.set_numbers_status(SharedString::from("没有可撤销的编号批次"));
+                    ui.set_numbers_status(SharedString::from(crate::tr!("没有可撤销的编号批次")));
                 }
             }
             Err(error) => {
                 if let Some(ui) = self.ui.upgrade() {
-                    ui.set_numbers_status(SharedString::from(format!("查询批次失败：{error}")));
+                    ui.set_numbers_status(SharedString::from(crate::tr!(
+                        "查询批次失败：{}",
+                        error
+                    )));
                 }
             }
         }

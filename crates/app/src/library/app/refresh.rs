@@ -80,12 +80,12 @@ pub(super) fn refresh_cover_cache_text(inner: Arc<Inner>, weak: slint::Weak<AppW
     std::thread::spawn(move || {
         let Some(store) = inner.store() else { return };
         let text = match store.cover_cache_stats() {
-            Ok(stats) => format!(
+            Ok(stats) => crate::tr!(
                 "缓存：{} 个文件 · {}",
                 stats.files,
-                crate::common::format_bytes(stats.bytes as i64)
+                crate::common::format_bytes(stats.bytes as i64),
             ),
-            Err(error) => format!("缓存统计失败：{error}"),
+            Err(error) => crate::tr!("缓存统计失败：{}", error),
         };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
@@ -125,7 +125,7 @@ pub(super) fn refresh_rows_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>
                     }
                 });
             }
-            Err(error) => toast_async(&weak, format!("查询失败：{error}")),
+            Err(error) => toast_async(&weak, crate::tr!("查询失败：{}", error)),
         }
     });
 }
@@ -172,9 +172,10 @@ pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>)
                     ui.set_has_library(true);
                     ui.set_library_name(SharedString::from(info.name.clone()));
                     ui.set_library_path(SharedString::from(info.root_path.clone()));
-                    ui.set_library_summary(SharedString::from(format!(
+                    ui.set_library_summary(SharedString::from(crate::tr!(
                         "{} 部 · {} 个目录",
-                        info.comic_count, info.folder_count
+                        info.comic_count,
+                        info.folder_count,
                     )));
                 }
                 push_sidebar(&ui, &inner);

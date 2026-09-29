@@ -12,6 +12,9 @@
 
 Rust 侧这一轮不翻译（只有 .slint 走 Slint 的 gettext），基线的作用是**锁住现状**：
 新写的硬编码中文会让检查失败。
+
+（2026-09-29 更新）Rust 侧开始迁移：`crate::tr!("…")` 的 msgid 必须在
+`crates/app/src/i18n/en.rs` 的目录里有译文，否则报错；还没迁移的硬编码中文行数按基线只降不升。
 """
 
 from __future__ import annotations
@@ -25,9 +28,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "crates/app/ui"
 PO_PATH = UI_DIR / "i18n/en/LC_MESSAGES/comic-suite-desktop.po"
 BASELINE_PATH = ROOT / "scripts/i18n-baseline.json"
+RUST_CATALOG_PATH = ROOT / "crates/app/src/i18n/en.rs"
 
 TR_STRING_RE = re.compile(r'@tr\("((?:[^"\\]|\\.)*)"')
 PO_MSGID_RE = re.compile(r'^msgid "((?:[^"\\]|\\.)*)"$', re.MULTILINE)
+RUST_TR_RE = re.compile(r'crate::tr!\(\s*"((?:[^"\\]|\\.)*)"')
+RUST_ENTRY_RE = re.compile(r'\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"')
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 RUST_LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 LOG_LINE_RE = re.compile(r"^\s*(tracing::)?(trace|debug|info|warn|error)!")
@@ -48,17 +54,47 @@ def po_msgids() -> set[str]:
 def rust_hardcoded_lines() -> list[str]:
     hits: list[str] = []
     for path in sorted((ROOT / "crates/app/src").rglob("*.rs")):
+        if path.name == "tests.rs" or "i18n" in path.parts:
+            continue
         in_tests = False
+        pending_tr = False
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             stripped = line.strip()
             if re.match(r"^(#\[cfg\(test\)\]|mod tests)", stripped):
                 in_tests = True
             if in_tests or stripped.startswith(("//", "#")) or LOG_LINE_RE.match(line):
                 continue
-            literals = [value for value in RUST_LITERAL_RE.findall(line) if CJK_RE.search(value)]
+            # 已经迁到 crate::tr!("…") 的不算硬编码（位置不重叠才算）
+            translated = [match.span() for match in RUST_TR_RE.finditer(line)]
+            if pending_tr and CJK_RE.search(line):
+                # 上一条 `crate::tr!(` 的文案在下一行：也算已迁移
+                pending_tr = False
+                continue
+            if "crate::tr!(" in line and '"' not in line:
+                pending_tr = True
+            literals = [
+                match.group(1)
+                for match in RUST_LITERAL_RE.finditer(line)
+                if CJK_RE.search(match.group(1))
+                and not any(start <= match.start() < end for start, end in translated)
+            ]
             if literals:
                 hits.append(f"{path.relative_to(ROOT)}:{number}: {literals[0]}")
     return hits
+
+
+def rust_catalog_msgids() -> set[str]:
+    text = RUST_CATALOG_PATH.read_text(encoding="utf-8")
+    return set(RUST_ENTRY_RE.findall(text))
+
+
+def rust_tr_msgids() -> set[str]:
+    found: set[str] = set()
+    for path in sorted((ROOT / "crates/app/src").rglob("*.rs")):
+        if "i18n" in path.parts:
+            continue
+        found.update(RUST_TR_RE.findall(path.read_text(encoding="utf-8")))
+    return found
 
 
 def main() -> int:
@@ -68,6 +104,10 @@ def main() -> int:
     missing = sorted(wrapped - translated)
     obsolete = sorted(translated - wrapped)
     rust_hits = rust_hardcoded_lines()
+    rust_used = rust_tr_msgids()
+    rust_catalog = rust_catalog_msgids()
+    rust_missing = sorted(rust_used - rust_catalog)
+    rust_unused = sorted(rust_catalog - rust_used)
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
 
     print(f"`.slint` 文案 {len(wrapped)} 条；en 目录已翻译 {len(translated - {''})} 条")
@@ -77,6 +117,11 @@ def main() -> int:
         for entry in obsolete:
             print(f"    - {entry}")
     print(f"Rust 侧硬编码中文：{len(rust_hits)} 行（基线 {baseline['rust_hardcoded']}）")
+    print(f"Rust 侧 `tr!` 文案 {len(rust_used)} 条，目录 {len(rust_catalog)} 条")
+    if rust_missing:
+        print(f"  目录里缺译文：{len(rust_missing)} 条（必须补）")
+    if rust_unused:
+        print(f"  目录里用不到：{len(rust_unused)} 条（应删掉）")
 
     if update:
         BASELINE_PATH.write_text(
@@ -94,6 +139,8 @@ def main() -> int:
     failed = False
     if obsolete:
         failed = True
+    if rust_missing or rust_unused:
+        failed = True
     if len(missing) > baseline["slint_missing"]:
         print("失败：未翻译的 .slint 文案比基线多了（新增文案请同步 en 的 .po）")
         failed = True
@@ -103,6 +150,10 @@ def main() -> int:
     if failed:
         for entry in missing[:10]:
             print(f"    未翻译：{entry}")
+        for entry in rust_missing[:10]:
+            print(f"    Rust 目录缺：{entry}")
+        for entry in rust_unused[:10]:
+            print(f"    Rust 目录多余：{entry}")
         return 1
     print("i18n 检查通过")
     return 0

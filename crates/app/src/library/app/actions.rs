@@ -85,7 +85,7 @@ impl App {
                 })
                 .unwrap_or(false);
             if let Err(error) = store.set_comic_favorite(comic_id as i64, !current) {
-                toast_async(&weak, format!("收藏操作失败：{error}"));
+                toast_async(&weak, crate::tr!("收藏操作失败：{}", error));
                 return;
             }
             after_action(inner, weak, comic_id);
@@ -114,7 +114,7 @@ impl App {
                 rating
             };
             if let Err(error) = store.set_rating(comic_id as i64, f64::from(next)) {
-                toast_async(&weak, format!("评分失败：{error}"));
+                toast_async(&weak, crate::tr!("评分失败：{}", error));
                 return;
             }
             after_action(inner, weak, comic_id);
@@ -137,7 +137,7 @@ impl App {
                 })
                 .unwrap_or(false);
             if let Err(error) = store.set_read(comic_id as i64, !current) {
-                toast_async(&weak, format!("标记失败：{error}"));
+                toast_async(&weak, crate::tr!("标记失败：{}", error));
                 return;
             }
             after_action(inner, weak, comic_id);
@@ -153,10 +153,10 @@ impl App {
         };
         let weak = self.ui.clone();
         std::thread::spawn(move || match util::open_in_reader(&path) {
-            Ok(()) => set_status(&weak, format!("已用阅读器打开：{}", path.display())),
+            Ok(()) => set_status(&weak, crate::tr!("已用阅读器打开：{}", path.display())),
             Err(error) => {
                 util::reveal_in_finder(&path);
-                toast_async(&weak, format!("{error}；已在访达中显示该文件"));
+                toast_async(&weak, crate::tr!("{}；已在访达中显示该文件", error));
             }
         });
     }

@@ -70,7 +70,7 @@ impl App {
                 kind: 0,
                 id: label.id as i32,
                 name: SharedString::from(label.name.clone()),
-                count_text: SharedString::from(format!("{} 部", label.comic_count)),
+                count_text: SharedString::from(crate::tr!("{} 部", label.comic_count)),
                 color: parse_color(&label.color),
                 checked: taxonomy
                     .as_ref()
@@ -83,7 +83,7 @@ impl App {
                 kind: 1,
                 id: list.id as i32,
                 name: SharedString::from(list.name.clone()),
-                count_text: SharedString::from(format!("{} 部", list.comic_count)),
+                count_text: SharedString::from(crate::tr!("{} 部", list.comic_count)),
                 color: transparent_color(),
                 checked: taxonomy
                     .as_ref()
@@ -113,7 +113,7 @@ impl App {
         };
         let name = ui.get_taxo_new_text().trim().to_string();
         if name.is_empty() {
-            ui.set_taxo_status(SharedString::from("名称不能为空"));
+            ui.set_taxo_status(SharedString::from(crate::tr!("名称不能为空")));
             return;
         }
         let Some(store) = self.inner.store() else {
@@ -127,10 +127,10 @@ impl App {
         match result {
             Ok(name) => {
                 ui.set_taxo_new_text(SharedString::default());
-                ui.set_taxo_status(SharedString::from(format!("已创建：{name}")));
+                ui.set_taxo_status(SharedString::from(crate::tr!("已创建：{}", name)));
                 self.refresh_taxonomy_models();
             }
-            Err(error) => ui.set_taxo_status(SharedString::from(format!("创建失败：{error}"))),
+            Err(error) => ui.set_taxo_status(SharedString::from(crate::tr!("创建失败：{}", error))),
         }
     }
 
@@ -146,7 +146,7 @@ impl App {
             return;
         }
         if name.is_empty() {
-            ui.set_taxo_status(SharedString::from("名称不能为空"));
+            ui.set_taxo_status(SharedString::from(crate::tr!("名称不能为空")));
             return;
         }
         let Some(store) = self.inner.store() else {
@@ -160,10 +160,10 @@ impl App {
         match result {
             Ok(_) => {
                 ui.set_taxo_rename_id(-1);
-                ui.set_taxo_status(SharedString::from(format!("已改名为：{name}")));
+                ui.set_taxo_status(SharedString::from(crate::tr!("已改名为：{}", name)));
                 self.refresh_taxonomy_models();
             }
-            Err(error) => ui.set_taxo_status(SharedString::from(format!("改名失败：{error}"))),
+            Err(error) => ui.set_taxo_status(SharedString::from(crate::tr!("改名失败：{}", error))),
         }
     }
 
@@ -180,16 +180,16 @@ impl App {
             .and_then(|index| comic_library_core::LABEL_COLORS.get(index))
             .map(|color| (*color).to_string())
         else {
-            ui.set_taxo_status(SharedString::from("颜色下标越界"));
+            ui.set_taxo_status(SharedString::from(crate::tr!("颜色下标越界")));
             return;
         };
         match store.set_label_color(label_id as i64, &color) {
             Ok(()) => {
                 ui.set_taxo_color_id(-1);
-                ui.set_taxo_status(SharedString::from(format!("已改色：{color}")));
+                ui.set_taxo_status(SharedString::from(crate::tr!("已改色：{}", color)));
                 self.refresh_taxonomy_models();
             }
-            Err(error) => ui.set_taxo_status(SharedString::from(format!("改色失败：{error}"))),
+            Err(error) => ui.set_taxo_status(SharedString::from(crate::tr!("改色失败：{}", error))),
         }
     }
 
@@ -209,14 +209,14 @@ impl App {
         match result {
             Ok(()) => {
                 ui.set_taxo_status(SharedString::from(if kind == 0 {
-                    "已删除标签"
+                    crate::tr!("已删除标签")
                 } else {
-                    "已删除阅读列表"
+                    crate::tr!("已删除阅读列表")
                 }));
                 self.refresh_taxonomy_models();
                 refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
             }
-            Err(error) => ui.set_taxo_status(SharedString::from(format!("删除失败：{error}"))),
+            Err(error) => ui.set_taxo_status(SharedString::from(crate::tr!("删除失败：{}", error))),
         }
     }
 
@@ -250,7 +250,7 @@ impl App {
                 refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
             }
             Err(error) => {
-                ui.set_taxo_status(SharedString::from(format!("更新归属失败：{error}")));
+                ui.set_taxo_status(SharedString::from(crate::tr!("更新归属失败：{}", error)));
             }
         }
     }

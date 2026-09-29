@@ -169,13 +169,13 @@ impl App {
                 }
             }
             let message = if failed == 0 {
-                format!(
+                crate::tr!(
                     "已把 {} 部标记为{}",
                     ids.len(),
-                    if read { "已读" } else { "未读" }
+                    if read { "已读" } else { "未读" },
                 )
             } else {
-                format!("{} 部完成，{failed} 部失败", ids.len() - failed)
+                crate::tr!("{} 部完成，{} 部失败", ids.len() - failed, failed,)
             };
             tracing::info!("{message}");
             refresh_all_async(Arc::clone(&inner), weak.clone());
@@ -199,13 +199,13 @@ impl App {
                 }
             }
             let message = if failed == 0 {
-                format!(
+                crate::tr!(
                     "已把 {} 部{}收藏",
                     ids.len(),
-                    if favorite { "加入" } else { "移出" }
+                    if favorite { "加入" } else { "移出" },
                 )
             } else {
-                format!("{} 部完成，{failed} 部失败", ids.len() - failed)
+                crate::tr!("{} 部完成，{} 部失败", ids.len() - failed, failed,)
             };
             tracing::info!("{message}");
             refresh_all_async(Arc::clone(&inner), weak.clone());
@@ -229,9 +229,9 @@ impl App {
         }
         if let Some(ui) = self.ui.upgrade() {
             ui.set_meta_form(form_from_detail(&empty));
-            ui.set_meta_info(SharedString::from(format!(
+            ui.set_meta_info(SharedString::from(crate::tr!(
                 "批量编辑 {} 部：只填写要修改的字段，其它字段保持原样",
-                ids.len()
+                ids.len(),
             )));
             ui.set_meta_error(SharedString::default());
             ui.set_meta_confirm_delete(false);

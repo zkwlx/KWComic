@@ -902,3 +902,36 @@ msgstr "(no library open yet)"
 
 msgid "（还没有目录）"
 msgstr "(no folders yet)"
+
+msgid "标题"
+msgstr "Title"
+
+msgid "页数"
+msgstr "Page count"
+
+msgid "添加时间"
+msgstr "Date added"
+
+msgid "红"
+msgstr "Red"
+
+msgid "橙"
+msgstr "Orange"
+
+msgid "黄绿"
+msgstr "Yellow-green"
+
+msgid "绿"
+msgstr "Green"
+
+msgid "蓝"
+msgstr "Blue"
+
+msgid "紫"
+msgstr "Purple"
+
+msgid "粉"
+msgstr "Pink"
+
+msgid "灰"
+msgstr "Gray"

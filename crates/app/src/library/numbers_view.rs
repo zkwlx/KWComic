@@ -13,13 +13,13 @@ use comic_library_core::{
 use crate::NumberRow;
 
 /// 状态 → 中文标签（预览表「状态」列）。
-pub fn status_label(status: AssignNumberStatus) -> &'static str {
+pub fn status_label(status: AssignNumberStatus) -> String {
     match status {
-        AssignNumberStatus::WillChange => "将写入",
-        AssignNumberStatus::Unchanged => "无需变更",
-        AssignNumberStatus::Skipped => "跳过",
-        AssignNumberStatus::Conflict => "冲突",
-        AssignNumberStatus::Missing => "缺失",
+        AssignNumberStatus::WillChange => crate::tr!("将写入"),
+        AssignNumberStatus::Unchanged => crate::tr!("无需变更"),
+        AssignNumberStatus::Skipped => crate::tr!("跳过"),
+        AssignNumberStatus::Conflict => crate::tr!("冲突"),
+        AssignNumberStatus::Missing => crate::tr!("缺失"),
     }
 }
 
@@ -59,9 +59,11 @@ pub fn preview_summary(rows: &[AssignNumberRow], conflicts: usize) -> String {
 
 /// 应用结果文案。
 pub fn apply_summary(summary: &AssignNumbersSummary) -> String {
-    let mut text = format!(
+    let mut text = crate::tr!(
         "已编号 {} · 跳过 {} · 失败 {}",
-        summary.assigned, summary.skipped, summary.failed
+        summary.assigned,
+        summary.skipped,
+        summary.failed,
     );
     if !summary.failures.is_empty() {
         text.push_str(&format!("（{}）", summary.failures.join("；")));
@@ -72,7 +74,7 @@ pub fn apply_summary(summary: &AssignNumbersSummary) -> String {
 /// 底部「撤销上一次批量编号」按钮文案；没有可撤销批次时返回空串。
 pub fn last_run_text(last: Option<AssignNumbersLastRun>) -> String {
     match last {
-        Some(run) => format!("撤销上一次批量编号（{} 部）", run.assigned),
+        Some(run) => crate::tr!("撤销上一次批量编号（{} 部）", run.assigned),
         None => String::new(),
     }
 }
@@ -106,7 +108,7 @@ mod tests {
             AssignNumberStatus::Conflict,
             AssignNumberStatus::Missing,
         ];
-        let labels: Vec<&str> = all.iter().map(|status| status_label(*status)).collect();
+        let labels: Vec<String> = all.iter().map(|status| status_label(*status)).collect();
         assert_eq!(labels, ["将写入", "无需变更", "跳过", "冲突", "缺失"]);
     }
 

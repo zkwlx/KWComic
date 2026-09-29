@@ -212,7 +212,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P2-1 ✅ | 托盘（打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出） | 见 §7.2 记录 | 2–3 天 |
 | GAP-P2-2 ✅ | 单实例 + 参数转发（reader open socket + `pending_path`） | 第二次打开复用同一窗口并跳转 | 1–2 天 |
 | GAP-P2-3 ✅ | 文件关联（cbz/cbr/cb7/cbt/epub/pdf）+ "打开方式" | 见 §7.2 记录：`package.sh` 声明 `CFBundleDocumentTypes`，Apple Event 由 `finder_open.rs` 接；双击/`open -a` 实测进阅读、书库转交阅读器 | 1–2 天 |
-| GAP-P2-4 🟡 | i18n（locale JSON → Translator + `@tr`/属性注入，扩展 `check-i18n.sh` 扫描 `.slint`） | 见 §7.2：`.slint` 全量 `@tr` + en `.po`（297 条）+ 语言设置 + `check-i18n.sh` 进 CI；**Rust 侧 445 行硬编码中文**按基线只降不升 | 2–3 天 |
+| GAP-P2-4 ✅ | i18n（locale JSON → Translator + `@tr`/属性注入，扩展 `check-i18n.sh` 扫描 `.slint`） | 见 §7.2：`.slint` 全量 `@tr` + en `.po`（308 条）+ Rust 侧 `crate::tr!` + 目录（323 条）+ 语言设置 + `check-i18n.sh` 进 CI；剩余 44 行是多行日志与分类关键词（基线锁住） | 2–3 天 |
 | GAP-P2-5 ✅ | 文件监听 + 1.5s 去抖 + 自动增量扫描 | 拖入 3 个 CBZ，2s 内出现在网格 | 2 天 |
 | GAP-P2-6 ✅ | 窗口铺满工作区 + 多显示器/缩放因子 | 与 `apply_work_area` 行为一致 | 1 天 |
 | GAP-P2-7 🟡 | 打开文件夹对话框 + 最近列表增强（缺失置灰已做；移除/重新定位缺 core 写入口） | READ-02/26 交互一致 | 1–2 天 |
@@ -274,9 +274,28 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
     空信息面板 `Select a comic to see its details`、卡片 `28 comics`；
   - `language: "zh-CN"`：标题回到 `Comic Suite 漫画库`（原文回退路径正常）；
   - `./scripts/check-i18n.sh` 通过（0 缺失 / 0 过期 / 445 行基线）。
-- **未做（下一步）**：Rust 侧 445 行硬编码中文（toast、对话框默认名、侧栏默认列表与状态栏文案、
-  错误文案）还没迁移——需要一条 Rust 侧的 `tr()` 通道（或把文案搬到 `.slint` 属性），
-  基线已经锁住现状；运行时切换语言（不重启）需要重建窗口，另立项。
+#### GAP-P2-4 ✅ 收尾：Rust 侧也迁进 i18n（2026-09-29，同日第二次提交）
+
+- **实现**：
+  - `crates/app/src/i18n.rs` 增加 Rust 通道：`tr(msgid)` / `tr_fmt(msgid, args)` + `tr!` 宏
+    （`crate::tr!("已导入 {} 个文件", count)`，只支持 `{}` 位置占位符），当前语言由 `apply()`
+    写进全局；`crates/app/src/i18n/en.rs` 是显式目录（`(msgid, msgstr)` 静态表，323 条）。
+  - 迁移工具 `scripts/i18n_wrap_rust.py`：识别 `format!("…")` / 裸字面量 / 跨行 `format!(…)`，
+    自动包成 `crate::tr!(…)`（命名占位符转位置式、日志宏里的字面量不动），并列出要人工处理的；
+    本次共迁移 ~320 处（书库/阅读器/toast/对话框/状态条/错误文案）。
+  - `scripts/check-i18n.py` 增加两条检查：`crate::tr!` 用到的 msgid 必须在 `i18n/en.rs` 里有译文、
+    目录里不能有没人用的条目；基线从 445 行降到 **44 行**。
+- **没迁的部分**（基线的 44 行，都是有理由的）：多行 `tracing` 日志（日志不走 i18n）、
+  `reader/pages.rs` 里按中文关键词归类 core 错误的字符串（是**数据**，翻译了反而匹配不上）、
+  以及少数需要命名参数的复杂消息。
+- **验证**（沙盒 HOME + `language=en`）：书库窗口截图里侧栏（All comics / Favorites / Unread /
+  In progress / Highly rated / Recently added）、`All folders`、网格标题、卡片副标题（`8 pages`）、
+  排序下拉（`File name`）、底部状态条（`comics · 28 comics · 21 unread · 6 in progress ·
+  1 favorites · 0 missing · 8 folders`）都是英文；`zh-CN` 下全部回中文；
+  `./scripts/check-i18n.sh` 通过（0 缺失 / 323 条 Rust 译文 / 44 行基线）；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿
+  （截图回归基线仍是中文界面，未受影响）。
+- **未做**：运行时切换语言（不重启）需要重建窗口，另立项。
 
 #### GAP-P3-3 ✅ 性能基线：criterion + 应用级探针（2026-09-29）
 

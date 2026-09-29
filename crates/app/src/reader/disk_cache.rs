@@ -266,7 +266,7 @@ fn writer_loop(inner: &Arc<Inner>, receiver: &Receiver<Job>) {
 
 fn write_entry(inner: &Arc<Inner>, job: StoreJob) -> Result<(), String> {
     let Some(prefix) = job.digest.get(..2) else {
-        return Err(format!("缓存键异常：{}", job.digest));
+        return Err(crate::tr!("缓存键异常：{}", job.digest,));
     };
     let dir = inner.files_dir.join(prefix);
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;

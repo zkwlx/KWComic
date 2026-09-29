@@ -32,13 +32,13 @@ pub fn bucket_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
 /// 桶的计数文案：有体积的维度（出版社）带上体积。
 pub fn count_text(bucket: &StatsBucket) -> String {
     if bucket.size_bytes > 0 {
-        format!(
+        crate::tr!(
             "{} 部 · {}",
             bucket.count,
-            crate::common::format_bytes(bucket.size_bytes)
+            crate::common::format_bytes(bucket.size_bytes),
         )
     } else {
-        format!("{} 部", bucket.count)
+        crate::tr!("{} 部", bucket.count)
     }
 }
 

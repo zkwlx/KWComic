@@ -136,7 +136,7 @@ impl Default for QueryState {
             list_id: None,
             folder_id: None,
             view_key: "view:all".to_string(),
-            view_title: "全部漫画".to_string(),
+            view_title: crate::tr!("全部漫画").to_string(),
         }
     }
 }
@@ -346,9 +346,9 @@ impl App {
                 if let Some(ui) = self.ui.upgrade() {
                     self.apply_settings(&ui);
                 }
-                set_toast(&self.ui, "主题已保存，重启后生效".to_string());
+                set_toast(&self.ui, crate::tr!("主题已保存，重启后生效").to_string());
             }
-            Err(error) => set_toast(&self.ui, format!("设置未保存：{error}")),
+            Err(error) => set_toast(&self.ui, crate::tr!("设置未保存：{}", error)),
         }
     }
 
@@ -364,9 +364,12 @@ impl App {
                 if let Some(ui) = self.ui.upgrade() {
                     ui.set_language_mode(language.index());
                 }
-                set_toast(&self.ui, "界面语言已保存，重启后生效".to_string());
+                set_toast(
+                    &self.ui,
+                    crate::tr!("界面语言已保存，重启后生效").to_string(),
+                );
             }
-            Err(error) => set_toast(&self.ui, format!("设置未保存：{error}")),
+            Err(error) => set_toast(&self.ui, crate::tr!("设置未保存：{}", error)),
         }
     }
 }
@@ -469,11 +472,14 @@ impl App {
                 } else {
                     set_toast(
                         &self.ui,
-                        format!("上次的库已不在：{}（请重新选择）", entry.path),
+                        crate::tr!("上次的库已不在：{}（请重新选择）", entry.path),
                     );
                 }
             }
-            None => set_status(&self.ui, "还没有漫画库：点「打开库」或「新建库」"),
+            None => set_status(
+                &self.ui,
+                crate::tr!("还没有漫画库：点「打开库」或「新建库」"),
+            ),
         }
     }
 }

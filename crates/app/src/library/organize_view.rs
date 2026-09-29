@@ -11,14 +11,14 @@ use comic_library_core::{RenameRow, RenameStatus, RenameSummary, UndoSummary};
 use crate::OrganizeRow;
 
 /// 状态 → 中文标签（预览表「状态」列）。
-pub fn status_label(status: RenameStatus) -> &'static str {
+pub fn status_label(status: RenameStatus) -> String {
     match status {
-        RenameStatus::WillRename => "将重命名",
-        RenameStatus::Unchanged => "无需变更",
-        RenameStatus::Conflict => "冲突",
-        RenameStatus::Missing => "源文件缺失",
-        RenameStatus::NoMetadata => "缺元数据",
-        RenameStatus::ManualChange => "手动改名",
+        RenameStatus::WillRename => crate::tr!("将重命名"),
+        RenameStatus::Unchanged => crate::tr!("无需变更"),
+        RenameStatus::Conflict => crate::tr!("冲突"),
+        RenameStatus::Missing => crate::tr!("源文件缺失"),
+        RenameStatus::NoMetadata => crate::tr!("缺元数据"),
+        RenameStatus::ManualChange => crate::tr!("手动改名"),
     }
 }
 
@@ -49,14 +49,21 @@ pub fn preview_summary(rows: &[RenameRow]) -> String {
         .filter(|row| row.status == RenameStatus::Conflict)
         .count();
     let skipped = rows.len() - actionable;
-    format!("预览：可应用 {actionable} · 跳过 {skipped} · 冲突 {conflicts}")
+    crate::tr!(
+        "预览：可应用 {} · 跳过 {} · 冲突 {}",
+        actionable,
+        skipped,
+        conflicts,
+    )
 }
 
 /// 应用结果文案（docs/05 LIB-26：N 重命名 / M 跳过 / K 失败）。
 pub fn apply_summary(summary: &RenameSummary) -> String {
-    let mut text = format!(
+    let mut text = crate::tr!(
         "已重命名 {} · 跳过 {} · 失败 {}",
-        summary.renamed, summary.skipped, summary.failed
+        summary.renamed,
+        summary.skipped,
+        summary.failed,
     );
     if !summary.failures.is_empty() {
         text.push_str(&format!("（{}）", summary.failures.join("；")));
@@ -66,7 +73,7 @@ pub fn apply_summary(summary: &RenameSummary) -> String {
 
 /// 撤销结果文案（未完成批次撤销也走这里）。
 pub fn undo_summary(summary: &UndoSummary) -> String {
-    let mut text = format!("已撤销 {} · 失败 {}", summary.restored, summary.failed);
+    let mut text = crate::tr!("已撤销 {} · 失败 {}", summary.restored, summary.failed);
     if !summary.failures.is_empty() {
         text.push_str(&format!("（{}）", summary.failures.join("；")));
     }
@@ -81,12 +88,16 @@ pub fn unfinished_text(runs: &[(i64, String, i64)]) -> String {
         return String::new();
     };
     let kind_label = match kind.as_str() {
-        "rename" => "重命名",
-        "organize_folder" => "整理到文件夹",
-        "assign_numbers" => "分配期号",
-        other => other,
+        "rename" => crate::tr!("重命名"),
+        "organize_folder" => crate::tr!("整理到文件夹"),
+        "assign_numbers" => crate::tr!("分配期号"),
+        other => other.to_string(),
     };
-    format!("上次的「{kind_label}」批次 #{run_id} 没有正常结束；可以先撤销它再继续。")
+    crate::tr!(
+        "上次的「{}」批次 #{} 没有正常结束；可以先撤销它再继续。",
+        kind_label,
+        run_id,
+    )
 }
 
 #[cfg(test)]
@@ -117,7 +128,7 @@ mod tests {
             RenameStatus::NoMetadata,
             RenameStatus::ManualChange,
         ];
-        let labels: Vec<&str> = all.iter().map(|status| status_label(*status)).collect();
+        let labels: Vec<String> = all.iter().map(|status| status_label(*status)).collect();
         assert_eq!(
             labels,
             [

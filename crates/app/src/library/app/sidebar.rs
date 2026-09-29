@@ -48,42 +48,42 @@ pub(super) fn push_sidebar(ui: &AppWindow, inner: &Arc<Inner>) {
     let view_items = vec![
         sidebar_item(
             "view:all",
-            "全部漫画",
+            crate::tr!("全部漫画"),
             counts.all,
             active_key == "view:all",
             0.0,
         ),
         sidebar_item(
             "view:favorites",
-            "收藏",
+            crate::tr!("收藏"),
             counts.favorites,
             active_key == "view:favorites",
             0.0,
         ),
         sidebar_item(
             "view:unread",
-            "未读",
+            crate::tr!("未读"),
             counts.unread,
             active_key == "view:unread",
             0.0,
         ),
         sidebar_item(
             "view:in-progress",
-            "在读",
+            crate::tr!("在读"),
             counts.in_progress,
             active_key == "view:in-progress",
             0.0,
         ),
         sidebar_item(
             "view:highly-rated",
-            "高评分",
+            crate::tr!("高评分"),
             counts.highly_rated,
             active_key == "view:highly-rated",
             0.0,
         ),
         sidebar_item(
             "view:recent",
-            "最近添加",
+            crate::tr!("最近添加"),
             counts.recent,
             active_key == "view:recent",
             0.0,
@@ -153,7 +153,7 @@ pub(super) fn push_sidebar(ui: &AppWindow, inner: &Arc<Inner>) {
 
 pub(super) fn sidebar_item(
     key: &str,
-    label: &str,
+    label: impl Into<SharedString>,
     count: u32,
     active: bool,
     indent: f32,
@@ -161,7 +161,7 @@ pub(super) fn sidebar_item(
     SidebarItem {
         id: 0,
         key: SharedString::from(key),
-        label: SharedString::from(label),
+        label: label.into(),
         count_text: SharedString::from(if count == 0 {
             String::new()
         } else {
@@ -190,7 +190,7 @@ pub(super) fn flatten_folders(
     let mut items = vec![SidebarItem {
         id: 0,
         key: SharedString::from("folder:all"),
-        label: SharedString::from("全部目录"),
+        label: SharedString::from(crate::tr!("全部目录")),
         count_text: SharedString::default(),
         active: active_key == "folder:all",
         indent: 0.0,

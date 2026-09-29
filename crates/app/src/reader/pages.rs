@@ -444,8 +444,10 @@ fn render(
     let mut images: Vec<Arc<RgbaImage>> = Vec::with_capacity(job.pages.len());
     for page in &job.pages {
         if *page == 0 || *page > page_count {
-            return Err(RenderFailure::Aborted(format!(
-                "第 {page} 页不存在（共 {page_count} 页）"
+            return Err(RenderFailure::Aborted(crate::tr!(
+                "第 {} 页不存在（共 {} 页）",
+                page,
+                page_count,
             )));
         }
         let cached = decode_cache
@@ -461,11 +463,11 @@ fn render(
                 .read_page((*page - 1) as usize)
                 .map_err(|error| RenderFailure::Page {
                     page: *page,
-                    message: format!("读取第 {page} 页失败：{error}"),
+                    message: crate::tr!("读取第 {} 页失败：{}", page, error),
                 })?;
         let decoded = decode_page_bytes(&bytes).map_err(|error| RenderFailure::Page {
             page: *page,
-            message: format!("解码第 {page} 页失败：{error}"),
+            message: crate::tr!("解码第 {} 页失败：{}", page, error),
         })?;
         let image = Arc::new(decoded);
         if u64::from(image.width()) * u64::from(image.height()) <= DECODE_CACHE_MAX_PIXELS
@@ -490,7 +492,9 @@ fn render(
                 }
             }
         }
-        _ => return Err(RenderFailure::Aborted("一次最多渲染两页".to_string())),
+        _ => {
+            return Err(RenderFailure::Aborted("一次最多渲染两页".to_string()));
+        }
     };
 
     // 3. 滤镜 + 旋转
@@ -550,7 +554,7 @@ fn render(
     let image = resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
         RenderFailure::Page {
             page: job.pages.first().copied().unwrap_or(1),
-            message: format!("缩放失败：{error}"),
+            message: crate::tr!("缩放失败：{}", error),
         }
     })?;
     // 实际像素可能被 clamp 改小，回算逻辑尺寸，保证 Slint 侧等比

@@ -157,7 +157,7 @@ impl App {
             query.label_id = None;
             query.list_id = None;
             query.favorites_only = false;
-            let mut title = "全部漫画".to_string();
+            let mut title = crate::tr!("全部漫画").to_string();
             match key.as_str() {
                 "view:all" => {
                     query.filter = LibraryFilter::All;
@@ -171,22 +171,22 @@ impl App {
                 "view:unread" => {
                     query.filter = LibraryFilter::Unread;
                     query.folder_id = None;
-                    title = "未读".to_string();
+                    title = crate::tr!("未读").to_string();
                 }
                 "view:in-progress" => {
                     query.filter = LibraryFilter::InProgress;
                     query.folder_id = None;
-                    title = "在读".to_string();
+                    title = crate::tr!("在读").to_string();
                 }
                 "view:highly-rated" => {
                     query.filter = LibraryFilter::HighlyRated;
                     query.folder_id = None;
-                    title = "高评分".to_string();
+                    title = crate::tr!("高评分").to_string();
                 }
                 "view:recent" => {
                     query.filter = LibraryFilter::Recent;
                     query.folder_id = None;
-                    title = "最近添加".to_string();
+                    title = crate::tr!("最近添加").to_string();
                 }
                 "folder:all" => {
                     query.filter = LibraryFilter::All;
@@ -200,7 +200,7 @@ impl App {
                             .iter()
                             .find(|folder| folder.id == id)
                             .map(|folder| folder.name.clone())
-                            .unwrap_or_else(|| "目录".to_string());
+                            .unwrap_or_else(|| crate::tr!("目录").to_string());
                     } else if let Some(id) =
                         other.strip_prefix("list:").and_then(|id| id.parse().ok())
                     {
@@ -211,7 +211,7 @@ impl App {
                             .iter()
                             .find(|list| list.id == id)
                             .map(|list| list.name.clone())
-                            .unwrap_or_else(|| "阅读列表".to_string());
+                            .unwrap_or_else(|| crate::tr!("阅读列表").to_string());
                     } else if let Some(id) =
                         other.strip_prefix("label:").and_then(|id| id.parse().ok())
                     {
@@ -222,7 +222,7 @@ impl App {
                             .iter()
                             .find(|label| label.id == id)
                             .map(|label| label.name.clone())
-                            .unwrap_or_else(|| "标签".to_string());
+                            .unwrap_or_else(|| crate::tr!("标签").to_string());
                     }
                 }
             }

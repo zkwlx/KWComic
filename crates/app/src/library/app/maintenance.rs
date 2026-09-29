@@ -81,7 +81,7 @@ impl App {
                 }
                 self.refresh_backups();
             }
-            Err(error) => self.set_maintenance_status(format!("备份失败：{error}")),
+            Err(error) => self.set_maintenance_status(crate::tr!("备份失败：{}", error)),
         }
     }
 
@@ -92,19 +92,19 @@ impl App {
         };
         match store.delete_backup(backup_id) {
             Ok(()) => {
-                self.set_maintenance_status("已删除这份备份".to_string());
+                self.set_maintenance_status(crate::tr!("已删除这份备份").to_string());
                 self.refresh_backups();
             }
-            Err(error) => self.set_maintenance_status(format!("删除备份失败：{error}")),
+            Err(error) => self.set_maintenance_status(crate::tr!("删除备份失败：{}", error)),
         }
     }
 
     /// 「恢复」按钮：先给确认文案（恢复会覆盖当前库，恢复前的库会另存到 recovery/）。
     pub(super) fn request_restore_backup(self: &Rc<Self>, backup_id: i64) {
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_maintenance_confirm(SharedString::from(
-                "恢复会用这份备份覆盖当前库（恢复前会先把当前库另存到 recovery/）。继续？",
-            ));
+            ui.set_maintenance_confirm(SharedString::from(crate::tr!(
+                "恢复会用这份备份覆盖当前库（恢复前会先把当前库另存到 recovery/）。继续？"
+            )));
             ui.set_maintenance_confirm_action(1);
             ui.set_maintenance_confirm_id(backup_id as i32);
         }
@@ -113,9 +113,9 @@ impl App {
     /// 「重建索引」按钮：先确认（会清空 comic/folder 后按磁盘重扫，再回放用户状态）。
     pub(super) fn request_rebuild(self: &Rc<Self>) {
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_maintenance_confirm(SharedString::from(
-                "重建索引会按磁盘重新扫描，并把进度/评分/标签/阅读列表回放到新索引上。继续？",
-            ));
+            ui.set_maintenance_confirm(SharedString::from(crate::tr!(
+                "重建索引会按磁盘重新扫描，并把进度/评分/标签/阅读列表回放到新索引上。继续？"
+            )));
             ui.set_maintenance_confirm_action(2);
             ui.set_maintenance_confirm_id(-1);
         }
@@ -150,14 +150,14 @@ impl App {
         let Some(store) = self.inner.store() else {
             return;
         };
-        self.set_maintenance_status("正在恢复…".to_string());
+        self.set_maintenance_status(crate::tr!("正在恢复…").to_string());
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let outcome = store
                 .restore_backup(backup_id, util::now_unix())
                 .map(|outcome| view::restore_done(&outcome))
-                .map_err(|error| format!("恢复失败：{error}"));
+                .map_err(|error| crate::tr!("恢复失败：{}", error));
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else {
                     return;
@@ -176,14 +176,14 @@ impl App {
         let Some(store) = self.inner.store() else {
             return;
         };
-        self.set_maintenance_status("正在重建索引（大库可能要一会儿）…".to_string());
+        self.set_maintenance_status(crate::tr!("正在重建索引（大库可能要一会儿）…").to_string());
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let outcome = store
                 .rebuild_index(util::now_unix())
                 .map(|report| view::rebuild_report(&report))
-                .map_err(|error| format!("重建失败：{error}"));
+                .map_err(|error| crate::tr!("重建失败：{}", error));
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else {
                     return;
@@ -204,15 +204,15 @@ impl App {
             return;
         };
         self.set_maintenance_status(if deep {
-            "正在做深度检查…".to_string()
+            crate::tr!("正在做深度检查…").to_string()
         } else {
-            "正在检查…".to_string()
+            crate::tr!("正在检查…").to_string()
         });
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let text = match store.repair(deep, util::now_unix()) {
                 Ok(report) => view::repair_report(&report),
-                Err(error) => format!("检查失败：{error}"),
+                Err(error) => crate::tr!("检查失败：{}", error),
             };
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
@@ -233,13 +233,13 @@ impl App {
         else {
             return;
         };
-        self.set_maintenance_status("正在体检…".to_string());
+        self.set_maintenance_status(crate::tr!("正在体检…").to_string());
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let path = PathBuf::from(&root);
             let text = match maintenance::diagnose_library(&path) {
                 Ok(diagnosis) => view::diagnosis_report(&root, &diagnosis),
-                Err(error) => format!("体检失败：{error}"),
+                Err(error) => crate::tr!("体检失败：{}", error),
             };
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
@@ -251,17 +251,17 @@ impl App {
 
     /// 体检任意库目录（「库受损」时也能用）。
     pub(super) fn diagnose_path(self: &Rc<Self>) {
-        let dialog = rfd::FileDialog::new().set_title("选择要体检的库目录");
+        let dialog = rfd::FileDialog::new().set_title(crate::tr!("选择要体检的库目录"));
         let Some(dir) = dialog.pick_folder() else {
             return;
         };
         let path = dir.to_string_lossy().to_string();
-        self.set_maintenance_status("正在体检…".to_string());
+        self.set_maintenance_status(crate::tr!("正在体检…").to_string());
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let text = match maintenance::diagnose_library(&dir) {
                 Ok(diagnosis) => view::diagnosis_report(&path, &diagnosis),
-                Err(error) => format!("体检失败：{error}"),
+                Err(error) => crate::tr!("体检失败：{}", error),
             };
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
@@ -273,16 +273,16 @@ impl App {
 
     /// 对任意库目录做轻微修复（「修复库目录…」入口，LIB-30）。
     pub(super) fn repair_path(self: &Rc<Self>) {
-        let dialog = rfd::FileDialog::new().set_title("选择要修复的库目录");
+        let dialog = rfd::FileDialog::new().set_title(crate::tr!("选择要修复的库目录"));
         let Some(dir) = dialog.pick_folder() else {
             return;
         };
-        self.set_maintenance_status("正在修复…".to_string());
+        self.set_maintenance_status(crate::tr!("正在修复…").to_string());
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let text = match maintenance::repair_library(&dir, false, util::now_unix()) {
                 Ok(report) => view::repair_report(&report),
-                Err(error) => format!("修复失败：{error}"),
+                Err(error) => crate::tr!("修复失败：{}", error),
             };
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {

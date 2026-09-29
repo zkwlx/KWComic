@@ -78,7 +78,7 @@ impl App {
             return;
         };
         if name.is_empty() {
-            ui.set_library_manage_status(SharedString::from("名字不能为空"));
+            ui.set_library_manage_status(SharedString::from(crate::tr!("名字不能为空")));
             return;
         }
         let Some(root) = self
@@ -103,13 +103,19 @@ impl App {
                     info.name = name.clone();
                 }
                 ui.set_library_name(SharedString::from(name.clone()));
-                ui.set_library_manage_status(SharedString::from(format!("已重命名为：{name}")));
+                ui.set_library_manage_status(SharedString::from(crate::tr!(
+                    "已重命名为：{}",
+                    name
+                )));
                 push_sidebar(&ui, &self.inner);
                 // 状态条也用库名（rename 只改注册表，刷新时同样以注册表为准）
                 ui.set_status_text(SharedString::from(status_line(&self.inner)));
             }
             Ok(Err(error)) => {
-                ui.set_library_manage_status(SharedString::from(format!("重命名失败：{error}")));
+                ui.set_library_manage_status(SharedString::from(crate::tr!(
+                    "重命名失败：{}",
+                    error
+                )));
             }
             Err(_) => {}
         }
@@ -129,14 +135,14 @@ impl App {
         else {
             return;
         };
-        let dialog = rfd::FileDialog::new().set_title("选择库的新位置");
+        let dialog = rfd::FileDialog::new().set_title(crate::tr!("选择库的新位置"));
         let Some(new_dir) = dialog.pick_folder() else {
             return;
         };
         if !new_dir.join(METADATA_DIR).join("library.db").is_file() {
-            ui.set_library_manage_status(SharedString::from(
-                "该目录不是漫画库（缺少 .comiclibrarian/library.db）",
-            ));
+            ui.set_library_manage_status(SharedString::from(crate::tr!(
+                "该目录不是漫画库（缺少 .comiclibrarian/library.db）"
+            )));
             return;
         }
         let new_path = new_dir.to_string_lossy().to_string();
@@ -148,11 +154,16 @@ impl App {
         {
             Ok(Ok(())) => {
                 ui.set_show_library_manage(false);
-                ui.set_toast_text(SharedString::from("已重新定位，正在打开新位置…"));
+                ui.set_toast_text(SharedString::from(crate::tr!(
+                    "已重新定位，正在打开新位置…"
+                )));
                 self.open_library_at(PathBuf::from(new_path), false);
             }
             Ok(Err(error)) => {
-                ui.set_library_manage_status(SharedString::from(format!("重新定位失败：{error}")));
+                ui.set_library_manage_status(SharedString::from(crate::tr!(
+                    "重新定位失败：{}",
+                    error
+                )));
             }
             Err(_) => {}
         }
@@ -180,11 +191,13 @@ impl App {
         {
             Ok(Ok(())) => {
                 ui.set_library_confirm_remove(false);
-                ui.set_library_manage_status(SharedString::from("已从注册表移除（磁盘文件保留）"));
-                ui.set_toast_text(SharedString::from("已从注册表移除这个库"));
+                ui.set_library_manage_status(SharedString::from(crate::tr!(
+                    "已从注册表移除（磁盘文件保留）"
+                )));
+                ui.set_toast_text(SharedString::from(crate::tr!("已从注册表移除这个库")));
             }
             Ok(Err(error)) => {
-                ui.set_library_manage_status(SharedString::from(format!("移除失败：{error}")));
+                ui.set_library_manage_status(SharedString::from(crate::tr!("移除失败：{}", error)));
             }
             Err(_) => {}
         }
@@ -192,9 +205,9 @@ impl App {
 
     pub(super) fn pick_folder(self: &Rc<Self>, create: bool) {
         let dialog = rfd::FileDialog::new().set_title(if create {
-            "选择要变成漫画库的目录"
+            crate::tr!("选择要变成漫画库的目录")
         } else {
-            "选择漫画库目录（含 .comiclibrarian）"
+            crate::tr!("选择漫画库目录（含 .comiclibrarian）")
         });
         if let Some(directory) = dialog.pick_folder() {
             self.open_library_at(directory, create);
@@ -207,9 +220,9 @@ impl App {
         set_status(
             &self.ui,
             if create {
-                "正在建库…"
+                crate::tr!("正在建库…")
             } else {
-                "正在打开库…"
+                crate::tr!("正在打开库…")
             },
         );
         let inner = Arc::clone(&self.inner);
@@ -218,7 +231,7 @@ impl App {
             let name = path
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_else(|| "漫画库".to_string());
+                .unwrap_or_else(|| crate::tr!("漫画库").to_string());
             let opened = if create {
                 LibraryStore::create(&path, &name)
             } else {
@@ -289,7 +302,7 @@ impl App {
                     ui.set_search_text(SharedString::default());
                     ui.set_sort_index(sort_index);
                     ui.set_sort_ascending(sort_ascending);
-                    ui.set_view_title(SharedString::from("全部漫画"));
+                    ui.set_view_title(SharedString::from(crate::tr!("全部漫画")));
                     ui.set_selected_id(-1);
                     ui.set_has_selection(false);
                 }
@@ -314,10 +327,10 @@ impl App {
             if !looks_like_library {
                 toast_async(
                     &self.ui,
-                    format!(
+                    crate::tr!(
                         "「{}」还不是漫画库（没有 {}）；可以先用「库 ▾ → 新建库」建库",
                         path.display(),
-                        comic_library_core::METADATA_DIR
+                        comic_library_core::METADATA_DIR,
                     ),
                 );
                 return;
@@ -333,7 +346,7 @@ impl App {
         } else {
             toast_async(
                 &self.ui,
-                format!("Finder 打开的路径不存在：{}", path.display()),
+                crate::tr!("Finder 打开的路径不存在：{}", path.display()),
             );
         }
     }

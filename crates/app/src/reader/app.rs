@@ -374,7 +374,7 @@ impl App {
                 true
             }
             Err(error) => {
-                set_status_toast(&self.ui, format!("设置未保存：{error}"));
+                set_status_toast(&self.ui, crate::tr!("设置未保存：{}", error));
                 false
             }
         }
@@ -400,18 +400,18 @@ impl App {
     /// 保存当前页（READ-22「保存当前页」）：另存为原始分辨率的 JPG。
     pub fn save_current_page(self: &Rc<Self>) {
         let Some((session_id, page, title)) = self.current_export_target() else {
-            toast_async(&self.ui, "还没有打开的漫画".to_string());
+            toast_async(&self.ui, crate::tr!("还没有打开的漫画").to_string());
             return;
         };
-        let default_name = format!(
+        let default_name = crate::tr!(
             "{} 第 {} 页.jpg",
             title.trim_end_matches(".cbz").trim_end_matches(".zip"),
-            page
+            page,
         );
         let Some(path) = rfd::FileDialog::new()
-            .set_title("保存当前页")
+            .set_title(crate::tr!("保存当前页"))
             .set_file_name(&default_name)
-            .add_filter("JPEG 图片", &["jpg", "jpeg"])
+            .add_filter(crate::tr!("JPEG 图片"), &["jpg", "jpeg"])
             .save_file()
         else {
             return;
@@ -435,17 +435,20 @@ impl App {
                 naming: ExportNaming::Exact { file_name },
                 overwrite: OverwritePolicy::Overwrite,
             },
-            "保存当前页",
+            &crate::tr!("保存当前页"),
         );
     }
 
     /// 导出全部页（READ-22「导出页码范围…」的可选目录版）：命名 = 书名 + 三位页码。
     pub fn export_all_pages(self: &Rc<Self>) {
         let Some((session_id, _page, title)) = self.current_export_target() else {
-            toast_async(&self.ui, "还没有打开的漫画".to_string());
+            toast_async(&self.ui, crate::tr!("还没有打开的漫画").to_string());
             return;
         };
-        let Some(dir) = rfd::FileDialog::new().set_title("导出到目录").pick_folder() else {
+        let Some(dir) = rfd::FileDialog::new()
+            .set_title(crate::tr!("导出到目录"))
+            .pick_folder()
+        else {
             return;
         };
         let prefix = title
@@ -467,10 +470,10 @@ impl App {
             Ok(list) if list.is_empty() => OverwritePolicy::Overwrite,
             Ok(list) => {
                 let answer = rfd::MessageDialog::new()
-                    .set_title("有同名文件")
-                    .set_description(format!(
+                    .set_title(crate::tr!("有同名文件"))
+                    .set_description(crate::tr!(
                         "目标目录里已有 {} 个同名文件。覆盖（是）/ 跳过（否）/ 取消？",
-                        list.len()
+                        list.len(),
                     ))
                     .set_buttons(rfd::MessageButtons::YesNoCancel)
                     .show();
@@ -481,7 +484,7 @@ impl App {
                 }
             }
             Err(error) => {
-                toast_async(&self.ui, format!("导出预检失败：{error}"));
+                toast_async(&self.ui, crate::tr!("导出预检失败：{}", error));
                 return;
             }
         };
@@ -491,7 +494,7 @@ impl App {
                 overwrite,
                 ..request
             },
-            "导出全部页",
+            &crate::tr!("导出全部页"),
         );
     }
 
@@ -506,9 +509,9 @@ impl App {
         match cancel {
             Some(flag) => {
                 flag.store(true, Ordering::Relaxed);
-                toast_async(&self.ui, "正在取消导出…".to_string());
+                toast_async(&self.ui, crate::tr!("正在取消导出…").to_string());
             }
-            None => toast_async(&self.ui, "没有正在进行的导出".to_string()),
+            None => toast_async(&self.ui, crate::tr!("没有正在进行的导出").to_string()),
         }
     }
 
@@ -541,7 +544,7 @@ impl App {
         let cancel = Arc::new(AtomicBool::new(false));
         if let Ok(mut slot) = self.inner.export_cancel.lock() {
             if slot.is_some() {
-                toast_async(&self.ui, "已经有一个导出在进行".to_string());
+                toast_async(&self.ui, crate::tr!("已经有一个导出在进行").to_string());
                 return;
             }
             *slot = Some(Arc::clone(&cancel));
@@ -550,7 +553,7 @@ impl App {
         let weak = self.ui.clone();
         let inner = Arc::clone(&self.inner);
         let label = label.to_string();
-        toast_async(&self.ui, format!("{label}：正在准备…"));
+        toast_async(&self.ui, crate::tr!("{}：正在准备…", label));
         std::thread::spawn(move || {
             let mut last = 0u64;
             let progress_weak = weak.clone();
@@ -562,9 +565,12 @@ impl App {
                     return !cancel.load(Ordering::Relaxed);
                 }
                 last = now;
-                let text = format!(
+                let text = crate::tr!(
                     "{}：{}/{}（第 {} 页）",
-                    label_for_progress, progress.done, progress.total, progress.page
+                    label_for_progress,
+                    progress.done,
+                    progress.total,
+                    progress.page,
                 );
                 let weak = progress_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -584,7 +590,7 @@ impl App {
                 *slot = None;
             }
             let message = match outcome {
-                Ok(summary) => format!(
+                Ok(summary) => crate::tr!(
                     "{}完成：写出 {} · 跳过 {} · 失败 {}{} → {}",
                     label,
                     summary.written,
@@ -595,9 +601,9 @@ impl App {
                     } else {
                         ""
                     },
-                    summary.dir.display()
+                    summary.dir.display(),
                 ),
-                Err(error) => format!("{label}失败：{error}"),
+                Err(error) => crate::tr!("{}失败：{}", label, error),
             };
             tracing::info!("{message}");
             let _ = slint::invoke_from_event_loop(move || {
@@ -944,13 +950,13 @@ impl App {
                     ReaderRecentItem {
                         title: SharedString::from(entry.title.clone()),
                         detail: SharedString::from(if missing {
-                            format!("文件已不在原位置：{}", entry.path.display())
+                            crate::tr!("文件已不在原位置：{}", entry.path.display())
                         } else {
-                            format!(
+                            crate::tr!(
                                 "第 {} / {} 页 · {}",
                                 entry.current_page,
                                 entry.page_count,
-                                util::format_added(entry.opened_at, util::now_unix())
+                                util::format_added(entry.opened_at, util::now_unix()),
                             )
                         }),
                         path: SharedString::from(entry.path.to_string_lossy().to_string()),
@@ -968,14 +974,14 @@ impl App {
 
     fn pick_file(self: &Rc<Self>) {
         let dialog = rfd::FileDialog::new()
-            .set_title("打开漫画")
+            .set_title(crate::tr!("打开漫画"))
             .add_filter(
-                "漫画",
+                crate::tr!("漫画"),
                 &[
                     "cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "epub", "pdf",
                 ],
             )
-            .add_filter("所有文件", &["*"]);
+            .add_filter(crate::tr!("所有文件"), &["*"]);
         if let Some(path) = dialog.pick_file() {
             self.open_path(path, None, None);
         }
@@ -1007,12 +1013,12 @@ impl App {
         let weak = self.ui.clone();
         // 新漫画的默认图像调整（设置 `imageFiltersDefault`，READ-19）
         let default_filters = self.settings.borrow().value().image_filters_default.clone();
-        set_status_toast(&weak, format!("正在打开 {}…", path.display()));
+        set_status_toast(&weak, crate::tr!("正在打开 {}…", path.display()));
         std::thread::spawn(move || {
             let opened = match inner.manager.open_with_queue(&path, start_page, None) {
                 Ok(opened) => opened,
                 Err(error) => {
-                    toast_async(&weak, format!("打开失败：{error}"));
+                    toast_async(&weak, crate::tr!("打开失败：{}", error));
                     return;
                 }
             };
@@ -1028,7 +1034,7 @@ impl App {
             let handle = match inner.manager.session(&opened.session_id) {
                 Ok(handle) => handle,
                 Err(error) => {
-                    toast_async(&weak, format!("会话不可用：{error}"));
+                    toast_async(&weak, crate::tr!("会话不可用：{}", error));
                     return;
                 }
             };
@@ -1129,7 +1135,7 @@ impl App {
                 ui.set_bookmark2(opened.bookmarks[1]);
                 ui.set_bookmark3(opened.bookmarks[2]);
                 ui.set_at_end(opened.current_page >= opened.page_count);
-                ui.set_toast_text(SharedString::from(format!(
+                ui.set_toast_text(SharedString::from(crate::tr!(
                     "{} · 共 {} 页{}",
                     title,
                     opened.page_count,
@@ -1137,7 +1143,7 @@ impl App {
                         String::new()
                     } else {
                         format!(" · {} 屏", spreads.len())
-                    }
+                    },
                 )));
                 push_pages_if_continuous(&ui, &inner, true);
                 if ui.get_show_thumbs() {
@@ -1164,7 +1170,7 @@ impl App {
                                 pages,
                                 "PDF spike：pdfium 可用，已读出页数（内嵌渲染尚未接入）"
                             );
-                            format!("已读出 {pages} 页，但内嵌 PDF 渲染尚未接入")
+                            crate::tr!("已读出 {} 页，但内嵌 PDF 渲染尚未接入", pages,)
                         }
                         Err(error) => {
                             tracing::warn!(%error, "PDF spike：打开失败");
@@ -1178,12 +1184,12 @@ impl App {
                 },
                 None => {
                     tracing::warn!("PDF spike：没有找到 pdfium 动态库");
-                    "没有找到 pdfium 动态库".to_string()
+                    crate::tr!("没有找到 pdfium 动态库").to_string()
                 }
             };
             let opened = util::open_externally(&path);
             let message = match opened {
-                Ok(()) => format!("PDF：{probe}；已用系统程序打开"),
+                Ok(()) => crate::tr!("PDF：{}；已用系统程序打开", probe),
                 Err(error) => format!("PDF：{probe}；{error}"),
             };
             set_status_toast(&weak, message);
@@ -1457,7 +1463,7 @@ impl App {
 
     /// ⇧⌘O：打开文件夹——取自然序第一部漫画；没有漫画文件就按图片目录打开。
     fn open_folder(self: &Rc<Self>) {
-        let dialog = rfd::FileDialog::new().set_title("打开文件夹");
+        let dialog = rfd::FileDialog::new().set_title(crate::tr!("打开文件夹"));
         let Some(folder) = dialog.pick_folder() else {
             return;
         };
@@ -1473,7 +1479,7 @@ impl App {
         if missing {
             toast_async(
                 &self.ui,
-                "这个文件已不在原位置；可以重新定位后再打开".to_string(),
+                crate::tr!("这个文件已不在原位置；可以重新定位后再打开").to_string(),
             );
             return;
         }
@@ -1483,7 +1489,7 @@ impl App {
     fn open_recent(self: &Rc<Self>) {
         match self.inner.manager.recent(1).unwrap_or_default().first() {
             Some(entry) => self.open_path(entry.path.clone(), None, None),
-            None => set_status_toast(&self.ui, "还没有打开过漫画".to_string()),
+            None => set_status_toast(&self.ui, crate::tr!("还没有打开过漫画").to_string()),
         }
     }
 
@@ -1705,7 +1711,7 @@ impl App {
         }
         self.refresh_cache_stats();
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_toast_text(SharedString::from("磁盘缓存已清空"));
+            ui.set_toast_text(SharedString::from(crate::tr!("磁盘缓存已清空")));
         }
     }
 
@@ -1715,15 +1721,17 @@ impl App {
             return;
         };
         let Some(cache) = self.inner.disk_cache.as_ref() else {
-            ui.set_cache_stats(SharedString::from("磁盘缓存不可用（降级为只用内存）"));
+            ui.set_cache_stats(SharedString::from(crate::tr!(
+                "磁盘缓存不可用（降级为只用内存）"
+            )));
             return;
         };
         let stats = cache.stats();
-        ui.set_cache_stats(SharedString::from(format!(
+        ui.set_cache_stats(SharedString::from(crate::tr!(
             "已用 {} / 上限 {} · {} 条",
             util::format_bytes(stats.bytes as i64),
             util::format_bytes(stats.capacity_bytes as i64),
-            stats.entries
+            stats.entries,
         )));
     }
 
@@ -1750,7 +1758,7 @@ impl App {
                 self.refresh_problems();
                 clear_image_cache();
                 if let Some(ui) = self.ui.upgrade() {
-                    ui.set_toast_text(SharedString::from(format!("已跳过第 {page} 页")));
+                    ui.set_toast_text(SharedString::from(crate::tr!("已跳过第 {} 页", page)));
                 }
                 match next {
                     Some(next) if current.layout.mode != ViewMode::Continuous => {
@@ -1759,7 +1767,7 @@ impl App {
                     _ => self.rerender(),
                 }
             }
-            Err(error) => set_status_toast(&self.ui, format!("跳过失败：{error}")),
+            Err(error) => set_status_toast(&self.ui, crate::tr!("跳过失败：{}", error)),
         }
     }
 
@@ -1779,9 +1787,9 @@ impl App {
             format_filters(&filters)
         };
         let toast = if text.is_empty() {
-            "已清除默认图像调整".to_string()
+            crate::tr!("已清除默认图像调整").to_string()
         } else {
-            format!("已存为默认图像调整：{text}")
+            crate::tr!("已存为默认图像调整：{}", text,)
         };
         if self.update_setting(SettingKey::ImageFiltersDefault, SettingValue::Text(text)) {
             ui.set_toast_text(SharedString::from(toast));
@@ -1814,9 +1822,9 @@ impl App {
             _ => ui.set_bookmark3(value),
         }
         ui.set_toast_text(SharedString::from(if value > 0 {
-            format!("已设置书签 {} → 第 {value} 页", index + 1)
+            crate::tr!("已设置书签 {} → 第 {} 页", index + 1, value,)
         } else {
-            format!("已清除书签 {}", index + 1)
+            crate::tr!("已清除书签 {}", index + 1)
         }));
         let manager = Arc::clone(&self.inner.manager);
         let id = current.id.clone();
@@ -1858,8 +1866,10 @@ impl App {
             .adjacent_path(&current.id, queue_direction)
         {
             Ok(Some(path)) => self.open_path(path, None, None),
-            Ok(None) => set_status_toast(&self.ui, "这个方向没有相邻的漫画".to_string()),
-            Err(error) => set_status_toast(&self.ui, format!("切换失败：{error}")),
+            Ok(None) => {
+                set_status_toast(&self.ui, crate::tr!("这个方向没有相邻的漫画").to_string())
+            }
+            Err(error) => set_status_toast(&self.ui, crate::tr!("切换失败：{}", error)),
         }
     }
 
@@ -2294,13 +2304,13 @@ fn push_problems(ui: &ReaderWindow, inner: &Arc<Inner>) {
     ui.set_problems(ModelRc::new(VecModel::from(items)));
 }
 
-fn problem_kind_label(kind: ProblemKind) -> &'static str {
+fn problem_kind_label(kind: ProblemKind) -> String {
     match kind {
-        ProblemKind::Encrypted => "加密",
-        ProblemKind::Corrupt => "损坏",
-        ProblemKind::Truncated => "截断",
-        ProblemKind::Unsupported => "不支持",
-        ProblemKind::Unknown => "未知",
+        ProblemKind::Encrypted => crate::tr!("加密"),
+        ProblemKind::Corrupt => crate::tr!("损坏"),
+        ProblemKind::Truncated => crate::tr!("截断"),
+        ProblemKind::Unsupported => crate::tr!("不支持"),
+        ProblemKind::Unknown => crate::tr!("未知"),
     }
 }
 

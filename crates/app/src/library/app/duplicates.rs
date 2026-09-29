@@ -63,7 +63,7 @@ impl App {
             return;
         };
         let include_ignored = ui.get_duplicates_include_ignored();
-        ui.set_duplicates_status(SharedString::from("正在检测重复项…"));
+        ui.set_duplicates_status(SharedString::from(crate::tr!("正在检测重复项…")));
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
@@ -102,7 +102,10 @@ impl App {
                         refresh_missing_text_of(&inner, &weak);
                     }
                     Err(error) => {
-                        ui.set_duplicates_status(SharedString::from(format!("检测失败：{error}")));
+                        ui.set_duplicates_status(SharedString::from(crate::tr!(
+                            "检测失败：{}",
+                            error
+                        )));
                     }
                 }
             });
@@ -227,14 +230,14 @@ impl App {
             return;
         };
         if selection.remove_comic_ids.is_empty() {
-            ui.set_duplicates_status(SharedString::from("没有勾选任何要删除的副本"));
+            ui.set_duplicates_status(SharedString::from(crate::tr!("没有勾选任何要删除的副本")));
             return;
         }
         let bytes = view::pending_bytes(group, &selection);
-        ui.set_duplicates_confirm(SharedString::from(format!(
+        ui.set_duplicates_confirm(SharedString::from(crate::tr!(
             "将把 {} 个副本移入废纸篓（可恢复），预计释放 {}。",
             selection.remove_comic_ids.len(),
-            util::format_bytes(bytes)
+            util::format_bytes(bytes),
         )));
         ui.set_duplicates_confirm_hash(SharedString::from(hash));
     }
@@ -258,12 +261,12 @@ impl App {
         let mut removes = selection.remove_comic_ids.clone();
         removes.retain(|id| *id != keep);
         if removes.is_empty() {
-            ui.set_duplicates_status(SharedString::from("至少要保留一份副本"));
+            ui.set_duplicates_status(SharedString::from(crate::tr!("至少要保留一份副本")));
             return;
         }
         let _ = group;
         ui.set_duplicates_confirm(SharedString::default());
-        ui.set_duplicates_status(SharedString::from("正在删除副本…"));
+        ui.set_duplicates_status(SharedString::from(crate::tr!("正在删除副本…")));
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
@@ -274,7 +277,7 @@ impl App {
                 };
                 match outcome {
                     Ok(summary) => {
-                        let mut text = format!("已删除 {} 个副本", summary.deleted);
+                        let mut text = crate::tr!("已删除 {} 个副本", summary.deleted);
                         if !summary.failures.is_empty() {
                             text.push_str(&format!("（{}）", summary.failures.join("；")));
                         }
@@ -283,7 +286,10 @@ impl App {
                         refresh_missing_text_of(&inner, &weak);
                     }
                     Err(error) => {
-                        ui.set_duplicates_status(SharedString::from(format!("删除失败：{error}")));
+                        ui.set_duplicates_status(SharedString::from(crate::tr!(
+                            "删除失败：{}",
+                            error
+                        )));
                     }
                 }
             });
@@ -322,16 +328,16 @@ impl App {
             Ok(()) => {
                 if let Some(ui) = self.ui.upgrade() {
                     ui.set_duplicates_status(SharedString::from(if ignored {
-                        "已取消忽略这一组"
+                        crate::tr!("已取消忽略这一组")
                     } else {
-                        "已忽略这一组（可在「包含已忽略」里找回）"
+                        crate::tr!("已忽略这一组（可在「包含已忽略」里找回）")
                     }));
                 }
                 self.refresh_duplicates();
             }
             Err(error) => {
                 if let Some(ui) = self.ui.upgrade() {
-                    ui.set_duplicates_status(SharedString::from(format!("忽略失败：{error}")));
+                    ui.set_duplicates_status(SharedString::from(crate::tr!("忽略失败：{}", error)));
                 }
             }
         }
@@ -347,13 +353,13 @@ impl App {
             .upgrade()
             .map(|ui| ui.get_duplicates_include_ignored())
             .unwrap_or(false);
-        let dialog = rfd::FileDialog::new().set_title("选择导出重复项报告的目录");
+        let dialog = rfd::FileDialog::new().set_title(crate::tr!("选择导出重复项报告的目录"));
         let Some(dir) = dialog.pick_folder() else {
             return;
         };
         match store.export_duplicates_csv(&dir, include_ignored) {
-            Ok(path) => set_toast(&self.ui, format!("已导出重复项报告：{}", path.display())),
-            Err(error) => set_toast(&self.ui, format!("导出失败：{error}")),
+            Ok(path) => set_toast(&self.ui, crate::tr!("已导出重复项报告：{}", path.display())),
+            Err(error) => set_toast(&self.ui, crate::tr!("导出失败：{}", error)),
         }
     }
 }
@@ -367,7 +373,7 @@ pub(super) fn refresh_missing_text_of(inner: &Arc<Inner>, weak: &slint::Weak<App
     let text = if missing == 0 {
         String::new()
     } else {
-        format!("清理缺失记录（{missing} 条）")
+        crate::tr!("清理缺失记录（{} 条）", missing,)
     };
     let weak = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {

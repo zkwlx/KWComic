@@ -109,7 +109,7 @@ impl App {
             return;
         };
         let Some(store) = self.inner.store() else {
-            set_toast(&self.ui, "请先打开漫画库".to_string());
+            set_toast(&self.ui, crate::tr!("请先打开漫画库").to_string());
             return;
         };
         let name = name.trim().to_string();
@@ -119,10 +119,10 @@ impl App {
             let outcome = match edit {
                 FolderEdit::Create { parent_id } => store
                     .create_folder(if parent_id > 0 { Some(parent_id) } else { None }, &name)
-                    .map(|folder_id| (format!("已新建目录「{name}」"), Some(folder_id))),
+                    .map(|folder_id| (crate::tr!("已新建目录「{}」", name), Some(folder_id))),
                 FolderEdit::Rename { folder_id } => store
                     .rename_folder(folder_id, &name)
-                    .map(|()| (format!("已重命名为「{name}」"), None)),
+                    .map(|()| (crate::tr!("已重命名为「{}」", name), None)),
             };
             match outcome {
                 Ok((message, created_folder_id)) => {
@@ -218,11 +218,11 @@ impl App {
         {
             query.folder_id = None;
             query.view_key = "view:all".to_string();
-            query.view_title = "全部漫画".to_string();
+            query.view_title = crate::tr!("全部漫画").to_string();
             reset_view = true;
         }
         if reset_view {
-            ui.set_view_title(SharedString::from("全部漫画"));
+            ui.set_view_title(SharedString::from(crate::tr!("全部漫画")));
         }
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
@@ -230,11 +230,11 @@ impl App {
             Ok(removed) => {
                 set_toast(
                     &weak,
-                    format!("已删除目录（移入废纸篓）· 清理 {removed} 条库记录"),
+                    crate::tr!("已删除目录（移入废纸篓）· 清理 {} 条库记录", removed),
                 );
                 refresh_all_async(inner, weak);
             }
-            Err(error) => toast_async(&weak, format!("删除目录失败：{error}")),
+            Err(error) => toast_async(&weak, crate::tr!("删除目录失败：{}", error)),
         });
     }
 
@@ -262,7 +262,10 @@ impl App {
             return;
         }
         let Some(store) = self.inner.store() else {
-            set_toast(&self.ui, "请先打开漫画库，再拖入文件".to_string());
+            set_toast(
+                &self.ui,
+                crate::tr!("请先打开漫画库，再拖入文件").to_string(),
+            );
             return;
         };
         let folder_id = self
@@ -289,7 +292,7 @@ impl App {
                         auto_scan_async(Arc::clone(&inner), weak);
                     }
                 }
-                Err(error) => toast_async(&weak, format!("导入失败：{error}")),
+                Err(error) => toast_async(&weak, crate::tr!("导入失败：{}", error)),
             }
         });
     }
@@ -306,10 +309,10 @@ impl App {
                 Ok(()) => {
                     // 页数 / 封面都可能变：失效内存封面并重取（与换封面同一收尾）
                     refresh_after_cover_change(inner, weak.clone(), comic_id as i64);
-                    set_toast(&weak, "已重新扫描这本书".to_string());
+                    set_toast(&weak, crate::tr!("已重新扫描这本书").to_string());
                 }
                 Err(error) => {
-                    toast_async(&weak, format!("重新扫描失败：{error}"));
+                    toast_async(&weak, crate::tr!("重新扫描失败：{}", error));
                     refresh_all_async(inner, weak);
                 }
             }
@@ -330,9 +333,9 @@ impl App {
         set_toast(
             &self.ui,
             if enabled {
-                "自动更新已恢复（库目录变化会增量扫描）".to_string()
+                crate::tr!("自动更新已恢复（库目录变化会增量扫描）").to_string()
             } else {
-                "自动更新已暂停（仍可手动「更新库」）".to_string()
+                crate::tr!("自动更新已暂停（仍可手动「更新库」）").to_string()
             },
         );
     }
@@ -343,7 +346,10 @@ impl App {
             Ok(paths) => paths.map(PathBuf::from).collect(),
             Err(error) => {
                 tracing::warn!(%error, "拖放数据里没有文件路径");
-                set_toast(&self.ui, "拖入的内容里没有可导入的文件".to_string());
+                set_toast(
+                    &self.ui,
+                    crate::tr!("拖入的内容里没有可导入的文件").to_string(),
+                );
                 return;
             }
         };

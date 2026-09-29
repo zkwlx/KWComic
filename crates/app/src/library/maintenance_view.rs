@@ -13,12 +13,12 @@ use comic_library_core::{
 use crate::BackupRow;
 
 /// 备份类型 → 中文标签。
-pub fn kind_label(kind: &str) -> &'static str {
+pub fn kind_label(kind: &str) -> String {
     match BackupKind::from_key(kind) {
-        Some(BackupKind::Auto) => "自动",
-        Some(BackupKind::Manual) => "手动",
-        Some(BackupKind::PreMigration) => "迁移前",
-        None => "未知",
+        Some(BackupKind::Auto) => crate::tr!("自动"),
+        Some(BackupKind::Manual) => crate::tr!("手动"),
+        Some(BackupKind::PreMigration) => crate::tr!("迁移前"),
+        None => crate::tr!("未知"),
     }
 }
 
@@ -28,7 +28,7 @@ pub fn backup_row(entry: &BackupEntry) -> BackupRow {
     let state = if entry.exists {
         size
     } else {
-        format!("{size} · 文件已丢失")
+        crate::tr!("{} · 文件已丢失", size,)
     };
     BackupRow {
         id: entry.id as i32,
@@ -45,79 +45,81 @@ pub fn backup_row(entry: &BackupEntry) -> BackupRow {
 
 /// 备份完成的提示。
 pub fn backup_done(entry: &BackupEntry) -> String {
-    format!(
+    crate::tr!(
         "已备份（{}）：{} · {}",
         kind_label(&entry.kind),
         entry.file_path,
-        crate::common::format_bytes(entry.size_bytes)
+        crate::common::format_bytes(entry.size_bytes),
     )
 }
 
 /// 恢复结果文案（附恢复前隔离副本路径，便于回退）。
 pub fn restore_done(outcome: &RestoreOutcome) -> String {
-    let mut text = format!(
+    let mut text = crate::tr!(
         "已从备份恢复：{}（结构版本 {} → {}）",
-        outcome.source, outcome.version_before, outcome.version_after
+        outcome.source,
+        outcome.version_before,
+        outcome.version_after,
     );
     if let Some(copy) = &outcome.recovery_copy {
-        text.push_str(&format!("；恢复前的库另存于 {copy}"));
+        text.push_str(&crate::tr!("；恢复前的库另存于 {}", copy));
     }
     text
 }
 
 /// 修复报告文案（actions / problems 都给出）。
 pub fn repair_report(report: &RepairReport) -> String {
-    let mut text = format!(
+    let mut text = crate::tr!(
         "检查：{} · {}",
         if report.ok { "通过" } else { "未通过" },
-        report.quick_check
+        report.quick_check,
     );
     if let Some(integrity) = &report.integrity_check {
-        text.push_str(&format!(" · 深度检查：{integrity}"));
+        text.push_str(&crate::tr!(" · 深度检查：{}", integrity));
     }
     if !report.actions.is_empty() {
-        text.push_str(&format!(" · 已修复：{}", report.actions.join("；")));
+        text.push_str(&crate::tr!(" · 已修复：{}", report.actions.join("；")));
     }
     if !report.problems.is_empty() {
-        text.push_str(&format!(" · 问题：{}", report.problems.join("；")));
+        text.push_str(&crate::tr!(" · 问题：{}", report.problems.join("；")));
     }
     text
 }
 
 /// 重建报告文案。
 pub fn rebuild_report(report: &RebuildReport) -> String {
-    format!(
+    crate::tr!(
         "已重建索引：{} 部漫画 · 标签归属 {} · 阅读列表归属 {} · 收藏 {}；状态快照已导出到 {}",
         report.comics,
         report.labels_relinked,
         report.lists_relinked,
         report.favorites_relinked,
-        report.exported_state
+        report.exported_state,
     )
 }
 
 /// 体检报告文案（打不开的库也能跑）。
 pub fn diagnosis_report(path: &str, diagnosis: &LibraryDiagnosis) -> String {
-    let mut parts = vec![format!("库目录：{path}")];
+    let mut parts = vec![crate::tr!("库目录：{}", path)];
     parts.push(if diagnosis.db_exists {
-        "library.db：存在".to_string()
+        crate::tr!("library.db：存在").to_string()
     } else {
-        "library.db：不存在".to_string()
+        crate::tr!("library.db：不存在").to_string()
     });
-    parts.push(format!(
+    parts.push(crate::tr!(
         "检查：{} · {}",
         if diagnosis.ok { "通过" } else { "未通过" },
-        diagnosis.quick_check
+        diagnosis.quick_check,
     ));
     if let Some(version) = diagnosis.version {
-        parts.push(format!("结构版本：{version}"));
+        parts.push(crate::tr!("结构版本：{}", version));
     }
     if let Some(comics) = diagnosis.comics {
-        parts.push(format!("漫画：{comics} 部"));
+        parts.push(crate::tr!("漫画：{} 部", comics));
     }
-    parts.push(format!("备份：{} 份", diagnosis.backups.len()));
+    parts.push(crate::tr!("备份：{} 份", diagnosis.backups.len()));
     if !diagnosis.problems.is_empty() {
-        parts.push(format!("问题：{}", diagnosis.problems.join("；")));
+        parts.push(crate::tr!("问题：{}", diagnosis.problems.join("；")));
     }
     parts.join(" · ")
 }
@@ -125,13 +127,14 @@ pub fn diagnosis_report(path: &str, diagnosis: &LibraryDiagnosis) -> String {
 /// 备份列表的汇总文案。
 pub fn backups_summary(entries: &[BackupEntry]) -> String {
     if entries.is_empty() {
-        return "还没有备份；「立即备份」会在 <库>/.comiclibrarian/backups/ 生成快照。".to_string();
+        return crate::tr!("还没有备份；「立即备份」会在 <库>/.comiclibrarian/backups/ 生成快照。")
+            .to_string();
     }
     let total: i64 = entries.iter().map(|entry| entry.size_bytes).sum();
-    format!(
+    crate::tr!(
         "备份 {} 份 · 合计 {}（自动保留 5 / 手动 10 / 迁移前 3）",
         entries.len(),
-        crate::common::format_bytes(total)
+        crate::common::format_bytes(total),
     )
 }
 

@@ -259,8 +259,11 @@
   （domain = 包名，`md` 目录名 = 语言；`build.rs` 用 `with_bundled_translations` 编进二进制）。
 - `.slint` 侧：所有用户可见文案必须写成 `@tr("中文原文")`；带变量的用 `@tr("共 {} 页", n)`
   （不要用字符串拼接拆成碎片，碎片译不出正确语序）。
-- Rust 侧：`toast`、对话框默认名、错误文案目前仍是硬编码中文（这一轮只覆盖 `.slint`），
-  数量由 `scripts/check-i18n.sh` 的基线看着，**只降不升**。
+- Rust 侧：`toast`、对话框默认名、状态条、错误文案都走 `crate::tr!` 宏（`crates/app/src/i18n/en.rs`
+  是显式目录：`(msgid, msgstr)`，没列到的回退中文）。带变量的用 `{}` 位置占位符
+  （`crate::tr!("已导入 {} 个文件", count)`）；需要命名参数/格式说明符的复杂消息在调用点拼。
+  剩余基线 44 行，基本都是**多行 `tracing` 日志**与「按中文关键词归类 core 错误」的数据字面量，
+  由 `scripts/check-i18n.sh` 锁着只降不升。
 - 语言设置：`SettingKey::Language`（`system` / `zh-CN` / `en`，默认 `system`）；
   `crates/app/src/i18n.rs` 在**第一个组件创建之后**调 `slint::select_bundled_translation`，
   书库「设置 → 界面语言」可切换并持久化，**重启后生效**（Slint 的翻译是全局的，运行时切换要重建窗口）。

@@ -38,7 +38,7 @@ pub(super) fn status_line(inner: &Arc<Inner>) -> String {
         .and_then(|counts| *counts)
         .unwrap_or_default();
     match inner.library.lock().ok().and_then(|slot| slot.clone()) {
-        Some(info) => format!(
+        Some(info) => crate::tr!(
             "{} · 共 {} 部 · 未读 {} · 在读 {} · 收藏 {} · 缺失 {} · 目录 {}",
             info.name,
             info.comic_count,
@@ -48,7 +48,7 @@ pub(super) fn status_line(inner: &Arc<Inner>) -> String {
             counts.missing,
             info.folder_count
         ),
-        None => "未打开漫画库".to_string(),
+        None => crate::tr!("未打开漫画库"),
     }
 }
 

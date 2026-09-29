@@ -61,9 +61,9 @@ impl App {
             *slot = targets.clone();
         }
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_delete_confirm_text(SharedString::from(format!(
+            ui.set_delete_confirm_text(SharedString::from(crate::tr!(
                 "将处理 {} 部漫画：移到废纸篓可以从系统废纸篓恢复；「仅移除记录」保留磁盘文件（下次扫描会重新加入）。",
-                targets.len()
+                targets.len(),
             )));
             ui.set_show_delete_confirm(true);
         }
@@ -98,11 +98,15 @@ impl App {
                 match outcome {
                     Ok(count) => {
                         let action = if delete_file {
-                            "已移入废纸篓"
+                            crate::tr!("已移入废纸篓")
                         } else {
-                            "已从库中移除"
+                            crate::tr!("已从库中移除")
                         };
-                        ui.set_toast_text(SharedString::from(format!("{action} {count} 部")));
+                        ui.set_toast_text(SharedString::from(crate::tr!(
+                            "{} {} 部",
+                            action,
+                            count
+                        )));
                         if let Ok(mut slot) = inner.selected_ids.lock() {
                             slot.clear();
                         }
@@ -113,7 +117,7 @@ impl App {
                         refresh_missing_text_of(&inner, &weak);
                     }
                     Err(error) => {
-                        ui.set_toast_text(SharedString::from(format!("删除失败：{error}")));
+                        ui.set_toast_text(SharedString::from(crate::tr!("删除失败：{}", error)));
                     }
                 }
             });
@@ -138,11 +142,11 @@ impl App {
         };
         match store.purge_missing() {
             Ok(count) => {
-                set_toast(&self.ui, format!("已清理 {count} 条缺失记录"));
+                set_toast(&self.ui, crate::tr!("已清理 {} 条缺失记录", count));
                 refresh_all_async(Arc::clone(&self.inner), self.ui.clone());
                 refresh_missing_text_of(&self.inner, &self.ui);
             }
-            Err(error) => set_toast(&self.ui, format!("清理失败：{error}")),
+            Err(error) => set_toast(&self.ui, crate::tr!("清理失败：{}", error)),
         }
     }
 }

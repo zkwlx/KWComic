@@ -43,7 +43,7 @@ impl App {
             ui.set_meta_busy(true);
             ui.set_meta_error(SharedString::default());
             ui.set_meta_confirm_delete(false);
-            ui.set_meta_info(SharedString::from("正在读取元数据…"));
+            ui.set_meta_info(SharedString::from(crate::tr!("正在读取元数据…")));
         }
         std::thread::spawn(move || {
             let detail = store.metadata_detail(comic_id);
@@ -71,7 +71,10 @@ impl App {
                         }
                     }
                     Err(error) => {
-                        ui.set_meta_error(SharedString::from(format!("读取元数据失败：{error}")));
+                        ui.set_meta_error(SharedString::from(crate::tr!(
+                            "读取元数据失败：{}",
+                            error
+                        )));
                     }
                 }
             });
@@ -90,7 +93,7 @@ impl App {
             .ok()
             .and_then(|slot| slot.clone());
         let Some((comic_id, detail)) = base else {
-            ui.set_meta_error(SharedString::from("编辑器基准丢失，请重新打开"));
+            ui.set_meta_error(SharedString::from(crate::tr!("编辑器基准丢失，请重新打开")));
             return;
         };
         let batch_ids = self
@@ -114,7 +117,7 @@ impl App {
             }
         };
         if patch.is_empty() {
-            ui.set_meta_error(SharedString::from("没有修改任何字段"));
+            ui.set_meta_error(SharedString::from(crate::tr!("没有修改任何字段")));
             return;
         }
         let Some(store) = self.inner.store() else {
@@ -141,10 +144,10 @@ impl App {
             };
             let mut needs_full_refresh = false;
             let message = if let Err(error) = &updated {
-                Err(format!("保存失败：{error}"))
+                Err(crate::tr!("保存失败：{}", error))
             } else if writeback {
                 match WritebackMode::from_key(&mode_key) {
-                    Err(error) => Err(format!("元数据已保存，但写回模式无效：{error}")),
+                    Err(error) => Err(crate::tr!("元数据已保存，但写回模式无效：{}", error)),
                     Ok(mode) => {
                         let targets: Vec<i64> = if batch_ids.is_empty() {
                             vec![comic_id]
@@ -166,21 +169,23 @@ impl App {
                             }
                         }
                         if failed > 0 {
-                            Err(format!(
-                                "元数据已保存；写回成功 {written} 个、失败 {failed} 个"
+                            Err(crate::tr!(
+                                "元数据已保存；写回成功 {} 个、失败 {} 个",
+                                written,
+                                failed,
                             ))
                         } else if written == 0 {
-                            Ok("已保存（当前写回模式为 skip，未改文件）".to_string())
+                            Ok(crate::tr!("已保存（当前写回模式为 skip，未改文件）").to_string())
                         } else {
-                            Ok(format!("已保存并写回 {written} 个 ComicInfo.xml"))
+                            Ok(crate::tr!("已保存并写回 {} 个 ComicInfo.xml", written))
                         }
                     }
                 }
             } else {
                 match updated {
-                    Ok(1) if batch_ids.is_empty() => Ok("元数据已保存".to_string()),
-                    Ok(count) => Ok(format!("已批量更新 {count} 部")),
-                    Err(_) => Err("保存失败".to_string()),
+                    Ok(1) if batch_ids.is_empty() => Ok(crate::tr!("元数据已保存").to_string()),
+                    Ok(count) => Ok(crate::tr!("已批量更新 {} 部", count)),
+                    Err(_) => Err(crate::tr!("保存失败").to_string()),
                 }
             };
             let _ = slint::invoke_from_event_loop(move || {
@@ -189,7 +194,7 @@ impl App {
                 match message {
                     Ok(message) => {
                         ui.set_toast_text(SharedString::from(message));
-                        ui.set_meta_info(SharedString::from("已保存"));
+                        ui.set_meta_info(SharedString::from(crate::tr!("已保存")));
                     }
                     Err(error) => ui.set_meta_error(SharedString::from(error)),
                 }
@@ -230,11 +235,13 @@ impl App {
                 ui.set_meta_busy(false);
                 match result {
                     Ok(()) => {
-                        ui.set_toast_text(SharedString::from("元数据已清空（进度/评分/标签保留）"));
+                        ui.set_toast_text(SharedString::from(crate::tr!(
+                            "元数据已清空（进度/评分/标签保留）"
+                        )));
                         ui.set_meta_error(SharedString::default());
                     }
                     Err(error) => {
-                        ui.set_meta_error(SharedString::from(format!("清空失败：{error}")));
+                        ui.set_meta_error(SharedString::from(crate::tr!("清空失败：{}", error)));
                     }
                 }
                 refresh_rows_async(Arc::clone(&inner), weak.clone());
@@ -271,15 +278,15 @@ impl App {
         let Some(store) = self.inner.store() else {
             return;
         };
-        let dialog = rfd::FileDialog::new().set_title("导出 ComicInfo.xml 到目录");
+        let dialog = rfd::FileDialog::new().set_title(crate::tr!("导出 ComicInfo.xml 到目录"));
         let Some(dir) = dialog.pick_folder() else {
             return;
         };
         let weak = self.ui.clone();
         std::thread::spawn(move || {
             let message = match store.export_metadata_dir(&[comic_id], &dir) {
-                Ok(count) => format!("已导出 {count} 个 ComicInfo.xml 到 {}", dir.display()),
-                Err(error) => format!("导出失败：{error}"),
+                Ok(count) => crate::tr!("已导出 {} 个 ComicInfo.xml 到 {}", dir.display(), count),
+                Err(error) => crate::tr!("导出失败：{}", error),
             };
             tracing::info!("{message}");
             set_toast(&weak, message);

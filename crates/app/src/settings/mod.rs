@@ -38,10 +38,10 @@ impl AppScope {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            AppScope::Library => "书库",
-            AppScope::Reader => "阅读器",
+            AppScope::Library => crate::tr!("书库"),
+            AppScope::Reader => crate::tr!("阅读器"),
         }
     }
 }
@@ -119,41 +119,44 @@ impl SettingsSpec for AppSettings {
     /// 文件级校验：口径与历史版本一致（比它宽松会写坏同一个文件，更严会把正常文件判成损坏）。
     fn validate(&self) -> Result<(), String> {
         if self.prefetch_pages > 8 {
-            return Err("prefetchPages 必须在 0..=8".into());
+            return Err(crate::tr!("prefetchPages 必须在 0..=8"));
         }
         if !(128..=8192).contains(&self.memory_budget_mb) {
-            return Err("memoryBudgetMb 必须在 128..=8192".into());
+            return Err(crate::tr!("memoryBudgetMb 必须在 128..=8192"));
         }
         if self.page_cache_mb > 8192 {
-            return Err("pageCacheMb 必须在 0..=8192（0 = 关闭）".into());
+            return Err(crate::tr!("pageCacheMb 必须在 0..=8192（0 = 关闭）"));
         }
         if !matches!(
             self.theme_mode.as_str(),
             "system" | "light" | "dark" | "custom"
         ) {
-            return Err(format!("未知主题模式: {}", self.theme_mode));
+            return Err(crate::tr!("未知主题模式: {}", self.theme_mode));
         }
         parse_filters(&self.image_filters_default).map(|_| ())?;
         if !matches!(self.thumbnail_flow_preset.as_str(), "stripe" | "overlapped") {
-            return Err(format!("未知缩略图流预设: {}", self.thumbnail_flow_preset));
+            return Err(crate::tr!(
+                "未知缩略图流预设: {}",
+                self.thumbnail_flow_preset
+            ));
         }
         if !matches!(self.continuous_mode.as_str(), "normal" | "webtoon") {
-            return Err(format!("未知连续滚动模式: {}", self.continuous_mode));
+            return Err(crate::tr!("未知连续滚动模式: {}", self.continuous_mode));
         }
         if !matches!(
             self.image_scaling.as_str(),
             "nearest" | "bilinear" | "lanczos3"
         ) {
-            return Err(format!("未知缩放算法: {}", self.image_scaling));
+            return Err(crate::tr!("未知缩放算法: {}", self.image_scaling));
         }
         if !matches!(self.metadata_writeback_mode.as_str(), "sidecar" | "skip") {
-            return Err(format!("未知写回模式: {}", self.metadata_writeback_mode));
+            return Err(crate::tr!("未知写回模式: {}", self.metadata_writeback_mode));
         }
         if !(0.05..=0.8).contains(&self.library_background_opacity) {
-            return Err("libraryBackgroundOpacity 必须在 0.05..=0.8".into());
+            return Err(crate::tr!("libraryBackgroundOpacity 必须在 0.05..=0.8"));
         }
         if !(0.0..=40.0).contains(&self.library_background_blur) {
-            return Err("libraryBackgroundBlur 必须在 0..=40".into());
+            return Err(crate::tr!("libraryBackgroundBlur 必须在 0..=40"));
         }
         validate_shortcuts(&self.shortcuts)?;
         Ok(())
@@ -248,7 +251,7 @@ impl Settings {
         candidate.validate()?;
         self.store
             .save(&candidate)
-            .map_err(|error| format!("保存设置失败：{error}"))?;
+            .map_err(|error| crate::tr!("保存设置失败：{}", error))?;
         self.value = candidate;
         tracing::info!(scope = self.scope.label(), ?key, "设置已更新");
         Ok(())
@@ -296,11 +299,16 @@ fn apply_setting(
         (SettingKey::StartHidden, SettingValue::Flag(flag)) => settings.start_hidden = flag,
         (SettingKey::Language, SettingValue::Text(text)) => {
             if !matches!(text.as_str(), "system" | "zh-CN" | "en") {
-                return Err(format!("language 只能是 system / zh-CN / en：{text}"));
+                return Err(crate::tr!("language 只能是 system / zh-CN / en：{}", text));
             }
             settings.language = text;
         }
-        (key, value) => return Err(format!("设置项 {key:?} 不接受 {value:?}")),
+        (key, value) => {
+            return Err(format!(
+                "{} {key:?} / {value:?}",
+                crate::tr!("设置项不接受")
+            ));
+        }
     }
     Ok(())
 }

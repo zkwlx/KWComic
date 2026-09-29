@@ -27,7 +27,7 @@ LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
-TR_SPAN_RE = re.compile(r'@tr\("(?:[^"\\]|\\.)*"\)')
+TR_SPAN_RE = re.compile(r'@tr\("(?:[^"\\]|\\.)*"[^)]*\)')
 
 
 def wrap_line(line: str) -> tuple[str, int]:

@@ -11,11 +11,18 @@ use comic_library_core::ImportResult;
 /// 拖入导入的结果文案（LIB-08）：成功数与跳过数分开说，跳过明细留给日志。
 pub fn import_summary_text(result: &ImportResult) -> String {
     match (result.imported, result.skipped.len()) {
-        (0, 0) => "没有可导入的文件".to_string(),
-        (0, skipped) => format!("没有导入任何文件（跳过 {skipped} 个不支持或读取失败的项）"),
-        (imported, 0) => format!("已导入 {imported} 个文件，正在更新库…"),
+        (0, 0) => crate::tr!("没有可导入的文件").to_string(),
+        (0, skipped) => crate::tr!(
+            "没有导入任何文件（跳过 {} 个不支持或读取失败的项）",
+            skipped
+        ),
+        (imported, 0) => crate::tr!("已导入 {} 个文件，正在更新库…", imported),
         (imported, skipped) => {
-            format!("已导入 {imported} 个文件 · 跳过 {skipped} 个，正在更新库…")
+            crate::tr!(
+                "已导入 {} 个文件 · 跳过 {} 个，正在更新库…",
+                imported,
+                skipped,
+            )
         }
     }
 }
@@ -23,19 +30,21 @@ pub fn import_summary_text(result: &ImportResult) -> String {
 /// 目录编辑对话框的标题：新建（在某个父目录下）或重命名。
 pub fn folder_edit_title(rename: bool, parent_name: Option<&str>) -> String {
     if rename {
-        return "重命名目录".to_string();
+        return crate::tr!("重命名目录").to_string();
     }
     match parent_name {
-        Some(name) if !name.is_empty() => format!("在「{name}」下新建目录"),
-        _ => "在库根新建目录".to_string(),
+        Some(name) if !name.is_empty() => crate::tr!("在「{}」下新建目录", name),
+        _ => crate::tr!("在库根新建目录").to_string(),
     }
 }
 
 /// 删除目录的二次确认文案（LIB-33）：整棵树移入废纸篓，库记录一并移除。
 pub fn folder_delete_confirm_text(name: &str, comics: u32) -> String {
-    format!(
-        "删除目录「{name}」？目录与子目录会移入废纸篓，库记录一并移除（{comics} 部漫画）；\
-         文件可从废纸篓恢复，重新扫描可再次入库。"
+    crate::tr!(
+        "删除目录「{}」？目录与子目录会移入废纸篓，库记录一并移除（{} 部漫画）；\
+         文件可从废纸篓恢复，重新扫描可再次入库。",
+        name,
+        comics,
     )
 }
 
