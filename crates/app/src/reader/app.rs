@@ -499,6 +499,121 @@ impl App {
             naming: ExportNaming::Pattern { prefix },
             overwrite: OverwritePolicy::Overwrite,
         };
+        self.export_after_conflict_check(session_id, request, &crate::tr!("导出全部页"));
+    }
+
+    /// 打开「导出页码范围」对话框（READ-22）：范围留空 = 全部页。
+    fn open_export_dialog(self: &Rc<Self>) {
+        let Some((_session_id, _page, _title)) = self.current_export_target() else {
+            toast_async(&self.ui, crate::tr!("还没有打开的漫画").to_string());
+            return;
+        };
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_export_range(SharedString::default());
+        ui.set_export_format(0);
+        ui.set_export_apply_filters(true);
+        ui.set_show_export(true);
+        self.validate_export_range("", self.current_page_count().max(1));
+    }
+
+    /// 校验范围表达式并把结果写进对话框（hint / 能否导出）。
+    fn validate_export_range(self: &Rc<Self>, text: &str, page_count: u32) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let page_count = page_count.max(1);
+        if text.trim().is_empty() {
+            ui.set_export_hint(SharedString::from(crate::tr!(
+                "将导出全部 {} 页",
+                page_count
+            )));
+            ui.set_export_hint_error(false);
+            ui.set_export_can_confirm(true);
+            return;
+        }
+        match comic_reader_core::parse_range(text, page_count) {
+            Ok(pages) => {
+                ui.set_export_hint(SharedString::from(crate::tr!(
+                    "将导出 {} 页（第 {} 页起）",
+                    pages.len(),
+                    pages.first().copied().unwrap_or(1)
+                )));
+                ui.set_export_hint_error(false);
+                ui.set_export_can_confirm(!pages.is_empty());
+            }
+            Err(error) => {
+                ui.set_export_hint(SharedString::from(crate::tr!("{}", error)));
+                ui.set_export_hint_error(true);
+                ui.set_export_can_confirm(false);
+            }
+        }
+    }
+
+    /// 确认导出：选目录 → 组装请求 → 同名预检 → 后台导出。
+    fn confirm_export(self: &Rc<Self>) {
+        let Some((session_id, _page, title)) = self.current_export_target() else {
+            return;
+        };
+        let page_count = self.current_page_count().max(1);
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let range = ui.get_export_range().to_string();
+        let format = match ui.get_export_format() {
+            1 => ExportFormat::Png,
+            2 => ExportFormat::Webp,
+            _ => ExportFormat::Jpeg,
+        };
+        let apply_filters = ui.get_export_apply_filters();
+        ui.set_show_export(false);
+        let Some(dir) = rfd::FileDialog::new()
+            .set_title(crate::tr!("导出到目录"))
+            .pick_folder()
+        else {
+            return;
+        };
+        let prefix = title
+            .trim_end_matches(".cbz")
+            .trim_end_matches(".zip")
+            .to_string();
+        let request = ExportRequest {
+            range: range.clone(),
+            dir,
+            format,
+            quality: if format == ExportFormat::Jpeg {
+                88
+            } else {
+                100
+            },
+            apply_filters,
+            naming: ExportNaming::Pattern { prefix },
+            overwrite: OverwritePolicy::Overwrite,
+        };
+        // 范围在确认前再校验一次：非法就不发起导出（对话框里已经红字说明）
+        if !range.trim().is_empty() && comic_reader_core::parse_range(&range, page_count).is_err() {
+            self.validate_export_range(&range, page_count);
+            ui.set_show_export(true);
+            return;
+        }
+        self.export_after_conflict_check(session_id, request, &crate::tr!("导出页码范围"));
+    }
+
+    /// 当前打开的漫画页数（没有会话时 0）。
+    fn current_page_count(self: &Rc<Self>) -> u32 {
+        self.current()
+            .map(|current| current.page_count)
+            .unwrap_or(0)
+    }
+
+    /// 同名文件预检（覆盖 / 跳过 / 取消）→ 后台导出；两条导出入口共用。
+    fn export_after_conflict_check(
+        self: &Rc<Self>,
+        session_id: String,
+        request: ExportRequest,
+        label: &str,
+    ) {
         // 同名文件预检（READ-22 的「覆盖 / 跳过 / 取消」）
         let conflicts = self.inner.manager.export_conflicts(&session_id, &request);
         let overwrite = match conflicts {
@@ -529,7 +644,7 @@ impl App {
                 overwrite,
                 ..request
             },
-            &crate::tr!("导出全部页"),
+            label,
         );
     }
 
@@ -724,6 +839,40 @@ impl App {
 
         let this = Rc::clone(self);
         ui.on_export_all_pages(move || this.export_all_pages());
+
+        let this = Rc::clone(self);
+        ui.on_open_export_dialog(move || this.open_export_dialog());
+
+        let this = Rc::clone(self);
+        ui.on_export_range_changed(move |text| {
+            let page_count = this.current_page_count().max(1);
+            this.validate_export_range(&text, page_count);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_set_export_format(move |index| {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_export_format(index.clamp(0, 2));
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_export_filters(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let next = !ui.get_export_apply_filters();
+                ui.set_export_apply_filters(next);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_close_export_dialog(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_export(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_confirm_export(move || this.confirm_export());
 
         let this = Rc::clone(self);
         ui.on_cancel_export(move || this.cancel_export());
@@ -2042,6 +2191,11 @@ impl App {
     /// Esc：先关浮层，都没有打开时按设置 `escapeAction` 的默认值退出（docs/03 第 7.1 节）。
     fn escape(self: &Rc<Self>) {
         if let Some(ui) = self.ui.upgrade() {
+            // 先关「导出页码范围」这类对话框（入口在菜单里，Esc 是唯一的键盘退路）
+            if ui.get_show_export() {
+                ui.set_show_export(false);
+                return;
+            }
             if ui.get_show_help() {
                 ui.set_show_help(false);
                 return;

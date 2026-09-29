@@ -469,4 +469,41 @@ fn reader_flow_smoke() {
         "第二次「下一页」应打开下一部（页数从 {} 变了）",
         same_page_count
     );
+
+    // ── 导出页码范围对话框（READ-22）：范围校验 + 格式 / 滤镜开关 + Esc 关闭 ──
+    ui.invoke_open_export_dialog();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_show_export() && ui.get_export_can_confirm()
+        }),
+        "打开导出对话框后应可直接导出（空范围 = 全部页），hint={}",
+        ui.get_export_hint()
+    );
+    assert!(
+        ui.get_export_hint().contains("全部"),
+        "空范围应提示导出全部页，实际 {}",
+        ui.get_export_hint()
+    );
+    ui.invoke_export_range_changed(slint::SharedString::from("1-2"));
+    assert!(
+        ui.get_export_can_confirm()
+            && ui.get_export_hint().contains("2 页")
+            && !ui.get_export_hint_error(),
+        "1-2 应解析成 2 页，实际 {}",
+        ui.get_export_hint()
+    );
+    ui.invoke_export_range_changed(slint::SharedString::from("abc"));
+    assert!(
+        !ui.get_export_can_confirm() && ui.get_export_hint_error(),
+        "非法表达式应禁用导出并标红，实际 {}",
+        ui.get_export_hint()
+    );
+    ui.invoke_export_range_changed(slint::SharedString::from("1"));
+    assert!(ui.get_export_can_confirm() && !ui.get_export_hint_error());
+    ui.invoke_set_export_format(2);
+    assert_eq!(ui.get_export_format(), 2, "格式切到 WebP");
+    ui.invoke_toggle_export_filters();
+    assert!(!ui.get_export_apply_filters(), "滤镜开关应能关掉");
+    ui.invoke_escape_pressed();
+    assert!(!ui.get_show_export(), "Esc 应关掉导出对话框（不退出应用）");
 }

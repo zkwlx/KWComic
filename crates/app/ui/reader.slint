@@ -9,6 +9,7 @@ import { ReaderEmptyState } from "reader-empty-state.slint";
 import { ReaderThumbnails } from "reader-thumbnails.slint";
 import { ReaderTileBoard } from "reader-tile-board.slint";
 import { ReaderAdjustPanel } from "reader-adjust-panel.slint";
+import { ReaderExportDialog } from "reader-export-dialog.slint";
 import { ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
@@ -136,6 +137,15 @@ export component ReaderWindow inherits Window {
     in-out property <int> problem-count: 0;
     /// 工具栏 / 底栏显隐（overlay，不重排页面；GAP-P0-3）
     in-out property <bool> show-toolbar: true;
+    /// 导出页码范围对话框（READ-22）
+    in-out property <bool> show-export: false;
+    in-out property <string> export-range: "";
+    /// 0 = JPG，1 = PNG，2 = WebP
+    in-out property <int> export-format: 0;
+    in-out property <bool> export-apply-filters: true;
+    in-out property <string> export-hint: "";
+    in-out property <bool> export-hint-error: false;
+    in-out property <bool> export-can-confirm: false;
     /// 窗口是否全屏（由 Rust 与系统状态同步）
     in-out property <bool> fullscreen: false;
     in-out property <string> toast-text: "";
@@ -231,6 +241,14 @@ export component ReaderWindow inherits Window {
     /// READ-22：保存当前页 / 导出全部页 / 取消正在进行的导出（GAP 阅读器导出）
     callback save-current-page();
     callback export-all-pages();
+    /// READ-22：导出页码范围对话框（⇧⌘S）
+    callback open-export-dialog();
+    /// 范围输入变化（Rust 侧校验后回写 export-hint / export-can-confirm）
+    callback export-range-changed(string);
+    callback set-export-format(int);
+    callback toggle-export-filters();
+    callback close-export-dialog();
+    callback confirm-export();
     callback cancel-export();
     callback open-recent();
     /// GAP-P2-7：最近列表条目（缺失项只提示，不打开）
@@ -330,9 +348,14 @@ export component ReaderWindow inherits Window {
             }
             MenuItem {
                 title: @tr("导出全部页…");
-                shortcut: @keys(Control + Shift + S);
                 enabled: root.has-comic;
                 activated => { root.export-all-pages(); }
+            }
+            MenuItem {
+                title: @tr("导出页码范围…");
+                shortcut: @keys(Control + Shift + S);
+                enabled: root.has-comic;
+                activated => { root.open-export-dialog(); }
             }
             MenuItem {
                 title: @tr("取消导出");
@@ -1002,5 +1025,21 @@ export component ReaderWindow inherits Window {
         show-help: root.show-help;
         shortcut-rows: root.shortcut-rows;
         toggle-help => { root.toggle-help(); }
+    }
+
+    // ── 导出页码范围对话框（实现在 ui/reader-export-dialog.slint） ──
+    ReaderExportDialog {
+        show-export: root.show-export;
+        range-text <=> root.export-range;
+        format-index: root.export-format;
+        apply-filters: root.export-apply-filters;
+        hint: root.export-hint;
+        hint-error: root.export-hint-error;
+        can-export: root.export-can-confirm;
+        range-changed(text) => { root.export-range-changed(text); }
+        set-format(index) => { root.set-export-format(index); }
+        toggle-filters => { root.toggle-export-filters(); }
+        cancel => { root.close-export-dialog(); }
+        confirm => { root.confirm-export(); }
     }
 }

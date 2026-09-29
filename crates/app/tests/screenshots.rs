@@ -329,6 +329,15 @@ fn screenshots_match_baseline() {
         ui.invoke_dismiss_end_prompt();
         settle(100);
 
+        // 场景 2e：导出页码范围对话框（READ-22）
+        ui.invoke_open_export_dialog();
+        settle(200);
+        assert!(ui.get_show_export(), "导出对话框应打开");
+        let snapshot = ui.window().take_snapshot().expect("导出对话框截图");
+        assert_matches_baseline("reader-export-dialog", &snapshot);
+        ui.invoke_close_export_dialog();
+        settle(100);
+
         // 场景 3：平铺总览（READ-29）—— 6 页铺成上下两条带
         let tile_comic = library_root.join("平铺 006.cbz");
         write_cbz_pages(&tile_comic, 6);
@@ -351,7 +360,12 @@ fn screenshots_match_baseline() {
                     .filter_map(|index| tiles.row_data(index))
                     .map(|item| {
                         (
-                            item.index, item.x, item.y, item.width, item.height, item.status,
+                            item.index,
+                            item.x,
+                            item.y,
+                            item.width,
+                            item.height,
+                            item.status,
                         )
                     })
                     .collect();

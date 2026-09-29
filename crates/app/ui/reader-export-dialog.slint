@@ -1,0 +1,113 @@
+// 导出页码范围对话框（READ-22）：范围表达式 + 格式 + 是否套用图像调整。
+// 属性 / 回调由 ReaderWindow 装配（AGENTS.md：组件不写业务规则，校验在 Rust 侧做）。
+
+import { CheckBox, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderExportDialog inherits Rectangle {
+    in property <bool> show-export: false;
+    in-out property <string> range-text: "";
+    /// 0 = JPG，1 = PNG，2 = WebP
+    in-out property <int> format-index: 0;
+    in-out property <bool> apply-filters: true;
+    /// 校验结果（Rust 侧算好）：合法时是「将导出 N 页」，非法时是原因
+    in property <string> hint: "";
+    in property <bool> hint-error: false;
+    in property <bool> can-export: false;
+
+    callback range-changed(string);
+    callback set-format(int);
+    callback toggle-filters();
+    callback cancel();
+    callback confirm();
+
+    visible: root.show-export;
+    width: 100%;
+    height: 100%;
+    background: #00000066;
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 420px;
+        height: 236px;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text {
+                text: @tr("导出页码范围");
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: @tr("范围写法：5-12 或 1,3,5-9；留空 = 全部页");
+                font-size: 10px;
+                color: Theme.text-2;
+            }
+            range_input := LineEdit {
+                placeholder-text: @tr("如 5-12");
+                text <=> root.range-text;
+                edited(text) => { root.range-changed(text); }
+                accepted(text) => {
+                    root.range-changed(text);
+                    if (root.can-export) { root.confirm(); }
+                }
+            }
+            Text {
+                text: root.hint;
+                font-size: 11px;
+                color: root.hint-error ? Theme.danger : Theme.text-2;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: @tr("格式");
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                }
+                ToolButton {
+                    text: "JPG";
+                    active: root.format-index == 0;
+                    clicked => { root.set-format(0); }
+                }
+                ToolButton {
+                    text: "PNG";
+                    active: root.format-index == 1;
+                    clicked => { root.set-format(1); }
+                }
+                ToolButton {
+                    text: "WebP";
+                    active: root.format-index == 2;
+                    clicked => { root.set-format(2); }
+                }
+            }
+            CheckBox {
+                text: @tr("套用图像调整（亮度 / 对比度 / 伽马 / 旋转）");
+                checked: root.apply-filters;
+                toggled => { root.toggle-filters(); }
+            }
+            Rectangle { vertical-stretch: 1; background: transparent; }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                ToolButton {
+                    text: @tr("取消");
+                    clicked => { root.cancel(); }
+                }
+                ToolButton {
+                    text: @tr("导出到目录…");
+                    enabled: root.can-export;
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+}
