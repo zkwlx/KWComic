@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.85"
@@ -19,6 +19,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 dirs = "7.0.0"
 nanoid = "0.5.0"
+# Unicode 规范等价（NFC/NFD）比较用：macOS 的 readdir 给 NFD、输入法给 NFC，
+# 字节比较会让日文标题搜不到（用户 2026-10-01 反馈，见 crates/library/src/search/sql.rs）。
+# 许可证 MIT/Apache-2.0；unicode-rs 维护；只用在搜索编译期，不在启动/渲染路径上。
+unicode-normalization = "0.1.24"
 
 # 测试
 tempfile = "3"

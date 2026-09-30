@@ -253,6 +253,12 @@ impl App {
         }
         if let Some(ui) = self.ui.upgrade() {
             push_sidebar(&ui, &self.inner);
+            // 换范围（目录 / 默认列表 / 标签 / 阅读列表）后网格回到顶部：`grid-scroll-y` 就是
+            // ListView 的 `content-y`，不重置会停在上一份列表的偏移上——短列表看起来像
+            // 「只加载出几部」或一片空白，而且「更新库」也不会恢复（用户 2026-10-01 反馈）。
+            // 导航历史的后退 / 前进不吃这条规则：`apply_nav_entry` 在本函数之后写入 `entry.scroll_y`，
+            // 行模型重建完还会按 `pending_scroll` 再落一次（LIB-38）。
+            ui.set_grid_scroll_y(0.0);
         }
         refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
     }

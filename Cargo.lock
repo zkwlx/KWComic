@@ -1055,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "comic-archive"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "comic-core",
  "encoding_rs",
@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "comic-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "dirs",
  "nanoid",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "comic-imaging"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "comic-core",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "comic-library"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "comic-suite-desktop",
  "slint",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "comic-library-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -1126,20 +1126,21 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "trash",
+ "unicode-normalization",
  "walkdir",
  "zip",
 ]
 
 [[package]]
 name = "comic-reader"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "comic-suite-desktop",
 ]
 
 [[package]]
 name = "comic-reader-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -1158,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "comic-suite-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -4298,7 +4299,7 @@ dependencies = [
  "console_error_panic_hook",
  "console_log",
  "image",
- "itertools 0.13.0",
+ "itertools 0.15.0",
  "js-sys",
  "libloading",
  "log",
@@ -6107,6 +6108,15 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fd4f6878c9cb28d874b009da9e8d183b5abc80117c40bbd187a1fde336be6e8"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-script"

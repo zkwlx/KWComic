@@ -134,7 +134,12 @@ pub(crate) fn sync_folders(
 }
 
 impl LibraryStore {
-    /// 目录树（扁平列表，按路径排序）+ 每级计数。
+    /// 目录树（扁平列表：同一父目录下按**名字自然序**排列）+ 每级计数。
+    ///
+    /// 排序口径与漫画排序一致（`store::natural_key` / `comic_archive::natural_cmp`）：
+    /// 日期目录 `2026-9-4` 在 `2026-9-24` 前面、`卷 9` 在 `卷 10` 前面
+    /// （用户 2026-10-01 反馈：以前按路径字典序，日期目录的顺序是乱的）。
+    /// 侧栏目录树、键盘导航、面包屑都消费这份顺序，所以排序只在这里做一次。
     pub fn list_folders(&self) -> Result<Vec<FolderNode>, LibraryError> {
         let connection = self.connection()?;
         let mut nodes: Vec<FolderNode> = Vec::new();
@@ -150,7 +155,7 @@ impl LibraryStore {
                         ON direct.parent_id = f.id
                  LEFT JOIN (SELECT parent_id, COUNT(*) AS count FROM folder GROUP BY parent_id) children
                         ON children.parent_id = f.id
-                 ORDER BY f.path COLLATE NOCASE",
+                 ORDER BY f.parent_id, natural_key(f.name), natural_key(f.path)",
             )?;
             let rows = statement.query_map([], |row| {
                 Ok(FolderNode {
@@ -312,6 +317,47 @@ mod tests {
             )
             .expect("查询 parent_id");
         assert_eq!(parent_id, 0, "库根目录的漫画 parent_id 为 0");
+    }
+
+    /// 目录名排序（用户 2026-10-01 反馈）：按名字的自然序排，日期段的数字按**数值**比较——
+    /// `2026-9-4` 在 `2026-9-24` 前面，`2026-10-1` 在最后（不再是字典序）。
+    #[test]
+    fn list_folders_sorts_siblings_naturally() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        // 日期目录：字典序会把 "2026-10-1" 排到最前、"2026-9-24" 排到 "2026-9-4" 前
+        write_cbz(dir.path(), "社保日期/2026-9-4/a.cbz", 1);
+        write_cbz(dir.path(), "社保日期/2026-9-24/b.cbz", 1);
+        write_cbz(dir.path(), "社保日期/2026-10-1/c.cbz", 1);
+        // 纯数字目录：字典序 "10" 会在 "9" 前
+        write_cbz(dir.path(), "卷 9/d.cbz", 1);
+        write_cbz(dir.path(), "卷 10/e.cbz", 1);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+
+        let folders = store.list_folders().expect("目录树");
+        let siblings_of = |parent_path: &str| -> Vec<String> {
+            let parent_id = folders
+                .iter()
+                .find(|node| node.path == parent_path)
+                .map(|node| node.id)
+                .unwrap_or(0);
+            folders
+                .iter()
+                .filter(|node| node.parent_id == parent_id)
+                .map(|node| node.name.clone())
+                .collect()
+        };
+
+        assert_eq!(
+            siblings_of("社保日期"),
+            vec!["2026-9-4", "2026-9-24", "2026-10-1"],
+            "日期目录按数值段排序（2026-9-4 < 2026-9-24 < 2026-10-1）"
+        );
+        assert_eq!(
+            siblings_of(""),
+            vec!["卷 9", "卷 10", "社保日期"],
+            "顶层目录同样按自然序"
+        );
     }
 
     #[test]

@@ -8,8 +8,10 @@ import { Theme } from "theme.slint";
 import { Consts, SidebarItem } from "types.slint";
 
 /// 侧栏尺寸约定：行高统一（游标按 `index × 行高` 滚动）、目录树每层缩进。
+/// 2026-10-01（用户反馈「目录上下间隔太大、字太小」）：行高 24 → 22，条目字号 12 → 13，
+/// 计数 10 → 11——更紧凑但更好读；缩进步长与 Rust 侧 `INDENT_STEP` 保持一致，不能单独改。
 global SidebarMetrics {
-    out property <length> row-height: 24px;
+    out property <length> row-height: 22px;
     out property <length> indent-step: 14px;
 }
 
@@ -53,7 +55,7 @@ component SidebarRow inherits Rectangle {
         if (root.item.kind == 3): Text {
             text: root.item.label;
             color: Theme.text-2;
-            font-size: 10px;
+            font-size: 11px;
             font-weight: 700;
             letter-spacing: 0.6px;
             vertical-alignment: center;
@@ -104,7 +106,7 @@ component SidebarRow inherits Rectangle {
         if (root.item.kind != 3): Text {
             text: root.item.label;
             color: Theme.text;
-            font-size: 12px;
+            font-size: 13px;
             font-weight: root.item.active ? 600 : 400;
             horizontal-stretch: 1;
             overflow: elide;
@@ -113,7 +115,7 @@ component SidebarRow inherits Rectangle {
         if (root.item.kind != 3): Text {
             text: root.item.count-text;
             color: Theme.text-2;
-            font-size: 10px;
+            font-size: 11px;
             vertical-alignment: center;
         }
     }

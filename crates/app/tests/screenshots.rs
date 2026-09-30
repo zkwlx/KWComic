@@ -233,10 +233,15 @@ fn screenshots_match_baseline() {
             write_cbz(&path, red);
         }
     }
+    // 超长标题：卡片标题要占满两行、第二行末尾用「…」（用户 2026-10-01 反馈）
+    write_cbz(
+        &library_root.join("样书 004 这是一个非常非常长的标题用来验证两行显示与省略号 [上卷].cbz"),
+        240,
+    );
     {
         let store = LibraryStore::create(&library_root, "截图库").expect("建库");
         let summary = scan_library(&store, ScanOptions::default()).expect("首扫");
-        assert_eq!(summary.added, 4, "首扫应入库 4 部");
+        assert_eq!(summary.added, 5, "首扫应入库 5 部");
     }
 
     // ── 场景 1：书库主窗口（网格 + 侧栏 + 工具栏 + 空信息面板）──
@@ -254,8 +259,8 @@ fn screenshots_match_baseline() {
         ));
         let grid = ui.clone_strong();
         assert!(
-            wait_until(Duration::from_secs(20), move || grid.get_total_count() == 4),
-            "打开库后网格应有 4 部漫画"
+            wait_until(Duration::from_secs(20), move || grid.get_total_count() == 5),
+            "打开库后网格应有 5 部漫画"
         );
         // ListView 的可见行是渲染时才实例化的：先出一帧，卡片 init 才会发出封面请求；
         // 再等封面解码回投（异步）后才截图，避免把「封面还没上屏」的中间态写进基线。

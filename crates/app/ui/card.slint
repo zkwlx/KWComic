@@ -34,9 +34,9 @@ export component ComicCard inherits Rectangle {
     /// 封面翻页按钮是否显示：多选模式下让位给勾选；至少 2 页才有上一张/下一张
     private property <bool> cover-step-visible: !root.multi-select && root.data.has-cover && root.data.page-count > 1;
 
-    // 封面 2:3 + 两行文字
+    // 封面 2:3 + 两行标题 + 一行副标题（标题两行约 34px，见下面的 Text 高度）
     // 列表模式多出一行 ◀/▶，卡片高度相应加高
-    height: root.width * 1.5 + (root.list-mode ? 78px : 46px);
+    height: root.width * 1.5 + (root.list-mode ? 84px : 52px);
     background: transparent;
 
     // ListView 只为可视范围内的行创建实例 → init 就是「懒加载封面」的触发点
@@ -160,7 +160,9 @@ export component ComicCard inherits Rectangle {
             wrap: word-wrap;
             max-lines: 2;
             overflow: elide;
-            height: 30px;
+            // 两行标题（用户 2026-10-01：标题显示两行，超出用「…」）——
+            // 12px 字号一行约 16–17px，30px 会把第二行裁掉，看起来只有一行
+            height: 34px;
             vertical-alignment: top;
         }
         Text {
@@ -277,7 +279,7 @@ export component ComicCard inherits Rectangle {
 
     // 列表模式：底部一行 ◀/▶（拖拽在 Slint 网格里未实现，见 GAP-P1-7 说明）
     if (root.list-mode): HorizontalLayout {
-        y: root.width * 1.5 + 48px;
+        y: root.width * 1.5 + 54px;
         height: 26px;
         spacing: 4px;
         alignment: center;
@@ -329,7 +331,7 @@ export component ComicRow inherits HorizontalLayout {
     callback move-in-list(int, int);
     callback cover-step(int, int);
 
-    height: root.card-width * 1.5 + (root.list-mode ? 78px : 46px) + 10px;
+    height: root.card-width * 1.5 + (root.list-mode ? 84px : 52px) + 10px;
     spacing: Theme.card-gap;
     padding-left: Theme.content-padding;
     padding-right: Theme.content-padding;
