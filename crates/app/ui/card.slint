@@ -181,38 +181,7 @@ export component ComicCard inherits Rectangle {
         background: transparent;
         border-width: 1px;
         border-color: transparent;
-        // 悬停信息卡（GAP-P1-2）：封面下方浮一层概要
-        if (card-touch.has-hover): Rectangle {
-            // 留出底部「◀ ▶ 换封面」的位置，避免悬停概要盖住它们
-            y: parent.height - self.height - (root.cover-step-visible ? 26px : 0px);
-            width: 100%;
-            height: 56px;
-            background: #000000cc;
-            border-radius: Theme.radius-s;
-            VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
-                alignment: center;
-                Text {
-                    text: @tr("{} 页 · {}", root.data.page-count, root.data.size-text);
-                    font-size: 10px;
-                    color: #ffffff;
-                    overflow: elide;
-                }
-                Text {
-                    text: root.data.progress > 0.001
-                        ? ("已读 " + Math.round(root.data.progress * 100) + "%")
-                        : (root.data.read ? "已读完" : "未读");
-                    font-size: 10px;
-                    color: #ffffffcc;
-                }
-                Text {
-                    text: root.data.rating > 0.01 ? ("★ " + Math.round(root.data.rating * 10) / 10) : @tr("未评分");
-                    font-size: 10px;
-                    color: root.data.rating > 0.01 ? Theme.warning : #ffffff99;
-                }
-            }
-        }
+        // 封面不再叠悬停信息浮层：页数 / 大小 / 进度 / 评分统一放在标题下面那一行（见 Rust 侧 subtitle_of）
     }
 
     // 多选勾选框（多选模式才显示）

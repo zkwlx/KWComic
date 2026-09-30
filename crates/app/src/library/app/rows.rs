@@ -98,23 +98,33 @@ pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool
     }
 }
 
+/// 卡片副标题（标题下面那一行）：`页数 · 文件大小 · 阅读进度 · 评分`。
+///
+/// 2026-09-30（用户反馈）：这些信息原来一份在悬停半透明浮层、一份散在别处，既重复又把封面糊住；
+/// 现在统一成标题下面的一行。系列/期号不再进副标题——标题通常已含，信息面板里有完整元数据。
 pub(super) fn subtitle_of(row: &ComicRow) -> String {
     let mut parts: Vec<String> = Vec::new();
-    if !row.series.trim().is_empty() {
-        if row.number.trim().is_empty() {
-            parts.push(row.series.clone());
-        } else {
-            parts.push(format!("{} #{}", row.series, row.number));
-        }
-    }
     if row.page_count > 0 {
         parts.push(crate::tr!("{} 页", row.page_count));
     }
-    if parts.is_empty() {
-        util::format_bytes(row.size_bytes)
+    parts.push(util::format_bytes(row.size_bytes));
+    if row.read {
+        parts.push(crate::tr!("已读完").to_string());
+    } else if row.page_count > 1 && row.current_page > 1 {
+        let percent = ((row.current_page as f32 / row.page_count as f32) * 100.0).round() as i32;
+        parts.push(crate::tr!("已读 {}%", percent));
     } else {
-        parts.join(" · ")
+        parts.push(crate::tr!("未读").to_string());
     }
+    if row.rating > 0.01 {
+        let stars = if row.rating.fract().abs() < 0.05 {
+            format!("{:.0}", row.rating)
+        } else {
+            format!("{:.1}", row.rating)
+        };
+        parts.push(crate::tr!("★ {}", stars));
+    }
+    parts.join(" · ")
 }
 
 /// ListView 的行模型：`[0, 1, …, 行数-1]`。

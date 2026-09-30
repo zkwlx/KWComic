@@ -36,9 +36,6 @@ msgstr "{} · {} pages in total"
 msgid "{} 部"
 msgstr "{} comics"
 
-msgid "{} 页 · {}"
-msgstr "{} pages · {}"
-
 msgid "⌘A 全选 · Esc 清空 · ⌘/⇧ 点击多选"
 msgstr "⌘A selects all · Esc clears · ⌘/⇧ click multi-selects"
 
