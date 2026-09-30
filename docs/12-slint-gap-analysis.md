@@ -141,7 +141,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 单测 + 4 个集成用例（书库主链路、阅读器翻页、整理/重复、**截图回归**）+ criterion/应用级性能基线（2026-09-29 起） | ✅ |
 | 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | ✅ `scripts/package.sh`：release 构建 + 图标（`assets/app-icon.png` → `AppIcon.icns`）+ 文件关联声明 + `dist/Comic Suite/*.app` + 校验过的 DMG；**签名/公证与 Windows/Linux 产物待做**（GAP-P3-4） | 🟡 |
 | CI | GitHub Actions（fmt/clippy/test/打包） | 🟡 已接入 fmt/clippy/test + `check-i18n.sh`（`ci.yml` 的 `apps` 作业）；打包与冒烟未接 | 🟡 |
-| 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | ✅ `bench-results/p3-3-*.txt`（criterion）+ `p3-3-app-*.json`（应用级探针）；4K 页 158.9 ms 未达 ≤120 ms 门槛，帧时间量不到（R9） | 🟡 |
+| 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | ✅ `bench-results/p3-3-*.txt`（criterion）+ `p3-3-app-*.json`（应用级探针）；4K 页 158.9 ms → **104.8 ms 达标**（2026-09-30 缩放改超采样后），帧时间仍量不到（R9） | 🟡 |
 
 ---
 
@@ -158,7 +158,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | R7 | 测试与 CI 为空 | 原型已有 69 项单测 + 3 条 Slint 集成用例，但截图回归/性能基线与 CI 仍缺 | 中（回归无保护） | 按 GAP-P3-1/2/5 继续补 |
 | R8 | **Slint 1.18.1 的 winit 后端在 macOS 上不投递修饰键状态**，且 Apple 平台沿用 Qt 约定把 **⌘ 与 ⌃ 对调** | 事件探针实测：按 ⌘F 收到的 `KeyEvent` 是 `text="f"、meta=0/ctrl=0/shift=0`（纯裸键），`i-slint-backend-winit` 的 `KeyboardInput` 分支只设 `text`、从不设置 `modifiers`；`muda.rs` 又把 slint 的 `control` 映射成 macOS 的 ⌘、`meta` 映射成 ⌃ | 高（`docs/07` §5 的快捷键表绝大多数是 ⌘ 组合，2–3 天的 GAP-P0-2 会因为"按了没反应"直接卡住） | 两个应用加原生 `MenuBar`：⌘/⌥ 组合交给系统菜单（muda → NSMenu，实测 ⌘F/⌘W/⌥⌘I/⌘, 生效），裸键继续用 `KeyBinding`；`.slint` 里 **写 `Control` 才等于 mac 的 ⌘**。升级 Slint 时优先复查这一条 |
 | R9 | **`Window::set_rendering_notifier` 在 winit + Skia(macOS) 下不回调** | 探针实测：装上回调后跑满 8s（页面/缩放/滚动都在重绘）**一次都没触发**（`RenderingSetup` / `AfterRendering` 皆无）；`SkiaRenderer` 的源码里有调用点，但 winit 的 `WinitSkiaRenderer::render()` 走的路径没到那里 | 中（量不到合成器帧时间与 p95 帧间隔，P3-3 只能用墙钟指标） | 后续改用 winit 层的 `RedrawRequested`（`i-slint-backend-winit` 的 `CustomApplicationHandler`，需在 `select_backend` 里直接构造后端）或升级 Slint 后复测；见 GAP-P3-3 §7.2 |
-| R10 | **阅读器在 4K 页连翻时 RSS 冲到 ~2 GB** | 复测（release + 探针）：默认设置连翻 20 页 **2.1–2.4 GB**；把 `memoryBudgetMb` 压到 128、`pageCacheMb=0`、`prefetchPages=0` 后仍 **1387 MB**，而同一时刻 `页面缓存 used_bytes` 只有 **109 MB**（说明不是页面缓存超预算）。冷开一屏时 RSS 已经 ~1 GB，而缓存计入 48 MB。双页 4K 跨页的**交付图本身是 4096×3042 ≈50 MB**（Retina 2× 的 2048×1521 显示尺寸），一次连翻会产生 20+ 张互不相同的交付图 | 中（`docs/11` §10.2 空载内存门槛 ≤120 MB；连翻峰值要单独定档） | 已做：**磁盘写队列从无界改成上限 4 条**（`reader/disk_cache.rs`，队列满就丢这次落盘、内存缓存仍有效；实测一轮连翻触发 3 次丢弃）。剩余待查：交付图在**我们自己的缓存之外**被谁持有（Slint/Skia 的图片纹理缓存嫌疑最大）——下一步：拿 `vmmap` 细分区域、试「降低交付预算（按窗口而不是源尺寸）」与「复用同一块像素缓冲」，或升级 Slint 后复测 |
+| R10 | **阅读器在 4K 页连翻时 RSS 冲到 ~2 GB** | 复测（release + 探针）：默认设置连翻 20 页 **2.1–2.4 GB**；把 `memoryBudgetMb` 压到 128、`pageCacheMb=0`、`prefetchPages=0` 后仍 **1387 MB**，而同一时刻 `页面缓存 used_bytes` 只有 **109 MB**（说明不是页面缓存超预算）。冷开一屏时 RSS 已经 ~1 GB，而缓存计入 48 MB。双页 4K 跨页的**交付图本身是 4096×3042 ≈50 MB**（Retina 2× 的 2048×1521 显示尺寸），一次连翻会产生 20+ 张互不相同的交付图。2026-09-30 复测：30 页 4000×6000 单页/平铺都是 **2.2–2.5 GB**（渲染提速没有改变内存） | 中（`docs/11` §10.2 空载内存门槛 ≤120 MB；连翻峰值要单独定档） | 已做：**磁盘写队列从无界改成上限 4 条**（`reader/disk_cache.rs`，队列满就丢这次落盘、内存缓存仍有效；实测一轮连翻触发 3 次丢弃）。剩余待查：交付图在**我们自己的缓存之外**被谁持有（Slint/Skia 的图片纹理缓存嫌疑最大）——下一步：拿 `vmmap` 细分区域、试「降低交付预算（按窗口而不是源尺寸）」与「复用同一块像素缓冲」，或升级 Slint 后复测 |
 | R11 🟡 | **宽幅跨页（`is_double_page`）**：第①步已做，第②步未做 | ✅ 已做（2026-09-29）：`crates/app/src/reader/wide_pages.rs` 的**宽高比启发式**（宽/高 > 1.15 且宽 > 前 20 页中位宽 × 1.5）+ `comic_reader_core::spreads_with_wide_pages`（宽页独占一屏、相邻页顺延），打开/切模式时后台探测逐页尺寸后自动重排并提示「检测到 N 张宽幅跨页」；❌ 未做：`page_index` 表与落库（`is_double_page`）、**手动标记跨页**、文件名启发式（`1011.jpg`）、ComicInfo `Pages` 元数据、展开顺延的写回 | 中（未做部分：目前每次打开都要重新探测一遍尺寸，也没有手动纠正入口） | 第②步：按 `docs/03` §2.3 建 `page_index` 表并写入尺寸/宽页标记（顺带省掉重复探测），再接手动切换与写回 |
 | R12 🟡 | **目录树右键菜单还差两项**：LIB-09 列出的「更新此文件夹」（只扫子树）与「设为根」 | ✅ 已做（2026-09-30）：虚拟化列表、↑↓←→ 键盘导航 + 自动滚入视口、展开状态持久化（库内 `sidebarExpandedFolders`）、面包屑点击跳转、层级参考线、双击展开、新建子目录自动展开祖先链；❌ 未做：**「更新此文件夹」需要给 `ScanOptions` 加子树范围**（现在 `scan_library` 的 `mark_missing` / `sync_folders` 都是全库口径，直接复用会把子树外的漫画标成 missing），**「设为根」**要先定义「树的显示根」这个状态（含清除入口），都不适合顺手加 | 低（日常用「更新库」覆盖；两项都不影响浏览） | 若要做：`ScanOptions` 加 `under: Option<String>` 并让 `mark_missing` / `sync_folders` 只在该前缀内生效（带单测）；「设为根」作为书库应用的视图状态（不写库）并在面包屑上给「返回全部目录」 |
 
@@ -598,6 +598,37 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
   （实测 8 秒内 0 次）；连续模式里合成 40 次滚轮事件还会让 UI 线程卡死（0% CPU、事件循环不再出回调），
   所以「滚动」这一档目前只报**每次事件的 UI 线程成本**，不报帧率。
 - **未做**：2 万项真实库的冷启动与滚动（需要生成大 fixture）；Windows/Linux 上的同样探针。
+
+#### 2026-09-30 性能专项：真实规模夹具 + 三处真瓶颈（首扫 / 平铺翻屏 / 缩放）
+
+**口径**：Apple M4 Pro / macOS 15.8，release 构建，`--perf-probe --windowed`，沙盒 HOME；
+夹具用 `fixtures/make-perf-library.py` 生成**真实文件**（仓库外 `/tmp`）：
+2000 部 6 页 900×1350 CBZ（364 MB，目录三层）、80 页 2500×3600（13.5 MB）、30 页 4000×6000（11.2 MB）。
+每项 3 轮取中位数；改前/改后同一台机器、同一个探针。
+
+| 场景 | 改前 | 改后 | 手段 |
+|---|---|---|---|
+| 建库首扫 2000 部（`scan.scan_ms`） | 17.8 – 19.0 s | **2.86 – 3.31 s** | 入库阶段按核数并行（上限 8），数据库写入仍串行 |
+| 首扫后网格就绪 | 18.0 – 19.2 s | **3.07 – 3.79 s** | 同上 |
+| 平铺翻屏（80 页 2500×3600，`flip_wait` p95） | **10 000 ms 超时**（整改前每轮都超时） | **91 – 105 ms** | 修「预取任务被挤掉却不释放在途表项」的泄漏 |
+| 4K 单页渲染（`render_total` p50） | 121 – 133 ms | **78 – 79 ms** | 缩放改 FIR `SuperSampling(Lanczos3,2)` + 单页不再整页拷贝 |
+| 4K 平铺每格渲染（p50） | 94 – 97 ms | **63 – 65 ms** | 同上 |
+| 4K 缩放一步（p50） | 68 – 73 ms | **31 – 33 ms** | 同上（criterion：4000×6000→1146×1720 59 → 30 ms） |
+| 2.5K 单页渲染（p50） | 63 – 80 ms | **42 – 44 ms** | 同上 |
+
+- **归因方法（不猜）**：先按阶段做「跳过某一环」的对照跑——首扫里封面提取
+  **16.75 s / 18.33 s（91%）**、元数据 0.74 s、哈希 0.13 s、开归档+页数 0.28 s、
+  其余（遍历/stat/建目录/SQLite 写入/mark_missing）0.44 s；读者侧用渲染阶段探针
+  （读/解码/旋转合成滤镜/缩放）确认 4K 页的瓶颈是**缩放 ≈ 解码的 1.5 倍**。
+- **平铺翻屏的根因**：预取任务被「更新的当前屏请求」挤掉时只 `continue`，没有释放
+  `Inner::pending` 里的在途标记；用户翻到那一屏时请求被「已有相同的渲染在途」挡掉，
+  整屏空白、`正在渲染…` 浮层不消失（探针里表现为 10 s 超时）。现在在途去重集中在
+  `reader::pages::Inflight`：预取被升级为当前屏会**补交**一份当前屏任务，任务结束（含被丢弃）
+  都会释放表项。顺带修掉平铺模式 `page-loading` 永不归零的问题。
+- **还留在桌面上的**：4K 页解码 44 – 48 ms（zune-jpeg，无缩放解码；ImageIO 更慢 —— 实测
+  4000×6000 全量 93 ms、`CGImageSourceCreateThumbnailAtIndex` 1720 57 ms、纯 Rust 30 ms）；
+  阅读器 RSS 2.2 – 2.5 GB（R10 未变）；建库首扫 RSS 900 MB → 1.4 GB（8 个入库线程的
+  解码暂存，扫完不回落）。
 
 #### GAP-P2-3 ✅ Finder 文件关联（双击 / 「打开方式」）（2026-09-29）
 

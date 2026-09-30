@@ -5,9 +5,11 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use comic_imaging::{
     Filters, FitMode, ResizeAlgorithm, Rotation, apply_filters, apply_rotation, compose_horizontal,
@@ -145,6 +147,55 @@ pub struct RenderKey {
     /// 0 = nearest，1 = bilinear，2 = lanczos3。
     pub algorithm: u8,
     pub low_performance: u8,
+}
+
+/// 一次渲染的阶段耗时（毫秒）与规模（像素）。
+///
+/// 读（归档 IO）与解码分开记：快速翻页的瓶颈要么在存储要么在 codec，混在一起看不出是谁。
+/// `transform_ms` 是旋转 + 双页合成 + 滤镜；`resize_ms` 是交付尺寸缩放（含两段式的预缩）。
+#[derive(Clone, Copy, Default)]
+pub struct RenderSample {
+    pub pages: u32,
+    /// true = 命中磁盘交付缓存（此时只有读盘，没有解码/缩放）。
+    pub disk_hit: bool,
+    pub read_ms: f64,
+    pub decode_ms: f64,
+    pub transform_ms: f64,
+    pub resize_ms: f64,
+    pub total_ms: f64,
+    pub source_pixels: u64,
+    pub deliver_pixels: u64,
+}
+
+/// 渲染阶段样本收集器（`docs/12` GAP-P3-3）。只在探针模式创建，
+/// 生产路径里所有记录点都是 `Option<&RenderStats>` 判空 + 一次 `Instant::now()`。
+#[derive(Default)]
+pub struct RenderStats {
+    samples: Mutex<Vec<RenderSample>>,
+}
+
+impl RenderStats {
+    fn push(&self, sample: RenderSample) {
+        if let Ok(mut samples) = self.samples.lock() {
+            samples.push(sample);
+        }
+    }
+
+    /// 取一份样本快照（探针汇总用；不清空，允许重复读取）。
+    pub fn snapshot(&self) -> Vec<RenderSample> {
+        self.samples
+            .lock()
+            .map(|samples| samples.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// 探针模式下的渲染统计句柄（`PageService::new` 里按 [`crate::common::perf::enabled`] 创建）。
+static PROBE_RENDER_STATS: std::sync::OnceLock<Arc<RenderStats>> = std::sync::OnceLock::new();
+
+/// 探针模式的渲染统计；没开探针时返回 `None`（`reader::probe` 汇总阶段用）。
+pub fn probe_render_stats() -> Option<Arc<RenderStats>> {
+    PROBE_RENDER_STATS.get().cloned()
 }
 
 impl RenderKey {
@@ -288,10 +339,85 @@ pub struct RenderedPixels {
 pub struct PageService {
     sender: Sender<Job>,
     decode_cache: SharedDecodeCache,
-    /// 请求序号（每次 `submit` 自增）与「最近一次当前屏请求」的序号：
-    /// 预取任务的序号比它小，就说明用户已经翻到别处了。
-    request_counter: Arc<AtomicU64>,
-    latest_current_request: Arc<AtomicU64>,
+    inflight: Arc<Inflight>,
+}
+
+/// 在途任务的优先级：`Current` = 当前屏（用户正在等），`Prefetch` = 预取（可被更新的当前屏挤掉）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JobKind {
+    Current,
+    Prefetch,
+}
+
+/// 在途表的一张表项：谁在跑这个 key（`seq` 用来避免过期任务误删新表项）。
+#[derive(Clone, Copy)]
+struct InflightEntry {
+    kind: JobKind,
+    seq: u64,
+}
+
+/// 在途请求表（同一份渲染不重复提交）+ 序号。
+///
+/// 为什么集中在这里：预取任务被「更新的当前屏」挤掉时**必须**同时释放表项，否则同一份渲染
+/// 之后再被请求会命中「已经在途」而永远不渲染（平铺模式翻屏整屏空白，见 2026-09-30 的修复）。
+/// 唯一写入方是本文件（`submit` 登记、worker 的 `finish` 释放）。
+#[derive(Default)]
+struct Inflight {
+    entries: Mutex<HashMap<RenderKey, InflightEntry>>,
+    counter: AtomicU64,
+    /// 最近一次「当前屏」请求的序号：预取任务的序号比它小 = 用户已经翻到别处了。
+    latest_current: AtomicU64,
+}
+
+impl Inflight {
+    /// 登记一个任务并给出它的序号；`None` = 同一份渲染已经在途，调用方不要重复提交。
+    fn admit(&self, key: &RenderKey, want: JobKind) -> Option<u64> {
+        let seq = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
+        {
+            let Ok(mut entries) = self.entries.lock() else {
+                return None;
+            };
+            match entries.get(key).copied() {
+                // 当前屏已经在跑，或者本次只是预取：不重复提交
+                Some(existing)
+                    if existing.kind == JobKind::Current || want == JobKind::Prefetch =>
+                {
+                    return None;
+                }
+                // 在途的是预取，这一页现在变成当前屏：升级表项并**真的补交一份**当前屏任务
+                // （旧任务可能已经被 worker 按序号丢掉，不能指望它）
+                Some(_) | None => {
+                    entries.insert(key.clone(), InflightEntry { kind: want, seq });
+                }
+            }
+        }
+        if want == JobKind::Current {
+            self.latest_current.store(seq, Ordering::Relaxed);
+        }
+        Some(seq)
+    }
+
+    /// 任务结束（渲染完 / 被丢弃 / 命中磁盘缓存）：释放表项，只释放属于自己的那一版。
+    fn finish(&self, key: &RenderKey, seq: u64) {
+        let Ok(mut entries) = self.entries.lock() else {
+            return;
+        };
+        if entries.get(key).is_some_and(|entry| entry.seq == seq) {
+            entries.remove(key);
+        }
+    }
+
+    /// 这个预取任务是否已经被更新的当前屏请求挤掉。
+    fn is_stale(&self, prefetch: bool, request_id: u64) -> bool {
+        prefetch && request_id < self.latest_current.load(Ordering::Relaxed)
+    }
+
+    /// 换漫画时清空（在途任务的回投会按会话代数丢弃）。
+    fn clear(&self) {
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.clear();
+        }
+    }
 }
 
 impl PageService {
@@ -304,14 +430,18 @@ impl PageService {
         let (sender, receiver) = std::sync::mpsc::channel::<Job>();
         let receiver: Arc<Mutex<Receiver<Job>>> = Arc::new(Mutex::new(receiver));
         let decode_cache: SharedDecodeCache = Arc::new(Mutex::new(LruCache::new(DECODE_CACHE)));
-        let request_counter = Arc::new(AtomicU64::new(0));
-        let latest_current_request = Arc::new(AtomicU64::new(0));
+        let inflight = Arc::new(Inflight::default());
+        // 渲染阶段计时只在探针模式采集（见 RenderStats 的注释）
+        let stats = crate::common::perf::enabled().then(|| {
+            Arc::clone(PROBE_RENDER_STATS.get_or_init(|| Arc::new(RenderStats::default())))
+        });
         for _ in 0..workers.max(1) {
             let receiver = Arc::clone(&receiver);
             let on_ready = Arc::clone(&on_ready);
             let decode_cache = Arc::clone(&decode_cache);
             let disk_cache = disk_cache.clone();
-            let latest_current_request = Arc::clone(&latest_current_request);
+            let inflight = Arc::clone(&inflight);
+            let stats = stats.clone();
             std::thread::spawn(move || {
                 loop {
                     let job = {
@@ -320,38 +450,50 @@ impl PageService {
                     };
                     let Ok(job) = job else { break };
                     // 预取任务过期（用户已经翻走）：不渲染、不占内存，直接丢
-                    if job.prefetch
-                        && job.request_id < latest_current_request.load(Ordering::Relaxed)
-                    {
+                    if inflight.is_stale(job.prefetch, job.request_id) {
                         tracing::debug!(
                             pages = ?job.key.pages,
                             request_id = job.request_id,
                             "预取任务已过期，跳过渲染"
                         );
+                        // 关键：挤掉的同时释放表项，否则之后再请求这一页会一直命中「在途」而空白
+                        inflight.finish(&job.key, job.request_id);
                         continue;
                     }
                     let key = job.key.clone();
                     let digest = key.cache_digest();
                     // 磁盘命中：直接读文件交付，跳过解码 / 滤镜 / 缩放（docs/04 第 7.4 节）
-                    if let Some(cache) = disk_cache.as_ref()
-                        && let Some(hit) = cache.get(&digest)
-                    {
-                        let scale = key.scale_milli as f32 / 1000.0;
-                        tracing::debug!(
-                            pages = ?key.pages,
-                            digest = %digest,
-                            bytes = hit.pixels.len(),
-                            "命中磁盘交付缓存"
-                        );
-                        on_ready(RenderedPixels {
-                            key,
-                            display: (hit.width as f32 / scale, hit.height as f32 / scale),
-                            width: hit.width,
-                            height: hit.height,
-                            pixels: Arc::new(hit.pixels),
-                            error: None,
-                        });
-                        continue;
+                    if let Some(cache) = disk_cache.as_ref() {
+                        let started = Instant::now();
+                        if let Some(hit) = cache.get(&digest) {
+                            let scale = key.scale_milli as f32 / 1000.0;
+                            tracing::debug!(
+                                pages = ?key.pages,
+                                digest = %digest,
+                                bytes = hit.pixels.len(),
+                                "命中磁盘交付缓存"
+                            );
+                            if let Some(stats) = stats.as_deref() {
+                                let total_ms = started.elapsed().as_secs_f64() * 1000.0;
+                                stats.push(RenderSample {
+                                    pages: key.pages.len() as u32,
+                                    disk_hit: true,
+                                    total_ms,
+                                    deliver_pixels: u64::from(hit.width) * u64::from(hit.height),
+                                    ..RenderSample::default()
+                                });
+                            }
+                            inflight.finish(&key, job.request_id);
+                            on_ready(RenderedPixels {
+                                key,
+                                display: (hit.width as f32 / scale, hit.height as f32 / scale),
+                                width: hit.width,
+                                height: hit.height,
+                                pixels: Arc::new(hit.pixels),
+                                error: None,
+                            });
+                            continue;
+                        }
                     }
                     if disk_cache.is_some() {
                         tracing::debug!(
@@ -367,6 +509,7 @@ impl PageService {
                         let scale = key.scale_milli as f32 / 1000.0;
                         let (pixels, width, height) = placeholder_pixels(job.spec.viewport, scale);
                         tracing::debug!(page, reason = %reason, "跳过的问题页交付占位");
+                        inflight.finish(&key, job.request_id);
                         on_ready(RenderedPixels {
                             key,
                             display: (width as f32 / scale, height as f32 / scale),
@@ -377,7 +520,9 @@ impl PageService {
                         });
                         continue;
                     }
-                    let rendered = render(&job, &decode_cache);
+                    let rendered = render(&job, &decode_cache, stats.as_deref());
+                    // 表项要在把 key 交出去之前释放（`RenderedPixels` 会拿走 key）
+                    inflight.finish(&key, job.request_id);
                     let result = match rendered {
                         Ok((image, display)) => {
                             let width = image.width();
@@ -424,23 +569,28 @@ impl PageService {
         Self {
             sender,
             decode_cache,
-            request_counter,
-            latest_current_request,
+            inflight,
         }
     }
 
-    /// 提交任务：盖章请求序号；当前屏（非预取）请求会把「最新当前屏」推到它自己，
-    /// 之后的预取任务只要序号更小就会被 worker 丢掉。
-    pub fn submit(&self, mut job: Job) {
-        let request_id = self.request_counter.fetch_add(1, Ordering::Relaxed) + 1;
-        job.request_id = request_id;
-        if !job.prefetch {
-            self.latest_current_request
-                .store(request_id, Ordering::Relaxed);
-        }
+    /// 提交任务：同一份渲染已经在途时不再重复提交（在途的预取会被升级成当前屏并补交一份）。
+    ///
+    /// 返回 `true` = 这次真的排队了；`false` = 同一份渲染已经在途（调用方不要再等一次结果）。
+    pub fn submit(&self, mut job: Job) -> bool {
+        let want = if job.prefetch {
+            JobKind::Prefetch
+        } else {
+            JobKind::Current
+        };
+        let Some(seq) = self.inflight.admit(&job.key, want) else {
+            return false;
+        };
+        job.request_id = seq;
         if let Err(error) = self.sender.send(job) {
             tracing::warn!(error = %error, "页面渲染任务发送失败");
+            return false;
         }
+        true
     }
 
     /// 清空解码缓存（换漫画 / 换滤镜时调用）。
@@ -448,6 +598,11 @@ impl PageService {
         if let Ok(mut cache) = self.decode_cache.lock() {
             cache.clear();
         }
+    }
+
+    /// 换漫画时清空在途表（旧会话的结果回投时会按 generation 丢弃）。
+    pub fn clear_inflight(&self) {
+        self.inflight.clear();
     }
 }
 
@@ -464,7 +619,11 @@ fn rotation_degrees(rotation: Rotation) -> u16 {
 fn render(
     job: &Job,
     decode_cache: &SharedDecodeCache,
+    stats: Option<&RenderStats>,
 ) -> Result<(RgbaImage, (f32, f32)), RenderFailure> {
+    let started = Instant::now();
+    let (mut read_ms, mut decode_ms) = (0.0_f64, 0.0_f64);
+    let mut source_pixels = 0_u64;
     let (session_id, page_count, direction, source) = {
         let guard = job
             .session
@@ -496,9 +655,11 @@ fn render(
             .ok()
             .and_then(|cache| cache.get(&(session_id.clone(), *page)).cloned());
         if let Some(image) = cached {
+            source_pixels += u64::from(image.width()) * u64::from(image.height());
             images.push(image);
             continue;
         }
+        let read_started = Instant::now();
         let bytes =
             source
                 .read_page((*page - 1) as usize)
@@ -506,10 +667,14 @@ fn render(
                     page: *page,
                     message: crate::tr!("读取第 {} 页失败：{}", page, error),
                 })?;
+        read_ms += read_started.elapsed().as_secs_f64() * 1000.0;
+        let decode_started = Instant::now();
         let decoded = decode_page_bytes(&bytes).map_err(|error| RenderFailure::Page {
             page: *page,
             message: crate::tr!("解码第 {} 页失败：{}", page, error),
         })?;
+        decode_ms += decode_started.elapsed().as_secs_f64() * 1000.0;
+        source_pixels += u64::from(decoded.width()) * u64::from(decoded.height());
         let image = Arc::new(decoded);
         if u64::from(image.width()) * u64::from(image.height()) <= DECODE_CACHE_MAX_PIXELS
             && let Ok(mut cache) = decode_cache.lock()
@@ -519,6 +684,7 @@ fn render(
         images.push(image);
     }
 
+    let transform_started = Instant::now();
     // 2. 逐页旋转（READ-10）：每页可以有自己的角度，必须在拼接前应用
     for (index, image) in images.iter_mut().enumerate() {
         let rotation = job.spec.rotations.get(index).copied().unwrap_or_default();
@@ -528,16 +694,21 @@ fn render(
     }
 
     // 3. 双页合成（RTL 时第一页在右）
-    let composed: RgbaImage = match images.as_slice() {
-        [only] => (**only).clone(),
-        [first, second] => {
+    let mut images = images.into_iter();
+    let composed: RgbaImage = match (images.next(), images.next()) {
+        // 单页：解码缓存里只有这一份引用时直接拿走，省掉整页拷贝（4000×6000 一页 ≈ 4ms / 96 MB）
+        (Some(only), None) => match Arc::try_unwrap(only) {
+            Ok(image) => image,
+            Err(shared) => (*shared).clone(),
+        },
+        (Some(first), Some(second)) => {
             let gap = (job.spec.scale_limited() * 8.0).round().max(1.0) as u32;
             match direction {
                 ReadingDirection::LeftToRight => {
-                    compose_horizontal(first, Some(second), gap, [0, 0, 0])
+                    compose_horizontal(&first, Some(&second), gap, [0, 0, 0])
                 }
                 ReadingDirection::RightToLeft => {
-                    compose_horizontal(second, Some(first), gap, [0, 0, 0])
+                    compose_horizontal(&second, Some(&first), gap, [0, 0, 0])
                 }
             }
         }
@@ -551,6 +722,7 @@ fn render(
     if !job.spec.filters.is_none() {
         apply_filters(&mut image, &job.spec.filters);
     }
+    let transform_ms = transform_started.elapsed().as_secs_f64() * 1000.0;
 
     // 5. 目标尺寸（逻辑尺寸 × 设备像素比，再做像素预算裁剪）
     let viewport = (job.spec.viewport.0.max(32.0), job.spec.viewport.1.max(32.0));
@@ -595,12 +767,27 @@ fn render(
             (MAX_PIXELS as f64 * f64::from(budget)) as u64,
         )
     };
+    let resize_started = Instant::now();
     let image = resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
         RenderFailure::Page {
             page: job.pages.first().copied().unwrap_or(1),
             message: crate::tr!("缩放失败：{}", error),
         }
     })?;
+    let resize_ms = resize_started.elapsed().as_secs_f64() * 1000.0;
+    if let Some(stats) = stats {
+        stats.push(RenderSample {
+            pages: job.pages.len() as u32,
+            disk_hit: false,
+            read_ms,
+            decode_ms,
+            transform_ms,
+            resize_ms,
+            total_ms: started.elapsed().as_secs_f64() * 1000.0,
+            source_pixels,
+            deliver_pixels: u64::from(image.width()) * u64::from(image.height()),
+        });
+    }
     // 实际像素可能被 clamp 改小，回算逻辑尺寸，保证 Slint 侧等比
     let display = (image.width() as f32 / scale, image.height() as f32 / scale);
     Ok((image, display))
@@ -664,5 +851,94 @@ mod problem_tests {
             pixels.chunks(4).all(|pixel| pixel[3] == 255),
             "占位页应不透明"
         );
+    }
+}
+
+#[cfg(test)]
+mod inflight_tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::{Inflight, JobKind, RenderKey, RenderSpec};
+    use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
+    use comic_reader_core::layout::ReadingDirection;
+
+    fn key(page: u32) -> RenderKey {
+        RenderKey::new(
+            1,
+            "sess-test",
+            "f:hash:1",
+            &[page],
+            &RenderSpec {
+                viewport: (800.0, 600.0),
+                scale: 1.0,
+                fit: FitMode::Contain,
+                zoom: 1.0,
+                original: false,
+                filters: Filters::NONE,
+                rotations: [Rotation::None, Rotation::None],
+                direction: ReadingDirection::LeftToRight,
+                algorithm: ResizeAlgorithm::Bilinear,
+                low_performance: false,
+            },
+            false,
+            0,
+        )
+    }
+
+    /// 回归（2026-09-30 平铺整屏空白）：预取任务被丢掉时必须释放表项，
+    /// 否则用户翻到那一页时请求会被「已经在途」挡掉，永远不会渲染。
+    #[test]
+    fn dropped_prefetch_releases_entry_for_later_request() {
+        let inflight = Inflight::default();
+        let page = key(7);
+        let seq = inflight
+            .admit(&page, JobKind::Prefetch)
+            .expect("预取应登记");
+        assert!(
+            inflight.admit(&page, JobKind::Prefetch).is_none(),
+            "同一份预取不重复提交"
+        );
+        // worker 发现它过期 → 丢弃并释放
+        inflight.finish(&page, seq);
+        assert!(
+            inflight.admit(&page, JobKind::Current).is_some(),
+            "释放后这一页必须还能作为当前屏重新提交"
+        );
+    }
+
+    /// 在途的预取被升级成当前屏时：补交一份当前屏任务，旧任务收尾不会误删新表项。
+    #[test]
+    fn current_request_upgrades_prefetch() {
+        let inflight = Inflight::default();
+        let page = key(3);
+        let prefetch_seq = inflight.admit(&page, JobKind::Prefetch).expect("预取");
+        let current_seq = inflight
+            .admit(&page, JobKind::Current)
+            .expect("当前屏应补交");
+        assert_ne!(prefetch_seq, current_seq);
+        inflight.finish(&page, prefetch_seq);
+        assert!(
+            inflight.admit(&page, JobKind::Current).is_none(),
+            "补交的当前屏任务还在途，应继续去重"
+        );
+        inflight.finish(&page, current_seq);
+        assert!(
+            inflight.admit(&page, JobKind::Current).is_some(),
+            "释放后可再提交"
+        );
+    }
+
+    /// 过期判定只看预取任务：当前屏任务永远不按序号丢弃。
+    #[test]
+    fn only_prefetch_jobs_expire() {
+        let inflight = Inflight::default();
+        let first = inflight.admit(&key(1), JobKind::Current).expect("当前屏");
+        let second = inflight
+            .admit(&key(2), JobKind::Current)
+            .expect("第二个当前屏");
+        assert!(inflight.is_stale(true, first), "更早的预取已过期");
+        assert!(!inflight.is_stale(true, second));
+        assert!(!inflight.is_stale(false, first), "当前屏任务不过期");
     }
 }

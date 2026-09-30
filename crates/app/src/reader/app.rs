@@ -6,12 +6,12 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
 use comic_reader_core::{
@@ -290,7 +290,7 @@ struct Inner {
     spec: Mutex<SpecState>,
     generation: AtomicU64,
     progress_generation: AtomicU64,
-    pending: Mutex<HashSet<RenderKey>>,
+    /// 页面渲染服务（同一份渲染的在途去重由它自己记账，见 `pages::Inflight`）。
     pages: PageService,
     /// 磁盘交付缓存（`None` = 关闭或降级）；预算与清空都由它在内部记账。
     disk_cache: Option<Arc<DiskPageCache>>,
@@ -390,7 +390,6 @@ impl App {
             spec: Mutex::new(SpecState::default()),
             generation: AtomicU64::new(0),
             progress_generation: AtomicU64::new(0),
-            pending: Mutex::new(HashSet::new()),
             pages,
             disk_cache,
             last_activity_ms: AtomicU64::new(now_millis()),
@@ -1556,6 +1555,7 @@ impl App {
         drop(settings_value);
         set_status_toast(&weak, crate::tr!("正在打开 {}…", path.display()));
         std::thread::spawn(move || {
+            let open_started = Instant::now();
             let opened = match inner.manager.open_with_queue(&path, start_page, None) {
                 Ok(opened) => opened,
                 Err(error) => {
@@ -1563,6 +1563,22 @@ impl App {
                     return;
                 }
             };
+            // 探针：打开会话（哈希 + 开归档 + 读状态库 + 建阅读队列）的耗时
+            if crate::common::perf::enabled() {
+                crate::common::perf::milestone(
+                    "reader",
+                    "open_session",
+                    &[
+                        (
+                            "open_ms".to_string(),
+                            crate::common::perf::round2(
+                                open_started.elapsed().as_secs_f64() * 1000.0,
+                            ),
+                        ),
+                        ("pages".to_string(), f64::from(opened.page_count)),
+                    ],
+                );
+            }
             // 库里没有这部漫画的调整记录时，套用设置里的默认值并落库
             if opened.image_filters.is_empty() && !default_filters.is_empty() {
                 if let Err(error) = inner
@@ -1597,6 +1613,7 @@ impl App {
             layout.cover_single = preferred_cover_single;
             // 连续 / 平铺都要逐页尺寸：连续算占位高度、平铺算每格的大小
             // （缺尺寸时平铺先用 1.4 兜底，拿到真实比例后整屏会再重排一次）。
+            let sizes_started = Instant::now();
             let page_sizes = if matches!(layout.mode, ViewMode::Continuous | ViewMode::Tile) {
                 inner
                     .manager
@@ -1605,6 +1622,22 @@ impl App {
             } else {
                 Vec::new()
             };
+            // 探针：逐页尺寸探测（连续 / 平铺打开时的同步阶段，直接算进打开耗时）
+            if crate::common::perf::enabled() {
+                crate::common::perf::milestone(
+                    "reader",
+                    "page_sizes",
+                    &[
+                        (
+                            "sizes_ms".to_string(),
+                            crate::common::perf::round2(
+                                sizes_started.elapsed().as_secs_f64() * 1000.0,
+                            ),
+                        ),
+                        ("pages".to_string(), f64::from(opened.page_count)),
+                    ],
+                );
+            }
             let has_prev = inner
                 .manager
                 .adjacent_path(&opened.session_id, QueueDirection::Previous)
@@ -1666,9 +1699,7 @@ impl App {
                 inner.generation.fetch_add(1, Ordering::SeqCst);
                 clear_image_cache();
                 inner.pages.clear_decode_cache();
-                if let Ok(mut pending) = inner.pending.lock() {
-                    pending.clear();
-                }
+                inner.pages.clear_inflight();
 
                 ui.set_has_comic(true);
                 ui.set_title_text(SharedString::from(title.clone()));
@@ -3046,14 +3077,6 @@ impl App {
             true,
             1,
         );
-        {
-            let Ok(mut pending) = self.inner.pending.lock() else {
-                return;
-            };
-            if !pending.insert(key.clone()) {
-                return;
-            }
-        }
         self.inner.pages.submit(Job {
             key,
             session: Arc::clone(&current.handle),
@@ -3188,16 +3211,7 @@ fn request_magnifier_render(ui: &ReaderWindow, inner: &Arc<Inner>) {
         ui.set_magnifier_ready(true);
         return;
     }
-    {
-        let Ok(mut pending) = inner.pending.lock() else {
-            return;
-        };
-        if !pending.insert(key.clone()) {
-            // 同一份渲染已经在路上：先显示回退图（主图放大），拿到结果再换
-            ui.set_magnifier_ready(false);
-            return;
-        }
-    }
+    // 同一份渲染已经在路上：先显示回退图（主图放大），拿到结果再换（去重由 PageService 记账）
     ui.set_magnifier_ready(false);
     inner.pages.submit(Job {
         key,
@@ -3279,15 +3293,6 @@ fn submit_unit(
         }
         return;
     }
-    {
-        let Ok(mut pending) = inner.pending.lock() else {
-            return;
-        };
-        if !pending.insert(key.clone()) {
-            tracing::debug!(?pages, "已有相同的渲染在途");
-            return;
-        }
-    }
     tracing::debug!(
         ?pages,
         prefetch,
@@ -3298,11 +3303,7 @@ fn submit_unit(
         low_performance = spec.low_performance,
         "提交渲染任务"
     );
-    if !prefetch {
-        ui.set_page_loading(true);
-        ui.set_page_error(SharedString::default());
-    }
-    inner.pages.submit(Job {
+    let queued = inner.pages.submit(Job {
         key,
         session: Arc::clone(&current.handle),
         pages,
@@ -3311,6 +3312,11 @@ fn submit_unit(
         prefetch,
         request_id: 0,
     });
+    // 已经在途的同一份渲染不用再点亮「正在渲染…」（结果回投时会走到同一屏）
+    if !prefetch && queued {
+        ui.set_page_loading(true);
+        ui.set_page_error(SharedString::default());
+    }
 }
 
 /// 连续模式：请求一页（按视口宽度适配）。
@@ -3347,14 +3353,6 @@ fn request_continuous_page(
     if cached_page(&key).is_some() {
         return;
     }
-    {
-        let Ok(mut pending) = inner.pending.lock() else {
-            return;
-        };
-        if !pending.insert(key.clone()) {
-            return;
-        }
-    }
     inner.pages.submit(Job {
         key,
         session: Arc::clone(&current.handle),
@@ -3369,9 +3367,6 @@ fn request_continuous_page(
 
 /// 渲染结果 → UI（在 UI 线程执行）。
 fn apply_render(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>, result: RenderedPixels) {
-    if let Ok(mut pending) = inner.pending.lock() {
-        pending.remove(&result.key);
-    }
     let _ = slint::invoke_from_event_loop(move || {
         let Some(ui) = weak.upgrade() else { return };
         tracing::debug!(
@@ -3937,14 +3932,6 @@ fn request_tile_page_with(
         }
         return;
     }
-    {
-        let Ok(mut pending) = inner.pending.lock() else {
-            return;
-        };
-        if !pending.insert(key.clone()) {
-            return;
-        }
-    }
     inner.pages.submit(Job {
         key,
         session: Arc::clone(&current.handle),
@@ -3970,7 +3957,15 @@ fn update_tile_item(ui: &ReaderWindow, page: u32, image: Image, status: i32) {
         item.image = image;
         item.status = status;
         model.set_row_data(index, item);
-        return;
+        break;
+    }
+    // 平铺模式没有「整页图」可等：一屏里的格子全部有结果（成功或失败）时才算渲染完成。
+    // 否则 `page-loading` 会一直是打开时置的 true，「正在渲染…」浮层永远不消失。
+    if model.row_count() > 0
+        && (0..model.row_count())
+            .all(|index| model.row_data(index).is_some_and(|item| item.status != 0))
+    {
+        ui.set_page_loading(false);
     }
 }
 

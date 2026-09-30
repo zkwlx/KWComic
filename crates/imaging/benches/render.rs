@@ -1,9 +1,12 @@
 //! 基准：解码 → 缩放 → 编码（`cargo bench -p comic-imaging`）。
+//!
+//! `resize_*` 是阅读器交付路径的缩小场景：4000×6000 页在 1280×860 视口（Retina 2×）下的目标
+//! 尺寸约 1146×1720，2026-09-30 的实测口径见 `docs/12` 的性能记录。
 
 // 基准属于测试代码，允许 panic/expect
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use comic_imaging::{FitMode, RenderOptions, render};
+use comic_imaging::{FitMode, RenderOptions, ResizeAlgorithm, render, resize_to};
 use criterion::{Criterion, criterion_group, criterion_main};
 use image::{ImageFormat, Rgba, RgbaImage};
 
@@ -52,6 +55,12 @@ fn bench_render(c: &mut Criterion) {
     };
     c.bench_function("passthrough_4000x6000", |b| {
         b.iter(|| render(&large, &passthrough_options).expect("渲染失败"))
+    });
+
+    // 阅读器交付路径的缩小（Lanczos3 = FIR 超采样两段式）：4000×6000 → 1146×1720
+    let decoded = image::load_from_memory(&large).expect("解码").to_rgba8();
+    c.bench_function("resize_4000x6000_to_1146x1720_lanczos3", |b| {
+        b.iter(|| resize_to(&decoded, (1146, 1720), ResizeAlgorithm::Lanczos3).expect("缩放失败"))
     });
 }
 
