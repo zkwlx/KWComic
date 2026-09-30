@@ -258,7 +258,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     horizontal-alignment: center;
                 }
                 Text {
-                    text: @tr("写法：字段 运算符 值；`:` 是包含、`=` 是完全相等、数值/日期字段支持 > >= < <=；空格等于 AND、`OR` 并列、`NOT` 或 `-` 取反、`\"引号\"` 保护空格；不带字段名时按全字段搜索。日期字段（added / lastTimeOpened / updated）按「距今天数」：added<7 = 最近 7 天。");
+                    text: @tr("写法：字段 运算符 值；`:` 是包含、`=` 是完全相等、数值/日期字段支持 > >= < <=；空格等于 AND、`OR` 并列、`NOT` 或 `-` 取反、`\"引号\"` 保护空格；不带字段名时按全字段搜索（含文件名与目录名，日文假名按 NFC/NFD 等价匹配）。日期字段（added / lastTimeOpened / updated）按「距今天数」：added<7 = 最近 7 天。");
                     font-size: 11px;
                     color: Theme.text-2;
                     wrap: word-wrap;

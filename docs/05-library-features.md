@@ -559,7 +559,9 @@ value      := quoted_string | bare_token
 2. 数值字段支持 `>` `>=` `<` `<=` `=`；布尔字段接受 `true/false/yes/no/1/0`。
 3. 日期字段（`added`、`lastTimeOpened`、`updated`）语义为"距今天数"：`added<7` = 最近 7 天内添加；`added>30` = 30 天前及更早。
 4. `"引号"` 保护空格与特殊字符；`(` `)` 控制优先级；`NOT`/`-` 取反。
-5. 无字段名的裸文本 → **全字段搜索**（title/series/writer/characters/tags/summary/notes/synopsis 等的 OR 组合；CJK 查询走 `LIKE`，见 `03` 第 2.5 节）。
+5. 无字段名的裸文本 → **全字段搜索**（文件 `name`/`path`（含目录名，如 `社保日期`、`2026-9-4`）+ title/series/writer/characters/tags/summary/notes/synopsis 等的 OR 组合；CJK 查询走 `LIKE`，见 `03` 第 2.5 节）。
+   文本比较按 **Unicode 规范等价**（NFC / NFD 两种形式各匹配一次）：macOS 的 `readdir` 给 NFD、输入法给 NFC，
+   只按字节比较会让日文标题「搜不到」（2026-10-01 修复，见 `crates/library/src/search/sql.rs`）。
 6. 空查询 = 无过滤。
 7. 语法错误 → 输入框下方显示错误位置与期望值（例如 `rating>=abc` → "rating 需要数字"），并保留上一次有效结果，不清空网格。
 

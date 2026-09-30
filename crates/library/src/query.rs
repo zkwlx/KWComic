@@ -498,6 +498,75 @@ mod tests {
         );
     }
 
+    /// 裸文本搜索覆盖**库内相对路径**（目录名）：用户 2026-10-01 反馈——
+    /// 很多漫画按「社保日期 / 2026-9-4」这类目录名找，只搜文件名会「搜了几个都搜不到」。
+    #[test]
+    fn search_matches_library_relative_path_segments() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let folder = dir.path().join("社保日期").join("2026-9-4");
+        std::fs::create_dir_all(&folder).expect("建目录");
+        write_cbz(&folder, "c.cbz", "无关系列", "1", "无名");
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+
+        for keyword in ["社保日期", "2026-9-4", "c.cbz"] {
+            assert_eq!(
+                store
+                    .search_comics(keyword, SortKey::FileName, 0)
+                    .expect("搜索")
+                    .len(),
+                1,
+                "「{keyword}」应命中 1 部（目录名与文件名都在搜索范围内）"
+            );
+        }
+    }
+
+    /// NFC / NFD 规范化：macOS 的 readdir 给 **NFD**（`ギャル` = `キ` + U+3099），
+    /// 输入法给 **NFC**，字节比较会让日文标题搜不到（用户 2026-10-01 反馈）。
+    #[test]
+    fn search_matches_across_nfc_and_nfd_forms() {
+        use unicode_normalization::UnicodeNormalization;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        let nfd_name: String = "ギャル.cbz".nfd().collect();
+        assert_ne!(nfd_name, "ギャル.cbz", "夹具应是 NFD 形式（组合字符）");
+        write_cbz(dir.path(), &nfd_name, "无关系列", "1", "无名");
+        write_cbz(dir.path(), "ギャル 2.cbz", "另一系列", "2", "无名");
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+
+        let stored: Vec<String> = store
+            .list_comics(0)
+            .expect("列表")
+            .into_iter()
+            .map(|comic| comic.file_name)
+            .collect();
+        assert!(
+            stored.iter().any(|name| name.contains('\u{3099}')),
+            "库里应存有一份 NFD 文件名（组合浊点），实际 {stored:?}"
+        );
+
+        // NFC 输入：NFD 与 NFC 两份文件都要命中
+        assert_eq!(
+            store
+                .search_comics("ギャル", SortKey::FileName, 0)
+                .expect("NFC 搜索")
+                .len(),
+            2,
+            "NFC 输入应同时命中 NFD 与 NFC 文件名"
+        );
+        // NFD 输入：同样两份都命中
+        let nfd_keyword: String = "ギャル".nfd().collect();
+        assert_eq!(
+            store
+                .search_comics(&nfd_keyword, SortKey::FileName, 0)
+                .expect("NFD 搜索")
+                .len(),
+            2,
+            "NFD 输入同样应命中两份"
+        );
+    }
+
     #[test]
     fn sorting_changes_order() {
         let (_dir, store) = seeded_library();

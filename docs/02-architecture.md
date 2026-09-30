@@ -51,6 +51,7 @@
 | 哈希 | `sha1` | `0.10.7` | 内容哈希（兼容 YACReader） |
 | 哈希（新用途） | `blake3` | `1.8.7` | 缓存键等内部用途 |
 | 类型导出 | `ts-rs` | `12.0.1` | Rust DTO → TS 类型 |
+| Unicode 规范化 | `unicode-normalization` | `0.1.24` | 搜索的 NFC/NFD 规范等价比较（macOS 文件名是 NFD，输入法是 NFC；见 `05` LIB-10）。MIT/Apache-2.0，只在搜索编译期用 |
 | 错误 | `thiserror` | `2.0.20` | 领域错误 |
 | 日志 | `tracing` + `tracing-subscriber` | `0.1.44` | 结构化日志 |
 | HTTP 服务 | `axum` + `tower-http` | `0.8.9` / `0.7.1` | P2 的 server/WebUI |

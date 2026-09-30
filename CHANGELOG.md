@@ -2,6 +2,30 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-10-01 — 书库搜索：覆盖目录名 + NFC/NFD 等价（0.1.6）
+
+- **根因**（用户 2026-09-30 反馈「搜了几个都搜不到」，两条都在真实库上量化过）：
+  ① 裸文本只匹配文件名与元数据列，**不含库内相对路径**——用户按目录名找（`社保日期`、`2026-9-4`
+     这类组织方式）时命中 0 部（该关键词在真实库里其实有 2300 部）；
+  ② macOS 的 `readdir` 给的是 **NFD**（`ギャル` = `キ` + U+3099），输入法给的是 **NFC**，
+     `LIKE` / `=` 都是字节比较，`COLLATE NOCASE` 只折叠 ASCII 大小写——`ギャル` 只能搜到 85/135 部。
+- **实现**：
+  - 裸文本列加 `c.path`（库内相对路径 = 目录名 + 文件名）；
+  - 文本条件（裸文本与 `title:` 这类字段条件）对**规范等价**的两种形式（NFC / NFD，去重后）各绑一个参数、
+    任一命中即算命中（`crates/library/src/search/sql.rs` 的 `canonical_forms` / `text_match`）；
+  - 新增依赖 `unicode-normalization = 0.1.24`（MIT/Apache-2.0，unicode-rs 维护，只用在搜索编译期；
+    选型表已同步 `docs/02` §1.3）。
+- **性能**：`cargo bench -p comic-library-core --bench query`（10k 夹具，结果存
+  `bench-results/library-query-20260930-search-normalize.txt`）：`free_text_cjk` 11.0 ms（与改前同档，
+  criterion 报 −11%）、`free_text_ascii_ranked` 3.63 ms、`list_folders_1k` 1.61 ms（自然序 SQL 无回退）。
+- **旧数据**：无结构变化，**不需要重建**（比较在查询期做，不落库）。
+- **验证**：`search_matches_library_relative_path_segments`（目录名与文件名都命中）、
+  `search_matches_across_nfc_and_nfd_forms`（NFD 文件名 ← NFC 输入、NFD 输入 ↔ NFC 文件名，双双命中）、
+  `compiles_free_text_with_path_and_canonical_variants`（SQL 同时含 `c.path` 与两个参数）；真机（用户 5125 部库）：
+  搜索框输入 `社保日期` → 状态条与标题显示 **2300 部**（改前 0）；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace` / `check-i18n.sh` 全绿。
+  版本号 0.1.5 → 0.1.6（`Cargo.lock` 已同步）。
+
 ## 2026-10-01 — 书库：换目录回顶部 / 侧栏更紧凑 / 目录名自然序 / 标题两行（0.1.5）
 
 - **根因**（用户 2026-09-30 反馈，两条其实是同一个 bug）：

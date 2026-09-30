@@ -9,6 +9,43 @@ use rusqlite::types::Value;
 use crate::search::fields::{FieldKind, FieldSpec};
 use crate::search::lexer::{CompareOp, SearchSyntaxError};
 use crate::search::parser::{Expr, ParsedQuery};
+use unicode_normalization::UnicodeNormalization;
+
+/// 一个文本值的**规范等价**形式（NFC / NFD，去重、保持顺序）。
+///
+/// 为什么两边都要：macOS 的 `readdir` 给的是 NFD（`ギャル` = `キ` + U+3099），
+/// 输入法 / 键盘给的是 NFC，字节不同 → `LIKE` / `=` 都不匹配，日文标题「搜不到」
+/// （用户 2026-10-01 反馈）。`COLLATE NOCASE` 只折叠 ASCII 大小写，对组合字符无能为力。
+/// 存储侧是哪种规范形式就用哪种变体命中——同一段子串的规范形式只有这两种。
+fn canonical_forms(value: &str) -> Vec<String> {
+    let nfc: String = value.nfc().collect();
+    let nfd: String = value.nfd().collect();
+    if nfc == nfd {
+        vec![nfc]
+    } else {
+        vec![nfc, nfd]
+    }
+}
+
+/// 「某列命中该文本的任一规范形式」条件（`=` 与 `LIKE` 共用，见 [`canonical_forms`]）。
+fn text_match(column: &str, patterns: &[String], equal: bool) -> String {
+    let (operator, escape) = if equal {
+        ("=", "")
+    } else {
+        ("LIKE", " ESCAPE '\\'")
+    };
+    let mut clauses: Vec<String> = Vec::with_capacity(patterns.len());
+    for pattern in patterns {
+        clauses.push(format!(
+            "{column} {operator} {pattern}{escape} COLLATE NOCASE"
+        ));
+    }
+    if clauses.len() == 1 {
+        clauses.join("")
+    } else {
+        format!("({})", clauses.join(" OR "))
+    }
+}
 
 /// 编译产物：WHERE 片段（可含 `AND`/`OR`）+ 按顺序绑定的参数。
 #[derive(Debug, Clone, PartialEq)]
@@ -105,28 +142,26 @@ impl Compiler {
                 return Ok(clause);
             }
         }
-        let pattern = if op == CompareOp::Equal {
-            self.bind(Value::Text(value.to_string()))
-        } else {
-            self.bind(Value::Text(like_pattern(value)))
-        };
-        let operator = if op == CompareOp::Equal { "=" } else { "LIKE" };
-        let escape = if op == CompareOp::Equal {
-            ""
-        } else {
-            " ESCAPE '\\'"
-        };
+        // 规范等价（NFC / NFD）各绑一个参数：命中任一形式就算命中（见 `canonical_forms`）
+        let equal = op == CompareOp::Equal;
+        let mut patterns: Vec<String> = Vec::new();
+        for form in canonical_forms(value) {
+            let bound = if equal { form } else { like_pattern(&form) };
+            patterns.push(self.bind(Value::Text(bound)));
+        }
         // 标签/列表按名称匹配关联表（见 LIB-10 的特殊字段）
         if field.name == "label" {
+            let name_match = text_match("l.name", &patterns, equal);
             return Ok(format!(
                 "EXISTS (SELECT 1 FROM comic_label cl JOIN label l ON l.id = cl.label_id
-                         WHERE cl.comic_id = c.id AND l.name {operator} {pattern}{escape} COLLATE NOCASE)"
+                         WHERE cl.comic_id = c.id AND {name_match})"
             ));
         }
         if field.name == "list" {
+            let name_match = text_match("r.name", &patterns, equal);
             return Ok(format!(
                 "EXISTS (SELECT 1 FROM comic_reading_list cr JOIN reading_list r ON r.id = cr.reading_list_id
-                         WHERE cr.comic_id = c.id AND r.name {operator} {pattern}{escape} COLLATE NOCASE)"
+                         WHERE cr.comic_id = c.id AND {name_match})"
             ));
         }
         let Some(column) = text_column(field.name) else {
@@ -135,9 +170,7 @@ impl Compiler {
                 format!("字段 {} 尚未接入（计划 M5）", field.display),
             ));
         };
-        Ok(format!(
-            "{column} {operator} {pattern}{escape} COLLATE NOCASE"
-        ))
+        Ok(text_match(column, &patterns, equal))
     }
 
     fn number_condition(
@@ -238,9 +271,16 @@ impl Compiler {
     /// 裸文本：全字段 `LIKE`（含 CJK 时同样走 `LIKE`，见 docs/03 第 2.5 节；
     /// FTS 排序优化待性能项接入）。
     fn free_text(&mut self, value: &str) -> String {
-        let placeholder = self.bind(Value::Text(like_pattern(value)));
+        // 规范等价（NFC / NFD）各出一份模式，见 `canonical_forms`
+        let mut patterns: Vec<String> = Vec::new();
+        for form in canonical_forms(value) {
+            patterns.push(self.bind(Value::Text(like_pattern(&form))));
+        }
         let columns = [
             "c.file_name",
+            // 库内相对路径 = 作者/系列/日期这些目录名 + 文件名（用户 2026-10-01 反馈：
+            // 很多漫画按目录名找，例如「社保日期」「2026-9-4」，只搜文件名会「搜不到」）
+            "c.path",
             "ci.title",
             "ci.series",
             "ci.writer",
@@ -255,10 +295,14 @@ impl Compiler {
             "ci.summary",
             "ci.notes",
         ];
-        let clauses: Vec<String> = columns
-            .iter()
-            .map(|column| format!("{column} LIKE {placeholder} ESCAPE '\\' COLLATE NOCASE"))
-            .collect();
+        let mut clauses: Vec<String> = Vec::with_capacity(columns.len() * patterns.len());
+        for column in columns {
+            for placeholder in &patterns {
+                clauses.push(format!(
+                    "{column} LIKE {placeholder} ESCAPE '\\' COLLATE NOCASE"
+                ));
+            }
+        }
         format!("({})", clauses.join(" OR "))
     }
 

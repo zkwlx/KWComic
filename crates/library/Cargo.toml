@@ -19,6 +19,7 @@ tracing.workspace = true
 walkdir.workspace = true
 zip.workspace = true
 trash.workspace = true
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

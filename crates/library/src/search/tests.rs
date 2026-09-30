@@ -483,6 +483,23 @@ fn compiles_free_text_across_fields() {
     assert_eq!(params, vec![Value::Text("%星落%".into())]);
 }
 
+/// 裸文本同样覆盖库内相对路径（目录名），并且对可分解字符同时绑定 NFC / NFD 两种形式。
+#[test]
+fn compiles_free_text_with_path_and_canonical_variants() {
+    let (sql, params) = compiled("ギャル");
+    assert!(sql.contains("c.path"), "裸文本要覆盖目录名：{sql}");
+    assert_eq!(params.len(), 2, "NFC / NFD 各一个参数：{sql}");
+    assert_eq!(params[0], Value::Text("%ギャル%".into()));
+    assert_eq!(
+        params[1],
+        Value::Text(format!("%{}%", "キ\u{3099}ャル")),
+        "第二个参数是 NFD 形式"
+    );
+    // 纯 ASCII / 无分解的文本只有一个形式，不额外翻倍
+    let (_, params) = compiled("starfall");
+    assert_eq!(params, vec![Value::Text("%starfall%".into())]);
+}
+
 #[test]
 fn compiles_with_custom_start_index_for_parameter_chaining() {
     let compiled = compile_query("series:Star", 4, NOW).expect("编译");
