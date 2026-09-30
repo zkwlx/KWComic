@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use comic_library_core::{LibraryStore, ScanOptions, scan_library};
-use comic_suite_desktop::settings::{AppScope, Settings};
+use comic_suite_desktop::settings::{AppScope, SettingKey, SettingValue, Settings};
 use comic_suite_desktop::{
     AppWindow, ReaderWindow, library::app::App as LibraryApp, reader::app::App as ReaderApp,
 };
@@ -29,6 +29,8 @@ const MAX_DIFF_RATIO: f64 = 0.005;
 const CHANNEL_DELTA: i16 = 12;
 /// 固定的窗口尺寸（逻辑像素 × 缩放因子 1）：两个场景都用它，保证基线与当前一致。
 const WINDOW_SIZE: (u32, u32) = (1280, 860);
+/// 小窗口基线（书库窗口的最小宽度就是 960px）：两层工具栏在这档必须放得下所有控件。
+const NARROW_WINDOW_SIZE: (u32, u32) = (960, 700);
 
 /// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
 ///
@@ -64,6 +66,20 @@ fn settle(millis: u64) {
     });
     slint::run_event_loop().expect("事件循环");
     assert!(done.get(), "等待 {millis}ms 失败");
+}
+
+/// 切换界面语言（截图回归要覆盖「英文标签更宽」的排版；`index` 是 `Language::index()`）。
+fn switch_language(ui: &AppWindow, data_root: &Path, language: &str, index: i32) {
+    let mut settings = Settings::load(AppScope::Library, data_root);
+    settings
+        .set(
+            SettingKey::Language,
+            SettingValue::Text(language.to_string()),
+        )
+        .expect("设置语言");
+    comic_suite_desktop::i18n::apply(settings.value());
+    ui.set_language_mode(index);
+    settle(200);
 }
 
 /// 写一个只有一页的 CBZ（颜色确定，保证封面可复现）。
@@ -335,6 +351,25 @@ fn screenshots_match_baseline() {
             let snapshot = ui.window().take_snapshot().expect("目录树截图");
             assert_matches_baseline("library-tree", &snapshot);
         }
+
+        // 小窗口（最小宽度 960px）：两层工具栏必须把所有控件都留在可视区内
+        // （2026-10-01 反馈：单层时尾部控件被裁掉，点不到）
+        ui.window().set_size(PhysicalSize::new(
+            NARROW_WINDOW_SIZE.0,
+            NARROW_WINDOW_SIZE.1,
+        ));
+        settle(300);
+        let snapshot = ui.window().take_snapshot().expect("小窗口截图");
+        assert_matches_baseline("library-narrow", &snapshot);
+
+        // 英文标签更宽：同一档窗口再留一张基线，防止英文排版把控件挤出窗口
+        let language_root = temp.path().join("data-language");
+        switch_language(&ui, &language_root, "en", 2);
+        let snapshot = ui.window().take_snapshot().expect("英文小窗口截图");
+        assert_matches_baseline("library-narrow-en", &snapshot);
+        switch_language(&ui, &language_root, "zh-CN", 1);
+        ui.window()
+            .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──
