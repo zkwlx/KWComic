@@ -23,6 +23,8 @@ export component ReaderToolbar inherits Rectangle {
     in-out property <int> problem-count: 0;
     in-out property <bool> show-toolbar: true;
     in-out property <bool> fullscreen: false;
+    /// 产品版本号（与书库共用；显示在工具栏最右侧的角落）
+    in property <string> app-version: "";
     callback open-file();
     callback open-adjacent(int);
     callback set-mode(int);
@@ -210,6 +212,18 @@ export component ReaderToolbar inherits Rectangle {
                     icon: "⚠";
                     active: root.show-problems;
                     clicked => { root.toggle-problems(); }
+                }
+                // 版本号：工具栏最右侧角落（小字、弱色，不抢控件）
+                if (root.app-version != ""): Rectangle {
+                    width: 1px;
+                    height: 16px;
+                    background: Theme.border;
+                }
+                if (root.app-version != ""): Text {
+                    text: "v" + root.app-version;
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
                 }
             }
 }

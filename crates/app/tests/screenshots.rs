@@ -220,6 +220,8 @@ fn screenshots_match_baseline() {
         let data_root = temp.path().join("data-library");
         let settings = Settings::load(AppScope::Library, &data_root);
         let ui = AppWindow::new().expect("创建书库窗口");
+        // 与 `library::run()` 同一条链路：版本号由入口注入（关于对话框会显示它）
+        ui.set_app_version(SharedString::from(comic_suite_desktop::APP_VERSION));
         let _app = LibraryApp::new(&ui, settings, data_root);
         ui.window()
             .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
@@ -274,6 +276,14 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("搜索帮助截图");
         assert_matches_baseline("library-search-help", &snapshot);
         ui.set_show_search_help(false);
+
+        // 关于对话框：产品版本号（书库 / 阅读器共用）单独留一张基线
+        ui.set_show_about(true);
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("关于对话框截图");
+        assert_matches_baseline("library-about", &snapshot);
+        ui.set_show_about(false);
+        settle(100);
 
         // 目录树（LIB-09）：两级目录 + 缩进参考线 + 展开箭头 + 面包屑；选中子目录后截图
         {
@@ -337,6 +347,8 @@ fn screenshots_match_baseline() {
         ));
         let cache_root = temp.path().join("cache-reader");
         let ui = ReaderWindow::new().expect("创建阅读器窗口");
+        // 与 `reader::run()` 同一条链路：版本号由入口注入（工具栏角落会显示它）
+        ui.set_app_version(SharedString::from(comic_suite_desktop::APP_VERSION));
         let app = ReaderApp::new(&ui, manager, data_root, cache_root, settings);
         ui.window()
             .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
