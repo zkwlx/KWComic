@@ -46,7 +46,8 @@ pub(super) fn refresh_after_cover_change(
         COVER_CACHE.with(|cache| cache.borrow_mut().remove(&key));
     }
     request_cover_now(&inner, &weak, comic_id);
-    refresh_rows_async(Arc::clone(&inner), weak.clone());
+    // 不重跑查询 / 不重建网格模型：新封面回来时 `apply_cover` 会按 id 只更新这一行
+    // （大库下重跑查询会重建整个 VecModel，还会把滚动位置顶回顶部——2026-09-30 优化）。
     refresh_detail_async(Arc::clone(&inner), weak.clone(), comic_id);
     refresh_cover_cache_text(inner, weak);
 }

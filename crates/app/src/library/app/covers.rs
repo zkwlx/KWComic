@@ -31,6 +31,63 @@ use super::view::*;
 use super::*;
 
 impl App {
+    /// 网格卡片上的「◀ / ▶ 换封面」（LIB-07）：把封面页 ±1，越界时只提示、不写库。
+    ///
+    /// 性能：只在点击时对**单个** comic 生效——读一次 `cover_page`、后台重新提取一页封面并
+    /// 更新这一行（不重跑查询、不重建整个网格模型，见 `refresh_after_cover_change`）。
+    pub(super) fn step_cover(self: &Rc<Self>, comic_id: i32, delta: i32) {
+        if comic_id <= 0 || delta == 0 {
+            return;
+        }
+        let Some(store) = self.inner.store() else {
+            return;
+        };
+        let id = comic_id as i64;
+        let Ok((_path, _hash, cover_page, _stamp)) = store.comic_cover_state(id) else {
+            return;
+        };
+        // 总页数直接用网格当前结果里的值（卡片上显示的就是它）
+        let page_count = self
+            .inner
+            .results
+            .lock()
+            .ok()
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|row| row.id == id)
+                    .map(|row| row.page_count)
+            })
+            .unwrap_or(0);
+        let Some(page) = cover_step_target(cover_page, page_count, delta) else {
+            let message = if delta < 0 {
+                crate::tr!("已经是第一页，没有上一张封面")
+            } else {
+                crate::tr!("已经是最后一页，没有下一张封面")
+            };
+            set_toast(&self.ui, message.to_string());
+            return;
+        };
+        let inner = Arc::clone(&self.inner);
+        let weak = self.ui.clone();
+        std::thread::spawn(move || {
+            let result = store.set_cover_page(id, page);
+            let ok = result.is_ok();
+            let message = match &result {
+                Ok(()) => crate::tr!("已把第 {} 页设为封面", page),
+                Err(error) => crate::tr!("设置封面失败：{}", error),
+            };
+            let inner_ui = Arc::clone(&inner);
+            let weak_ui = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak_ui.upgrade() else { return };
+                ui.set_toast_text(SharedString::from(message));
+                if ok {
+                    refresh_after_cover_change(Arc::clone(&inner_ui), weak_ui.clone(), id);
+                }
+            });
+        });
+    }
+
     /// 把第 N 页设为封面（LIB-07）：core `set_cover_page` → 失效缓存 → 卡片/信息面板重取。
     pub(super) fn confirm_cover_page(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else {
@@ -188,5 +245,44 @@ impl App {
                 refresh_cover_cache_text(Arc::clone(&inner), weak_ui.clone());
             });
         });
+    }
+}
+
+/// 网格「上一张 / 下一张封面」的目标页；越界返回 `None`（调用方只提示、不写库）。
+///
+/// `page_count == 0` 表示页数未知（异常数据）：只挡住 < 1，上界交给 `set_cover_page` 自己钳制。
+fn cover_step_target(cover_page: u32, page_count: u32, delta: i32) -> Option<u32> {
+    let next = i64::from(cover_page) + i64::from(delta);
+    if next < 1 {
+        return None;
+    }
+    if page_count > 0 && next > i64::from(page_count) {
+        return None;
+    }
+    Some(next as u32)
+}
+
+#[cfg(test)]
+mod cover_step_tests {
+    use super::cover_step_target;
+
+    #[test]
+    fn steps_within_page_range() {
+        assert_eq!(cover_step_target(1, 5, 1), Some(2));
+        assert_eq!(cover_step_target(3, 5, -1), Some(2));
+        assert_eq!(cover_step_target(5, 5, -1), Some(4));
+    }
+
+    #[test]
+    fn rejects_out_of_range_steps() {
+        assert_eq!(cover_step_target(1, 5, -1), None, "第一页没有上一张");
+        assert_eq!(cover_step_target(5, 5, 1), None, "最后一页没有下一张");
+        assert_eq!(cover_step_target(1, 1, 1), None, "单页漫画两边都没有");
+    }
+
+    #[test]
+    fn unknown_page_count_only_blocks_before_first_page() {
+        assert_eq!(cover_step_target(1, 0, 1), Some(2));
+        assert_eq!(cover_step_target(1, 0, -1), None);
     }
 }

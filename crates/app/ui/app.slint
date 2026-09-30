@@ -334,6 +334,8 @@ export component AppWindow inherits Window {
     callback repair-path();
     callback close-maintenance();
     callback move-in-list(int, int);
+    /// 卡片封面翻页（◀ / ▶，LIB-07；Rust 侧越界会弹提示）
+    callback cover-step(int, int);
     /// 目录操作 / 导入 / 单本重扫 / 自动更新（LIB-33 / LIB-08 / LIB-03）
     callback begin-create-folder(int);
     callback begin-rename-folder(int);
@@ -604,6 +606,7 @@ export component AppWindow inherits Window {
             clear-cover-cache => { root.clear-cover-cache(); }
             layout-changed(width) => { root.layout-changed(width); }
             move-in-list(id, delta) => { root.move-in-list(id, delta); }
+            cover-step(id, delta) => { root.cover-step(id, delta); }
             resize-sidebar(width) => {
                 root.sidebar-width = Math.min(420px, Math.max(180px, width));
             }

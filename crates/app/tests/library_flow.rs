@@ -88,6 +88,33 @@ fn write_cbz(path: &Path, red: u8) {
     write_cbz_with_metadata(path, red, None);
 }
 
+/// 写一本 `pages` 页的 CBZ（每页颜色不同，用于验证"换封面"）。
+fn write_cbz_pages(path: &Path, pages: u32, base_red: u8) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    for page in 1..=pages {
+        writer
+            .start_file(format!("{page:03}.png"), options)
+            .expect("写条目");
+        let mut png = Vec::new();
+        let red = base_red.saturating_add((page as u8).saturating_mul(20));
+        image::RgbaImage::from_pixel(8, 12, image::Rgba([red, 90, 40, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码 PNG");
+        writer.write_all(&png).expect("写图片");
+    }
+    writer.finish().expect("收尾");
+}
+
+/// 读某本漫画当前的封面页（1 起；读不到记 0）。
+fn cover_page_of(store: &LibraryStore, comic_id: i32) -> u32 {
+    store
+        .comic_cover_state(comic_id as i64)
+        .map(|(_, _, page, _)| page)
+        .unwrap_or(0)
+}
+
 #[test]
 fn library_flow_smoke() {
     i_slint_backend_testing::init_integration_test_with_system_time();
@@ -506,17 +533,82 @@ fn library_flow_smoke() {
     let created_root = temp.path().join("新建库");
     std::fs::create_dir_all(&created_root).expect("建新库目录");
     write_cbz(&created_root.join("新库漫画 001.cbz"), 50);
+    write_cbz_pages(&created_root.join("多页漫画 003.cbz"), 3, 30);
     app.create_library_at(created_root.clone());
     assert!(
         wait_until_ui(&ui, Duration::from_secs(30), |ui| {
             ui.get_has_library()
                 && ui.get_library_path().ends_with("新建库")
-                && ui.get_total_count() == 1
+                && ui.get_total_count() == 2
         }),
         "新建库后应直接打开并完成首扫（has_library={} path={} count={}）",
         ui.get_has_library(),
         ui.get_library_path(),
         ui.get_total_count()
+    );
+
+    // ── 网格卡片「◀ ▶ 换封面」（LIB-07）：一次点击即切上一张 / 下一张，越界只提示 ──
+    let cards = ui.get_comics();
+    let comic_id = (0..cards.row_count())
+        .filter_map(|index| cards.row_data(index))
+        .find(|card| card.page_count == 3)
+        .map(|card| card.id)
+        .expect("新建库里应有 3 页那本");
+    ui.invoke_cover_step(comic_id, 1);
+    let wait_root = created_root.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || {
+            LibraryStore::open(&wait_root)
+                .map(|store| cover_page_of(&store, comic_id) == 2)
+                .unwrap_or(false)
+        }),
+        "▶ 应把封面页切到第 2 页"
+    );
+    ui.invoke_cover_step(comic_id, 1);
+    let wait_root = created_root.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || {
+            LibraryStore::open(&wait_root)
+                .map(|store| cover_page_of(&store, comic_id) == 3)
+                .unwrap_or(false)
+        }),
+        "再点一次 ▶ 应到第 3 页"
+    );
+    ui.invoke_cover_step(comic_id, 1);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_toast_text().contains("最后一页")
+        }),
+        "最后一页再点 ▶ 应提示没有下一张，实际 toast={}",
+        ui.get_toast_text()
+    );
+    ui.invoke_cover_step(comic_id, -1);
+    let wait_root = created_root.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || {
+            LibraryStore::open(&wait_root)
+                .map(|store| cover_page_of(&store, comic_id) == 2)
+                .unwrap_or(false)
+        }),
+        "◀ 应回到第 2 页"
+    );
+    ui.invoke_cover_step(comic_id, -1);
+    let wait_root = created_root.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || {
+            LibraryStore::open(&wait_root)
+                .map(|store| cover_page_of(&store, comic_id) == 1)
+                .unwrap_or(false)
+        }),
+        "再点一次 ◀ 应回到第 1 页"
+    );
+    ui.invoke_cover_step(comic_id, -1);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_toast_text().contains("第一页")
+        }),
+        "第 1 页再点 ◀ 应提示没有上一张，实际 toast={}",
+        ui.get_toast_text()
     );
 }
 

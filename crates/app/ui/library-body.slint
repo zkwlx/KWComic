@@ -74,6 +74,8 @@ export component LibraryBody inherits HorizontalLayout {
     callback clear-cover-cache();
     callback layout-changed(length);
     callback move-in-list(int, int);
+    /// 卡片封面翻页（◀ / ▶，LIB-07）
+    callback cover-step(int, int);
     callback resize-sidebar(length);
 
             spacing: 0px;
@@ -180,6 +182,7 @@ export component LibraryBody inherits HorizontalLayout {
                             multi-select: root.multi-select;
                             list-mode: root.current-list-id > 0;
                             move-in-list(id, delta) => { root.move-in-list(id, delta); }
+                            cover-step(id, delta) => { root.cover-step(id, delta); }
                             activate(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
                             open-comic(id) => { root.open-comic(id); }
                             request-cover(id) => { root.request-cover(id); }

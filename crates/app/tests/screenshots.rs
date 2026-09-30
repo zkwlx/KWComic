@@ -225,7 +225,13 @@ fn screenshots_match_baseline() {
     let library_root = temp.path().join("lib");
     std::fs::create_dir_all(&library_root).expect("建库目录");
     for (index, red) in [30u8, 90, 150, 210].into_iter().enumerate() {
-        write_cbz(&library_root.join(format!("样书 {index:03}.cbz")), red);
+        let path = library_root.join(format!("样书 {index:03}.cbz"));
+        if index == 0 {
+            // 第一本做成 3 页：网格卡片上会显示「◀ ▶ 换封面」小胶囊（LIB-07）
+            write_cbz_pages(&path, 3);
+        } else {
+            write_cbz(&path, red);
+        }
     }
     {
         let store = LibraryStore::create(&library_root, "截图库").expect("建库");
@@ -251,8 +257,19 @@ fn screenshots_match_baseline() {
             wait_until(Duration::from_secs(20), move || grid.get_total_count() == 4),
             "打开库后网格应有 4 部漫画"
         );
-        // 封面是异步解码的，等它上屏（不同机器解码快慢不同，给足时间）
-        settle(500);
+        // ListView 的可见行是渲染时才实例化的：先出一帧，卡片 init 才会发出封面请求；
+        // 再等封面解码回投（异步）后才截图，避免把「封面还没上屏」的中间态写进基线。
+        let _ = ui.window().take_snapshot();
+        let cards_ui = ui.clone_strong();
+        let _ = wait_until(Duration::from_secs(20), move || {
+            let model = cards_ui.get_comics();
+            let rows = model.row_count();
+            rows > 0
+                && (0..rows)
+                    .filter_map(|index| model.row_data(index))
+                    .all(|card| card.has_cover)
+        });
+        settle(120);
         let snapshot = ui.window().take_snapshot().expect("书库截图");
         assert_matches_baseline("library-main", &snapshot);
 
@@ -478,8 +495,8 @@ fn screenshots_match_baseline() {
         settle(100);
 
         // 场景 2d：末尾提示（READ-03）—— 最后一页再往后翻时出现的横幅
-        // 用书库里那套（同目录 4 部，自然序里第一部有下一部）
-        app.open_external_path(library_root.join("样书 000.cbz"));
+        // 用书库里那套（同目录 4 部）：样书 000 现在是 3 页，这里换成 1 页的 001，仍然后面有下一部
+        app.open_external_path(library_root.join("样书 001.cbz"));
         let ended = ui.clone_strong();
         assert!(
             wait_until(Duration::from_secs(20), move || {

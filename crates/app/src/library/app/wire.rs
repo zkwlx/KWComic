@@ -377,6 +377,9 @@ impl App {
         ui.on_request_cover(move |comic_id| this.request_cover(comic_id));
 
         let this = Rc::clone(self);
+        ui.on_cover_step(move |comic_id, delta| this.step_cover(comic_id, delta));
+
+        let this = Rc::clone(self);
         ui.on_toggle_favorite(move |comic_id| this.toggle_favorite(comic_id));
 
         let this = Rc::clone(self);

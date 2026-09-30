@@ -361,6 +361,14 @@ static ENTRIES: &[(&str, &str)] = &[
     ("已把 {} 部{}收藏", "Marked {} comics {} favorites"),
     ("已把 {} 部标记为{}", "Marked {} comics as {}"),
     ("已把第 {} 页设为封面", "Set page {} as the cover"),
+    (
+        "已经是第一页，没有上一张封面",
+        "Already the first page; there is no previous cover image",
+    ),
+    (
+        "已经是最后一页，没有下一张封面",
+        "Already the last page; there is no next cover image",
+    ),
     ("已撤销 {} · 失败 {}", "Undid {} · failed {}"),
     ("已撤销 {} 部（失败 {}）", "Undid {} comics ({} failed)"),
     ("已改名为：{}", "Renamed to: {}"),
