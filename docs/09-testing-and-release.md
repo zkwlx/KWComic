@@ -177,6 +177,9 @@ spctl -a -vvv -t install "Comic Reader.dmg"     # 校验
 - 版本号 `MAJOR.MINOR.PATCH`：**唯一来源是根 `Cargo.toml` 的 `[workspace.package] version`**
   （各 crate / apps 用 `version.workspace = true`）——书库与阅读器共用同一个版本。
   改版本只改那一处，然后跑一次 `cargo build/test` 让 `Cargo.lock` 同步（版本脚本随 P3-4 补齐）。
+- **什么时候升**（2026-10-01）：**每完成一个完整功能、或完成一次优化，就把最低位（PATCH）+1**
+  （`0.1.1` → `0.1.2`）；半成品不提前升。只改了一边（书库或阅读器）也要升——两个应用共用同一个版本号，
+  版本不一致会互相提示。口径与自检项见 `AGENTS.md` §1「版本号」与 §5.7 第 6 条。
 - 运行期怎么用：`comic-library --version` / `comic-reader --version` 打印 `应用名 版本`；
   书库「关于」对话框显示 `版本 x.y.z · 书库与阅读器共用同一版本号`；
   阅读器在**顶部工具栏最右侧角落**显示 `vx.y.z`（小字弱色，不抢控件），
