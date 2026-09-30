@@ -48,8 +48,14 @@ notify = "8.2.0"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 # NSEvent 用来轮询鼠标位置（docs/06 READ-14：全屏下移动鼠标唤出工具栏；
-# Slint 的指针事件会被正文的 TouchArea 吃掉，见 reader/app.rs 的 mouse_location）
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent"] }
+# Slint 的指针事件会被正文的 TouchArea 吃掉，见 reader/app.rs 的 mouse_location）；
+# NSCursor.setHiddenUntilMouseMoves：全屏空闲时隐藏指针（用户 2026-10-01，见 reader::cursor）
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSEvent",
+    "NSCursor",
+] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
     "NSArray",

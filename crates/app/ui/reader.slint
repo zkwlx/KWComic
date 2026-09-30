@@ -920,6 +920,24 @@ export component ReaderWindow inherits Window {
                     }
                 }
             }
+
+            // 页码（用户 2026-10-01）：漫画区域右上角显示「2 / 10」，任何模式都显示。
+            // 工具栏是浮层，展开时把页码压到它下面，避免和右侧按钮打架。
+            if (root.has-comic && root.page-count > 0): Rectangle {
+                x: page_area.width - self.width - 12px;
+                y: (root.show-toolbar ? root.toolbar-height : 0px) + 10px;
+                width: page-counter-label.preferred-width + 16px;
+                height: 22px;
+                border-radius: 11px;
+                background: #00000073;
+                page-counter-label := Text {
+                    text: root.page-index + " / " + root.page-count;
+                    color: #ffffff;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
         }
 
     }

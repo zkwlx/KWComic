@@ -2,6 +2,29 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-10-01 — 阅读器：右上角页码 + 全屏空闲隐藏鼠标指针（0.1.7）
+
+- **背景**（用户 2026-09-30 反馈）：① 漫画区域右上角要能直接看到「看到第几页」；
+  ② 全屏阅读时鼠标指针不动要自动消失（`docs/06` READ-14 早已写了「鼠标静止 2 s 后隐藏光标」，
+  一直没实现）。
+- **实现**：
+  - `ui/reader.slint` 在页面区右上角加 `N / M` 小胶囊（如 `2 / 10`）：单页 / 双页 / 连续 / 平铺都显示，
+    工具栏展开时自动压到工具栏下方（`root.toolbar-height`），不挡工具栏按钮、不拦点击。
+  - 光标隐藏走 **macOS 原生** `NSCursor.setHiddenUntilMouseMoves:`（下一次鼠标移动由系统自动恢复）：
+    Slint 的 `mouse-cursor` 只在**指针事件**里重算并下发（`i-slint-core` 的 `MouseInputState`），
+    鼠标不动时改属性不会生效——所以不能用 `mouse-cursor: none`。
+  - 判定是纯函数 `reader::cursor::should_hide(fullscreen, idle_ms, already_hidden)`（2s 阈值，
+    与工具栏自动收起同档），由既有的 250ms 看门狗在 UI 线程调用（AppKit 要求主线程），
+    同一段空闲只调一次；指针一动就复位标志。
+- **旧数据**：无变化。
+- **验证**：截图基线重生成（`reader-single` / `reader-tile` 等右上角显示 `1 / 3`、`1 / 6`，
+  工具栏展开时不被遮挡）；真机：打开 `城市之光 001.cbz`（7 页）右上角显示 `1 / 7`，
+  `⌃⌘F` 进全屏后不动鼠标，日志 `全屏空闲：已隐藏鼠标指针 idle=2023`（挂起 5s 无输入），
+  移动鼠标即恢复（原生语义）；`cursor::tests::hides_only_in_fullscreen_after_idle_and_once_per_idle_window`
+  覆盖窗口模式 / 未到阈值 / 到点 / 同一段空闲只隐藏一次；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace` / `check-i18n.sh` 全绿。
+  版本号 0.1.6 → 0.1.7（`Cargo.lock` 已同步）。
+
 ## 2026-10-01 — 书库搜索：覆盖目录名 + NFC/NFD 等价（0.1.6）
 
 - **根因**（用户 2026-09-30 反馈「搜了几个都搜不到」，两条都在真实库上量化过）：

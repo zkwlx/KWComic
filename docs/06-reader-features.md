@@ -92,6 +92,9 @@
 
 **交互**：一页填满可用区域（按 Fit 设置）；左右方向翻页；页码浮层显示"第 N / M 页"（可选显示当前时间，见 READ-15）。
 
+> **已实现（2026-10-01，用户要求）**：漫画区域**右上角**常显 `N / M`（如 `2 / 10`）小胶囊，工具栏展开时自动压到工具栏下方；
+> 单页 / 双页 / 连续 / 平铺四种模式都显示（平铺另有每格页码角标与底栏范围提示）。底栏仍是「第 N / M 页 + 跳转」。
+
 > **默认模式说明**：项目所有者的阅读习惯是**左到右双页**（2026-09-23 确认），因此首次启动默认为双页 LTR + 封面单独成页（`view.mode = double`、`doublePage.readingDirection = ltr`、`doublePage.showCoverSingle = true`）。阅读方向是用户设置、不随文件元数据自动切换（2026-09-27 删除漫画类型后，`Manga` 元素不再解析）。
 
 **数据与接口**：`view_mode = single`；请求 `comic://page/...?w=<viewportWidth*dpr>&h=<viewportHeight*dpr>&fit=contain`。

@@ -1,6 +1,7 @@
 //! 阅读器（Slint 版）：启动逻辑 + 状态机 + 页面渲染服务。
 
 pub mod app;
+pub mod cursor;
 pub mod disk_cache;
 pub mod nav;
 pub mod pages;

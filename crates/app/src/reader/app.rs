@@ -238,6 +238,8 @@ struct ToolbarWatch {
     hint_shown: bool,
     /// 上一次轮询到的鼠标位置（点，屏幕坐标）；`None` = 还没采到。
     last_mouse: Option<(f64, f64)>,
+    /// 本轮空闲是否已经隐藏过鼠标指针（鼠标一动就复位，见 `reader::cursor`）。
+    cursor_hidden: bool,
 }
 
 /// 当前鼠标位置（macOS：`NSEvent.mouseLocation`，屏幕坐标、单位是点、原点在左下角）。
@@ -1414,6 +1416,10 @@ impl App {
                                         );
                                     }
                                     slot.last_mouse = Some(current);
+                                    if moved {
+                                        // 指针一动：本轮空闲结束，下次空闲到点可以再隐藏
+                                        slot.cursor_hidden = false;
+                                    }
                                     moved
                                 }
                                 None => false,
@@ -1446,6 +1452,25 @@ impl App {
                         apply_toolbar_visibility(&ui, next);
                         if previous != next {
                             tracing::debug!(idle, fullscreen, "工具栏自动隐藏");
+                        }
+                        // 全屏 + 空闲到点：隐藏鼠标指针（macOS 原生语义：下一次鼠标移动自动恢复）
+                        let hide_cursor = {
+                            let Ok(mut slot) = inner.toolbar_watch.lock() else {
+                                return;
+                            };
+                            let hide = crate::reader::cursor::should_hide(
+                                fullscreen,
+                                idle,
+                                slot.cursor_hidden,
+                            );
+                            if hide {
+                                slot.cursor_hidden = true;
+                            }
+                            hide
+                        };
+                        if hide_cursor {
+                            crate::reader::cursor::hide_until_mouse_moves();
+                            tracing::debug!(idle, "全屏空闲：已隐藏鼠标指针");
                         }
                         if first_hide {
                             // 第一次自动隐藏时告诉用户怎么唤回来（每次进全屏只提示一次）
