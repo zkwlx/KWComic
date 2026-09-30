@@ -15,6 +15,7 @@ import { LibraryBatchBar } from "library-batch-bar.slint";
 import { LibraryStatusBar } from "library-status-bar.slint";
 import { LibraryLoading } from "library-loading.slint";
 import { LibraryToast } from "library-toast.slint";
+import { MenuDivider, MenuItem } from "menu.slint";
 import { LibraryContentDialogs } from "library-dialogs.slint";
 import { LibraryLifecycleDialogs } from "library-lifecycle-dialogs.slint";
 import { LibraryFolderDialogs } from "folder-dialogs.slint";
@@ -51,6 +52,10 @@ export component AppWindow inherits Window {
     in-out property <float> loading-progress: 0.0;
     in-out property <string> loading-headline: "";
     in-out property <string> loading-detail: "";
+    /// 工具栏「更多 ▾」溢出菜单（低频动作，窄窗口也能点到）
+    in-out property <bool> show-toolbar-menu: false;
+    /// 工具栏可用的窗口宽度：由 Rust 在 `layout-changed` 里注入（纯值，避免与布局形成绑定循环）
+    in-out property <length> toolbar-width: 1280px;
     /// 左栏宽度（可拖拽调整）
     in-out property <length> sidebar-width: 236px;
     /// 产品版本号（书库 / 阅读器共用同一个，来自 workspace Cargo.toml；关于对话框展示）
@@ -514,28 +519,14 @@ export component AppWindow inherits Window {
             sort-ascending <=> root.sort-ascending;
             show-sidebar <=> root.show-sidebar;
             show-inspector <=> root.show-inspector;
-            multi-select <=> root.multi-select;
-            show-stats <=> root.show-stats;
-            show-taxonomy-dialog <=> root.show-taxonomy-dialog;
-            show-about <=> root.show-about;
-            show-settings <=> root.show-settings;
-            show-duplicates <=> root.show-duplicates;
+            available-width: root.toolbar-width;
             open-library => { root.open-library(); }
-            create-library => { root.create-library(); }
             open-library-menu => { root.open-library-menu(); }
             scan-library => { root.scan-library(); }
             search-changed(text) => { root.search-changed(text); }
-            open-search-help => { root.show-search-help = true; }
-            can-go-back <=> root.can-go-back;
-            can-go-forward <=> root.can-go-forward;
-            go-back => { root.go-back(); }
-            go-forward => { root.go-forward(); }
             sort-changed(index) => { root.sort-changed(index); }
             toggle-sort-direction => { root.toggle-sort-direction(); }
-            toggle-multi-select => { root.toggle-multi-select(); }
-            open-stats => { root.open-stats(); }
-            open-taxonomy-dialog => { root.open-taxonomy-dialog(); }
-            open-duplicates => { root.open-duplicates(); }
+            open-more-menu => { root.show-toolbar-menu = !root.show-toolbar-menu; }
         }
 
         // ── 批量条（多选模式，GAP-P1-2） ──
@@ -872,6 +863,100 @@ export component AppWindow inherits Window {
             cancel-folder-edit => { root.cancel-folder-edit(); }
             confirm-delete-folder => { root.confirm-delete-folder(); }
             cancel-delete-folder => { root.cancel-delete-folder(); }
+        }
+
+        // ── 工具栏「更多 ▾」溢出菜单：低频动作集中在这里，保证单行工具栏在 960px 下也不裁控件 ──
+        if (root.show-toolbar-menu): Rectangle {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            TouchArea {
+                mouse-cursor: default;
+                clicked => { root.show-toolbar-menu = false; }
+            }
+            toolbar-menu := Rectangle {
+                x: min(max(root.width - self.width - 12px, 8px), root.width - self.width - 8px);
+                y: Theme.toolbar-height + 6px;
+                width: 232px;
+                height: toolbar-menu-items.preferred-height + 12px;
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+                drop-shadow-color: #00000099;
+                drop-shadow-blur: 18px;
+                drop-shadow-offset-y: 6px;
+
+                toolbar-menu-items := VerticalLayout {
+                    padding: 6px;
+                    spacing: 1px;
+
+                    MenuItem {
+                        icon: "＋";
+                        text: @tr("新建库…");
+                        clicked => { root.show-toolbar-menu = false; root.create-library(); }
+                    }
+                    MenuItem {
+                        icon: "?";
+                        text: @tr("搜索语法帮助");
+                        enabled: root.has-library;
+                        clicked => { root.show-toolbar-menu = false; root.show-search-help = true; }
+                    }
+
+                    MenuDivider {}
+                    MenuItem {
+                        icon: "◀";
+                        text: @tr("后退");
+                        enabled: root.can-go-back;
+                        clicked => { root.show-toolbar-menu = false; root.go-back(); }
+                    }
+                    MenuItem {
+                        icon: "▶";
+                        text: @tr("前进");
+                        enabled: root.can-go-forward;
+                        clicked => { root.show-toolbar-menu = false; root.go-forward(); }
+                    }
+                    MenuItem {
+                        icon: "☑";
+                        text: @tr("多选");
+                        enabled: root.has-library;
+                        checked: root.multi-select;
+                        clicked => { root.show-toolbar-menu = false; root.toggle-multi-select(); }
+                    }
+
+                    MenuDivider {}
+                    MenuItem {
+                        icon: "📊";
+                        text: @tr("统计");
+                        enabled: root.has-library;
+                        clicked => { root.show-toolbar-menu = false; root.open-stats(); }
+                    }
+                    MenuItem {
+                        icon: "🏷";
+                        text: @tr("标签与阅读列表");
+                        enabled: root.has-library;
+                        clicked => { root.show-toolbar-menu = false; root.open-taxonomy-dialog(); }
+                    }
+                    MenuItem {
+                        icon: "⧉";
+                        text: @tr("查找重复项");
+                        enabled: root.has-library;
+                        clicked => { root.show-toolbar-menu = false; root.open-duplicates(); }
+                    }
+
+                    MenuDivider {}
+                    MenuItem {
+                        icon: "ⓘ";
+                        text: @tr("关于");
+                        clicked => { root.show-toolbar-menu = false; root.show-about = !root.show-about; }
+                    }
+                    MenuItem {
+                        icon: "⚙";
+                        text: @tr("设置");
+                        clicked => { root.show-toolbar-menu = false; root.show-settings = !root.show-settings; }
+                    }
+                }
+            }
         }
 
         // ── 大库加载遮罩（实现在 ui/library-loading.slint；放最后 = 盖住所有浮层） ──

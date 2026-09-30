@@ -1,12 +1,12 @@
-// 书库工具栏（AGENTS.md 规模控制：由 ui/app.slint 拆出）：库名 / 打开新建 / 搜索 / 排序 / 面板开关。
-// 数据来源与消费方：全部属性由 AppWindow（Rust 侧写入）双向绑定；回调转发回 AppWindow。
+// 书库工具栏（AGENTS.md 规模控制：由 ui/app.slint 拆出）：单行 + 「更多 ▾」溢出菜单。
 //
-// 两层结构（2026-10-01）：第一行 = 库身份 + 库操作 + 搜索（高频），第二行 = 排序 + 视图开关 + 工具。
-// 为什么分两层：22 个控件单行摆开需要约 1740px，而窗口最小宽度是 960px、铺满 Retina 工作区时
-// 逻辑宽度也只有 1280px —— 挤成一行时尾部控件（统计 / 标签 / 重复 / 关于 / 设置）会被裁掉，
-// 用户根本点不到（1280×860 的旧基线里就已经看不到它们）。两层后两行在 960px 下都放得下
-// （中文第一行 ~920px / 第二行 ~810px，英文第二行 ~900px），且所有按钮都保留文字标签
-// （不做「只剩图标的猜谜」）。回归基线：`library-narrow`、`library-narrow-en`（960×700）。
+// 设计（2026-09-30）：窗口最小宽度是 960px，20+ 个控件单行摆开需要约 1700px，硬摆必然把尾部控件
+// 裁掉。这里固定成「高频操作留在行内 + 低频动作进更多菜单」：
+//   行内：库身份 / 打开库 / 库菜单 / 更新库 / 搜索 / 排序 / 侧栏 / 信息 / 更多
+//   更多：新建库 / 搜索帮助 / 前进后退 / 多选 / 统计 / 标签与阅读列表 / 重复项 / 关于 / 设置
+// 所有宽度下都是一行；960px 中文实测行内约 870px、英文约 950px；宽窗口由搜索框（最多 360px）
+// 与弹性空格吸收余量，右侧分组贴右。回归基线：`library-wide`、`library-narrow`、
+// `library-narrow-more`、`library-narrow-en`。
 
 import { ComboBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -14,7 +14,7 @@ import { Consts } from "types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component LibraryToolbar inherits Rectangle {
-    height: Theme.toolbar-height + Theme.toolbar-row-height;
+    height: Theme.toolbar-height;
     background: Theme.surface;
 
     in-out property <string> library-name: "";
@@ -26,31 +26,19 @@ export component LibraryToolbar inherits Rectangle {
     in-out property <bool> sort-ascending: true;
     in-out property <bool> show-sidebar: true;
     in-out property <bool> show-inspector: true;
-    in-out property <bool> multi-select: false;
-    in-out property <bool> show-stats: false;
-    in-out property <bool> show-taxonomy-dialog: false;
-    in-out property <bool> show-about: false;
-    in-out property <bool> show-settings: false;
-    in-out property <bool> show-duplicates: false;
+    /// 窗口（内容区）宽度：由 AppWindow 传入。
+    /// 不能在组件内部用 `root.width` 自己算宽度——那会形成
+    /// 「自己的宽度 → 子控件宽度 → 布局 preferred → 自己的宽度」的绑定循环。
+    in property <length> available-width: 1280px;
 
     callback open-library();
-    callback create-library();
     callback open-library-menu();
     callback scan-library();
     callback search-changed(string);
-    /// 打开「搜索语法帮助」对话框（LIB-10）
-    callback open-search-help();
-    /// 导航历史（LIB-38）
-    in-out property <bool> can-go-back: false;
-    in-out property <bool> can-go-forward: false;
-    callback go-back();
-    callback go-forward();
     callback sort-changed(int);
     callback toggle-sort-direction();
-    callback toggle-multi-select();
-    callback open-stats();
-    callback open-taxonomy-dialog();
-    callback open-duplicates();
+    /// 打开「更多 ▾」溢出菜单（菜单本体在 app.slint 的浮层里，保证不被窗口宽度裁剪）
+    callback open-more-menu();
 
     /// 搜索框是否聚焦：AppWindow 的键盘作用域要据此避让（不得抢输入框按键）。
     out property <bool> search-focused: search_input.has-focus;
@@ -65,90 +53,84 @@ export component LibraryToolbar inherits Rectangle {
         background: Theme.border;
     }
 
-    VerticalLayout {
-        spacing: 0px;
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        cross-axis-alignment: center;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
 
-        // ── 第一行：库身份 + 库操作 + 导航 + 搜索 ──
-        HorizontalLayout {
-            height: Theme.toolbar-height;
-            cross-axis-alignment: center;
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 8px;
-
+        // 图标与「排序」文字都用定宽容器包住：Slint 的 Text 默认参与伸缩，
+        // 实例上写 `horizontal-stretch: 0` 也不生效（同 ComboBox 的已知问题），
+        // 只有显式给出容器宽度才不会在宽窗口吃掉余量（2026-09-30 实测）。
+        Rectangle {
+            width: 22px;
+            height: Theme.control-height;
+            background: transparent;
             Text {
                 text: "📚";
                 font-size: 17px;
+                width: 100%;
+                height: 100%;
+                horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            VerticalLayout {
-                // 库名与摘要：窄窗口里让位给搜索框（min-width 兜底不挤压标题）
-                preferred-width: 176px;
-                min-width: 96px;
-                spacing: 0px;
-                alignment: center;
-                Text {
-                    text: root.library-name;
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: Theme.text;
-                    overflow: elide;
-                }
-                Text {
-                    text: root.library-summary;
-                    font-size: 9px;
-                    color: Theme.text-2;
-                    overflow: elide;
-                }
+        }
+        // 库名与摘要：宽窗口才占 176px；< 1100px 直接隐藏（名字在侧栏与窗口标题里都有），
+        // 省下的宽度留给搜索与右侧动作，保证 960px 最小窗口也是单行。
+        if (root.available-width >= 1100px): VerticalLayout {
+            width: 176px;
+            spacing: 0px;
+            alignment: center;
+            Text {
+                text: root.library-name;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
             }
+            Text {
+                text: root.library-summary;
+                font-size: 9px;
+                color: Theme.text-2;
+                overflow: elide;
+            }
+        }
 
-            ToolButton {
-                text: @tr("打开库");
-                icon: "📂";
-                clicked => { root.open-library(); }
-            }
-            ToolButton {
-                text: @tr("新建库");
-                icon: "＋";
-                clicked => { root.create-library(); }
-            }
-            ToolButton {
-                text: @tr("库 ▾");
-                enabled: root.has-library;
-                clicked => { root.open-library-menu(); }
-            }
-            // 导航历史（LIB-38）：越界时禁用
-            ToolButton {
-                text: "◀";
-                enabled: root.can-go-back;
-                clicked => { root.go-back(); }
-            }
-            ToolButton {
-                text: "▶";
-                enabled: root.can-go-forward;
-                clicked => { root.go-forward(); }
-            }
-            ToolButton {
-                text: @tr("更新库");
-                icon: "⟳";
-                primary: true;
-                enabled: root.has-library && !root.scanning;
-                clicked => { root.scan-library(); }
-            }
+        ToolButton {
+            text: @tr("打开库");
+            icon: "📂";
+            clicked => { root.open-library(); }
+        }
+        ToolButton {
+            text: @tr("库 ▾");
+            enabled: root.has-library;
+            clicked => { root.open-library-menu(); }
+        }
+        ToolButton {
+            text: @tr("更新库");
+            icon: "⟳";
+            primary: true;
+            enabled: root.has-library && !root.scanning;
+            clicked => { root.scan-library(); }
+        }
 
-            Rectangle {
-                width: 1px;
-                height: 22px;
-                background: Theme.border;
-            }
+        Rectangle {
+            width: 1px;
+            height: 22px;
+            background: Theme.border;
+        }
 
-            // 搜索框吃掉第一行的余量：宽窗口最多 360px，最小 960px 窗口里压到 150px 仍可用
+        // 搜索框宽度按窗口自适应（160–360px）：显式算宽度，避免 std-widgets 内部
+        // 自带的 stretch/min 在宽窗口把整行撑散（同 ComboBox 的已知问题）。
+        Rectangle {
+            width: Math.min(360px, Math.max(160px, root.available-width * 0.18));
+            height: Theme.control-height;
+            background: transparent;
             search_input := LineEdit {
-                preferred-width: 240px;
-                min-width: 150px;
-                max-width: 360px;
-                horizontal-stretch: 1;
-                height: Theme.control-height;
+                width: 100%;
+                height: 100%;
                 enabled: root.has-library;
                 placeholder-text: @tr("搜索：关键词 / title:xxx / rating:>=4");
                 // 双向绑定：Rust 侧（打开库/清空）与控件内部编辑都要能改
@@ -160,126 +142,71 @@ export component LibraryToolbar inherits Rectangle {
                     root.search-changed(text);
                 }
             }
-
-            // 搜索语法帮助（LIB-10）
-            ToolButton {
-                text: "?";
-                enabled: root.has-library;
-                clicked => { root.open-search-help(); }
-            }
         }
 
-        // ── 第二行：排序 + 视图开关 + 工具 ──
-        HorizontalLayout {
-            height: Theme.toolbar-row-height;
-            cross-axis-alignment: center;
-            // 第二行没有可伸缩的控件，必须留出富余：英文标签比中文宽（Settings / Duplicates …），
-            // 960px 窗口下实测只剩 1px 余量，这里收紧间距与内边距换回约 40px 头部空间。
-            padding-left: 10px;
-            padding-right: 10px;
-            spacing: 6px;
+        // 弹性空格：宽窗口把右侧「排序 / 视图 / 更多」推到右缘，窄窗口自动压到 0
+        // （不要给它写 width：Slint 里显式宽度会让 stretch 失效，变成固定 1px 的空隙）
+        Rectangle {
+            horizontal-stretch: 1;
+            background: transparent;
+        }
 
-            // 排序组整体吃掉这一行的余量（组内左对齐），把右边的「视图 / 工具」组推到窗口右边。
-            //
-            // 为什么把余量交给这一个容器、而不是放一个透明的伸缩占位块：Slint 的 HorizontalLayout
-            // 会把余量塞给行里第一个「可伸缩」的 Text（标签），表现为「排序」和下拉之间出现一大段
-            // 空白（实测中文 960px 下 207px、英文 37px）；显式让这组自己的容器伸缩才稳定。
-            Rectangle {
-                horizontal-stretch: 1;
+        Rectangle {
+            width: 26px;
+            height: Theme.control-height;
+            background: transparent;
+            Text {
+                text: @tr("排序");
+                font-size: 11px;
+                color: Theme.text-2;
+                width: 100%;
                 height: 100%;
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 6px;
-                    Text {
-                        text: @tr("排序");
-                        font-size: 11px;
-                        color: Theme.text-2;
-                        vertical-alignment: center;
-                    }
-                    // std-widgets 的 ComboBox 根部自己声明了 `min-width: max(160px, …)` 与
-                    // `horizontal-stretch: 1`，实例上设 min/max/stretch 改不动它（实测：多余空间被它
-                    // 吃走，中文下宽度飘到 300px）。用一个定宽容器夹住它。
-                    Rectangle {
-                        width: 112px;
-                        horizontal-stretch: 0;
-                        height: Theme.control-height;
-                        sort_combo := ComboBox {
-                            width: 100%;
-                            height: 100%;
-                            enabled: root.has-library;
-                            model: Consts.sort-options;
-                            current-index <=> root.sort-index;
-                            selected(value) => { root.sort-changed(root.sort-index); }
-                        }
-                    }
-                    ToolButton {
-                        text: root.sort-ascending ? "↑" : "↓";
-                        enabled: root.has-library;
-                        clicked => { root.toggle-sort-direction(); }
-                    }
-                }
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
-
-            ToolButton {
-                text: @tr("侧栏");
-                icon: "☰";
-                active: root.show-sidebar;
-                clicked => { root.show-sidebar = !root.show-sidebar; }
-            }
-            ToolButton {
-                text: @tr("信息");
-                icon: "ⓘ";
-                active: root.show-inspector;
-                clicked => { root.show-inspector = !root.show-inspector; }
-            }
-            ToolButton {
-                text: @tr("多选");
-                icon: "☑";
-                active: root.multi-select;
+        }
+        // std-widgets 的 ComboBox 自带 min-width/stretch，实例上改不动：
+        // 用一个定宽容器夹住它（宽度按窄窗口预算收在 104px）。
+        Rectangle {
+            width: 104px;
+            height: Theme.control-height;
+            sort_combo := ComboBox {
+                width: 100%;
+                height: 100%;
                 enabled: root.has-library;
-                clicked => { root.toggle-multi-select(); }
+                model: Consts.sort-options;
+                current-index <=> root.sort-index;
+                selected(value) => { root.sort-changed(root.sort-index); }
             }
+        }
+        ToolButton {
+            text: root.sort-ascending ? "↑" : "↓";
+            enabled: root.has-library;
+            clicked => { root.toggle-sort-direction(); }
+        }
 
-            Rectangle {
-                width: 1px;
-                height: 22px;
-                background: Theme.border;
-            }
+        Rectangle {
+            width: 1px;
+            height: 22px;
+            background: Theme.border;
+        }
 
-            ToolButton {
-                text: @tr("统计");
-                icon: "📊";
-                active: root.show-stats;
-                enabled: root.has-library;
-                clicked => { root.open-stats(); }
-            }
-            ToolButton {
-                text: @tr("标签");
-                icon: "🏷";
-                active: root.show-taxonomy-dialog;
-                enabled: root.has-library;
-                clicked => { root.open-taxonomy-dialog(); }
-            }
-            ToolButton {
-                text: @tr("重复");
-                icon: "⧉";
-                active: root.show-duplicates;
-                enabled: root.has-library;
-                clicked => { root.open-duplicates(); }
-            }
-
-            ToolButton {
-                text: @tr("关于");
-                icon: "ⓘ";
-                active: root.show-about;
-                clicked => { root.show-about = !root.show-about; }
-            }
-            ToolButton {
-                text: @tr("设置");
-                icon: "⚙";
-                active: root.show-settings;
-                clicked => { root.show-settings = !root.show-settings; }
-            }
+        ToolButton {
+            text: @tr("侧栏");
+            icon: "☰";
+            active: root.show-sidebar;
+            clicked => { root.show-sidebar = !root.show-sidebar; }
+        }
+        ToolButton {
+            text: @tr("信息");
+            icon: "ⓘ";
+            active: root.show-inspector;
+            clicked => { root.show-inspector = !root.show-inspector; }
+        }
+        ToolButton {
+            text: @tr("更多");
+            icon: "⋯";
+            clicked => { root.open-more-menu(); }
         }
     }
 }

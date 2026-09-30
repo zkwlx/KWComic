@@ -29,7 +29,9 @@ const MAX_DIFF_RATIO: f64 = 0.005;
 const CHANNEL_DELTA: i16 = 12;
 /// 固定的窗口尺寸（逻辑像素 × 缩放因子 1）：两个场景都用它，保证基线与当前一致。
 const WINDOW_SIZE: (u32, u32) = (1280, 860);
-/// 小窗口基线（书库窗口的最小宽度就是 960px）：两层工具栏在这档必须放得下所有控件。
+/// 宽窗口基线：模拟放大/铺满工作区时单行工具栏的观感。
+const WIDE_WINDOW_SIZE: (u32, u32) = (1760, 980);
+/// 小窗口基线（书库窗口的最小宽度就是 960px）：单行工具栏 + 更多菜单在这档必须能操作所有动作。
 const NARROW_WINDOW_SIZE: (u32, u32) = (960, 700);
 
 /// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
@@ -352,8 +354,15 @@ fn screenshots_match_baseline() {
             assert_matches_baseline("library-tree", &snapshot);
         }
 
-        // 小窗口（最小宽度 960px）：两层工具栏必须把所有控件都留在可视区内
-        // （2026-10-01 反馈：单层时尾部控件被裁掉，点不到）
+        // 宽窗口：单行工具栏，搜索框与弹性空格吸收余量，右侧分组贴右
+        ui.window()
+            .set_size(PhysicalSize::new(WIDE_WINDOW_SIZE.0, WIDE_WINDOW_SIZE.1));
+        settle(300);
+        let snapshot = ui.window().take_snapshot().expect("宽窗口截图");
+        assert_matches_baseline("library-wide", &snapshot);
+
+        // 小窗口（最小宽度 960px）：单行工具栏必须放得下，低频动作进「更多 ▾」
+        // （2026-09-30 反馈：两层工具栏放大后难看；单行 + 溢出菜单两头都要保住）
         ui.window().set_size(PhysicalSize::new(
             NARROW_WINDOW_SIZE.0,
             NARROW_WINDOW_SIZE.1,
@@ -361,6 +370,14 @@ fn screenshots_match_baseline() {
         settle(300);
         let snapshot = ui.window().take_snapshot().expect("小窗口截图");
         assert_matches_baseline("library-narrow", &snapshot);
+
+        // 「更多 ▾」菜单展开：低频动作在小窗口下也能点到
+        ui.set_show_toolbar_menu(true);
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("更多菜单截图");
+        assert_matches_baseline("library-narrow-more", &snapshot);
+        ui.set_show_toolbar_menu(false);
+        settle(100);
 
         // 英文标签更宽：同一档窗口再留一张基线，防止英文排版把控件挤出窗口
         let language_root = temp.path().join("data-language");

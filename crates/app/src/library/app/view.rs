@@ -40,6 +40,11 @@ impl App {
         };
         // 焦点可能在被关闭的输入框上：先还给界面，后续关层才收得到裸键
         ui.invoke_refocus();
+        // 「更多 ▾」是最上层的一次性浮层：先关它
+        if ui.get_show_toolbar_menu() {
+            ui.set_show_toolbar_menu(false);
+            return;
+        }
         if ui.get_show_settings() {
             ui.set_show_settings(false);
             return;
@@ -256,6 +261,9 @@ impl App {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
+        // 工具栏用它决定「库名显不显示 / 搜索框多宽」；从 Rust 注入纯值，
+        // 避免在 .slint 里读 root.width 造成「宽度 → 子控件 → preferred → 宽度」的绑定循环。
+        ui.set_toolbar_width(width);
         let sidebar = if ui.get_show_sidebar() {
             SIDEBAR_WIDTH
         } else {

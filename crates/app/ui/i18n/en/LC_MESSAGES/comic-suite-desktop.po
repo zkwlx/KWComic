@@ -831,9 +831,6 @@ msgstr "Rename files"
 msgid "重命名文件…"
 msgstr "Rename files…"
 
-msgid "重复"
-msgstr "Duplicates"
-
 msgid "重建索引…"
 msgstr "Rebuild index…"
 
@@ -1100,6 +1097,12 @@ msgstr "Organize"
 
 msgid "标签 / 阅读列表"
 msgstr "Labels / Reading lists"
+
+msgid "更多"
+msgstr "More"
+
+msgid "搜索语法帮助"
+msgstr "Search syntax help"
 
 msgid "版本 {} · 书库与阅读器共用同一版本号"
 msgstr "Version {} · the library and reader share one version number"
