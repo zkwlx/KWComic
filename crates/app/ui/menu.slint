@@ -1,0 +1,79 @@
+// 弹出菜单控件（docs/07 §4 组件清单）：书库卡片右键菜单等浮层复用。
+// 设计约束：固定行高与图标槽（同列文字左边缘对齐）、危险项单独配色、面板由调用方加阴影与最大高度。
+
+import { Theme } from "theme.slint";
+
+export component MenuItem inherits Rectangle {
+    in property <string> text: "";
+    /// 图标与勾选标记共用同一个固定槽位，保证同列文字起点一致。
+    in property <string> icon: "";
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked;
+
+    height: Theme.menu-item-height;
+    border-radius: Theme.radius-s;
+    background: touch.has-hover && enabled ? Theme.surface-2 : transparent;
+    opacity: enabled ? 1.0 : 0.45;
+
+    HorizontalLayout {
+        // 主轴（水平）左对齐；交叉轴（垂直）默认撑满，文字用 vertical-alignment 居中。
+        alignment: start;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        Text {
+            width: Theme.icon-slot;
+            text: root.checked ? "✓" : root.icon;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: root.checked ? Theme.accent : (root.danger ? Theme.danger : Theme.text-2);
+        }
+        Text {
+            text: root.text;
+            font-size: 12px;
+            color: root.danger ? Theme.danger : Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.enabled) {
+                root.clicked();
+            }
+        }
+    }
+}
+
+/// 菜单分组标题（不可点击）。
+export component MenuSectionTitle inherits Rectangle {
+    in property <string> text: "";
+    height: Theme.menu-title-height;
+
+    HorizontalLayout {
+        alignment: start;
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            color: Theme.text-2;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// 菜单分组之间的分隔线。
+export component MenuDivider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}

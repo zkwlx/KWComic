@@ -38,7 +38,7 @@ export component ReaderToolbar inherits Rectangle {
 
     y: root.show-toolbar ? 0px : (0px - self.height);
     width: 100%;
-    height: 46px;
+    height: Theme.reader-bar-height;
     opacity: root.show-toolbar ? 1.0 : 0.0;
     animate y, opacity { duration: 150ms; easing: ease-out; }
     background: Theme.surface;
@@ -50,6 +50,10 @@ export component ReaderToolbar inherits Rectangle {
                 background: Theme.border;
             }
             HorizontalLayout {
+                // 撑满浮层高度，控件在交叉轴上垂直居中（否则整行贴顶）
+                width: 100%;
+                height: 100%;
+                cross-axis-alignment: center;
                 padding-left: 10px;
                 padding-right: 10px;
                 spacing: 6px;
@@ -201,11 +205,10 @@ export component ReaderToolbar inherits Rectangle {
                     active: root.fullscreen;
                     clicked => { root.toggle-fullscreen(); }
                 }
-                ToolButton {
+                if (root.problem-count > 0): ToolButton {
                     text: @tr("问题 {}", root.problem-count);
                     icon: "⚠";
                     active: root.show-problems;
-                    visible: root.problem-count > 0;
                     clicked => { root.toggle-problems(); }
                 }
             }

@@ -5,6 +5,7 @@ import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ComicDetail, Consts, MetadataForm, SearchHelpRow, StatsBucketRow, StatsComicRow, TaxoItem } from "types.slint";
 import { MetaField, StatsBar, ToolButton } from "widgets.slint";
+import { MenuDivider, MenuItem, MenuSectionTitle } from "menu.slint";
 
 export component LibraryContentDialogs inherits Rectangle {
     in-out property <bool> has-library: false;
@@ -124,6 +125,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: root.meta-info;
@@ -253,6 +255,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: @tr("写法：字段 运算符 值；`:` 是包含、`=` 是完全相等、数值/日期字段支持 > >= < <=；空格等于 AND、`OR` 并列、`NOT` 或 `-` 取反、`\"引号\"` 保护空格；不带字段名时按全字段搜索。日期字段（added / lastTimeOpened / updated）按「距今天数」：added<7 = 最近 7 天。");
@@ -310,106 +313,152 @@ export component LibraryContentDialogs inherits Rectangle {
             mouse-cursor: default;
             clicked => { root.show-context-menu = false; }
         }
+        // 面板：固定宽度、最大高度（超出滚动）、阴影与圆角做出浮层层级；坐标夹在窗口内并留 8px 边距。
         context-panel := Rectangle {
-            x: min(max(root.context-menu-x, 0px), parent.width - self.width);
-            y: min(max(root.context-menu-y, 0px), parent.height - self.height);
-            width: 190px;
-            height: context-items.preferred-height + 8px;
+            x: min(max(root.context-menu-x, 8px), parent.width - self.width - 8px);
+            y: min(max(root.context-menu-y, 8px), parent.height - self.height - 8px);
+            // 宽度自适应到最宽一项（菜单内容宽 + 面板边框/余量），并夹在窗口内
+            width: min(context-items.preferred-width + 6px, parent.width - 16px);
+            height: min(context-items.preferred-height + 12px, parent.height - 16px);
             background: Theme.surface;
-            border-radius: Theme.radius-s;
+            border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border;
-            context-items := VerticalLayout {
-                padding: 4px;
-                spacing: 2px;
-                ToolButton {
-                    text: @tr("打开");
-                    clicked => { root.open-comic(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("编辑信息…");
-                    clicked => { root.edit-metadata(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("切换已读");
-                    clicked => { root.toggle-read(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("切换收藏");
-                    clicked => { root.toggle-favorite(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("在访达中显示");
-                    clicked => { root.reveal-comic(root.context-menu-id); root.show-context-menu = false; }
-                }
-                // 第三方阅读器（LIB-34）：没配模板就不出现这一项
-                if (root.third-party-configured): ToolButton {
-                    text: @tr("用第三方阅读器打开");
-                    clicked => { root.open-third-party(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("重新扫描这本");
-                    clicked => { root.rescan-comic(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("设为封面页…");
-                    clicked => {
-                        root.cover-target-id = root.context-menu-id;
-                        root.cover-page-text = "";
-                        root.show-cover-dialog = true;
-                        root.show-context-menu = false;
+            drop-shadow-color: #00000099;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+
+            ScrollView {
+                width: 100%;
+                height: 100%;
+
+                context-items := VerticalLayout {
+                    padding: 6px;
+                    spacing: 1px;
+
+                    // ── 阅读 ──
+                    MenuItem {
+                        icon: "📖";
+                        text: @tr("打开");
+                        clicked => { root.open-comic(root.context-menu-id); root.show-context-menu = false; }
                     }
-                }
-                ToolButton {
-                    text: @tr("自定义封面…");
-                    clicked => { root.pick-custom-cover(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("重置封面");
-                    clicked => { root.reset-cover(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("导出封面…");
-                    clicked => { root.export-covers(root.context-menu-id); root.show-context-menu = false; }
-                }
-                Rectangle { height: 1px; background: Theme.border; }
-                ToolButton {
-                    text: @tr("重命名文件…");
-                    clicked => { root.open-organize(root.context-menu-id, 0); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("整理到文件夹…");
-                    clicked => { root.open-organize(root.context-menu-id, 1); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("按当前顺序分配期号…");
-                    clicked => { root.open-numbers(); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("删除…");
-                    clicked => { root.request-delete-comics(root.context-menu-id); root.show-context-menu = false; }
-                }
-                ToolButton {
-                    text: @tr("加入选择 / 移出选择");
-                    clicked => {
-                        root.select-comic-with(root.context-menu-id, true, false);
-                        root.show-context-menu = false;
+                    MenuItem {
+                        icon: "✎";
+                        text: @tr("编辑信息…");
+                        clicked => { root.edit-metadata(root.context-menu-id); root.show-context-menu = false; }
                     }
-                }
-                Rectangle { height: 1px; background: Theme.border; }
-                for item in root.context-labels: ToolButton {
-                    text: (item.checked ? "✓ " : "　") + item.name;
-                    clicked => { root.toggle-taxonomy(item.kind, item.id); }
-                }
-                for item in root.context-lists: ToolButton {
-                    text: (item.checked ? "✓ " : "　") + item.name;
-                    clicked => { root.toggle-taxonomy(item.kind, item.id); }
-                }
-                ToolButton {
-                    text: @tr("新建标签 / 列表…");
-                    clicked => {
-                        root.show-context-menu = false;
-                        root.open-taxonomy-dialog();
+                    MenuItem {
+                        icon: "✓";
+                        text: @tr("切换已读");
+                        clicked => { root.toggle-read(root.context-menu-id); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "♡";
+                        text: @tr("切换收藏");
+                        clicked => { root.toggle-favorite(root.context-menu-id); root.show-context-menu = false; }
+                    }
+
+                    MenuDivider {}
+                    MenuSectionTitle { text: @tr("位置"); }
+                    MenuItem {
+                        icon: "🗂";
+                        text: @tr("在访达中显示");
+                        clicked => { root.reveal-comic(root.context-menu-id); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "⟳";
+                        text: @tr("重新扫描这本");
+                        clicked => { root.rescan-comic(root.context-menu-id); root.show-context-menu = false; }
+                    }
+                    // 第三方阅读器（LIB-34）：没配模板就不出现这一项
+                    if (root.third-party-configured): MenuItem {
+                        icon: "↗";
+                        text: @tr("用第三方阅读器打开");
+                        clicked => { root.open-third-party(root.context-menu-id); root.show-context-menu = false; }
+                    }
+
+                    MenuDivider {}
+                    MenuSectionTitle { text: @tr("封面"); }
+                    MenuItem {
+                        icon: "🖼";
+                        text: @tr("设为封面页…");
+                        clicked => {
+                            root.cover-target-id = root.context-menu-id;
+                            root.cover-page-text = "";
+                            root.show-cover-dialog = true;
+                            root.show-context-menu = false;
+                        }
+                    }
+                    MenuItem {
+                        icon: "📷";
+                        text: @tr("自定义封面…");
+                        clicked => { root.pick-custom-cover(root.context-menu-id); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "↺";
+                        text: @tr("重置封面");
+                        clicked => { root.reset-cover(root.context-menu-id); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "⤓";
+                        text: @tr("导出封面…");
+                        clicked => { root.export-covers(root.context-menu-id); root.show-context-menu = false; }
+                    }
+
+                    MenuDivider {}
+                    MenuSectionTitle { text: @tr("整理"); }
+                    MenuItem {
+                        icon: "✏";
+                        text: @tr("重命名文件…");
+                        clicked => { root.open-organize(root.context-menu-id, 0); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "📁";
+                        text: @tr("整理到文件夹…");
+                        clicked => { root.open-organize(root.context-menu-id, 1); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "#";
+                        text: @tr("按当前顺序分配期号…");
+                        clicked => { root.open-numbers(); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "☑";
+                        text: @tr("加入选择 / 移出选择");
+                        clicked => {
+                            root.select-comic-with(root.context-menu-id, true, false);
+                            root.show-context-menu = false;
+                        }
+                    }
+
+                    // ── 标签 / 阅读列表（勾选项共用固定图标槽） ──
+                    if (root.context-labels.length > 0 || root.context-lists.length > 0): MenuDivider {}
+                    if (root.context-labels.length > 0 || root.context-lists.length > 0): MenuSectionTitle { text: @tr("标签 / 阅读列表"); }
+                    for item in root.context-labels: MenuItem {
+                        checked: item.checked;
+                        text: item.name;
+                        clicked => { root.toggle-taxonomy(item.kind, item.id); }
+                    }
+                    for item in root.context-lists: MenuItem {
+                        checked: item.checked;
+                        text: item.name;
+                        clicked => { root.toggle-taxonomy(item.kind, item.id); }
+                    }
+
+                    MenuDivider {}
+                    MenuItem {
+                        icon: "＋";
+                        text: @tr("新建标签 / 列表…");
+                        clicked => {
+                            root.show-context-menu = false;
+                            root.open-taxonomy-dialog();
+                        }
+                    }
+                    MenuItem {
+                        icon: "🗑";
+                        text: @tr("删除…");
+                        danger: true;
+                        clicked => { root.request-delete-comics(root.context-menu-id); root.show-context-menu = false; }
                     }
                 }
             }
@@ -442,6 +491,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: root.stats-totals;
@@ -569,6 +619,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: @tr("{} · 共 {} 页", root.detail.title, root.detail.page-count);
@@ -630,6 +681,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 ScrollView {
                     vertical-stretch: 1;

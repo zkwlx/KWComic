@@ -229,7 +229,14 @@ fn reader_flow_smoke() {
     assert_eq!(first.index, 1);
     assert_eq!(first.y, 46.0, "第一格在第一条带（让开顶部工具栏）");
     assert!(last.y > first.y, "最后一格落到第二条带（从上到下）");
-    assert_eq!(first.x, 0.0, "带内从左边开始");
+    let first_row_last = tiles.row_data(3).expect("第一条带最后一格");
+    let logical_width = ui.window().size().width as f32 / ui.window().scale_factor();
+    let left_gap = first.x;
+    let right_gap = logical_width - (first_row_last.x + first_row_last.width);
+    assert!(
+        (left_gap - right_gap).abs() < 0.5,
+        "带内水平居中：左留白 {left_gap}，右留白 {right_gap}"
+    );
     assert!(
         ui.get_page_hint().contains("第 1–8 页"),
         "底栏应显示这一屏的页码范围，实际 {}",
@@ -237,6 +244,28 @@ fn reader_flow_smoke() {
     );
     assert_eq!(first.width, 269.33334, "页宽 = 带高 / 比例（404 / 1.5）");
     assert_eq!(first.height, 404.0, "页高 = 带高");
+    // 单击只高亮（模式不变）；双击才进单页（READ-29，2026-09-29 调整）
+    ui.invoke_select_tile_page(2);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_mode_index() == 3 && ui.get_page_index() == 2
+        }),
+        "单击平铺格应只改高亮，不应切模式"
+    );
+    ui.invoke_open_tile_page(2);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_mode_index() == 0 && ui.get_page_index() == 2
+        }),
+        "双击平铺格应进入单页模式并停在第 2 页"
+    );
+    ui.invoke_set_mode(3);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_mode_index() == 3 && ui.get_tile_items().row_count() > 0
+        }),
+        "应能回到平铺模式继续检查重排"
+    );
     // 窗口变窄 → 每带装下的页数变少，自动重排（同一屏起始页仍是第 1 页）
     ui.window()
         .set_size(slint::PhysicalSize::new(700, wide_viewport.height));
@@ -635,5 +664,27 @@ fn reader_flow_smoke() {
         }),
         "重开后第 7 页应仍是 180°（逐页覆盖落库），实际 {}°",
         ui.get_rotation()
+    );
+
+    // ── 全局阅读配置（viewMode / 阅读方向 / 封面单独成页，2026-09-29）：换一本书也沿用 ──
+    // wide_comic 只在默认配置下打开过；先显式改这三项落盘，再打开它，应全部沿用。
+    ui.invoke_set_mode(3);
+    ui.invoke_set_direction(1);
+    ui.invoke_set_cover_single(false);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_mode_index() == 3 && ui.get_direction_index() == 1 && !ui.get_cover_single()
+    }));
+    app.open_external_path(wide_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 6
+                && ui.get_mode_index() == 3
+                && ui.get_direction_index() == 1
+                && !ui.get_cover_single()
+        }),
+        "换一本书也应以全局配置打开（平铺 / 右到左 / 封面不单独），实际 mode={} direction={} cover_single={}",
+        ui.get_mode_index(),
+        ui.get_direction_index(),
+        ui.get_cover_single()
     );
 }

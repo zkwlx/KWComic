@@ -695,6 +695,21 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("放大镜边缘缓动：开", "Magnifier edge easing: on"),
     ("放大镜边缘缓动：关", "Magnifier edge easing: off"),
+    (
+        "viewMode 只能是 single / double / continuous / tile：{}",
+        "viewMode must be single / double / continuous / tile: {}",
+    ),
+    (
+        "readingDirection 只能是 leftToRight / rightToLeft：{}",
+        "readingDirection must be leftToRight / rightToLeft: {}",
+    ),
+    ("正在加载漫画库…", "Loading library…"),
+    ("正在加载漫画库… {} / {}", "Loading library… {} / {}"),
+    ("已入库 {} 本 · 当前：{}", "Imported {} · current: {}"),
+    (
+        "漫画库已创建，正在首次扫描…",
+        "Library created; scanning for the first time…",
+    ),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

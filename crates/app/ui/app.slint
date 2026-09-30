@@ -13,6 +13,7 @@ import { LibraryDropTarget } from "library-drop-target.slint";
 import { LibraryBody } from "library-body.slint";
 import { LibraryBatchBar } from "library-batch-bar.slint";
 import { LibraryStatusBar } from "library-status-bar.slint";
+import { LibraryLoading } from "library-loading.slint";
 import { LibraryToast } from "library-toast.slint";
 import { LibraryContentDialogs } from "library-dialogs.slint";
 import { LibraryLifecycleDialogs } from "library-lifecycle-dialogs.slint";
@@ -45,6 +46,13 @@ export component AppWindow inherits Window {
     in-out property <string> status-text: "就绪";
     in-out property <string> view-title: "全部漫画";
     in-out property <string> toast-text: "";
+    /// 大库加载遮罩（首次扫描 / 手动更新时阻塞操作）
+    in-out property <bool> show-loading: false;
+    in-out property <float> loading-progress: 0.0;
+    in-out property <string> loading-headline: "";
+    in-out property <string> loading-detail: "";
+    /// 左栏宽度（可拖拽调整）
+    in-out property <length> sidebar-width: 236px;
 
     // ── 侧栏 / 网格 / 信息面板 ──
     in-out property <[SidebarItem]> view-items;
@@ -537,6 +545,7 @@ export component AppWindow inherits Window {
             has-library: root.has-library;
             show-sidebar <=> root.show-sidebar;
             show-inspector <=> root.show-inspector;
+            sidebar-width <=> root.sidebar-width;
             multi-select: root.multi-select;
             has-selection: root.has-selection;
             library-name: root.library-name;
@@ -588,6 +597,9 @@ export component AppWindow inherits Window {
             clear-cover-cache => { root.clear-cover-cache(); }
             layout-changed(width) => { root.layout-changed(width); }
             move-in-list(id, delta) => { root.move-in-list(id, delta); }
+            resize-sidebar(width) => {
+                root.sidebar-width = Math.min(420px, Math.max(180px, width));
+            }
         }
 
         // ── 状态条（实现在 ui/library-status-bar.slint） ──
@@ -847,6 +859,17 @@ export component AppWindow inherits Window {
             cancel-folder-edit => { root.cancel-folder-edit(); }
             confirm-delete-folder => { root.confirm-delete-folder(); }
             cancel-delete-folder => { root.cancel-delete-folder(); }
+        }
+
+        // ── 大库加载遮罩（实现在 ui/library-loading.slint；放最后 = 盖住所有浮层） ──
+        LibraryLoading {
+            width: 100%;
+            height: 100%;
+            show <=> root.show-loading;
+            progress <=> root.loading-progress;
+            headline <=> root.loading-headline;
+            detail <=> root.loading-detail;
+            cancel => { root.cancel-scan(); }
         }
     }
 

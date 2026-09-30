@@ -6,6 +6,51 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use comic_imaging::Filters;
+use comic_reader_core::{ReadingDirection, ViewMode};
+
+/// 解析 `readingDirection`（`docs/03` §7.1 的 `doublePage.readingDirection`）。
+pub fn parse_reading_direction(raw: &str) -> Result<ReadingDirection, String> {
+    match raw {
+        "leftToRight" => Ok(ReadingDirection::LeftToRight),
+        "rightToLeft" => Ok(ReadingDirection::RightToLeft),
+        other => Err(crate::tr!(
+            "readingDirection 只能是 leftToRight / rightToLeft：{}",
+            other
+        )),
+    }
+}
+
+/// 把 [`ReadingDirection`] 写成设置里的规范值（与 [`parse_reading_direction`] 互逆）。
+pub fn format_reading_direction(direction: ReadingDirection) -> &'static str {
+    match direction {
+        ReadingDirection::LeftToRight => "leftToRight",
+        ReadingDirection::RightToLeft => "rightToLeft",
+    }
+}
+
+/// 解析 `viewMode`（`docs/03` §7.1 的 `view.mode`）：全局默认阅读模式。
+pub fn parse_view_mode(raw: &str) -> Result<ViewMode, String> {
+    match raw {
+        "single" => Ok(ViewMode::Single),
+        "double" => Ok(ViewMode::Double),
+        "continuous" => Ok(ViewMode::Continuous),
+        "tile" => Ok(ViewMode::Tile),
+        other => Err(crate::tr!(
+            "viewMode 只能是 single / double / continuous / tile：{}",
+            other
+        )),
+    }
+}
+
+/// 把 [`ViewMode`] 写成设置里的规范值（与 [`parse_view_mode`] 互逆）。
+pub fn format_view_mode(mode: ViewMode) -> &'static str {
+    match mode {
+        ViewMode::Single => "single",
+        ViewMode::Double => "double",
+        ViewMode::Continuous => "continuous",
+        ViewMode::Tile => "tile",
+    }
+}
 
 /// 解析 `b-10c0g20` 形式的图像调整值（空串 = 不调整，见 `docs/04`）。
 pub fn parse_filters(raw: &str) -> Result<Filters, String> {

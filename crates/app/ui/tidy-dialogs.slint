@@ -68,6 +68,7 @@ export component LibraryTidyDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 HorizontalLayout {
                     spacing: 6px;
@@ -148,10 +149,14 @@ export component LibraryTidyDialogs inherits Rectangle {
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
-                        spacing: 2px;
+                        // Slint 布局不会跳过 `visible: false` 的元素（for 循环里也不能写 if），
+                        // 所以被过滤的行用高度 0 + 行内间距（spacing 归零）来彻底不占位置。
+                        spacing: 0px;
                         for row in root.organize-rows: Rectangle {
-                            visible: !root.organize-only-changes || row.status == "将重命名" || row.status == "手动改名" || row.status == "冲突";
-                            height: 24px;
+                            private property <bool> row-shown:
+                                !root.organize-only-changes || row.status == "将重命名" || row.status == "手动改名" || row.status == "冲突";
+                            visible: self.row-shown;
+                            height: self.row-shown ? 26px : 0px;
                             background: transparent;
                             HorizontalLayout {
                                 spacing: 6px;
@@ -245,6 +250,7 @@ export component LibraryTidyDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: @tr("按网格当前顺序把 `number` 依次写成起始值、起始+步长……（同系列已有期号会在预览里标成冲突）");

@@ -2,6 +2,95 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-29 — 书库：新建库直接打开 / 大库阻塞加载页 / 侧栏左对齐与可拖宽 / 目录树可展开 / 扫描去噪
+
+- **根因**：
+  ① 新建库虽然会建库+首扫，但 5000+ 本的首扫要几分钟，界面只有一个状态条，用户以为"没打开库"，
+     往往再去点一次「打开库」；
+  ② 侧栏 `SidebarRow` 的横向布局用了 `alignment: center`（主轴居中），默认列表 / 目录行被挤到中间；
+     右缘没有拖拽热区，左栏宽度固定 236px；
+  ③ 目录展开箭头是布局内的 TouchArea，但整行选择 TouchArea 声明在它之后（Slint 中 TouchArea 默认铺满父元素、
+     声明越晚越靠上），点击全被整行吃掉——目录树永远展不开；
+  ④ 扫描的文件枚举没有用 `comic_archive::should_skip_entry`，macOS 的 `._*` AppleDouble（名字以 `.zip` 结尾）
+     被当成损坏压缩包，5136 本里刷出 11 条 "Could not find EOCD" 失败；PDF 也被逐文件报"不支持的格式"。
+- **实现**：
+  - `create_library_at()`：新建库 = 建库 + 直接打开 + 首扫，并给一条「漫画库已创建，正在首次扫描…」提示；
+  - 新增 `ui/library-loading.slint`：手动/首次扫描时的**阻塞加载遮罩**（已处理/总数、进度条、已入库数量、当前文件、取消扫描），
+    自动增量扫描不弹；`ScanProgress` 增加 `current` 字段；`LibraryLoading` 基线截图；
+  - 侧栏：去掉主轴居中（标签 stretch、文字左对齐、计数贴右）；新增右缘 6px 拖拽热区（col-resize 光标，
+    宽度限制 180–420px）；展开箭头改为整行 TouchArea **之后**的独立热区，点击即展开/折叠；
+  - 扫描：枚举阶段应用 `should_skip_entry`（隐藏文件 / `._*` / `__MACOSX` / `@eaDir` / `#recycle` / 说明文件），
+    PDF 暂不入库并只记一条 info；库根本身不参与过滤（库根可以是隐藏目录）。
+- **验证**：`library_flow` 新增"新建库后直接打开并完成首扫"断言；`comic-library-core` 新增
+  `skips_appledouble_hidden_macosx_and_pdf_entries`（只入库 1 本、失败 0、进度带当前文件名）；
+  截图新增 `library-loading` 基线、`library-main` 侧栏左对齐更新；`fmt` / `clippy -D warnings` / `test --workspace` 全绿。
+  扫描基准（`cargo bench -p comic-library-core --bench scan -- --quick`）：`scan_2000_files` 390ms
+  （较基线 −7.4%）、封面提取 1.09ms（−3.6%）；`check-i18n` 通过（新增文案已补英文目录）。
+
+## 2026-09-29 — 阅读配置全局化 + bar 控件垂直居中 + 右键菜单左对齐/自适应宽度
+
+- **根因**：① 阅读方向与「封面单独成页」仍随书写入阅读状态库，换一本没打开过的漫画就回默认；
+  ② 顶层工具栏与阅读器底栏的横向布局没有撑满 bar 高度、也没设交叉轴对齐，固定高度的控件整行贴顶
+  （实测：书库搜索框在 52px 工具栏里贴顶、阅读器按钮在 46px 浮层里贴顶）；③ 菜单项的
+  `alignment: center` 是**主轴（水平）居中**，把图标+文字挤到菜单中间；面板宽度固定 236px，
+  不随最宽项变化。
+- **实现**：新增全局设置 `readingDirection` / `showCoverSingle`（即 `docs/03` §7.1 的
+  `doublePage.readingDirection` / `doublePage.showCoverSingle`）：切换即落盘，打开任何漫画
+  （含从未打开过的）都以最近一次保存的配置为准；三处 bar 的布局加
+  `width/height: 100% + cross-axis-alignment: center`（Slint 的 `alignment` 只作用于主轴，
+  交叉轴要用 `cross-axis-alignment`），底栏滑杆区改成与按钮同高；`MenuItem` 改 `alignment: start`，
+  菜单面板宽度改为 `context-items.preferred-width + 6px`（自适应最宽项，并夹在窗口内）。
+- **验证**：`settings` 单测覆盖两个新键的落盘/非法值；`reader_flow` 覆盖「换一本书仍是平铺 /
+  右到左 / 封面不单独」；截图逐像素实测：书库搜索框中心 = 工具栏中心、阅读器按钮 y 48..77
+  （栏 40..85 居中）、跳转框 y 822..851（底栏 814..859 居中）、菜单左对齐且宽度贴合最宽项；
+  `fmt` / `clippy -D warnings` / `test --workspace` 全绿。
+
+## 2026-09-29 — 修复：按钮文字溢出 / 控件对齐（布局里的 visible 占位）
+
+- **根因**：`ToolButton` 用 `visible: false` 隐藏空的图标/文本，但 Slint 的布局**不会跳过不可见元素**
+  （仓库里 `reader.slint` 早有同类注释）：纯文字按钮仍占「16px 图标槽 + 5px 间距」，把文字往右推 21px
+  挤出按钮右边界——这正是"文字跑出控件/和按钮对不齐"的根因。同类写法还在阅读器工具栏「问题 N」按钮
+  （隐藏时仍占位）和整理预览的行过滤（被过滤的行仍占 24px+间距）。
+- **实现**：
+  - `ToolButton` 改为 `if` 条件实例化图标/文字，宽度由 `content.preferred-width` 推导，文字 `overflow: elide`
+    兜底；阅读器「问题 N」按钮与整理预览行过滤改为不占位写法。
+  - 对齐规则落地：水平行里的文字 `vertical-alignment: center`；纵向堆叠的标题/说明按用户要求
+    `horizontal-alignment: center`（长段落正文保持左对齐）；底栏「跳转」输入框改为 `control-height`，
+    不再被 46px 浮层拉高。
+  - `docs/07` §4 补约束："布局里隐藏要不占位必须用 `if`（或高度 0），不能用 `visible`"。
+- **验证**：截图基线重生成并逐张复核——`library-settings` 的「跟随系统」按钮文字左右各 9px 留白、
+  不再溢出；`reader-tile` 上带 4 页 / 下带 2 页整体居中；`reader-panel` 说明文字居中、底栏输入框与按钮同高；
+  `fmt` / `clippy -D warnings` / `test --workspace` 全绿。
+
+## 2026-09-29 — 修复：切库封面串库 / 平铺居中 / 阅读偏好持久化 / 右键菜单与控件尺寸
+
+- **根因**：① 封面缓存只按 `comic_id` 做键（每个库自带 `library.db`，id 都从 1 开始），
+  切库不清缓存、异步回包也不校验来源，旧库封面会串进新库；② 平铺排版每带都从 `x = 0` 起排，
+  且格间 `gap` 记账少算，末屏内容贴左（下带只剩几张时就落在左下角）；③ `docs/03` §7.1 的
+  `view.mode`（全局默认阅读模式）从没实现——`AppSettings`/`SettingKey` 里没有这个字段，
+  全屏状态也不落盘，换一本书只能用该书上次的模式或默认双页；④ 平铺单击被硬编码为切单页
+  （`on_open_tile_page` 里 `set_mode(0)`），误触率高；⑤ 卡片右键菜单是把工具栏 `ToolButton`
+  堆进 190px 面板，无分组 / 图标槽 / 阴影 / 限高；⑥ 控件高度各写各的（30/32/28…），
+  状态条按钮（30px）比状态条（28px）还高，图标槽宽度不固定导致同排按钮文字起点不齐。
+- **实现**：
+  - 封面链路（`crates/app/src/library/covers.rs` + `library/app*.rs`）：新增
+    `CoverKey { library_root, comic_id }`，缓存 / 在途请求 / 回包全部带库根；切库丢弃旧库
+    迟到结果（`apply_cover` 只在结果仍属当前库时才写模型）；回归单测覆盖"不同库同 id 不命中"。
+  - 阅读偏好（`settings` + `reader/app.rs`）：新增 `viewMode` / `fullscreenOnStart`
+    （`docs/03` §7.1、`docs/06` READ-14/29），工具栏 / 菜单 / 快捷键切模式即落盘，打开任何漫画
+    都以全局模式为准（命令行 `--mode` 仍优先）；全屏状态落盘并在启动时恢复。
+  - 平铺（`crates/app/src/reader/tile.rs` + `docs/06` READ-29）：单击只高亮、双击进单页；
+    每带水平居中、只用一条带时整块垂直居中，并修掉格间少算的 8px 间距。
+  - UI（`crates/app/ui`）：新增 `menu.slint`（`MenuItem`/`MenuSectionTitle`/`MenuDivider`），
+    右键菜单改为分组 + 固定图标槽 + 危险色 + 阴影 + 限高滚动；theme 增加
+    `control-height` / `control-height-sm` / `reader-bar-height` / `menu-*` / `icon-slot`，
+    工具栏输入框与按钮同高、状态条改紧凑按钮、阅读器上下栏统一 46px（`docs/07` §6.1 同步）。
+- **旧数据**：`settings.json` 缺新键时按 serde 默认值补齐（`viewMode = double`、
+  `fullscreenOnStart = false`），无需重建任何库或缓存。
+- **验证**：新增封面缓存隔离 / 平铺居中与间距单测；`reader_flow` 覆盖"单击只高亮、双击进单页"；
+  截图基线按 2026-09-29 重生成并逐张核对（新增 `library-context-menu`，`reader-tile` 差异 39%
+  即居中重排）；`fmt` / `clippy -D warnings` / `test --workspace` 全绿。
+
 ## 2026-09-29 — 阅读器：工具栏「只在全屏自动隐藏」+ 平铺总览 1:1 交付
 
 - **根因**：① 工具栏在**窗口模式**（连续滚动 / 平铺）也会自动收起，收起后只有 `⌘⇧T` 能唤回——

@@ -20,7 +20,7 @@ use comic_suite_desktop::settings::{AppScope, Settings};
 use comic_suite_desktop::{
     AppWindow, ReaderWindow, library::app::App as LibraryApp, reader::app::App as ReaderApp,
 };
-use slint::{ComponentHandle, Model, PhysicalSize, SharedPixelBuffer};
+use slint::{ComponentHandle, Model, PhysicalSize, SharedPixelBuffer, SharedString};
 
 /// 基线目录（相对 crate 根，测试进程的 cwd 不确定，所以用编译期路径）。
 const BASELINE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/screenshots");
@@ -234,6 +234,31 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("书库截图");
         assert_matches_baseline("library-main", &snapshot);
 
+        // 卡片右键菜单（2026-09-29 重做）：固定图标槽 / 分组标题 / 危险色 / 超高时滚动
+        ui.set_context_menu_id(1);
+        ui.set_context_menu_x(180.0);
+        ui.set_context_menu_y(120.0);
+        ui.invoke_context_menu_opened(1);
+        ui.set_show_context_menu(true);
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("右键菜单截图");
+        assert_matches_baseline("library-context-menu", &snapshot);
+        ui.set_show_context_menu(false);
+        settle(100);
+
+        // 大库加载遮罩（LIB-02）：阻塞式加载页排版单独留基线
+        ui.set_show_loading(true);
+        ui.set_loading_progress(0.42);
+        ui.set_loading_headline(SharedString::from("正在加载漫画库… 2145 / 5122"));
+        ui.set_loading_detail(SharedString::from(
+            "已入库 2103 本 · 当前：10/10？エアリーソックス/[サンプル] 长文件名示例.zip",
+        ));
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("加载遮罩截图");
+        assert_matches_baseline("library-loading", &snapshot);
+        ui.set_show_loading(false);
+        settle(100);
+
         // 设置对话框（含 LIB-34 第三方阅读器区块与 i18n/托盘开关）单独留一张基线
         ui.set_show_settings(true);
         settle(200);
@@ -446,6 +471,8 @@ fn screenshots_match_baseline() {
         // 否则基线会随看门狗抓到的时机漂移（实测差异 4%）。
         ui.invoke_ui_activity();
         ui.set_show_toolbar(true);
+        // 打开漫画时的状态 toast 由计时器自动消失：截图前显式清掉，避免基线随计时器漂移。
+        ui.set_toast_text("".into());
         settle(250);
         let snapshot = ui.window().take_snapshot().expect("平铺模式截图");
         assert_matches_baseline("reader-tile", &snapshot);

@@ -1,0 +1,77 @@
+// 大库加载遮罩（LIB-02/LIB-03）：首次扫描 / 手动更新期间的阻塞式加载页。
+// 数据来源：scan 进度回调（已处理 / 总数 / 当前文件）；消费方：app.slint 根窗口（盖住全部交互）。
+
+import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
+
+export component LibraryLoading inherits Rectangle {
+    in property <bool> show: false;
+    in property <float> progress: 0.0;
+    in property <string> headline: "";
+    in property <string> detail: "";
+    callback cancel();
+
+    width: 100%;
+    height: 100%;
+    visible: root.show;
+    background: #000000aa;
+
+    // 铺满的 TouchArea：吃掉底层所有点击，实现「阻塞用户操作」
+    TouchArea {
+        mouse-cursor: default;
+    }
+
+    panel := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(460px, parent.width - 48px);
+        height: 150px;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-color: #00000099;
+        drop-shadow-blur: 20px;
+        drop-shadow-offset-y: 8px;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            alignment: start;
+
+            Text {
+                text: root.headline;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.surface-2;
+                Rectangle {
+                    width: max(4px, parent.width * root.progress);
+                    height: 100%;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                }
+            }
+            Text {
+                text: root.detail;
+                font-size: 11px;
+                color: Theme.text-2;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                alignment: end;
+                ToolButton {
+                    text: @tr("取消扫描");
+                    compact: true;
+                    clicked => { root.cancel(); }
+                }
+            }
+        }
+    }
+}

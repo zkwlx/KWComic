@@ -229,7 +229,8 @@ export component ReaderWindow inherits Window {
     callback viewport-changed(length, length);
     callback continuous-viewport-changed(length, length);
     callback request-page(int);
-    /// 平铺里点某一页 → 切单页模式读它（READ-29）
+    /// 平铺里单击某一页 → 只高亮；双击 → 切单页模式读它（READ-29）
+    callback select-tile-page(int);
     callback open-tile-page(int);
     /// 自动滚动（READ-21）：开/停；倍率以 0.1 为单位传来传去（int 避免浮点属性）
     callback toggle-auto-scroll();
@@ -653,12 +654,13 @@ export component ReaderWindow inherits Window {
                     }
             }
 
-            // 平铺总览（READ-29）：两条带、带内从左到右，点一页进单页模式
+            // 平铺总览（READ-29）：两条带、带内从左到右、整块居中；单击高亮，双击进单页模式
             if (root.has-comic && root.mode-index == 3): ReaderTileBoard {
                 width: 100%;
                 height: 100%;
                 items: root.tile-items;
                 page-index: root.page-index;
+                select-page(page) => { root.select-tile-page(page); }
                 open-page(page) => { root.open-tile-page(page); }
                 viewport-changed(width, height) => { root.viewport-changed(width, height); }
             }

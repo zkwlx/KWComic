@@ -67,6 +67,13 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         ui.set_scanning(true);
         ui.set_scan_progress(0.0);
         ui.set_scan_text(SharedString::from(crate::tr!("正在枚举文件…")));
+        // 手动/首次扫描是阻塞式的：显示加载遮罩（自动增量扫描不打扰用户）
+        if !quiet {
+            ui.set_show_loading(true);
+            ui.set_loading_progress(0.0);
+            ui.set_loading_headline(SharedString::from(crate::tr!("正在加载漫画库…")));
+            ui.set_loading_detail(SharedString::from(crate::tr!("正在枚举文件…")));
+        }
     }
     std::thread::spawn(move || {
         let last = Arc::new(AtomicU64::new(0));
@@ -97,11 +104,26 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                     progress.skipped,
                     progress.failed,
                 );
+                let headline = if progress.total == 0 {
+                    crate::tr!("正在加载漫画库…").to_string()
+                } else {
+                    crate::tr!("正在加载漫画库… {} / {}", progress.scanned, progress.total)
+                };
+                let detail = crate::tr!(
+                    "已入库 {} 本 · 当前：{}",
+                    progress.added + progress.updated,
+                    progress.current.clone().unwrap_or_default()
+                );
                 let weak = progress_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak.upgrade() {
                         ui.set_scan_progress(fraction);
                         ui.set_scan_text(SharedString::from(text));
+                        if !quiet {
+                            ui.set_loading_progress(fraction);
+                            ui.set_loading_headline(SharedString::from(headline));
+                            ui.set_loading_detail(SharedString::from(detail));
+                        }
                     }
                 });
             })),
@@ -136,6 +158,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                 ui.set_scanning(false);
                 ui.set_scan_progress(0.0);
                 ui.set_scan_text(SharedString::default());
+                ui.set_show_loading(false);
                 // 自动扫描只在真的有变化（新增/更新/缺失/失败）时提示，避免每次都弹 toast
                 if !quiet || changed {
                     ui.set_toast_text(SharedString::from(message));

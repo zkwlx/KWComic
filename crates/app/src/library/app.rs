@@ -21,7 +21,7 @@ use comic_library_core::{
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 
 use crate::common as util;
-use crate::library::covers::{CoverReady, CoverService};
+use crate::library::covers::{CoverKey, CoverReady, CoverService};
 use crate::library::meta_form::{form_from_detail, patch_from_form};
 use crate::library::preference;
 use crate::library::selection::{apply_click, select_all};
@@ -64,19 +64,19 @@ thread_local! {
 
 #[derive(Default)]
 struct CoverCache {
-    map: HashMap<i64, Image>,
-    order: VecDeque<i64>,
+    map: HashMap<CoverKey, Image>,
+    order: VecDeque<CoverKey>,
 }
 
 impl CoverCache {
-    fn get(&self, comic_id: i64) -> Option<Image> {
-        self.map.get(&comic_id).cloned()
+    fn get(&self, key: &CoverKey) -> Option<Image> {
+        self.map.get(key).cloned()
     }
 
     /// 封面文件变了（换封面页/自定义/重置/清缓存）后要丢掉旧图，让卡片重新请求。
-    fn remove(&mut self, comic_id: i64) {
-        self.map.remove(&comic_id);
-        self.order.retain(|id| *id != comic_id);
+    fn remove(&mut self, key: &CoverKey) {
+        self.map.remove(key);
+        self.order.retain(|entry| entry != key);
     }
 
     fn clear(&mut self) {
@@ -84,9 +84,9 @@ impl CoverCache {
         self.order.clear();
     }
 
-    fn insert(&mut self, comic_id: i64, image: Image) {
-        if self.map.insert(comic_id, image).is_none() {
-            self.order.push_back(comic_id);
+    fn insert(&mut self, key: CoverKey, image: Image) {
+        if self.map.insert(key.clone(), image).is_none() {
+            self.order.push_back(key);
         }
         while self.map.len() > COVER_CACHE_LIMIT {
             let Some(oldest) = self.order.pop_front() else {
@@ -97,12 +97,51 @@ impl CoverCache {
     }
 }
 
-fn cached_cover(comic_id: i64) -> Option<Image> {
-    COVER_CACHE.with(|cache| cache.borrow().get(comic_id))
+#[cfg(test)]
+mod cover_cache_tests {
+    use std::path::PathBuf;
+
+    use slint::Image;
+
+    use super::{CoverCache, CoverKey};
+
+    /// 回归：两个库的漫画 id 都从 1 开始（各自独立的 library.db），缓存必须按库隔离。
+    #[test]
+    fn cover_cache_does_not_share_between_libraries() {
+        let mut cache = CoverCache::default();
+        let library_a = CoverKey {
+            library_root: PathBuf::from("/comics/a"),
+            comic_id: 1,
+        };
+        let library_b = CoverKey {
+            library_root: PathBuf::from("/comics/b"),
+            comic_id: 1,
+        };
+        cache.insert(library_a.clone(), Image::default());
+        assert!(cache.get(&library_a).is_some());
+        assert!(
+            cache.get(&library_b).is_none(),
+            "切库后同 id 不允许命中上一个库的封面"
+        );
+    }
 }
 
-fn store_cover(comic_id: i64, image: Image) {
-    COVER_CACHE.with(|cache| cache.borrow_mut().insert(comic_id, image));
+/// 当前库下某部漫画的封面键；没有打开的库时返回 `None`。
+fn cover_key(inner: &Arc<Inner>, comic_id: i64) -> Option<CoverKey> {
+    let store = inner.store()?;
+    Some(CoverKey {
+        library_root: store.root().to_path_buf(),
+        comic_id,
+    })
+}
+
+fn cached_cover(inner: &Arc<Inner>, comic_id: i64) -> Option<Image> {
+    let key = cover_key(inner, comic_id)?;
+    COVER_CACHE.with(|cache| cache.borrow().get(&key))
+}
+
+fn store_cover(key: CoverKey, image: Image) {
+    COVER_CACHE.with(|cache| cache.borrow_mut().insert(key, image));
 }
 
 /// 透明色（`Color` 没有公开的 TRANSPARENT 常量，这里统一转过一次）。
@@ -173,7 +212,7 @@ struct Inner {
     lists: Mutex<Vec<ReadingList>>,
     expanded: Mutex<HashSet<i64>>,
     card_index: Mutex<HashMap<i64, usize>>,
-    pending_covers: Mutex<HashSet<i64>>,
+    pending_covers: Mutex<HashSet<CoverKey>>,
     covers: CoverService,
     scan_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// 库目录文件监听的停止标记（GAP-P2-5；换库时停掉上一个）

@@ -85,22 +85,23 @@ export component ReaderAdjustPanel inherits Rectangle {
                     font-size: 12px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
-                Text { text: @tr("亮度 {}", Math.round(root.brightness)); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("亮度 {}", Math.round(root.brightness)); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 Slider {
                     minimum: -100;
                     maximum: 100;
                     value <=> root.brightness;
                     changed(value) => { root.filters-changed(); }
                 }
-                Text { text: @tr("对比度 {}", Math.round(root.contrast)); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("对比度 {}", Math.round(root.contrast)); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 Slider {
                     minimum: -100;
                     maximum: 100;
                     value <=> root.contrast;
                     changed(value) => { root.filters-changed(); }
                 }
-                Text { text: @tr("伽马 {}", Math.round(root.gamma)); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("伽马 {}", Math.round(root.gamma)); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 Slider {
                     minimum: -100;
                     maximum: 100;
@@ -125,6 +126,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     font-size: 12px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 HorizontalLayout {
                     spacing: 6px;
@@ -157,6 +159,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     font-size: 12px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 HorizontalLayout {
                     spacing: 6px;
@@ -171,6 +174,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     font-size: 12px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 ToolButton {
                     text: root.show-magnifier ? @tr("放大镜：开") : @tr("放大镜：关");
@@ -178,7 +182,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     enabled: root.mode-index <= 1;
                     clicked => { root.toggle-magnifier(); }
                 }
-                Text { text: @tr("形状"); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("形状"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -201,6 +205,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: @tr("尺寸 {} px（[ / ]）", Math.round(root.magnifier-width / 1px));
                     font-size: 10px;
                     color: Theme.text-2;
+                    horizontal-alignment: center;
                 }
                 HorizontalLayout {
                     spacing: 6px;
@@ -219,6 +224,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: @tr("倍数 {}×（⌥[ / ⌥]）", root.magnifier-zoom);
                     font-size: 10px;
                     color: Theme.text-2;
+                    horizontal-alignment: center;
                 }
                 HorizontalLayout {
                     spacing: 6px;
@@ -268,8 +274,9 @@ export component ReaderAdjustPanel inherits Rectangle {
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
+                    horizontal-alignment: center;
                 }
-                Text { text: @tr("缩放算法"); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("缩放算法"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -288,7 +295,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                         clicked => { root.set-scaling(2); }
                     }
                 }
-                Text { text: @tr("预取屏数（前后各 N 屏）"); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("预取屏数（前后各 N 屏）"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -317,7 +324,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                         clicked => { root.set-prefetch(8); }
                     }
                 }
-                Text { text: @tr("内存预算 {} MB", root.memory-budget-mb); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("内存预算 {} MB", root.memory-budget-mb); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -346,7 +353,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     active: root.low-performance;
                     clicked => { root.toggle-low-performance(); }
                 }
-                Text { text: @tr("连续滚动"); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("连续滚动"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -360,7 +367,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                         clicked => { root.set-continuous-mode(1); }
                     }
                 }
-                Text { text: @tr("自动滚动速度（连续模式 ⇧⌘↓ 开关）"); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("自动滚动速度（连续模式 ⇧⌘↓ 开关）"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -384,7 +391,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                         clicked => { root.set-auto-scroll-speed(40); }
                     }
                 }
-                Text { text: @tr("缩略图流"); font-size: 10px; color: Theme.text-2; }
+                Text { text: @tr("缩略图流"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
@@ -415,7 +422,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     wrap: word-wrap;
                 }
                 Rectangle { height: 1px; background: Theme.border; }
-                Text { text: @tr("磁盘交付缓存（第二次打开同一本书命中）"); font-size: 10px; color: Theme.text-2; wrap: word-wrap; }
+                Text { text: @tr("磁盘交付缓存（第二次打开同一本书命中）"); font-size: 10px; color: Theme.text-2; wrap: word-wrap; horizontal-alignment: center; }
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {

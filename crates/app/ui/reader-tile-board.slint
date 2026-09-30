@@ -1,5 +1,5 @@
-// 平铺总览（docs/06 READ-29）：位置/尺寸由 Rust 按窗口尺寸算好（两条带、带内从左到右）。
-// 一格的点击行为：切到单页模式读这一页（快速浏览 → 精读）。
+// 平铺总览（docs/06 READ-29）：位置/尺寸由 Rust 按窗口尺寸算好（两条带、带内从左到右、整块居中）。
+// 一格的行为：单击只高亮；双击切到单页模式读这一页（快速浏览 → 精读）。
 
 import { Theme } from "theme.slint";
 import { ReaderTileItem } from "reader-types.slint";
@@ -9,6 +9,9 @@ export component ReaderTileBoard inherits Rectangle {
     /// 当前页（高亮边框）
     in-out property <int> page-index: 1;
 
+    /// 单击：只选中 / 高亮这一格，不切换模式
+    callback select-page(int);
+    /// 双击：切到单页模式读这一页
     callback open-page(int);
     /// 平铺区自己的尺寸变化（平铺模式下没有 Flickable，视口要由这里上报）
     callback viewport-changed(length, length);
@@ -61,7 +64,9 @@ export component ReaderTileBoard inherits Rectangle {
         }
 
         TouchArea {
-            clicked => { root.open-page(item.index); }
+            // Slint 语义：双击会先触发两次 clicked，再触发 double-clicked —— 先高亮再进单页。
+            clicked => { root.select-page(item.index); }
+            double-clicked => { root.open-page(item.index); }
         }
     }
 }

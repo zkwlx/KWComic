@@ -52,7 +52,7 @@ pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>)
         .enumerate()
         .map(|(position, row)| {
             index.insert(row.id, position);
-            card_from_row(row, cached_cover(row.id), selected.contains(&row.id))
+            card_from_row(row, cached_cover(inner, row.id), selected.contains(&row.id))
         })
         .collect();
     let total = cards.len() as i32;

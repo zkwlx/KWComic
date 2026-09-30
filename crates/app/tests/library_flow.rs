@@ -146,7 +146,7 @@ fn library_flow_smoke() {
         )
         .expect("第三方阅读器模板应能保存");
     let ui = AppWindow::new().expect("创建窗口组件");
-    let _app = App::new(&ui, settings, data_root.clone());
+    let app = App::new(&ui, settings, data_root.clone());
 
     // ── 1. 打开库（走「切换库」回调，与库下拉菜单同一条链路）──
     ui.invoke_switch_library(SharedString::from(
@@ -420,6 +420,23 @@ fn library_flow_smoke() {
             ui.get_view_title() == "未读"
         }),
         "再后退一次仍在「未读」"
+    );
+
+    // ── 新建库后应直接打开并完成首扫（LIB-02；2026-09-29 用户反馈：以前还要手动点一次「打开库」）──
+    let created_root = temp.path().join("新建库");
+    std::fs::create_dir_all(&created_root).expect("建新库目录");
+    write_cbz(&created_root.join("新库漫画 001.cbz"), 50);
+    app.create_library_at(created_root.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_has_library()
+                && ui.get_library_path().ends_with("新建库")
+                && ui.get_total_count() == 1
+        }),
+        "新建库后应直接打开并完成首扫（has_library={} path={} count={}）",
+        ui.get_has_library(),
+        ui.get_library_path(),
+        ui.get_total_count()
     );
 }
 

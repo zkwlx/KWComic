@@ -19,7 +19,10 @@ use serde::{Deserialize, Serialize};
 
 mod values;
 
-pub use values::{format_filters, parse_filters, parse_hex_color};
+pub use values::{
+    format_filters, format_reading_direction, format_view_mode, parse_filters, parse_hex_color,
+    parse_reading_direction, parse_view_mode,
+};
 use values::{validate_shortcuts, whole_number};
 
 /// 设置文件属于哪个应用（两个应用各有一份，见 `docs/03` 第 7 节）。
@@ -80,6 +83,14 @@ pub struct AppSettings {
     pub server_port: u16,
     pub server_pairing_required: bool,
     pub external_archive_fallback: bool,
+    /// 全局默认阅读模式（`view.mode`；打开任何漫画都以它为准，见 `docs/06` READ-29）。
+    pub view_mode: String,
+    /// 启动时恢复上次的全屏状态（`display.fullscreenOnStart`，见 `docs/06` READ-14）。
+    pub fullscreen_on_start: bool,
+    /// 全局阅读方向（`doublePage.readingDirection`；leftToRight / rightToLeft）。
+    pub reading_direction: String,
+    /// 双页模式封面单独成页（`doublePage.showCoverSingle`）。
+    pub show_cover_single: bool,
 }
 
 impl Default for AppSettings {
@@ -111,6 +122,10 @@ impl Default for AppSettings {
             server_port: 8737,
             server_pairing_required: true,
             external_archive_fallback: false,
+            view_mode: "double".to_string(),
+            fullscreen_on_start: false,
+            reading_direction: "leftToRight".to_string(),
+            show_cover_single: true,
         }
     }
 }
@@ -143,6 +158,8 @@ impl SettingsSpec for AppSettings {
         if !matches!(self.continuous_mode.as_str(), "normal" | "webtoon") {
             return Err(crate::tr!("未知连续滚动模式: {}", self.continuous_mode));
         }
+        parse_view_mode(&self.view_mode).map(|_| ())?;
+        parse_reading_direction(&self.reading_direction).map(|_| ())?;
         if !matches!(
             self.image_scaling.as_str(),
             "nearest" | "bilinear" | "lanczos3"
@@ -188,6 +205,14 @@ pub enum SettingKey {
     ThirdPartyReaderCommand,
     /// 外部 7z / unrar 后备（`tray.externalArchiveFallback`；内置解压失败时用系统工具）
     ExternalArchiveFallback,
+    /// 全局默认阅读模式（`view.mode`；单页/双页/连续/平铺）
+    ViewMode,
+    /// 启动时恢复上次的全屏状态（`display.fullscreenOnStart`）
+    FullscreenOnStart,
+    /// 全局阅读方向（`doublePage.readingDirection`）
+    ReadingDirection,
+    /// 封面单独成页（`doublePage.showCoverSingle`）
+    ShowCoverSingle,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -317,6 +342,20 @@ fn apply_setting(
         }
         (SettingKey::ExternalArchiveFallback, SettingValue::Flag(flag)) => {
             settings.external_archive_fallback = flag;
+        }
+        (SettingKey::ViewMode, SettingValue::Text(text)) => {
+            parse_view_mode(&text)?;
+            settings.view_mode = text;
+        }
+        (SettingKey::FullscreenOnStart, SettingValue::Flag(flag)) => {
+            settings.fullscreen_on_start = flag;
+        }
+        (SettingKey::ReadingDirection, SettingValue::Text(text)) => {
+            parse_reading_direction(&text)?;
+            settings.reading_direction = text;
+        }
+        (SettingKey::ShowCoverSingle, SettingValue::Flag(flag)) => {
+            settings.show_cover_single = flag;
         }
         (key, value) => {
             return Err(format!(

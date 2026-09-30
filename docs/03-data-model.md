@@ -502,6 +502,7 @@ CREATE TABLE recent_file (
 | `display.showPageTime` | `true` | 页码浮层显示当前时间 |
 | `display.hideToolbarInFullscreen` | `true` | 全屏自动隐藏工具栏 |
 | `display.hideCursorAfterMs` | `2000` | 静止后隐藏光标（0 = 不隐藏） |
+| `display.fullscreenOnStart` | `false` | 启动时恢复上次的全屏状态（2026-09-29） |
 | `scroll.smooth` | `true` | 连续滚动平滑动画 |
 | `scroll.pageTurnOnScroll` | `true` | 滚到底自动翻页 |
 | `scroll.singleStep` | `false` | 单步滚动翻页（触控板友好） |
@@ -517,10 +518,10 @@ CREATE TABLE recent_file (
 | `image.scaling` | `lanczos3` | `nearest` / `bilinear` / `lanczos3` |
 | `image.enlargeToFit` | `true` | 小图允许放大到适配尺寸 |
 | `image.vsync` | `true` | 影响合成与渲染策略 |
-| `doublePage.showCoverSingle` | `true` | 双页模式封面单独成页 |
-| `doublePage.readingDirection` | `ltr` | `ltr` / `rtl` |
+| `doublePage.showCoverSingle` | `true` | 双页模式封面单独成页（**全局偏好**：2026-09-29 起打开任何漫画都以上次保存值为准） |
+| `doublePage.readingDirection` | `ltr` | `ltr` / `rtl`（**全局偏好**：同上） |
 | `doublePage.offset` | `0` | 双页左右偏移（0 / 1 页） |
-| `view.mode` | `double` | **默认阅读模式：左到右双页**（用户偏好，2026-09-23 确认）；可选 `single` / `double` / `continuous` / `tile`（平铺总览，READ-29，2026-09-29） |
+| `view.mode` | `double` | **全局默认阅读模式**（用户偏好，2026-09-23 确认；2026-09-29 起按全局偏好实现：打开任何漫画都以它为准，切换模式即落盘）；可选 `single` / `double` / `continuous` / `tile`（平铺总览，READ-29） |
 | `continuous.mode` | `paged` | `paged` / `webtoon`（超长图连续滚动） |
 | `continuous.pageGap` | `0` | 页间距（px） |
 | `reader.singleInstance` | `true` | 关闭则每次新开实例 |

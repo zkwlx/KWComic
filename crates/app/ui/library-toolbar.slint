@@ -60,6 +60,10 @@ export component LibraryToolbar inherits Rectangle {
                 background: Theme.border;
             }
             HorizontalLayout {
+                // 撑满工具栏高度，控件在交叉轴上垂直居中（否则整行贴顶）
+                width: 100%;
+                height: 100%;
+                cross-axis-alignment: center;
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 8px;
@@ -131,7 +135,7 @@ export component LibraryToolbar inherits Rectangle {
 
                 search_input := LineEdit {
                     width: 250px;
-                    height: 32px;
+                    height: Theme.control-height;
                     enabled: root.has-library;
                     placeholder-text: @tr("搜索：关键词 / title:xxx / rating:>=4");
                     // 双向绑定：Rust 侧（打开库/清空）与控件内部编辑都要能改
@@ -165,7 +169,7 @@ export component LibraryToolbar inherits Rectangle {
                 }
                 ComboBox {
                     width: 112px;
-                    height: 32px;
+                    height: Theme.control-height;
                     enabled: root.has-library;
                     model: Consts.sort-options;
                     current-index <=> root.sort-index;

@@ -13,6 +13,8 @@ export component LibraryBody inherits HorizontalLayout {
     in-out property <bool> has-library: false;
     in-out property <bool> show-sidebar: true;
     in-out property <bool> show-inspector: true;
+    /// 左栏宽度（可拖拽调整，LIB-09）
+    in-out property <length> sidebar-width: 236px;
     in-out property <bool> multi-select: false;
     in-out property <bool> has-selection: false;
     in-out property <string> library-name: "";
@@ -69,11 +71,12 @@ export component LibraryBody inherits HorizontalLayout {
     callback clear-cover-cache();
     callback layout-changed(length);
     callback move-in-list(int, int);
+    callback resize-sidebar(length);
 
             spacing: 0px;
 
             if (root.show-sidebar): Sidebar {
-                width: Theme.sidebar-width;
+                width: root.sidebar-width;
                 library-name: root.library-name;
                 library-path: root.library-path;
                 library-summary: root.library-summary;
@@ -83,6 +86,7 @@ export component LibraryBody inherits HorizontalLayout {
                 lists: root.list-items;
                 select(key) => { root.select-item(key); }
                 toggle-folder(id) => { root.toggle-folder(id); }
+                resize(width) => { root.resize-sidebar(width); }
                 folder-menu(id, x, y) => {
                     root.folder-menu-id = id;
                     root.folder-menu-x = x;

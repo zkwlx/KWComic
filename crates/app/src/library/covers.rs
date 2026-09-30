@@ -4,6 +4,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 
@@ -15,9 +16,18 @@ use comic_library_core::cover::{cover_relative_path, extract_cover_at};
 pub const COVER_WIDTH: u32 = 256;
 pub const COVER_HEIGHT: u32 = 384;
 
+/// 封面缓存与请求的键：漫画 id 只在单个库内唯一（每个库有独立的
+/// `.comiclibrarian/library.db`，`comic.id` 都从 1 开始），跨库复用必须带上库根，
+/// 否则切库后同 id 会读到上一个库的封面。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CoverKey {
+    pub library_root: PathBuf,
+    pub comic_id: i64,
+}
+
 /// 一张解码好的封面（RGBA8）。
 pub struct CoverReady {
-    pub comic_id: i64,
+    pub key: CoverKey,
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
@@ -25,7 +35,7 @@ pub struct CoverReady {
 
 struct Request {
     store: Arc<LibraryStore>,
-    comic_id: i64,
+    key: CoverKey,
 }
 
 /// 封面工作池：多个 worker 抢一个请求队列（解码是 CPU 密集，池子避免阻塞 UI）。
@@ -47,7 +57,7 @@ impl CoverService {
                         guard.recv()
                     };
                     let Ok(request) = request else { break };
-                    if let Some(ready) = load(&request.store, request.comic_id) {
+                    if let Some(ready) = load(&request.store, &request.key) {
                         on_ready(ready);
                     }
                 }
@@ -57,15 +67,16 @@ impl CoverService {
     }
 
     /// 请求一张封面（重复请求由调用方去重）。
-    pub fn request(&self, store: Arc<LibraryStore>, comic_id: i64) {
-        if let Err(error) = self.sender.send(Request { store, comic_id }) {
+    pub fn request(&self, store: Arc<LibraryStore>, key: CoverKey) {
+        if let Err(error) = self.sender.send(Request { store, key }) {
             tracing::warn!(error = %error, "封面请求发送失败");
         }
     }
 }
 
 /// 读取（必要时先生成）封面缓存文件，再解码成目标尺寸的 RGBA。
-fn load(store: &LibraryStore, comic_id: i64) -> Option<CoverReady> {
+fn load(store: &LibraryStore, key: &CoverKey) -> Option<CoverReady> {
+    let comic_id = key.comic_id;
     let (cover_file, cover_stamp, _attempts) = store.cover_state(comic_id).ok()?;
     let (_comic_path, hash, cover_page, _stamp) = store.comic_cover_state(comic_id).ok()?;
     let cover_dir = store.cover_dir();
@@ -105,7 +116,7 @@ fn load(store: &LibraryStore, comic_id: i64) -> Option<CoverReady> {
         resize_to(&image, target, ResizeAlgorithm::Lanczos3).ok()?
     };
     Some(CoverReady {
-        comic_id,
+        key: key.clone(),
         width: image.width(),
         height: image.height(),
         pixels: image.into_raw(),

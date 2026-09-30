@@ -22,7 +22,17 @@ export global Theme {
     out property <length> inspector-width: 320px;
     out property <length> toolbar-height: 52px;
     out property <length> status-height: 28px;
+    /// 阅读器上/下浮层的统一高度。
+    out property <length> reader-bar-height: 46px;
+    /// 常规控件高度（按钮 / 工具条输入框）。
+    out property <length> control-height: 30px;
+    /// 紧凑控件高度（状态条等窄区域）。
+    out property <length> control-height-sm: 24px;
+    /// 弹出菜单：行高 / 分组标题高度 / 图标槽宽度。
+    out property <length> menu-item-height: 28px;
+    out property <length> menu-title-height: 22px;
+    /// 图标槽统一宽度（按钮 / 菜单项），保证同列文字起点一致。
+    out property <length> icon-slot: 16px;
     out property <length> card-gap: 14px;
     out property <length> content-padding: 16px;
 }
-

@@ -210,8 +210,18 @@ impl App {
             crate::tr!("选择漫画库目录（含 .comiclibrarian）")
         });
         if let Some(directory) = dialog.pick_folder() {
-            self.open_library_at(directory, create);
+            if create {
+                // 新建库 = 建库 + 直接打开 + 首扫，不需要用户再点一次「打开库」
+                self.create_library_at(directory);
+            } else {
+                self.open_library_at(directory, false);
+            }
         }
+    }
+
+    /// 新建库并直接打开（UI 的「新建库」入口与集成测试共用；目录选择见 [`Self::pick_folder`]）。
+    pub fn create_library_at(self: &Rc<Self>, path: PathBuf) {
+        self.open_library_at(path, true);
     }
 
     pub(super) fn open_library_at(self: &Rc<Self>, path: PathBuf, create: bool) {
@@ -267,6 +277,10 @@ impl App {
             if let Ok(mut slot) = inner.store.lock() {
                 *slot = Some(Arc::clone(&store));
             }
+            // 上一个库在途的封面请求已完成登记即可丢弃：结果回投时会按库根被拒收。
+            if let Ok(mut pending) = inner.pending_covers.lock() {
+                pending.clear();
+            }
             if let Ok(mut slot) = inner.results.lock() {
                 slot.clear();
             }
@@ -313,7 +327,8 @@ impl App {
             start_watching(Arc::clone(&inner), weak.clone(), store.root().to_path_buf());
             refresh_all_async(Arc::clone(&inner), weak.clone());
             if create {
-                // 新建库后直接开扫（LIB-02 的首扫）
+                // 新建库后直接开扫（LIB-02 的首扫）：给一条明确提示，配合加载遮罩说明正在做什么
+                toast_async(&weak, crate::tr!("漫画库已创建，正在首次扫描…").to_string());
                 scan_async(inner, weak);
             }
         });

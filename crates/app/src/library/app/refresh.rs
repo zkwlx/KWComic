@@ -42,7 +42,9 @@ pub(super) fn refresh_after_cover_change(
     weak: slint::Weak<AppWindow>,
     comic_id: i64,
 ) {
-    COVER_CACHE.with(|cache| cache.borrow_mut().remove(comic_id));
+    if let Some(key) = cover_key(&inner, comic_id) {
+        COVER_CACHE.with(|cache| cache.borrow_mut().remove(&key));
+    }
     request_cover_now(&inner, &weak, comic_id);
     refresh_rows_async(Arc::clone(&inner), weak.clone());
     refresh_detail_async(Arc::clone(&inner), weak.clone(), comic_id);
@@ -51,25 +53,31 @@ pub(super) fn refresh_after_cover_change(
 
 /// 请求一张封面（与 `App::request_cover` 同一逻辑；供 UI 闭包里的自由函数调用）。
 pub(super) fn request_cover_now(inner: &Arc<Inner>, weak: &slint::Weak<AppWindow>, comic_id: i64) {
-    if comic_id <= 0 || COVER_CACHE.with(|cache| cache.borrow().get(comic_id).is_some()) {
+    if comic_id <= 0 {
+        return;
+    }
+    let Some(key) = cover_key(inner, comic_id) else {
+        return;
+    };
+    if COVER_CACHE.with(|cache| cache.borrow().get(&key).is_some()) {
         return;
     }
     {
         let Ok(mut pending) = inner.pending_covers.lock() else {
             return;
         };
-        if !pending.insert(comic_id) {
+        if !pending.insert(key.clone()) {
             return;
         }
     }
     match inner.store() {
         Some(store) => {
             let _ = weak;
-            inner.covers.request(store, comic_id);
+            inner.covers.request(store, key);
         }
         None => {
             if let Ok(mut pending) = inner.pending_covers.lock() {
-                pending.remove(&comic_id);
+                pending.remove(&key);
             }
         }
     }
@@ -197,32 +205,40 @@ pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>)
 /// 封面像素 → slint 图片 → 写进模型（必须在 UI 线程执行）。
 pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready: CoverReady) {
     if let Ok(mut pending) = inner.pending_covers.lock() {
-        pending.remove(&ready.comic_id);
+        pending.remove(&ready.key);
     }
     let _ = slint::invoke_from_event_loop(move || {
+        // 切库竞态：旧库的请求可能在切库后才回投；只接受仍属当前库的结果。
+        let Some(current_key) = cover_key(&inner, ready.key.comic_id) else {
+            return;
+        };
+        if current_key != ready.key {
+            return;
+        }
+        let comic_id = ready.key.comic_id;
         let image = Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
             &ready.pixels,
             ready.width,
             ready.height,
         ));
-        store_cover(ready.comic_id, image.clone());
+        store_cover(current_key, image.clone());
         let Some(ui) = weak.upgrade() else { return };
         let index = inner
             .card_index
             .lock()
             .ok()
-            .and_then(|index| index.get(&ready.comic_id).copied());
+            .and_then(|index| index.get(&comic_id).copied());
         if let Some(index) = index {
             let model = ui.get_comics();
             if let Some(mut data) = model.row_data(index)
-                && data.id == ready.comic_id as i32
+                && data.id == comic_id as i32
             {
                 data.cover = image.clone();
                 data.has_cover = true;
                 model.set_row_data(index, data);
             }
         }
-        if ui.get_has_selection() && ui.get_detail().id == ready.comic_id as i32 {
+        if ui.get_has_selection() && ui.get_detail().id == comic_id as i32 {
             let mut detail = ui.get_detail();
             detail.cover = image;
             detail.has_cover = true;
@@ -244,7 +260,7 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
         };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
-                let cover = cached_cover(data.id);
+                let cover = cached_cover(&inner, data.id);
                 let has_cover = cover.is_some();
                 ui.set_detail(ComicDetail {
                     id: data.id as i32,

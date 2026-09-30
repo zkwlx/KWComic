@@ -19,12 +19,12 @@ component SidebarRow inherits Rectangle {
         : (hover.has-hover ? Theme.surface-2 : transparent);
 
     HorizontalLayout {
-        alignment: center;
+        // 不要主轴居中：左对齐 + 标签 stretch 撑满，计数贴右缘（2026-09-29 用户要求侧栏左对齐）。
         padding-left: 8px + root.item.indent;
         padding-right: 8px;
         spacing: 5px;
 
-        // 目录展开箭头
+        // 目录展开箭头（只负责显示；点击热区在整行 TouchArea 之上，见下方）
         if (root.item.kind == 2 && root.item.has-children): Rectangle {
             width: 14px;
             height: 18px;
@@ -37,10 +37,6 @@ component SidebarRow inherits Rectangle {
                 height: 100%;
                 vertical-alignment: center;
                 horizontal-alignment: center;
-            }
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.toggle-folder(root.item.id); }
             }
         }
         // 目录图标
@@ -88,6 +84,17 @@ component SidebarRow inherits Rectangle {
             }
         }
     }
+
+    // 展开/收起箭头：必须声明在整行 TouchArea **之后**——TouchArea 默认铺满父元素，
+    // 声明顺序决定叠放次序，放在后面才能在箭头区域截住点击（否则只会选中整行、目录永远展不开）。
+    if (root.item.kind == 2 && root.item.has-children): TouchArea {
+        x: 8px + root.item.indent;
+        y: (root.height - 18px) / 2;
+        width: 18px;
+        height: 22px;
+        mouse-cursor: pointer;
+        clicked => { root.toggle-folder(root.item.id); }
+    }
 }
 
 export component Sidebar inherits Rectangle {
@@ -103,6 +110,8 @@ export component Sidebar inherits Rectangle {
     callback toggle-folder(int);
     /// 目录行右键（LIB-33）
     callback folder-menu(int, length, length);
+    /// 拖拽右缘调整左栏宽度（LIB-09）
+    callback resize(length);
 
     background: Theme.surface;
 
@@ -112,6 +121,21 @@ export component Sidebar inherits Rectangle {
         width: 1px;
         height: parent.height;
         background: Theme.border;
+    }
+
+    // 右缘拖拽条：按住拖动改宽度。desired = 指针窗口 x + 3px，
+    // 用绝对坐标抵消「手柄跟着宽度移动」的反馈抖动。
+    resize-handle := TouchArea {
+        x: root.width - 3px;
+        y: 0;
+        width: 6px;
+        height: root.height;
+        mouse-cursor: col-resize;
+        moved => {
+            if (self.pressed) {
+                root.resize(self.absolute-position.x + self.mouse-x + 3px);
+            }
+        }
     }
 
     ScrollView {

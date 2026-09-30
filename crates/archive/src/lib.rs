@@ -24,7 +24,9 @@ pub mod zip;
 pub use epub::EpubPageSource;
 pub use error::ArchiveError;
 pub use external::{ExternalKind, ExternalPageSource, ExternalTool};
-pub use filter::{ArchiveFormat, decode_entry_name, sniff_format, supported_file_extensions};
+pub use filter::{
+    ArchiveFormat, decode_entry_name, should_skip_entry, sniff_format, supported_file_extensions,
+};
 pub use folder::FolderPageSource;
 pub use hash::{HASH_PREFIX_BYTES, content_hash};
 pub use natural_sort::{natural_cmp, natural_sort_by};

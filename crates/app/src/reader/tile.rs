@@ -2,7 +2,8 @@
 //!
 //! 规则（用户 2026-09-29 提出）：窗口平均分成**上下两条带**；页按顺序**从左到右、从上到下**填，
 //! 每页按带高缩放（宽按比例），装不下就换到下一带；一屏 = 两条带。窗口尺寸变了重算，
-//! 目标是「尽可能多、尽可能大」地展示漫画页，用于快速浏览。
+//! 目标是「尽可能多、尽可能大」地展示漫画页，用于快速浏览。每条带在视口内**水平居中**；
+//! 一屏只用得到一条带时（末屏或整本页数少），整块内容**垂直居中**。
 //!
 //! 数据来源：视口尺寸（逻辑像素）+ 逐页高宽比（`SessionManager::page_sizes`，缺失时用 1.4 兜底）。
 //! 消费方：`reader::app` 的 `refresh_tile` 把它写进 `ReaderWindow.tile-items`。
@@ -61,8 +62,10 @@ pub fn layout_screen(
     let band_height = ((height - gap) / 2.0).max(16.0);
     let mut placements = Vec::new();
     let mut page = start;
+    let mut bands_used = 0usize;
     for band in 0..2 {
         let y = band as f32 * (band_height + gap);
+        let row_start = placements.len();
         let mut x = 0.0f32;
         let mut placed_in_band = 0usize;
         while page <= page_count {
@@ -81,28 +84,40 @@ pub fn layout_screen(
                 page_width = width;
                 page_height = width * ratio;
             }
-            let needed = if placed_in_band == 0 {
-                page_width
-            } else {
-                gap + page_width
-            };
-            if placed_in_band > 0 && x + needed > width {
+            // `x` 是「本带下一个格子的左边缘」；除第一个格子外都要先让出 gap。
+            let item_x = if placed_in_band == 0 { x } else { x + gap };
+            if placed_in_band > 0 && item_x + page_width > width {
                 break;
             }
             placements.push(TilePlacement {
                 page,
-                x,
+                x: item_x,
                 y,
                 width: page_width,
                 // 窄页在带里垂直居中
                 height: page_height.min(band_height),
             });
-            x += needed;
+            x = item_x + page_width;
             placed_in_band += 1;
             page += 1;
         }
+        if placed_in_band > 0 {
+            bands_used += 1;
+            // 循环结束时 `x` 就是本带内容总宽；整带右移，使两侧留白相等。
+            let offset = ((width - x) / 2.0).max(0.0);
+            for item in &mut placements[row_start..] {
+                item.x += offset;
+            }
+        }
         if page > page_count {
             break;
+        }
+    }
+    // 只用到一条带时上下留白不均（贴在顶部），整块下移一半空档做垂直居中。
+    if bands_used == 1 {
+        let offset = ((height - band_height) / 2.0).max(0.0);
+        for item in &mut placements {
+            item.y += offset;
         }
     }
     TileScreen { placements }
@@ -120,18 +135,63 @@ mod tests {
     fn fills_two_bands_left_to_right_then_top_to_bottom() {
         // 视口 800×600：带高 (600-8)/2 = 296，竖版页宽 = 296/1.5 ≈ 197.3；
         // 一带 3 页（197.3*3 + 8*2 = 608 ≤ 800，第 4 页要 813 > 800）→ 两条带共 6 页
+        // 每带 608 宽，居中后左右各留 (800-608)/2 = 96。
         let screen = layout_screen(1, 20, (800.0, 600.0), 8.0, portrait);
         let pages = screen.pages();
         assert_eq!(pages, vec![1, 2, 3, 4, 5, 6], "两带各 3 页：{pages:?}");
         let first = &screen.placements[0];
-        assert_eq!((first.x, first.y), (0.0, 0.0));
+        assert!((first.x - 96.0).abs() < 0.5, "第一带居中：{}", first.x);
+        assert_eq!(first.y, 0.0);
         assert!((first.width - 296.0 / 1.5).abs() < 0.01);
         let second = &screen.placements[1];
         assert!(second.x > first.x, "带内从左到右");
+        let visual_gap = second.x - (first.x + first.width);
+        assert!(
+            (visual_gap - 8.0).abs() < 0.01,
+            "格与格之间留 gap：{visual_gap}"
+        );
         let second_band = &screen.placements[3];
         assert_eq!(second_band.page, 4, "第 4 页换到第二条带");
         assert!(second_band.y > first.y, "第二条带在下面");
-        assert_eq!(second_band.x, 0.0, "第二条带也从左边开始");
+        assert!(
+            (second_band.x - 96.0).abs() < 0.5,
+            "第二条带同样居中：{}",
+            second_band.x
+        );
+    }
+
+    #[test]
+    fn fewer_pages_than_one_band_are_centered() {
+        // 两页竖版：内容只占上带，整块应水平 + 垂直居中。
+        let screen = layout_screen(1, 2, (800.0, 600.0), 8.0, portrait);
+        assert_eq!(screen.pages(), vec![1, 2]);
+        let row_width = 296.0 / 1.5 * 2.0 + 8.0;
+        let expected_x = (800.0 - row_width) / 2.0;
+        let expected_y = (600.0 - 296.0) / 2.0;
+        let first = &screen.placements[0];
+        let last = &screen.placements[1];
+        assert!((first.x - expected_x).abs() < 0.5, "左留白：{}", first.x);
+        let right_gap = 800.0 - (last.x + last.width);
+        assert!((right_gap - expected_x).abs() < 0.5, "右留白：{right_gap}");
+        for item in &screen.placements {
+            assert!((item.y - expected_y).abs() < 0.5, "垂直居中：{}", item.y);
+        }
+    }
+
+    #[test]
+    fn partial_second_band_is_horizontally_centered() {
+        // 5 页竖版：上带 3 页、下带 2 页，下带同样居中而不是贴左。
+        let screen = layout_screen(1, 5, (800.0, 600.0), 8.0, portrait);
+        assert_eq!(screen.pages(), vec![1, 2, 3, 4, 5]);
+        let last_row_width = 296.0 / 1.5 * 2.0 + 8.0;
+        let expected_x = (800.0 - last_row_width) / 2.0;
+        let last_row_first = &screen.placements[3];
+        assert_eq!(last_row_first.page, 4);
+        assert!(
+            (last_row_first.x - expected_x).abs() < 0.5,
+            "下带居中：{}",
+            last_row_first.x
+        );
     }
 
     #[test]

@@ -4,14 +4,14 @@
 //! 唯一写入方：本模块（`comic.missing` 与扫描流程）；单本入库见 `ingest` 模块。
 //! 消费方：`query::list_comics` → 书库应用网格。
 
-use comic_archive::supported_file_extensions;
+use comic_archive::{should_skip_entry, supported_file_extensions};
 
 use crate::error::LibraryError;
 use crate::ingest::{Upsert, ingest_comic};
 use crate::store::{LibraryStore, METADATA_DIR};
 
 /// 扫描进度（LIB-02：分阶段、可取消；这里给前端做进度条）。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScanProgress {
     /// 已处理的文件数。
     pub scanned: u32,
@@ -21,6 +21,8 @@ pub struct ScanProgress {
     pub updated: u32,
     pub skipped: u32,
     pub failed: u32,
+    /// 当前正在处理的漫画（库内相对路径；枚举阶段为 None）。
+    pub current: Option<String>,
 }
 
 /// 扫描回调：每处理完一个文件调用一次（回调里不要做重活）。
@@ -81,10 +83,20 @@ pub fn scan_library(
     // 第一阶段：枚举（先拿到总数，进度条才有百分比；也让取消能在开始前生效）
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     let mut seen_directories: Vec<String> = Vec::new();
+    let mut unsupported_pdf = 0u32;
     let walker = walkdir::WalkDir::new(&root)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|entry| entry.file_name() != METADATA_DIR);
+        .filter_entry(|entry| {
+            // 库根本身不参与过滤（库根路径可能是隐藏目录，如测试用的 tempdir）。
+            if entry.depth() == 0 {
+                return true;
+            }
+            // 跳过库元数据目录、macOS 的 ._* 资源分叉 / __MACOSX / 隐藏文件与杂项说明文件
+            // （否则 `._xxx.zip` 会被当成损坏的 zip 而刷一堆 warning，见 2026-09-29 的日志排查）。
+            let name = entry.file_name().to_string_lossy();
+            name != METADATA_DIR && !should_skip_entry(&name)
+        });
     for entry in walker.filter_map(Result::ok) {
         if entry.file_type().is_dir() {
             if let Ok(relative) = entry.path().strip_prefix(&root) {
@@ -103,9 +115,21 @@ pub fn scan_library(
             continue;
         };
         let lower = format!(".{}", extension.to_ascii_lowercase());
+        // PDF 需要 pdfium 渲染（docs/04 第 10 节），当前版本还不能入库：枚举阶段直接跳过，
+        // 避免每个 PDF 都记一条「不支持的格式」warning。
+        if lower == ".pdf" {
+            unsupported_pdf += 1;
+            continue;
+        }
         if supported_file_extensions().contains(&lower.as_str()) {
             candidates.push(path.to_path_buf());
         }
+    }
+    if unsupported_pdf > 0 {
+        tracing::info!(
+            count = unsupported_pdf,
+            "跳过暂不支持的 PDF（需要 pdfium 渲染）"
+        );
     }
 
     // 第二阶段：逐个入库（可取消、可观察进度）
@@ -119,9 +143,11 @@ pub fn scan_library(
         if options.max_files > 0 && summary.added >= options.max_files {
             break;
         }
-        if let Ok(relative) = path.strip_prefix(&root) {
-            seen_paths.push(relative.to_string_lossy().to_string());
-        }
+        let relative = path
+            .strip_prefix(&root)
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|_| path.to_string_lossy().to_string());
+        seen_paths.push(relative.clone());
         match ingest_comic(store, &root, path, options.extract_covers) {
             Ok(Upsert::Added) => summary.added += 1,
             Ok(Upsert::Updated) => summary.updated += 1,
@@ -139,6 +165,7 @@ pub fn scan_library(
                 updated: summary.updated,
                 skipped: summary.skipped,
                 failed: summary.failed,
+                current: Some(relative.clone()),
             });
         }
     }
@@ -247,6 +274,45 @@ mod tests {
 
         assert_eq!(summary.added, 2, "应入库两本，忽略 txt");
         assert_eq!(store.counts().expect("计数").comics, 2);
+    }
+
+    #[test]
+    fn skips_appledouble_hidden_macosx_and_pdf_entries() {
+        use std::sync::{Arc, Mutex};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_cbz(dir.path(), "正片.cbz", 2);
+        // macOS 的 AppleDouble/隐藏文件（用户日志里成批出现的 “Could not find EOCD” 就是它们）
+        std::fs::write(dir.path().join("._正片.cbz"), b"not-a-zip").expect("写 AppleDouble");
+        std::fs::create_dir_all(dir.path().join("__MACOSX")).expect("建 __MACOSX");
+        std::fs::write(dir.path().join("__MACOSX").join("._x.zip"), b"junk").expect("写 junk");
+        std::fs::create_dir_all(dir.path().join(".hidden")).expect("建隐藏目录");
+        write_cbz(&dir.path().join(".hidden"), "隐藏.cbz", 1);
+        // PDF 需要 pdfium，当前版本不入库：跳过且不计失败
+        std::fs::write(dir.path().join("说明.pdf"), b"%PDF-1.4\n").expect("写 pdf");
+
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let recorder = Arc::clone(&seen);
+        let options = ScanOptions {
+            on_progress: Some(Box::new(move |progress| {
+                if let Some(current) = progress.current {
+                    recorder.lock().expect("锁").push(current);
+                }
+            })),
+            ..ScanOptions::default()
+        };
+        let summary = scan_library(&store, options).expect("扫描失败");
+
+        assert_eq!(summary.added, 1, "只应入库正片");
+        assert_eq!(summary.failed, 0, "跳过项不应计失败");
+        assert_eq!(store.counts().expect("计数").comics, 1);
+        let seen = seen.lock().expect("锁");
+        assert_eq!(seen.len(), 1);
+        assert!(
+            seen[0].ends_with("正片.cbz"),
+            "进度应带上当前文件：{seen:?}"
+        );
     }
 
     #[test]

@@ -48,22 +48,25 @@ impl App {
             return;
         }
         let id = comic_id as i64;
-        if COVER_CACHE.with(|cache| cache.borrow().get(id).is_some()) {
+        let Some(key) = cover_key(&self.inner, id) else {
+            return;
+        };
+        if COVER_CACHE.with(|cache| cache.borrow().get(&key).is_some()) {
             return;
         }
         {
             let Ok(mut pending) = self.inner.pending_covers.lock() else {
                 return;
             };
-            if !pending.insert(id) {
+            if !pending.insert(key.clone()) {
                 return;
             }
         }
         match self.inner.store() {
-            Some(store) => self.inner.covers.request(store, id),
+            Some(store) => self.inner.covers.request(store, key),
             None => {
                 if let Ok(mut pending) = self.inner.pending_covers.lock() {
-                    pending.remove(&id);
+                    pending.remove(&key);
                 }
             }
         }

@@ -26,7 +26,8 @@ use crate::reader::disk_cache::DiskPageCache;
 use crate::reader::nav::{NavDirection, step_target};
 use crate::reader::pages::{Job, MAX_SCALE, PageService, RenderKey, RenderSpec, RenderedPixels};
 use crate::settings::{
-    SettingKey, SettingValue, Settings, format_filters, parse_filters, parse_hex_color,
+    SettingKey, SettingValue, Settings, format_filters, format_reading_direction, format_view_mode,
+    parse_filters, parse_hex_color, parse_reading_direction, parse_view_mode,
 };
 use crate::{
     ReaderBookmarkItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderThumbItem,
@@ -403,6 +404,7 @@ impl App {
         });
         app.wire(ui);
         app.apply_settings();
+        app.restore_fullscreen_on_start();
         app.start_toolbar_watchdog();
         app.start_tile_size_watch();
         app.start_auto_scroll_timer();
@@ -893,7 +895,7 @@ impl App {
         });
 
         let this = Rc::clone(self);
-        ui.on_set_mode(move |index| this.set_mode(index));
+        ui.on_set_mode(move |index| this.set_mode_from_user(index));
 
         let this = Rc::clone(self);
         ui.on_set_fit(move |index| this.set_fit(index));
@@ -1100,12 +1102,14 @@ impl App {
             this.set_auto_scroll_speed(tenths as f32 / 10.0);
         });
 
-        // 平铺里点某一页（READ-29）：切到单页模式读它
+        // 平铺里双击某一页（READ-29）：切到单页模式读它；单击只改高亮（见 select_tile_page）
         let this = Rc::clone(self);
         ui.on_open_tile_page(move |page| {
             this.set_mode(0);
             this.goto_page(page.max(1) as u32);
         });
+        let this = Rc::clone(self);
+        ui.on_select_tile_page(move |page| this.select_tile_page(page));
 
         // 末尾提示（READ-03）：关掉横幅；再按一次「下一页」或点「打开下一部」才切换
         let this = Rc::clone(self);
@@ -1222,6 +1226,19 @@ impl App {
         }
     }
 
+    /// 启动时按设置恢复上次的全屏状态（`display.fullscreenOnStart`，READ-14）。
+    fn restore_fullscreen_on_start(self: &Rc<Self>) {
+        if !self.settings.borrow().value().fullscreen_on_start {
+            return;
+        }
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.window().set_fullscreen(true);
+        ui.set_fullscreen(true);
+        tracing::info!("按设置恢复全屏");
+    }
+
     /// ⌃⌘F：进入 / 退出 macOS 原生全屏（READ-14）。
     fn toggle_fullscreen(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else {
@@ -1238,6 +1255,8 @@ impl App {
         }
         self.mark_activity();
         tracing::info!(fullscreen = entering, "切换全屏");
+        // 全屏状态落盘：下次启动按设置恢复（display.fullscreenOnStart）。
+        let _ = self.update_setting(SettingKey::FullscreenOnStart, SettingValue::Flag(entering));
     }
 
     /// 工具栏自动隐藏看门狗（READ-14）：
@@ -1411,6 +1430,16 @@ impl App {
         let weak = self.ui.clone();
         // 新漫画的默认图像调整（设置 `imageFiltersDefault`，READ-19）
         let default_filters = self.settings.borrow().value().image_filters_default.clone();
+        // 全局默认阅读模式（设置 `viewMode`，docs/03 §7.1）：打开任何漫画都以它为准；
+        // 命令行 `--mode` 优先级更高（见下方 `layout.mode` 的应用顺序）。
+        let preferred_mode = parse_view_mode(&self.settings.borrow().value().view_mode).ok();
+        // 全局阅读方向 / 封面单独成页（docs/03 §7.1）：任何漫画都以最近一次保存的配置打开。
+        let settings_value = self.settings.borrow();
+        let preferred_direction =
+            parse_reading_direction(&settings_value.value().reading_direction)
+                .unwrap_or(ReadingDirection::LeftToRight);
+        let preferred_cover_single = settings_value.value().show_cover_single;
+        drop(settings_value);
         set_status_toast(&weak, crate::tr!("正在打开 {}…", path.display()));
         std::thread::spawn(move || {
             let opened = match inner.manager.open_with_queue(&path, start_page, None) {
@@ -1445,7 +1474,13 @@ impl App {
                 if let Err(error) = inner.manager.set_layout(&opened.session_id, layout) {
                     tracing::warn!(%error, "启动参数里的模式没写进库");
                 }
+            } else if let Some(mode) = preferred_mode {
+                // 全局偏好优先于该书上次保存的模式（docs/06 READ-29）。
+                layout.mode = mode;
             }
+            // 方向 / 封面单独成页同样是全局偏好（docs/03 §7.1），对任何漫画生效。
+            layout.direction = preferred_direction;
+            layout.cover_single = preferred_cover_single;
             let page_sizes = if layout.mode == ViewMode::Continuous {
                 inner
                     .manager
@@ -1769,16 +1804,31 @@ impl App {
         ui.get_continuous_scroll_y() <= limit + 8.0
     }
 
+    /// 用户显式切换阅读模式（工具栏 / 菜单 / 快捷键）：切换后记为全局偏好（`view.mode`）。
+    fn set_mode_from_user(self: &Rc<Self>, index: i32) {
+        self.set_mode(index);
+        let name = format_view_mode(view_mode_for_index(index));
+        let _ = self.update_setting(SettingKey::ViewMode, SettingValue::Text(name.to_string()));
+    }
+
+    /// 平铺里单击某一格（READ-29）：只把该格设为高亮当前页，不切模式、不重排这一屏；
+    /// 双击由 `on_open_tile_page` 负责进单页。
+    fn select_tile_page(self: &Rc<Self>, page: i32) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let page = page.clamp(1, current.page_count.max(1) as i32);
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_page_index(page);
+    }
+
     fn set_mode(self: &Rc<Self>, index: i32) {
         let Some(mut current) = self.current() else {
             return;
         };
-        let mode = match index {
-            0 => ViewMode::Single,
-            2 => ViewMode::Continuous,
-            3 => ViewMode::Tile,
-            _ => ViewMode::Double,
-        };
+        let mode = view_mode_for_index(index);
         if current.layout.mode == mode {
             return;
         }
@@ -2207,6 +2257,12 @@ impl App {
             ReadingDirection::LeftToRight
         };
         self.update_layout(&current);
+        // 方向是全局偏好：落盘后打开任何漫画都沿用（docs/03 §7.1）。
+        let name = format_reading_direction(current.layout.direction);
+        let _ = self.update_setting(
+            SettingKey::ReadingDirection,
+            SettingValue::Text(name.into()),
+        );
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
@@ -2222,6 +2278,8 @@ impl App {
         current.layout.cover_single = value;
         current.refresh_spreads();
         self.update_layout(&current);
+        // 封面单独成页是全局偏好：落盘后打开任何漫画都沿用。
+        let _ = self.update_setting(SettingKey::ShowCoverSingle, SettingValue::Flag(value));
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
@@ -2372,7 +2430,7 @@ impl App {
             // 连续 / 平铺都是「离开本模式」：回到双页
             ViewMode::Continuous | ViewMode::Tile => 1,
         };
-        self.set_mode(next);
+        self.set_mode_from_user(next);
     }
 
     /// M：漫画模式（右到左）⇄ 左到右。
@@ -3885,6 +3943,16 @@ fn mode_index(mode: ViewMode) -> i32 {
         ViewMode::Double => 1,
         ViewMode::Continuous => 2,
         ViewMode::Tile => 3,
+    }
+}
+
+/// 工具栏 / 菜单传来的模式下标 → [`ViewMode`]（[`mode_index`] 的逆映射）。
+fn view_mode_for_index(index: i32) -> ViewMode {
+    match index {
+        0 => ViewMode::Single,
+        2 => ViewMode::Continuous,
+        3 => ViewMode::Tile,
+        _ => ViewMode::Double,
     }
 }
 

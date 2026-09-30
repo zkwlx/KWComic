@@ -113,7 +113,7 @@ fn format_name(format: ArchiveFormat) -> &'static str {
         ArchiveFormat::Rar => "rar",
         ArchiveFormat::SevenZip => "7z",
         ArchiveFormat::Tar => "tar",
-        ArchiveFormat::Pdf => "pdf（由 pdf.js 渲染，见 docs/04 第 10 节）",
+        ArchiveFormat::Pdf => "pdf（需要 pdfium 渲染，见 docs/04 第 10 节；当前版本暂不入库）",
         ArchiveFormat::Epub => "epub（P2）",
         ArchiveFormat::Folder => "目录",
         ArchiveFormat::Image => "单图（P2）",

@@ -121,6 +121,11 @@
 | `ThemeEditor` | 主题编辑器 | token 表、实时预览、导入导出 |
 | `ShortcutEditor` | 快捷键编辑 | 冲突检测、录制、恢复默认 |
 | `Toast` | 轻提示 | 最多同时 3 条，自动消失 4 s |
+| `MenuItem` / `MenuSectionTitle` / `MenuDivider` | 弹出菜单（卡片右键菜单等） | Slint 实现：`crates/app/ui/menu.slint`；左对齐 + 固定图标槽与行高、宽度自适应最宽项、危险项用 danger 色、面板限高可滚动 |
+
+> **Slint 布局注意**（2026-09-29 实测）：布局**不会**跳过 `visible: false` 的元素，隐藏后仍要占位——
+> 需要"隐藏且不占位"时必须用 `if` 条件实例化（`for` 循环里用高度 0 代替）。控件与文字同排时，
+> 文字 `vertical-alignment: center`；纵向堆叠的标题/说明 `horizontal-alignment: center`（长段落正文除外）。
 
 ---
 
@@ -228,6 +233,18 @@
 | `--cs-duration` | 过渡时长 | `120ms` | 同 |
 
 字体：UI 用系统字体栈（`-apple-system, "SF Pro Text", "PingFang SC", sans-serif`）；阅读器不渲染文字内容（除浮层）。字号：正文 13 px、次要 11 px、标题 15 px、面板标题 13 px（semibold）。
+
+尺寸 / 对齐 token（Slint 实现 `crates/app/ui/theme.slint`；2026-09-29 统一，避免控件"有高有低"）：
+
+| token | 值 | 用途 |
+|---|---|---|
+| `toolbar-height` | `52px` | 书库工具栏 |
+| `reader-bar-height` | `46px` | 阅读器工具栏与底栏（同高） |
+| `status-height` | `28px` | 书库状态条 |
+| `control-height` | `30px` | 按钮 / 工具条输入框 |
+| `control-height-sm` | `24px` | 紧凑控件（状态条按钮等窄区域） |
+| `menu-item-height` / `menu-title-height` | `28px` / `22px` | 弹出菜单行高 / 分组标题高度 |
+| `icon-slot` | `16px` | 按钮与菜单项的图标槽（保证同列文字左对齐） |
 
 ### 6.2 自定义主题 JSON 格式
 

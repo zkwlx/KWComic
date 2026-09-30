@@ -51,6 +51,7 @@ export component AppDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: @tr("单进程桌面应用：界面由 Slint 编译进二进制（无 WebView、无 JS），渲染后端为 Skia；书库逻辑复用 comic-library-core。");
@@ -92,6 +93,7 @@ export component AppDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: @tr("主题（启动时生效：运行时整窗换色在 macOS + Skia 下有局部不重绘问题，见 docs/12 R2）");
@@ -121,6 +123,7 @@ export component AppDialogs inherits Rectangle {
                     text: @tr("界面语言（重启后生效）");
                     font-size: 11px;
                     color: Theme.text-2;
+                    horizontal-alignment: center;
                 }
                 HorizontalLayout {
                     spacing: 6px;

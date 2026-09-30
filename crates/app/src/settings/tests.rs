@@ -44,10 +44,101 @@ fn reader_settings(data_root: &std::path::Path) -> Settings {
 }
 
 #[test]
-fn defaults_match_legacy_snapshot() {
+fn defaults_keep_legacy_keys_and_add_view_prefs() {
     let legacy: serde_json::Value = serde_json::from_str(LEGACY_DEFAULT_JSON).expect("快照 JSON");
     let ours = serde_json::to_value(AppSettings::default()).expect("序列化默认值");
-    assert_eq!(ours, legacy, "POC 的默认值必须与历史快照逐字段一致");
+    let legacy_keys = legacy.as_object().expect("快照是对象");
+    let our_keys = ours.as_object().expect("默认值是对象");
+    for (key, value) in legacy_keys {
+        assert_eq!(
+            our_keys.get(key),
+            Some(value),
+            "历史键 {key} 必须保留且默认值不变"
+        );
+    }
+    // 2026-09-29 起按 docs/03 §7.1 增加阅读偏好键；除这几个之外不允许再漂移。
+    assert_eq!(our_keys.len(), legacy_keys.len() + 4, "新增键只能是这四个");
+    assert_eq!(
+        our_keys.get("viewMode").and_then(|value| value.as_str()),
+        Some("double")
+    );
+    assert_eq!(
+        our_keys.get("fullscreenOnStart"),
+        Some(&serde_json::Value::Bool(false))
+    );
+    assert_eq!(
+        our_keys
+            .get("readingDirection")
+            .and_then(|value| value.as_str()),
+        Some("leftToRight")
+    );
+    assert_eq!(
+        our_keys.get("showCoverSingle"),
+        Some(&serde_json::Value::Bool(true))
+    );
+}
+
+#[test]
+fn view_mode_and_fullscreen_persist() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    settings
+        .set(SettingKey::ViewMode, SettingValue::Text("tile".into()))
+        .expect("写入 viewMode");
+    settings
+        .set(SettingKey::FullscreenOnStart, SettingValue::Flag(true))
+        .expect("写入 fullscreenOnStart");
+
+    let reloaded = reader_settings(dir.path());
+    assert_eq!(reloaded.value().view_mode, "tile");
+    assert!(reloaded.value().fullscreen_on_start, "全屏状态应落盘");
+}
+
+#[test]
+fn view_mode_rejects_unknown_value() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    assert!(
+        settings
+            .set(SettingKey::ViewMode, SettingValue::Text("grid".into()))
+            .is_err(),
+        "书库的 grid 不是阅读模式"
+    );
+    assert_eq!(settings.value().view_mode, "double", "非法值不得污染内存");
+}
+
+#[test]
+fn direction_and_cover_single_persist() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    settings
+        .set(
+            SettingKey::ReadingDirection,
+            SettingValue::Text("rightToLeft".into()),
+        )
+        .expect("写入 readingDirection");
+    settings
+        .set(SettingKey::ShowCoverSingle, SettingValue::Flag(false))
+        .expect("写入 showCoverSingle");
+
+    let reloaded = reader_settings(dir.path());
+    assert_eq!(reloaded.value().reading_direction, "rightToLeft");
+    assert!(!reloaded.value().show_cover_single);
+}
+
+#[test]
+fn reading_direction_rejects_unknown_value() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    assert!(
+        settings
+            .set(
+                SettingKey::ReadingDirection,
+                SettingValue::Text("upToDown".into())
+            )
+            .is_err()
+    );
+    assert_eq!(settings.value().reading_direction, "leftToRight");
 }
 
 #[test]
