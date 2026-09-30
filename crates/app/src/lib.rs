@@ -12,6 +12,14 @@
 
 slint::include_modules!();
 
+/// 产品版本号（**书库与阅读器共用同一个**）。
+///
+/// 唯一来源是根 `Cargo.toml` 的 `[workspace.package] version`（三个包都用
+/// `version.workspace = true`）：改版本只改那一处，打包脚本（`scripts/package.sh`）
+/// 读的也是它。运行期用于 `--version`、关于对话框，以及书库 ↔ 阅读器互相报告版本后的
+/// 不一致提示（见 `crate::common::compare_version`）。
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod common;
 pub mod i18n;
 pub mod library;

@@ -9,6 +9,8 @@ import { ToolButton } from "widgets.slint";
 export component ReaderHelpOverlay inherits Rectangle {
     in-out property <bool> show-help: false;
     in-out property <[ReaderShortcutRow]> shortcut-rows;
+    /// 产品版本号（与书库共用；显示在帮助浮层底部）
+    in-out property <string> app-version: "";
     callback toggle-help();
 
     visible: root.show-help;
@@ -61,6 +63,12 @@ export component ReaderHelpOverlay inherits Rectangle {
                     }
                     Text {
                         text: @tr("Esc 关闭浮层；没有浮层时按设置 escapeAction 的默认值退出应用。");
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("版本 {} · 书库与阅读器共用同一版本号", root.app-version);
                         font-size: 10px;
                         color: Theme.text-2;
                         wrap: word-wrap;

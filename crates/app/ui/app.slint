@@ -53,6 +53,8 @@ export component AppWindow inherits Window {
     in-out property <string> loading-detail: "";
     /// 左栏宽度（可拖拽调整）
     in-out property <length> sidebar-width: 236px;
+    /// 产品版本号（书库 / 阅读器共用同一个，来自 workspace Cargo.toml；关于对话框展示）
+    in-out property <string> app-version: "";
 
     // ── 侧栏 / 网格 / 信息面板 ──
     /// 侧栏统一行模型（分区标题 + 默认列表 + 标签 + 阅读列表 + 目录树）
@@ -643,6 +645,7 @@ export component AppWindow inherits Window {
 
         // ── 应用级对话框：关于 / 设置（实现在 ui/app-dialogs.slint） ──
     AppDialogs {
+        app-version: root.app-version;
         width: 100%;
         height: 100%;
         theme-index <=> root.theme-index;

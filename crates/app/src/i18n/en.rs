@@ -655,6 +655,26 @@ static ENTRIES: &[(&str, &str)] = &[
         "The toolbar hides itself in full screen: move the pointer to the top of the window (or use ⌘⇧T) to bring it back",
     ),
     (
+        "运行中的阅读器版本是 {}，当前书库是 {}：版本不一致，建议退出阅读器后用同一版本打开",
+        "The running reader is version {}, while this library is {}: versions differ — quit the reader and reopen with the same version",
+    ),
+    (
+        "运行中的阅读器没有回报版本（可能是旧版本）：建议退出它后用当前版本打开，或更新到同一版本",
+        "The running reader did not report a version (likely an older build): quit it and reopen with the current version, or update both",
+    ),
+    (
+        "书库版本 {} 与阅读器 {} 不一致：建议用同一版本重新打开（界面与数据结构可能对不上）",
+        "The library is version {} while the reader is {}: versions differ — reopen with the same version (UI and data may not match)",
+    ),
+    (
+        "书库版本 {} 与当前阅读器 {} 不一致：建议退出阅读器后用同一版本打开",
+        "The library is version {} while the current reader is {}: versions differ — quit the reader and open it with the same version",
+    ),
+    (
+        "收到的打开请求来自旧版本书库（没有报告版本）：建议书库与阅读器用同一版本",
+        "The open request came from an older library build (no version reported): use the same version for library and reader",
+    ),
+    (
         "自动滚动中（滚轮或按键暂停）",
         "Auto-scrolling (wheel or keys pause it)",
     ),

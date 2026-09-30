@@ -200,6 +200,8 @@ impl QueryState {
 
 /// 跨线程共享状态（全部字段 Send + Sync；图片缓存不在这里）。
 struct Inner {
+    /// 应用数据根目录（由 `App::new` 注入）：拉起阅读器 / 拉本机通道都按它算
+    data_root: PathBuf,
     registry: Mutex<LibraryRegistry>,
     store: Mutex<Option<Arc<LibraryStore>>>,
     library: Mutex<Option<LibraryInfo>>,
@@ -311,6 +313,7 @@ impl App {
         });
 
         let inner = Arc::new(Inner {
+            data_root: data_root.clone(),
             registry: Mutex::new(registry),
             store: Mutex::new(None),
             library: Mutex::new(None),

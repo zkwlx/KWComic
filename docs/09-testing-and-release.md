@@ -174,13 +174,22 @@ spctl -a -vvv -t install "Comic Reader.dmg"     # 校验
 
 ### 5.3 版本与变更日志
 
-- 版本号 `MAJOR.MINOR.PATCH`：手工同步 `Cargo.toml` 与 `Cargo.lock`（版本脚本随 P3-4 补齐）。
+- 版本号 `MAJOR.MINOR.PATCH`：**唯一来源是根 `Cargo.toml` 的 `[workspace.package] version`**
+  （各 crate / apps 用 `version.workspace = true`）——书库与阅读器共用同一个版本。
+  改版本只改那一处，然后跑一次 `cargo build/test` 让 `Cargo.lock` 同步（版本脚本随 P3-4 补齐）。
+- 运行期怎么用：`comic-library --version` / `comic-reader --version` 打印 `应用名 版本`；
+  关于对话框（书库）与快捷键帮助浮层（阅读器）也显示版本。
+- **版本不一致提示**（2026-09-30）：书库拉起阅读器时通过 `CS_LAUNCHER_VERSION` 传自己的版本，
+  阅读器比对后不一致/未知会弹提示；书库转发给**正在运行**的阅读器时走打开通道协议
+  （`CS-OPEN 1 <版本>` + 路径，阅读器回包自己的版本），不一致或对方没回包（旧版本）
+  时书库弹提示。接口见 `crates/core/src/open_channel.rs` 与 `crates/app/src/common.rs`。
 - `CHANGELOG.md` 按"新增 / 变更 / 修复 / 性能"分类，中文优先并附英文要点。
 - schema 版本记录在 `library_info` 与 `library.json`；升级时提示用户。
 
 ### 5.4 发布检查清单（每版执行）
 
 - [ ] 版本号已同步（`Cargo.toml` / `Cargo.lock`）
+- [ ] 书库与阅读器来自同一次构建（版本不一致时应用内会提示；发布包两个 `.app` 同版本）
 - [ ] `./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿
 - [ ] 完整基准通过，无未登记回归
 - [ ] E2E 全量通过

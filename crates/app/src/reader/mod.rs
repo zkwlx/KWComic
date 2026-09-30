@@ -40,6 +40,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let manager = Arc::new(SessionManager::new(Arc::new(store)));
 
     let ui = ReaderWindow::new()?;
+    // 产品版本号（书库 / 阅读器共用同一个）：帮助浮层与版本校验都用它
+    ui.set_app_version(slint::SharedString::from(crate::APP_VERSION));
     // 界面语言（docs/07 §7）：选 bundled translation 必须在第一个组件创建之后
     crate::i18n::apply(settings.value());
     // 主题在启动时确定：命令行/CS_THEME > 设置 themeMode > 系统外观（docs/12 R2）
@@ -62,9 +64,20 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         Err(error) => {
             // 已有一个阅读器在跑：把本次要打开的路径转给它，然后本进程直接退出
             if let Some(path) = app::cli_path() {
-                match comic_core::open_channel::send_open_request(&socket_path, &path) {
-                    Ok(()) => {
-                        tracing::info!(path = %path.display(), "已有阅读器在运行，已转发打开请求");
+                match comic_core::open_channel::send_open_request(
+                    &socket_path,
+                    &path,
+                    crate::APP_VERSION,
+                ) {
+                    Ok(reply_version) => {
+                        // 版本不一致由**接收方**（正在运行的阅读器）提示用户——它才知道对端版本；
+                        // 这里只留一条日志，方便排查「转发给了旧实例」。
+                        tracing::info!(
+                            path = %path.display(),
+                            local_version = crate::APP_VERSION,
+                            running_version = ?reply_version,
+                            "已有阅读器在运行，已转发打开请求"
+                        );
                         return Ok(());
                     }
                     Err(send_error) => {
@@ -86,18 +99,41 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     ui.show()?;
     // 恢复上次的全屏状态必须在原生窗口映射之后（见 `App::restore_fullscreen_on_start`）。
     application.restore_fullscreen_on_start();
+    // 版本校验（书库 ↔ 阅读器必须同版本）：书库**拉起**阅读器时通过 `CS_LAUNCHER_VERSION`
+    // 传自己的版本，这里比对后提示；书库**转发**给正在运行的阅读器的情况在下面的监听线程里处理。
+    warn_if_launcher_version_differs(&ui);
 
-    // 监听线程只负责收路径；跨到 UI 线程用 mpsc + Timer 轮询（`App` 是 Rc，不能跨线程）。
+    // 监听线程只负责收请求（并回包自己的版本）；跨到 UI 线程用 mpsc + Timer 轮询
+    // （`App` 是 Rc，不能跨线程）。
     let _open_timer = listener.map(|listener| {
-        let (sender, receiver) = std::sync::mpsc::channel::<std::path::PathBuf>();
+        let (sender, receiver) = std::sync::mpsc::channel::<OpenEvent>();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
-                let Ok(stream) = stream else { break };
-                match comic_core::open_channel::read_open_request(stream) {
-                    Ok(path) => {
-                        tracing::info!(path = %path.display(), "收到单实例打开请求");
-                        if sender.send(path).is_err() {
-                            break;
+                let Ok(mut stream) = stream else { break };
+                // 先把版本回报给书库（老书库不读这行，忽略即可）
+                if let Err(error) = comic_core::open_channel::write_open_version_reply(
+                    &mut stream,
+                    crate::APP_VERSION,
+                ) {
+                    tracing::debug!(%error, "回报阅读器版本失败（书库可能已经断开）");
+                }
+                match comic_core::open_channel::read_open_request(&mut stream) {
+                    Ok(request) => {
+                        tracing::info!(
+                            path = %request.path.display(),
+                            sender_version = ?request.sender_version,
+                            "收到单实例打开请求"
+                        );
+                        let events: Vec<OpenEvent> =
+                            version_notice_for_sender(request.sender_version.as_deref())
+                                .into_iter()
+                                .map(OpenEvent::Toast)
+                                .chain(std::iter::once(OpenEvent::Open(request.path)))
+                                .collect();
+                        for event in events {
+                            if sender.send(event).is_err() {
+                                return;
+                            }
                         }
                     }
                     Err(error) => tracing::warn!(%error, "打开请求无效"),
@@ -109,9 +145,19 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         timer.start(
             slint::TimerMode::Repeated,
             std::time::Duration::from_millis(150),
-            move || {
-                while let Ok(path) = receiver.try_recv() {
-                    application.open_external_path(path);
+            {
+                let weak = ui.as_weak();
+                move || {
+                    while let Ok(event) = receiver.try_recv() {
+                        match event {
+                            OpenEvent::Open(path) => application.open_external_path(path),
+                            OpenEvent::Toast(text) => {
+                                if let Some(ui) = weak.upgrade() {
+                                    ui.set_toast_text(slint::SharedString::from(text));
+                                }
+                            }
+                        }
+                    }
                 }
             },
         );
@@ -144,4 +190,84 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("阅读器窗口已创建，进入事件循环");
     ui.run()?;
     Ok(())
+}
+
+/// 监听线程 → UI 线程的事件。
+enum OpenEvent {
+    /// 打开这本漫画（书库转发进来的单实例请求）。
+    Open(std::path::PathBuf),
+    /// 需要给用户看的提示（版本不一致 / 对端版本未知）。
+    Toast(String),
+}
+
+/// 书库**拉起**阅读器时的版本校验：`CS_LAUNCHER_VERSION` 与自己的版本比对，不一致就提示。
+///
+/// 环境变量缺失（用户直接从 Finder / 命令行打开）不提示——那不是版本冲突。
+fn warn_if_launcher_version_differs(ui: &ReaderWindow) {
+    let Ok(launcher_version) = std::env::var(crate::common::LAUNCHER_VERSION_ENV) else {
+        return;
+    };
+    match crate::common::compare_version(crate::APP_VERSION, Some(&launcher_version)) {
+        crate::common::VersionStatus::Matched | crate::common::VersionStatus::Unknown => {}
+        crate::common::VersionStatus::Different(remote) => {
+            tracing::warn!(
+                launcher = %remote,
+                local = crate::APP_VERSION,
+                "书库与阅读器版本不一致（书库拉起阅读器）"
+            );
+            ui.set_toast_text(slint::SharedString::from(crate::tr!(
+                "书库版本 {} 与阅读器 {} 不一致：建议用同一版本重新打开（界面与数据结构可能对不上）",
+                remote,
+                crate::APP_VERSION,
+            )));
+        }
+    }
+}
+
+/// 书库**转发**打开请求时的版本校验：对端版本不一致 / 没回报版本（旧版本）→ 给用户的提示。
+fn version_notice_for_sender(sender_version: Option<&str>) -> Option<String> {
+    match crate::common::compare_version(crate::APP_VERSION, sender_version) {
+        crate::common::VersionStatus::Matched => None,
+        crate::common::VersionStatus::Different(remote) => {
+            tracing::warn!(
+                sender = %remote,
+                local = crate::APP_VERSION,
+                "书库与阅读器版本不一致（书库转发打开请求）"
+            );
+            Some(crate::tr!(
+                "书库版本 {} 与当前阅读器 {} 不一致：建议退出阅读器后用同一版本打开",
+                remote,
+                crate::APP_VERSION,
+            ))
+        }
+        crate::common::VersionStatus::Unknown => {
+            tracing::warn!("收到旧版本书库的打开请求（没有报告版本）");
+            Some(crate::tr!(
+                "收到的打开请求来自旧版本书库（没有报告版本）：建议书库与阅读器用同一版本"
+            ))
+        }
+    }
+}
+
+#[cfg(test)]
+mod version_notice_tests {
+    use super::*;
+
+    #[test]
+    fn sender_version_compared_against_reader_version() {
+        assert!(
+            version_notice_for_sender(Some(crate::APP_VERSION)).is_none(),
+            "版本一致不该提示"
+        );
+        let different = version_notice_for_sender(Some("0.9.9")).expect("版本不同要提示");
+        assert!(
+            different.contains("0.9.9") && different.contains(crate::APP_VERSION),
+            "提示里应带上双方版本：{different}"
+        );
+        let unknown = version_notice_for_sender(None).expect("旧书库（无版本）要提示");
+        assert!(
+            unknown.contains("旧版本"),
+            "旧书库要提示用同一版本：{unknown}"
+        );
+    }
 }

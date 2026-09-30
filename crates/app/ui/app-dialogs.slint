@@ -15,6 +15,8 @@ export component AppDialogs inherits Rectangle {
     in-out property <string> third-party-template: "";
     in-out property <string> third-party-status: "";
     in-out property <string> settings-path: "";
+    /// 产品版本号（书库与阅读器共用；关于对话框展示）
+    in-out property <string> app-version: "";
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
     /// 托盘行为（LIB-35 / GAP-P2-1）
@@ -51,6 +53,12 @@ export component AppDialogs inherits Rectangle {
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: @tr("版本 {} · 书库与阅读器共用同一版本号", root.app-version);
+                    font-size: 11px;
+                    color: Theme.text-2;
                     horizontal-alignment: center;
                 }
                 Text {

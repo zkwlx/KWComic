@@ -155,8 +155,15 @@ impl App {
             return;
         };
         let weak = self.ui.clone();
-        std::thread::spawn(move || match util::open_in_reader(&path) {
-            Ok(()) => set_status(&weak, crate::tr!("已用阅读器打开：{}", path.display())),
+        let data_root = self.inner.data_root.clone();
+        std::thread::spawn(move || match util::open_in_reader(&data_root, &path) {
+            Ok(notice) => {
+                set_status(&weak, crate::tr!("已用阅读器打开：{}", path.display()));
+                // 书库与阅读器版本不一致（或对端没回报版本）：状态条之外再给一条轻提示
+                if let Some(notice) = notice {
+                    toast_async(&weak, notice);
+                }
+            }
             Err(error) => {
                 util::reveal_in_finder(&path);
                 toast_async(&weak, crate::tr!("{}；已在访达中显示该文件", error));

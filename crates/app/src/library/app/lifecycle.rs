@@ -361,9 +361,14 @@ impl App {
             self.open_library_at(path, false);
         } else if path.is_file() {
             tracing::info!(path = %path.display(), "Finder 打开：交给阅读器");
-            if let Err(error) = util::open_in_reader(&path) {
-                tracing::warn!(path = %path.display(), %error, "Finder 打开：转给阅读器失败");
-                toast_async(&self.ui, error);
+            match util::open_in_reader(&self.inner.data_root, &path) {
+                Ok(None) => {}
+                // 版本不一致：交给阅读器了，但要提示用户（书库与阅读器必须同版本）
+                Ok(Some(notice)) => toast_async(&self.ui, notice),
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "Finder 打开：转给阅读器失败");
+                    toast_async(&self.ui, error);
+                }
             }
         } else {
             toast_async(

@@ -9,6 +9,44 @@ pub mod perf;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+/// 书库拉起阅读器时传入的「启动方版本」环境变量（阅读器启动时据此比对）。
+pub const LAUNCHER_VERSION_ENV: &str = "CS_LAUNCHER_VERSION";
+
+/// 与对端应用的版本比对结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VersionStatus {
+    /// 一致：不需要提示。
+    Matched,
+    /// 对端版本不同（带对端版本号）。
+    Different(String),
+    /// 对端没有回报版本：多半是旧版本（旧协议没有回包能力），也可能读取超时。
+    Unknown,
+}
+
+/// 比对两个应用的版本（纯逻辑，便于单测）：`remote` 为 `None` 表示对端没回报版本。
+///
+/// 版本号是 `[workspace.package] version` 的字符串（形如 `0.1.0`），这里只做相等判断，
+/// 不解释语义——两个应用必须来自**同一次构建/同一份安装**，否则界面与数据结构都可能对不上。
+pub fn compare_version(local: &str, remote: Option<&str>) -> VersionStatus {
+    match remote {
+        Some(version) if version == local => VersionStatus::Matched,
+        Some(version) => VersionStatus::Different(version.to_string()),
+        None => VersionStatus::Unknown,
+    }
+}
+
+/// `--version` / `-V`：打印「<应用名> <版本>」并返回 `true`（进程入口据此直接退出，
+/// 不建窗口）。两个应用共用同一个版本号，所以输出里的版本总是一致。
+pub fn print_version_if_requested(app_name: &str) -> bool {
+    let requested = std::env::args()
+        .skip(1)
+        .any(|argument| argument == "--version" || argument == "-V");
+    if requested {
+        println!("{app_name} {}", crate::APP_VERSION);
+    }
+    requested
+}
+
 /// 初始化日志（两个应用共用；重复调用无副作用）。
 ///
 /// 输出到 stderr，同时追加到 `target/app.log`：`.app` 由 `open` 拉起时看不到终端输出，
@@ -124,7 +162,12 @@ fn system_prefers_dark() -> Option<bool> {
 /// 应用数据根目录（macOS: `~/Library/Application Support/ComicSuite`）。
 ///
 /// 两个应用共用同一份数据目录：设置、库注册表、阅读状态库都在这里（docs/11 第 8 节）。
+/// `CS_DATA_ROOT` 可以覆盖（集成测试与「书库用自定义数据目录」时，拉起阅读器会把它传下去，
+/// 保证两个进程看到同一份数据与同一个单实例 socket）；正常启动不设置。
 pub fn data_root() -> PathBuf {
+    if let Some(dir) = std::env::var_os("CS_DATA_ROOT") {
+        return PathBuf::from(dir);
+    }
     comic_core::paths::default_app_data_root().unwrap_or_else(|| PathBuf::from(".comic-suite"))
 }
 
@@ -364,15 +407,24 @@ pub fn find_reader_binary() -> Option<PathBuf> {
         .map(|path| path.canonicalize().unwrap_or(path))
 }
 
-/// 用阅读器打开漫画；找不到可执行文件时返回 `Err` 由调用方降级处理。
-pub fn open_in_reader(path: &Path) -> Result<(), String> {
+/// 用阅读器打开漫画；返回 `Ok(Some(提示))` 表示已打开但**版本不一致**（调用方要提示用户），
+/// 找不到可执行文件时返回 `Err` 由调用方降级处理。
+///
+/// `data_root` 由调用方注入（书库的 `Inner` 持有）：socket 路径与拉起阅读器时传下去的
+/// `CS_DATA_ROOT` 都用它，两个进程因此指向同一份数据（集成测试用临时目录）。
+pub fn open_in_reader(data_root: &Path, path: &Path) -> Result<Option<String>, String> {
     // 单实例优先（docs/12 P2-2）：已有阅读器在监听打开通道时，直接把路径转发过去，
     // 复用同一个窗口；连不上才回退到拉起新进程。
-    let socket_path = comic_core::open_channel::reader_open_socket_path(&data_root());
-    match comic_core::open_channel::send_open_request(&socket_path, path) {
-        Ok(()) => {
-            tracing::info!(path = %path.display(), "已把打开请求转发给运行中的阅读器");
-            return Ok(());
+    let socket_path = comic_core::open_channel::reader_open_socket_path(data_root);
+    match comic_core::open_channel::send_open_request(&socket_path, path, crate::APP_VERSION) {
+        Ok(remote_version) => {
+            tracing::info!(
+                path = %path.display(),
+                local_version = crate::APP_VERSION,
+                remote_version = ?remote_version,
+                "已把打开请求转发给运行中的阅读器"
+            );
+            return Ok(version_notice_for_reader(remote_version.as_deref()));
         }
         Err(error) => {
             tracing::debug!(%error, "没有运行中的阅读器，回退到拉起新进程");
@@ -393,12 +445,41 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
     );
     std::process::Command::new(binary)
         .arg(path)
+        // 阅读器启动时据此比对版本（两个应用必须同版本；不一致时阅读器会提示）
+        .env(LAUNCHER_VERSION_ENV, crate::APP_VERSION)
+        // 同一份数据目录（含单实例 socket / 阅读状态库）
+        .env("CS_DATA_ROOT", data_root)
         .spawn()
-        .map(|_| ())
+        .map(|_| None)
         .map_err(|error| {
             tracing::warn!(%error, "拉起阅读器失败");
             crate::tr!("拉起阅读器失败：{}", error,)
         })
+}
+
+/// 书库侧：转发给运行中的阅读器之后，根据对端回报的版本决定要不要提示用户。
+fn version_notice_for_reader(remote_version: Option<&str>) -> Option<String> {
+    match compare_version(crate::APP_VERSION, remote_version) {
+        VersionStatus::Matched => None,
+        VersionStatus::Different(remote) => {
+            tracing::warn!(
+                remote,
+                local = crate::APP_VERSION,
+                "运行中的阅读器版本不一致"
+            );
+            Some(crate::tr!(
+                "运行中的阅读器版本是 {}，当前书库是 {}：版本不一致，建议退出阅读器后用同一版本打开",
+                remote,
+                crate::APP_VERSION,
+            ))
+        }
+        VersionStatus::Unknown => {
+            tracing::warn!("运行中的阅读器没有回报版本（可能是旧版本）");
+            Some(crate::tr!(
+                "运行中的阅读器没有回报版本（可能是旧版本）：建议退出它后用当前版本打开，或更新到同一版本"
+            ))
+        }
+    }
 }
 
 /// 启动时把窗口铺满显示器工作区（docs/12 P2-6）。
@@ -465,7 +546,10 @@ pub fn open_externally(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod cache_tests {
-    use super::ByteLruCache;
+    // 测试里允许 expect / unwrap（同 crate 其他模块的做法）
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+
+    use super::{ByteLruCache, VersionStatus, compare_version, version_notice_for_reader};
 
     #[test]
     fn evicts_oldest_until_within_budget() {
@@ -497,5 +581,41 @@ mod cache_tests {
         let mut cache = ByteLruCache::new(10);
         cache.insert(1, "huge", 999);
         assert_eq!(cache.get(&1), Some(&"huge"), "单项超预算也要能显示");
+    }
+
+    #[test]
+    fn version_compare_matches_different_and_unknown() {
+        assert_eq!(
+            compare_version("0.1.0", Some("0.1.0")),
+            VersionStatus::Matched
+        );
+        assert_eq!(
+            compare_version("0.1.0", Some("0.2.0")),
+            VersionStatus::Different("0.2.0".to_string())
+        );
+        assert_eq!(
+            compare_version("0.1.0", None),
+            VersionStatus::Unknown,
+            "对端没有回报版本（旧版本）要能被识别"
+        );
+    }
+
+    #[test]
+    fn library_notice_distinguishes_old_and_different_reader() {
+        // 书库侧：转发给运行中的阅读器之后拿到的对端版本
+        assert!(
+            version_notice_for_reader(Some(crate::APP_VERSION)).is_none(),
+            "版本一致不该提示"
+        );
+        let different = version_notice_for_reader(Some("0.9.9")).expect("版本不同的提示");
+        assert!(
+            different.contains("0.9.9") && different.contains(crate::APP_VERSION),
+            "提示里应带上双方版本：{different}"
+        );
+        let unknown = version_notice_for_reader(None).expect("旧阅读器（没回包）的提示");
+        assert!(
+            unknown.contains("旧版本"),
+            "没回包要提示可能是旧版本：{unknown}"
+        );
     }
 }

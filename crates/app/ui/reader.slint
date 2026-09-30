@@ -26,6 +26,8 @@ export component ReaderWindow inherits Window {
     // ── 主题（启动时确定，同书库；运行时整窗换色在 Skia 下有局部不重绘问题） ──
     in-out property <bool> dark-mode: true;
     in-out property <color> reader-background: #202020;
+    /// 产品版本号（阅读器与书库共用同一个，来自 workspace Cargo.toml；帮助浮层展示）
+    in-out property <string> app-version: "";
 
     // ── 当前漫画 ──
     in-out property <bool> has-comic: false;
@@ -1103,6 +1105,7 @@ export component ReaderWindow inherits Window {
     ReaderHelpOverlay {
         show-help: root.show-help;
         shortcut-rows: root.shortcut-rows;
+        app-version: root.app-version;
         toggle-help => { root.toggle-help(); }
     }
 

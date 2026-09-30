@@ -34,6 +34,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let data_root = crate::common::data_root();
     let settings = Settings::load(AppScope::Library, &data_root);
     let ui = AppWindow::new()?;
+    // 产品版本号（书库 / 阅读器共用同一个）：关于对话框与版本校验都用它
+    ui.set_app_version(slint::SharedString::from(crate::APP_VERSION));
     // 界面语言（docs/07 §7）：选 bundled translation 必须在第一个组件创建之后
     crate::i18n::apply(settings.value());
     ui.set_language_mode(crate::i18n::Language::from_setting(&settings.value().language).index());
