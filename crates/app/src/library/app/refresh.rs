@@ -51,6 +51,10 @@ pub(super) fn refresh_after_cover_change(
     refresh_cover_cache_text(inner, weak);
 }
 
+/// 探针用：首屏封面数量与已交付计数（12 张到手 ≈ 网格里已经有内容，用户不再看空卡片）。
+const FIRST_SCREEN_COVERS: u64 = 12;
+static PROBE_COVERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// 请求一张封面（与 `App::request_cover` 同一逻辑；供 UI 闭包里的自由函数调用）。
 pub(super) fn request_cover_now(inner: &Arc<Inner>, weak: &slint::Weak<AppWindow>, comic_id: i64) {
     if comic_id <= 0 {
@@ -199,6 +203,20 @@ pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>)
 pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready: CoverReady) {
     if let Ok(mut pending) = inner.pending_covers.lock() {
         pending.remove(&ready.key);
+    }
+    // 探针：首屏封面全部解码交付的时刻（用户看到「封面墙上线」的墙钟时间）
+    if crate::common::perf::enabled() {
+        let delivered = PROBE_COVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if delivered == 1 {
+            crate::common::perf::milestone("library", "covers_first", &[]);
+        }
+        if delivered == FIRST_SCREEN_COVERS {
+            crate::common::perf::milestone(
+                "library",
+                "covers",
+                &[("covers".to_string(), FIRST_SCREEN_COVERS as f64)],
+            );
+        }
     }
     let _ = slint::invoke_from_event_loop(move || {
         // 切库竞态：旧库的请求可能在切库后才回投；只接受仍属当前库的结果。

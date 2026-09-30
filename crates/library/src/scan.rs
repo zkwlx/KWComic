@@ -10,6 +10,13 @@ use crate::error::LibraryError;
 use crate::ingest::{Upsert, ingest_comic};
 use crate::store::{LibraryStore, METADATA_DIR};
 
+/// 入库阶段的工作线程上限。
+///
+/// 首扫的时间 90% 以上花在「解码首页 + 缩放 + 编码封面」（2000 部实测 16.7s / 18.3s，见
+/// `bench-results/`），这部分是纯 CPU 活、每本书互不依赖，所以按核数并行；上限 8
+/// 是为了给界面与文件系统留余量（数据库写入本来就被 `LibraryStore` 的连接锁串行化）。
+const INGEST_WORKERS_MAX: usize = 8;
+
 /// 扫描进度（LIB-02：分阶段、可取消；这里给前端做进度条）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScanProgress {
@@ -72,6 +79,66 @@ pub struct ScanSummary {
     pub cancelled: bool,
 }
 
+/// 入库阶段的共享计数（多个工作线程累加，进度回调与汇总都读它）。
+#[derive(Default)]
+struct ScanCounters {
+    added: std::sync::atomic::AtomicU32,
+    updated: std::sync::atomic::AtomicU32,
+    skipped: std::sync::atomic::AtomicU32,
+    failed: std::sync::atomic::AtomicU32,
+}
+
+impl ScanCounters {
+    fn add(&self, outcome: &Result<Upsert, LibraryError>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        match outcome {
+            Ok(Upsert::Added) => {
+                self.added.fetch_add(1, Relaxed);
+            }
+            Ok(Upsert::Updated) => {
+                self.updated.fetch_add(1, Relaxed);
+            }
+            Ok(Upsert::Unchanged) => {
+                self.skipped.fetch_add(1, Relaxed);
+            }
+            Err(_) => {
+                self.failed.fetch_add(1, Relaxed);
+            }
+        }
+    }
+
+    fn snapshot(&self) -> ScanProgress {
+        use std::sync::atomic::Ordering::Relaxed;
+        ScanProgress {
+            added: self.added.load(Relaxed),
+            updated: self.updated.load(Relaxed),
+            skipped: self.skipped.load(Relaxed),
+            failed: self.failed.load(Relaxed),
+            ..ScanProgress::default()
+        }
+    }
+
+    fn to_summary(&self) -> (u32, u32, u32, u32) {
+        let snapshot = self.snapshot();
+        (
+            snapshot.added,
+            snapshot.updated,
+            snapshot.skipped,
+            snapshot.failed,
+        )
+    }
+}
+
+/// 入库阶段的工作线程数；`max_files`（测试用）要求「按入库条数精确停止」，那种情况走单线程。
+fn ingest_worker_count(options: &ScanOptions) -> usize {
+    if options.max_files > 0 {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map(|value| value.get().min(INGEST_WORKERS_MAX))
+        .unwrap_or(1)
+}
+
 /// 递归扫描库根目录并入库（已存在的路径跳过，不修改用户文件）。
 pub fn scan_library(
     store: &LibraryStore,
@@ -132,43 +199,21 @@ pub fn scan_library(
         );
     }
 
-    // 第二阶段：逐个入库（可取消、可观察进度）
-    let mut seen_paths: Vec<String> = Vec::new();
+    // 第二阶段：逐本入库（可取消、可观察进度；封面提取在工作线程里并行，见 INGEST_WORKERS_MAX）
     let total = candidates.len() as u32;
-    for path in &candidates {
-        if is_cancelled(&options) {
-            summary.cancelled = true;
-            break;
-        }
-        if options.max_files > 0 && summary.added >= options.max_files {
-            break;
-        }
-        let relative = path
-            .strip_prefix(&root)
-            .map(|value| value.to_string_lossy().to_string())
-            .unwrap_or_else(|_| path.to_string_lossy().to_string());
-        seen_paths.push(relative.clone());
-        match ingest_comic(store, &root, path, options.extract_covers) {
-            Ok(Upsert::Added) => summary.added += 1,
-            Ok(Upsert::Updated) => summary.updated += 1,
-            Ok(Upsert::Unchanged) => summary.skipped += 1,
-            Err(err) => {
-                summary.failed += 1;
-                tracing::warn!(path = %path.display(), error = %err, "入库失败，已跳过");
-            }
-        }
-        if let Some(on_progress) = &options.on_progress {
-            on_progress(ScanProgress {
-                scanned: summary.added + summary.updated + summary.skipped + summary.failed,
-                total,
-                added: summary.added,
-                updated: summary.updated,
-                skipped: summary.skipped,
-                failed: summary.failed,
-                current: Some(relative.clone()),
-            });
-        }
-    }
+    let seen_paths = std::sync::Mutex::new(Vec::<String>::with_capacity(candidates.len()));
+    let counters = ScanCounters::default();
+    summary.cancelled = ingest_all(store, &root, &candidates, &options, &counters, &seen_paths);
+    let (added, updated, skipped, failed) = counters.to_summary();
+    summary.added = added;
+    summary.updated = updated;
+    summary.skipped = skipped;
+    summary.failed = failed;
+    let seen_paths = match seen_paths.into_inner() {
+        Ok(paths) => paths,
+        // 锁中毒也拿回已有内容：不能让「本来看到了」的漫画被误标成 missing
+        Err(poisoned) => poisoned.into_inner(),
+    };
 
     if !summary.cancelled {
         crate::folder::sync_folders(store, &seen_directories)?;
@@ -190,6 +235,68 @@ fn is_cancelled(options: &ScanOptions) -> bool {
         .as_ref()
         .map(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
         .unwrap_or(false)
+}
+
+/// 第二阶段：所有工作线程跑完入库；返回是否因为取消而提前结束。
+///
+/// 每个线程自己取下一个待处理文件（原子索引），互不重复；`current` 进度取「最近处理完的那本」，
+/// 多线程下它只是一个提示，不保证顺序。
+fn ingest_all(
+    store: &LibraryStore,
+    root: &std::path::Path,
+    candidates: &[std::path::PathBuf],
+    options: &ScanOptions,
+    counters: &ScanCounters,
+    seen_paths: &std::sync::Mutex<Vec<String>>,
+) -> bool {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..ingest_worker_count(options) {
+            scope.spawn(|| {
+                let mut local_seen = Vec::new();
+                loop {
+                    if is_cancelled(options) {
+                        cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                        break;
+                    }
+                    if options.max_files > 0
+                        && counters.added.load(std::sync::atomic::Ordering::Relaxed)
+                            >= options.max_files
+                    {
+                        break;
+                    }
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(path) = candidates.get(index) else {
+                        break;
+                    };
+                    let relative = path
+                        .strip_prefix(root)
+                        .map(|value| value.to_string_lossy().to_string())
+                        .unwrap_or_else(|_| path.to_string_lossy().to_string());
+                    local_seen.push(relative.clone());
+                    let outcome = ingest_comic(store, root, path, options.extract_covers);
+                    if let Err(err) = &outcome {
+                        tracing::warn!(path = %path.display(), error = %err, "入库失败，已跳过");
+                    }
+                    counters.add(&outcome);
+                    if let Some(on_progress) = &options.on_progress {
+                        let counts = counters.snapshot();
+                        on_progress(ScanProgress {
+                            scanned: counts.added + counts.updated + counts.skipped + counts.failed,
+                            total: candidates.len() as u32,
+                            current: Some(relative),
+                            ..counts
+                        });
+                    }
+                }
+                if let Ok(mut seen) = seen_paths.lock() {
+                    seen.append(&mut local_seen);
+                }
+            });
+        }
+    });
+    cancelled.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// 强制重扫单本漫画：忽略 `size` / `mtime` 是否变化，按磁盘现状刷新页数、元数据与封面。

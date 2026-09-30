@@ -128,9 +128,42 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                 });
             })),
         };
+        let scan_started = std::time::Instant::now();
         let summary = comic_library_core::scan_library(&store, options);
+        let scan_ms = scan_started.elapsed().as_secs_f64() * 1000.0;
         if let Ok(mut slot) = inner.scan_cancel.lock() {
             *slot = None;
+        }
+        // 探针：建库首扫 / 手动扫描的总耗时（`docs/12` GAP-P3-3；正常启动时这一行不执行）
+        if crate::common::perf::enabled() {
+            let (added, updated, skipped, failed, missing, total) = match &summary {
+                Ok(summary) => (
+                    summary.added,
+                    summary.updated,
+                    summary.skipped,
+                    summary.failed,
+                    summary.missing,
+                    summary.added + summary.updated + summary.skipped + summary.failed,
+                ),
+                Err(_) => (0, 0, 0, 0, 0, 0),
+            };
+            crate::common::perf::milestone(
+                "library",
+                "scan",
+                &[
+                    ("scan_ms".to_string(), crate::common::perf::round2(scan_ms)),
+                    ("comics".to_string(), f64::from(total)),
+                    ("added".to_string(), f64::from(added)),
+                    ("updated".to_string(), f64::from(updated)),
+                    ("skipped".to_string(), f64::from(skipped)),
+                    ("failed".to_string(), f64::from(failed)),
+                    ("missing".to_string(), f64::from(missing)),
+                    (
+                        "rss_mb".to_string(),
+                        crate::common::perf::rss_mb().unwrap_or(0.0),
+                    ),
+                ],
+            );
         }
         let (message, changed) = match summary {
             Ok(summary) => (

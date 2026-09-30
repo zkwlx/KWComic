@@ -133,6 +133,17 @@ pub fn emit(app: &str, phase: &str, fields: &[(String, f64)]) {
     println!("PERF {}", serde_json::Value::Object(map));
 }
 
+/// 里程碑行：`at_ms` = 进程启动到现在的毫秒数，后面跟 `extra` 里的字段。
+///
+/// 阶段耗时用 `at_ms` 的差值算（同一进程内所有线程共用 [`PROCESS_START`] 这个时间基），
+/// 这样后台线程里发生的事件（打开会话 / 探测页尺寸 / 首帧）也能与 UI 侧的里程碑对齐。
+pub fn milestone(app: &str, phase: &str, extra: &[(String, f64)]) {
+    let mut fields = Vec::with_capacity(extra.len() + 1);
+    fields.push(("at_ms".to_string(), ms_since_start()));
+    fields.extend_from_slice(extra);
+    emit(app, phase, &fields);
+}
+
 pub fn round2(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
