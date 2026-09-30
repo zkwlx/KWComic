@@ -63,7 +63,14 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         }
         *slot = Some(Arc::clone(&cancel));
     }
-    if let Some(ui) = weak.upgrade() {
+    // 这段 UI 更新必须投回 UI 线程：create 流程是从**后台线程**调用 `scan_async` 的，
+    // 而 Slint 的 `Weak::upgrade()` 在非 UI 线程直接返回 None（`i-slint-core` 的 api.rs）——
+    // 早期实现因此静默跳过了「显示加载遮罩 / 状态条」，用户只看得到 toast（2026-09-30 修复）。
+    let start_weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = start_weak.upgrade() else {
+            return;
+        };
         ui.set_scanning(true);
         ui.set_scan_progress(0.0);
         ui.set_scan_text(SharedString::from(crate::tr!("正在枚举文件…")));
@@ -74,7 +81,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
             ui.set_loading_headline(SharedString::from(crate::tr!("正在加载漫画库…")));
             ui.set_loading_detail(SharedString::from(crate::tr!("正在枚举文件…")));
         }
-    }
+    });
     std::thread::spawn(move || {
         let last = Arc::new(AtomicU64::new(0));
         let progress_weak = weak.clone();

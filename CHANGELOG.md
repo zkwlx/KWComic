@@ -289,6 +289,25 @@
   的 LineEdit 把 `min-width` 写死在内部、实例约束改不动，会让英文占位文本把整行顶爆。
   新增 `library-wide-en` 基线用于量英文行宽；960px 中文/英文实测都单行放得下。
 
+## 2026-09-30 — 新建库首扫弹不出加载遮罩（0.1.4）
+
+- **根因**：用户删掉库内 `.comiclibrarian` 后对同一目录「库 ▾ → 新建库」，只看到 toast
+  「漫画库已创建，正在首次扫描…」，没有阻塞加载页，干等几分钟扫完才出现封面。
+  证据链：`create_library_at` → `open_library_at` 在**后台线程**里调用 `scan_async` 启动首扫
+  （`lifecycle.rs`），而 `scan_async_inner` 开头的「显示加载遮罩 / 重置状态条」用的是 UI 的
+  `slint::Weak::upgrade()`——Slint 的 `upgrade()` 在**非 UI 线程一律返回 `None`**
+  （`i-slint-core` 的 `api.rs`：`if current_thread != self.thread { return None }`），
+  于是这段 UI 更新被静默跳过；toast 之所以正常，是因为 `toast_async` 本来就走
+  `invoke_from_event_loop` 回投。进度回调与结束路径早已回投，只有「开始」这一拍漏了。
+- **实现**：`scan_async_inner` 的开场块整体包进 `slint::invoke_from_event_loop`（按同一条 Slint 规则
+  回投 UI 线程后在 UI 线程内 `upgrade()`），并在代码注释里写明这条约束；其余扫描逻辑不变。
+- **旧数据**：无结构变化，**不需要重建**（删 `.comiclibrarian` 再新建库走的就是这条路径）。
+- **验证**：回归用例 `library_flow`——新建库先放 400 本批量漫画，断言 `show_loading` 在 10 s 内变
+  `true` 且 `loading_headline` 含「加载」，再等 `total_count == 402`（修复前红、修复后绿）；
+  真机复核：6000 本 CBZ 的目录删掉 `.comiclibrarian` 后用 `.app` 打开（同一条建库首扫路径），
+  扫描中可见遮罩「正在加载漫画库… 4336 / 6000」「已入库 4336 本 · 当前：批量 0989.cbz」+
+  「取消扫描」，扫完自动关闭。版本号 0.1.3 → 0.1.4（`Cargo.lock` 已同步）。
+
 ## 2026-09-29 — 书库：新建库直接打开 / 大库阻塞加载页 / 侧栏左对齐与可拖宽 / 目录树可展开 / 扫描去噪
 
 - **根因**：

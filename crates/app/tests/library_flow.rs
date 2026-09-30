@@ -534,12 +534,34 @@ fn library_flow_smoke() {
     std::fs::create_dir_all(&created_root).expect("建新库目录");
     write_cbz(&created_root.join("新库漫画 001.cbz"), 50);
     write_cbz_pages(&created_root.join("多页漫画 003.cbz"), 3, 30);
+    // 再造一批（首扫要够长，才能观察到阻塞加载页弹出）
+    const BULK_COMICS: u32 = 400;
+    for index in 0..BULK_COMICS {
+        write_cbz(
+            &created_root.join(format!("批量 {index:04}.cbz")),
+            (index % 200) as u8 + 20,
+        );
+    }
     app.create_library_at(created_root.clone());
+    // 首扫必须弹出阻塞加载页（回归：create 流程从后台线程调用 scan_async，
+    // 而 Slint 的 Weak::upgrade() 在非 UI 线程返回 None，早期实现会静默跳过这段 UI 更新）
+    let loading_ui = ui.clone_strong();
     assert!(
-        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+        wait_until(Duration::from_secs(10), move || loading_ui
+            .get_show_loading()),
+        "新建库首扫应弹出加载遮罩（已处理/总数 + 当前文件）"
+    );
+    assert!(
+        ui.get_loading_headline().contains("加载"),
+        "遮罩标题应为「正在加载漫画库…」，实际 {}",
+        ui.get_loading_headline()
+    );
+    let expected_total = (BULK_COMICS + 2) as i32;
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(60), move |ui| {
             ui.get_has_library()
                 && ui.get_library_path().ends_with("新建库")
-                && ui.get_total_count() == 2
+                && ui.get_total_count() == expected_total
         }),
         "新建库后应直接打开并完成首扫（has_library={} path={} count={}）",
         ui.get_has_library(),
