@@ -79,9 +79,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    // 先把窗口映射出来，再设「铺满工作区」（docs/12 P2-6）
-    ui.show()?;
+    // 先设「铺满工作区」再映射窗口（docs/12 P2-6）：最大化会作为窗口创建属性生效，
+    // 窗口第一帧就是工作区尺寸——show 之后再最大化会走 macOS 的 Zoom 动画，
+    // 用户看到的就是「窗口 / 内容从小到大铺满」（2026-09-30 反馈）。
     crate::common::apply_work_area(ui.window());
+    ui.show()?;
+    // 恢复上次的全屏状态必须在原生窗口映射之后（见 `App::restore_fullscreen_on_start`）。
+    application.restore_fullscreen_on_start();
 
     // 监听线程只负责收路径；跨到 UI 线程用 mpsc + Timer 轮询（`App` 是 Rc，不能跨线程）。
     let _open_timer = listener.map(|listener| {

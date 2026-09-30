@@ -391,11 +391,21 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
 /// 用「最大化」（macOS 上就是 Zoom 到可见区域，自动避让菜单栏与 Dock），等价于旧版的
 /// `apply_work_area` 的效果；多显示器与缩放因子交给系统处理。
 /// `--windowed` 保留固定 1440×900 的窗口（调试布局时用）。
+///
+/// **必须在 `ui.show()` 之前调用**：Slint 会把最大化写进窗口创建属性，窗口第一帧就是
+/// 工作区尺寸；show 之后再最大化则是对已映射窗口调用 `zoom:`，会走 AppKit 的缩放动画，
+/// 而且首帧按 preferred 尺寸布局（2026-09-30 的「打开漫画从小变大」反馈）。
+///
+/// 里面先把「当前尺寸」显式设一遍：`i-slint-backend-winit` 在首次 show 时，只要没有显式尺寸，
+/// 就会把窗口 resize 回组件的 preferred 尺寸（`set_visibility` 的 `ShownFirstTime` 分支），
+/// 那会把创建时的最大化撤销（实测 3716×2054 → 2880×1800）；设过显式尺寸后这条路径被跳过。
 pub fn apply_work_area(window: &slint::Window) {
     if std::env::args().any(|argument| argument == "--windowed") {
         tracing::info!("--windowed：保留固定窗口尺寸");
         return;
     }
+    let current = window.size();
+    window.set_size(current);
     window.set_maximized(true);
     tracing::info!("窗口已铺满显示器工作区（docs/12 P2-6；--windowed 可关）");
 }

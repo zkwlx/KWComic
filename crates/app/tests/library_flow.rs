@@ -191,10 +191,11 @@ fn library_flow_smoke() {
     );
 
     let folder_id = {
-        let items = ui.get_folder_items();
+        // 侧栏是统一行模型（分区标题 / 默认列表 / 标签 / 阅读列表 / 目录，kind = 2 是目录）
+        let items = ui.get_sidebar_rows();
         (0..items.row_count())
             .filter_map(|index| items.row_data(index))
-            .find(|item| item.label == "新目录")
+            .find(|item| item.kind == 2 && item.label == "新目录")
             .map(|item| item.id)
             .expect("侧栏应出现新目录")
     };
@@ -212,6 +213,85 @@ fn library_flow_smoke() {
             renamed_probe.is_dir() && !created_probe.exists()
         }),
         "重命名应同时改磁盘目录"
+    );
+
+    // ── 4b. 目录树：键盘导航 / 面包屑 / 展开状态持久化（LIB-09）──
+    // 选中「全部目录」后出现游标，↓ 到新目录、回车进入
+    ui.invoke_select_item(SharedString::from("folder:all"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui
+            .get_tree_cursor_index()
+            >= 0),
+        "选中目录后应出现键盘游标"
+    );
+    ui.invoke_sidebar_key_nav(SharedString::from("down"));
+    ui.invoke_sidebar_key_nav(SharedString::from("activate"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_view_title() == "新目录 改"
+        }),
+        "回车应进入游标所在目录，实际 {}",
+        ui.get_view_title()
+    );
+    let crumbs = ui.get_folder_crumbs();
+    let crumb_labels: Vec<String> = (0..crumbs.row_count())
+        .filter_map(|index| crumbs.row_data(index))
+        .map(|crumb| crumb.label.to_string())
+        .collect();
+    assert_eq!(
+        crumb_labels,
+        vec!["全部目录".to_string(), "新目录 改".to_string()],
+        "面包屑应显示路径分段"
+    );
+    assert!(
+        ui.get_folder_meta().contains("个子目录"),
+        "面包屑旁应显示目录计数，实际 {}",
+        ui.get_folder_meta()
+    );
+
+    // 新建子目录：父目录自动展开、侧栏出现子行（LIB-33 + LIB-09）
+    ui.invoke_begin_create_folder(folder_id);
+    ui.invoke_confirm_folder_edit(SharedString::from("子目录"));
+    let child_dir = library_root.join("新目录 改").join("子目录");
+    let child_probe = child_dir.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || child_probe.is_dir()),
+        "子目录应建到磁盘"
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            let rows = ui.get_sidebar_rows();
+            (0..rows.row_count())
+                .filter_map(|index| rows.row_data(index))
+                .any(|row| row.kind == 2 && row.label == "子目录")
+        }),
+        "新建子目录后父目录应展开并显示子行"
+    );
+
+    // 展开状态写进库设置（LIB-09 的持久化）
+    let settings_probe = library_root.clone();
+    assert!(
+        wait_until(Duration::from_secs(10), move || {
+            LibraryStore::open(&settings_probe)
+                .ok()
+                .and_then(|store| store.setting("sidebarExpandedFolders").ok().flatten())
+                .is_some_and(|json| json.contains(&folder_id.to_string()))
+        }),
+        "展开状态应写进库设置"
+    );
+
+    // 重新打开同一个库：展开状态应恢复（子行仍然可见）
+    ui.invoke_switch_library(SharedString::from(
+        library_root.to_string_lossy().to_string(),
+    ));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(15), |ui| {
+            let rows = ui.get_sidebar_rows();
+            (0..rows.row_count())
+                .filter_map(|index| rows.row_data(index))
+                .any(|row| row.kind == 2 && row.label == "子目录")
+        }),
+        "重新打开库后展开状态应恢复"
     );
 
     // ── 5. 拖入导入：外部 CBZ → 复制进当前目录（先回到「全部漫画」，导入进库根）──

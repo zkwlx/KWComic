@@ -170,7 +170,7 @@ export struct LibraryEntryItem {
     current: bool,
 }
 
-/// 侧栏一行（默认列表 / 标签 / 目录树共用）。
+/// 侧栏一行（默认列表 / 标签 / 阅读列表 / 目录树共用；统一成一个虚拟化列表）。
 export struct SidebarItem {
     /// 目录项是 folder id，其它为 0。
     id: int,
@@ -180,17 +180,31 @@ export struct SidebarItem {
     active: bool,
     /// 目录树的缩进（由 Rust 按层级换算好，避免在 .slint 里做单位换算）
     indent: length,
-    /// 0 = 默认列表，1 = 标签，2 = 目录
+    /// 0 = 默认列表，1 = 标签，2 = 目录，3 = 分区标题，4 = 阅读列表
     kind: int,
     has-children: bool,
     expanded: bool,
     /// 标签色点（默认列表/目录为透明）
     dot-color: color,
+    /// 目录树的层级（0 = 顶层；画缩进参考线用）
+    depth: int,
+    /// 键盘游标（↑↓←→ 移动的那一行；与 `active` 选中态分开）
+    cursor: bool,
+}
+
+/// 面包屑的一段（LIB-09）：点一下跳到该目录。
+export struct CrumbItem {
+    label: string,
+    /// 与侧栏行同款 key（`folder:0` = 全部目录）
+    key: string,
+    current: bool,
 }
 
 export global Consts {
     /// 网格行的最大列数（每行用固定槽位 + visible 折叠多余槽位）。
     out property <[int]> slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    /// 目录树缩进参考线的层数（超过这个深度的层级不画线，缩进仍然有效）。
+    out property <[int]> tree-guides: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     out property <[int]> stars: [1, 2, 3, 4, 5];
     out property <[string]> sort-options: [
         @tr("文件名"),

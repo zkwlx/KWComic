@@ -174,15 +174,8 @@ pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>)
         if let Ok(mut slot) = inner.lists.lock() {
             *slot = store.list_reading_lists().unwrap_or_default();
         }
-        // 首次加载：默认展开顶层目录
-        if let Ok(mut expanded) = inner.expanded.lock()
-            && expanded.is_empty()
-            && let Ok(folders) = inner.folders.lock()
-        {
-            for folder in folders.iter().filter(|folder| folder.parent_id == 0) {
-                expanded.insert(folder.id);
-            }
-        }
+        // 展开状态不在这里初始化：打开库时由 `restore_expanded` 按库设置恢复
+        // （LIB-09 的「展开/折叠状态持久化」；这里再兜底会把用户「全部折叠」又展开）。
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
                 if let Some(info) = inner.library.lock().ok().and_then(|slot| slot.clone()) {

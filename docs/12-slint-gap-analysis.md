@@ -160,6 +160,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | R9 | **`Window::set_rendering_notifier` 在 winit + Skia(macOS) 下不回调** | 探针实测：装上回调后跑满 8s（页面/缩放/滚动都在重绘）**一次都没触发**（`RenderingSetup` / `AfterRendering` 皆无）；`SkiaRenderer` 的源码里有调用点，但 winit 的 `WinitSkiaRenderer::render()` 走的路径没到那里 | 中（量不到合成器帧时间与 p95 帧间隔，P3-3 只能用墙钟指标） | 后续改用 winit 层的 `RedrawRequested`（`i-slint-backend-winit` 的 `CustomApplicationHandler`，需在 `select_backend` 里直接构造后端）或升级 Slint 后复测；见 GAP-P3-3 §7.2 |
 | R10 | **阅读器在 4K 页连翻时 RSS 冲到 ~2 GB** | 复测（release + 探针）：默认设置连翻 20 页 **2.1–2.4 GB**；把 `memoryBudgetMb` 压到 128、`pageCacheMb=0`、`prefetchPages=0` 后仍 **1387 MB**，而同一时刻 `页面缓存 used_bytes` 只有 **109 MB**（说明不是页面缓存超预算）。冷开一屏时 RSS 已经 ~1 GB，而缓存计入 48 MB。双页 4K 跨页的**交付图本身是 4096×3042 ≈50 MB**（Retina 2× 的 2048×1521 显示尺寸），一次连翻会产生 20+ 张互不相同的交付图 | 中（`docs/11` §10.2 空载内存门槛 ≤120 MB；连翻峰值要单独定档） | 已做：**磁盘写队列从无界改成上限 4 条**（`reader/disk_cache.rs`，队列满就丢这次落盘、内存缓存仍有效；实测一轮连翻触发 3 次丢弃）。剩余待查：交付图在**我们自己的缓存之外**被谁持有（Slint/Skia 的图片纹理缓存嫌疑最大）——下一步：拿 `vmmap` 细分区域、试「降低交付预算（按窗口而不是源尺寸）」与「复用同一块像素缓冲」，或升级 Slint 后复测 |
 | R11 🟡 | **宽幅跨页（`is_double_page`）**：第①步已做，第②步未做 | ✅ 已做（2026-09-29）：`crates/app/src/reader/wide_pages.rs` 的**宽高比启发式**（宽/高 > 1.15 且宽 > 前 20 页中位宽 × 1.5）+ `comic_reader_core::spreads_with_wide_pages`（宽页独占一屏、相邻页顺延），打开/切模式时后台探测逐页尺寸后自动重排并提示「检测到 N 张宽幅跨页」；❌ 未做：`page_index` 表与落库（`is_double_page`）、**手动标记跨页**、文件名启发式（`1011.jpg`）、ComicInfo `Pages` 元数据、展开顺延的写回 | 中（未做部分：目前每次打开都要重新探测一遍尺寸，也没有手动纠正入口） | 第②步：按 `docs/03` §2.3 建 `page_index` 表并写入尺寸/宽页标记（顺带省掉重复探测），再接手动切换与写回 |
+| R12 🟡 | **目录树右键菜单还差两项**：LIB-09 列出的「更新此文件夹」（只扫子树）与「设为根」 | ✅ 已做（2026-09-30）：虚拟化列表、↑↓←→ 键盘导航 + 自动滚入视口、展开状态持久化（库内 `sidebarExpandedFolders`）、面包屑点击跳转、层级参考线、双击展开、新建子目录自动展开祖先链；❌ 未做：**「更新此文件夹」需要给 `ScanOptions` 加子树范围**（现在 `scan_library` 的 `mark_missing` / `sync_folders` 都是全库口径，直接复用会把子树外的漫画标成 missing），**「设为根」**要先定义「树的显示根」这个状态（含清除入口），都不适合顺手加 | 低（日常用「更新库」覆盖；两项都不影响浏览） | 若要做：`ScanOptions` 加 `under: Option<String>` 并让 `mark_missing` / `sync_folders` 只在该前缀内生效（带单测）；「设为根」作为书库应用的视图状态（不写库）并在面包屑上给「返回全部目录」 |
 
 ---
 
@@ -235,6 +236,71 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
 
 ### 7.2 完成记录（按 ID，倒序追加）
+
+#### 阅读器：平铺铺满 / 工具栏唤回 / 右侧面板浮层（2026-09-30，用户反馈）
+
+用户报了四件事：① 平铺全屏时顶栏仍占内容空间；② 顶栏自动隐藏后，键盘 / 翻页等操作也会把它弹出来；
+③ 平铺内容（尤其页数少、只剩一行时）没有铺满窗口；④ 窗口右边一大块白、漫画被挤窄。
+
+- **① 顶栏占位**：`tile_inset` 改为「全屏或工具栏收起时为 0」——全屏下工具栏是浮层且会自动隐藏，
+  不再让出那 46px；窗口模式仍让开顶部（避免内容被常显的工具栏挡住），底栏同显隐所以上下各让一条。
+- **② 唤回规则**：`ToolbarVisibility::on_activity` 不再把 `AutoHidden` 变回 `Shown`（只重置空闲倒计时）；
+  新增 `on_top_strip_hover`——`reader.slint` 在工具栏收起时实例化一条顶部热区（`height = 工具栏高 + 4`），
+  指针进入即调用 `reveal-toolbar`。手动收起（`⌘⇧T`）仍不受影响。真机复核（cua 驱动）：
+  按 `←` 翻屏后 AX 树里**没有**工具栏按钮；点页面中间也没有；指针移到窗口顶部才出现全部按钮。
+- **③ 铺满**：`tile::layout_screen` 排完两条带后再整体缩放
+  （`scale = min(视口宽 / 最宽带，视口高 / 整块高)`，间距一起缩放），宽或高至少占满一个；
+  末屏只剩 1 页时会放大到填满视口高。单测覆盖单页 / 两页 / 稀疏末屏，`reader_flow` 断言
+  「窗口模式让开 46px、全屏从 y=0 开始且整块铺满窗口高」。
+- **④ 右边大块白**：三个右侧面板（缩略图 128px / 调整 248px / 文件问题 300px，
+  浅色主题下是白底）原先作为**布局列**参与排版，把页面区挤窄。现在它们移进 `page_area` 作为
+  **浮层**（`x = page_area.width - self.width`、随工具栏显隐调整 y/height、加 18px 投影），
+  页面区始终占满窗口。真机复核：⌘F 打开缩略图面板前后，平铺格子位置与尺寸完全不变（面板盖在右侧）。
+- **验证**：`fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿；
+  `reader_flow` 新增平铺铺满 / 全屏 inset 断言，`tile` 单测 11 条，`toolbar` 单测 5 条；
+  截图回归 `reader-tile` / `reader-panel` 重生成（tile 显示两带铺满、panel 显示浮层不挤页面）；
+  真机（全屏 + 平铺）逐项复核四个现象。
+  顺带修了截图测试的假阴性：`wait_until` 之前只跑一次事件循环，可能被别处残留的 `quit_event_loop()`
+  提前打断而误判失败；现在超时前反复重进事件循环，且先跑一拍再判定（避免读到上一部漫画的旧状态）。
+
+#### 阅读器窗口状态 / 平铺缓存 + 书库目录树（2026-09-30，用户反馈）
+
+用户反馈四件事：① 书库左栏目录列表还是 demo 水平（多层目录 + 上千本）；② 上次全屏 + 平铺，
+打开下一部却是窗口模式；③ 打开漫画有「从小到大填充窗口」的动画；④ 平铺模式应该缓存比单页 /
+双页多得多的页数。
+
+- **③ 从小到大**：两层原因。窗口是 `show()` 之后才 `set_maximized`，macOS 走 Zoom 动画；
+  同时首张交付图用的是渲染参数的默认 900×700 / 1×，随后才被真实视口（窗口尺寸 × 设备像素比）
+  的结果替换。现在 `apply_work_area` 在 `show()` 之前调用（最大化作为**窗口创建属性**生效，
+  日志可见 `winit create_window ... maximized: true, visible: false`），打开漫画前先
+  `sync_viewport_from_window` 把窗口尺寸 / 像素比写进渲染参数。回归用例：
+  `reader_flow` 断言单页交付高度 = 窗口逻辑高度（改回旧顺序立刻失败：700 vs 860）。
+  **踩坑记录**：只把最大化提前还不够。`i-slint-backend-winit` 的 `set_visibility`
+  在**首次 show** 时，如果 `has_explicit_size == false`，会用组件的 preferred 尺寸
+  `resize_window()` 一次——刚创建好的最大化窗口会被拽回 1440×900（真机实测
+  3716×2054 → 2880×1800 → 稳定在 2880×1800，看起来就是"窗口模式"）。
+  解法：`apply_work_area` 里先 `window.set_size(window.size())` 设一次显式尺寸（只影响这条分支，
+  不改窗口实际大小），再 `set_maximized(true)`；复核窗口稳定在工作区尺寸（1858×1055）。
+- **② 全屏没恢复**：`restore_fullscreen_on_start` 原先在 `App::new`（`ui.show()` 之前）执行，
+  AppKit 对未映射窗口的 `toggleFullScreen` 静默无效，而 Slint 侧已把「已请求」记成「已全屏」。
+  现在在 `run()` 里 show 之后启动一个看门狗：50ms 轮询「窗口尺寸已经不是 preferred 尺寸」（原生
+  窗口已就绪）再请求全屏，最多 1.2s 兜底；另外 UI 线程新增 `start_window_state_watch`，把**系统**
+  改变的全屏状态（绿灯按钮 / 系统 Esc）也写回 `display.fullscreenOnStart`。
+  真机验证：日志 `按设置恢复全屏 waited_ms=50 mapped=true` + `工具栏自动隐藏 fullscreen=true`
+  （自动隐藏只在全屏生效，所以这条就是"真的全屏了"的证据）。
+- **④ 平铺缓存**：`push_tile_screen` 铺完当前屏后再预取相邻屏（前后各 `prefetchPages` 屏、
+  总页数上限 48；纯逻辑 `tile::adjacent_screen_starts` 带单测），预取按请求序号过期丢弃；
+  窗口尺寸变化不再清空页面缓存（键含格子视口，旧条目不会被误用）。平铺打开时也先取逐页尺寸，
+  首屏直接用真实比例排版（不再先按 1.4 兜底再重排）。真机验证（60 页漫画、窗口模式）：
+  一屏 8 页 + 预取两屏 = 请求到第 24 页，全部 `viewport=(269, 404)`（= 800×1200 页的真实比例）。
+- **① 目录树**：按 `docs/05` LIB-09 的 2026-09-30 小节重写侧栏——统一行模型 + `ListView`
+  虚拟化（同一个 `VecModel` 增量更新）、层级参考线、↑↓←→ 键盘游标 + 自动滚入视口、
+  展开状态落库恢复、面包屑点击跳转、双击展开、新建子目录自动展开祖先链。
+  未做两项登记为 R12。
+- **验证**：`fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace`（含
+  `library_flow` 新增键盘导航 + 面包屑 + 展开持久化断言、`reader_flow` 首屏尺寸断言、
+  `tree_nav` 单测、`tile` 相邻屏单测、截图回归新增 `library-tree` 基线）/
+  `check-i18n.sh` 全绿；真机跑过书库与阅读器（窗口创建属性 maximized、全屏恢复、平铺预取）。
 
 #### 阅读器交互修订：工具栏「只在全屏自动隐藏」+ 平铺 1:1 交付（2026-09-29，用户反馈）
 

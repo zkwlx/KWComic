@@ -92,6 +92,35 @@ export component SectionTitle inherits Text {
     vertical-alignment: center;
 }
 
+/// 面包屑的一段（LIB-09）：点一下跳到对应目录；当前段加粗、不可再点。
+export component CrumbButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> current: false;
+    callback jump();
+
+    height: 22px;
+    width: crumb-label.preferred-width + 12px;
+    border-radius: 5px;
+    background: crumb-hover.has-hover && !root.current ? Theme.surface-2 : transparent;
+    crumb-label := Text {
+        x: 6px;
+        y: 0;
+        width: parent.width - 12px;
+        height: parent.height;
+        text: root.label;
+        font-size: 12px;
+        font-weight: root.current ? 600 : 400;
+        color: root.current ? Theme.text : Theme.text-2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    crumb-hover := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.jump(); }
+    }
+}
+
 /// 五星评分（半星显示，点击设置）。
 export component StarRating inherits HorizontalLayout {
     in property <float> rating: 0;

@@ -597,9 +597,6 @@ msgstr "Use ← → to keep flipping"
 msgid "界面语言（重启后生效）"
 msgstr "Language (takes effect after restart)"
 
-msgid "目录"
-msgstr "Folders"
-
 msgid "目录会真实建在库目录里；名字不能包含 / 或 :，也不能以 . 开头。"
 msgstr "Folders are created inside the library folder; names cannot contain / or : and cannot start with ."
 
@@ -888,9 +885,6 @@ msgstr "Color:"
 msgid "高度"
 msgstr "Height"
 
-msgid "默认列表"
-msgstr "Default lists"
-
 msgid "（暂无在读漫画）"
 msgstr "(no comics in progress)"
 
@@ -899,9 +893,6 @@ msgstr "(empty)"
 
 msgid "（还没有打开漫画库）"
 msgstr "(no library open yet)"
-
-msgid "（还没有目录）"
-msgstr "(no folders yet)"
 
 msgid "标题"
 msgstr "Title"

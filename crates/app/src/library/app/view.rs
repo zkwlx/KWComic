@@ -234,11 +234,17 @@ impl App {
                     }
                 }
             }
-            query.view_key = key;
+            query.view_key = key.clone();
             query.view_title = title.clone();
             if let Some(ui) = self.ui.upgrade() {
                 ui.set_view_title(SharedString::from(title));
             }
+        }
+        // 目录 key → 键盘游标跟着走（点完目录后继续按 ↑↓←→ 就从这一行开始，LIB-09）
+        if key.starts_with("folder:")
+            && let Ok(mut slot) = self.inner.tree_cursor.lock()
+        {
+            *slot = Some(key);
         }
         if let Some(ui) = self.ui.upgrade() {
             push_sidebar(&ui, &self.inner);

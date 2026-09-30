@@ -19,6 +19,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("保存当前页", "Save current page"),
     ("全部漫画", "All comics"),
     ("全部目录", "All folders"),
+    ("默认列表", "Default lists"),
+    ("（还没有目录）", "(no folders yet)"),
     ("加密", "Encrypted"),
     ("在读", "In progress"),
     ("导出全部页", "Export all pages"),
@@ -206,6 +208,7 @@ static ENTRIES: &[(&str, &str)] = &[
     ("{} 部", "{} comics"),
     ("{} 部 · {}", "{} comics · {}"),
     ("{} 部 · {} 个目录", "{} comics · {} folders"),
+    ("{} 部 · {} 个子目录", "{} comics · {} subfolders"),
     ("{} 部完成，{} 部失败", "{} succeeded, {} failed"),
     (
         "{}/{} · 新增 {} · 更新 {} · 跳过 {} · 失败 {}",
@@ -648,8 +651,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("第 {}–{} 页 · 共 {} 页", "Pages {}–{} of {}"),
     ("自动滚动已暂停", "Auto-scroll paused"),
     (
-        "全屏下工具栏会自动隐藏：移动鼠标 / 按任意键 / ⌘⇧T 可以唤出",
-        "The toolbar hides itself in full screen: move the mouse, press any key, or use ⌘⇧T to bring it back",
+        "全屏下工具栏会自动隐藏：鼠标移到窗口顶部（或按 ⌘⇧T）可以唤出",
+        "The toolbar hides itself in full screen: move the pointer to the top of the window (or use ⌘⇧T) to bring it back",
     ),
     (
         "自动滚动中（滚轮或按键暂停）",

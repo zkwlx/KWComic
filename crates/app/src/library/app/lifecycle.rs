@@ -21,6 +21,8 @@ use super::selection::*;
 #[allow(unused_imports)]
 use super::sidebar::*;
 #[allow(unused_imports)]
+use super::sidebar_tree::*;
+#[allow(unused_imports)]
 use super::stats::*;
 #[allow(unused_imports)]
 use super::status::*;
@@ -284,8 +286,13 @@ impl App {
             if let Ok(mut slot) = inner.results.lock() {
                 slot.clear();
             }
-            if let Ok(mut slot) = inner.expanded.lock() {
-                slot.clear();
+            // 目录树展开状态随库保存（LIB-09）：换库时清掉上一个库的，再按本库设置恢复。
+            // 目录列表也从这里取一次：没有保存过展开状态时（第一次打开这个库）展开顶层目录。
+            if let Ok(folders) = store.list_folders() {
+                restore_expanded(&inner, &folders);
+            }
+            if let Ok(mut slot) = inner.tree_cursor.lock() {
+                *slot = None;
             }
             if let Ok(mut slot) = inner.query.lock() {
                 // 恢复该库上次的排序偏好（LIB-11；键见 docs/03 第 7 节）

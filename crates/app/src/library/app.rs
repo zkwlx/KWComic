@@ -28,8 +28,8 @@ use crate::library::selection::{apply_click, select_all};
 use crate::library::stats_view;
 use crate::settings::{SettingKey, SettingValue, Settings};
 use crate::{
-    AppWindow, BackupRow, ComicCardData, ComicDetail, LibraryEntryItem, NumberRow, OrganizeRow,
-    SidebarItem, StatsComicRow, TaxoItem,
+    AppWindow, BackupRow, ComicCardData, ComicDetail, CrumbItem, LibraryEntryItem, NumberRow,
+    OrganizeRow, SidebarItem, StatsComicRow, TaxoItem,
 };
 
 /// 排序下拉的顺序（与 types.slint 的 `Consts.sort-options` 一一对应）。
@@ -211,6 +211,8 @@ struct Inner {
     /// 阅读列表缓存（侧栏「阅读列表」分区，LIB-16）
     lists: Mutex<Vec<ReadingList>>,
     expanded: Mutex<HashSet<i64>>,
+    /// 目录树键盘游标（LIB-09 的 ↑↓←→；存行的 key，如 `folder:12`）。唯一写入方是侧栏模块。
+    tree_cursor: Mutex<Option<String>>,
     card_index: Mutex<HashMap<i64, usize>>,
     pending_covers: Mutex<HashSet<CoverKey>>,
     covers: CoverService,
@@ -319,6 +321,7 @@ impl App {
             labels: Mutex::new(Vec::new()),
             lists: Mutex::new(Vec::new()),
             expanded: Mutex::new(HashSet::new()),
+            tree_cursor: Mutex::new(None),
             card_index: Mutex::new(HashMap::new()),
             pending_covers: Mutex::new(HashSet::new()),
             covers,
@@ -509,10 +512,12 @@ mod rows;
 mod scan;
 mod selection;
 mod sidebar;
+mod sidebar_tree;
 mod stats;
 mod status;
 mod taxonomy;
 pub(crate) mod tray;
+mod tree_nav;
 mod view;
 mod watch;
 mod wire;

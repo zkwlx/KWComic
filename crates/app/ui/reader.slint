@@ -277,6 +277,8 @@ export component ReaderWindow inherits Window {
     callback escape-pressed();
     callback close-window();
     callback toggle-toolbar();
+    /// 指针进入窗口顶部条（工具栏收起后的唤回热区，READ-14）
+    callback reveal-toolbar();
     callback toggle-fullscreen();
     /// 有用户活动（按键 / 指针移动 / 滚动 / 拖拽）——用于自动隐藏倒计时
     callback ui-activity();
@@ -762,133 +764,154 @@ export component ReaderWindow inherits Window {
                     }
                 }
             }
-        }
-
-        // ── 缩略图条（实现在 ui/reader-thumbnails.slint） ──
-        // 用 `if` 而不是只设 `visible`：Slint 的布局**不会**跳过不可见元素，光设 visible 会让
-        // 隐藏的侧栏继续占宽度（页面区被压窄 376px；2026-09-29 真机截图发现）。
-        if (root.show-thumbs && root.has-comic): ReaderThumbnails {
-            show-thumbs: root.show-thumbs;
-            has-comic: root.has-comic;
-            thumbs: root.thumbs;
-            thumb-preset-index: root.thumb-preset-index;
-            request-thumb(index) => { root.request-thumb(index); }
-            goto-page(index) => { root.goto-page(index); }
-        }
-
-        // ── 调整面板（实现在 ui/reader-adjust-panel.slint） ──
-        if (root.show-settings && root.has-comic): ReaderAdjustPanel {
-            show-settings: root.show-settings;
-            has-comic: root.has-comic;
-            brightness <=> root.brightness;
-            contrast <=> root.contrast;
-            gamma <=> root.gamma;
-            mode-index: root.mode-index;
-            direction-index: root.direction-index;
-            cover-single: root.cover-single;
-            scaling-index: root.scaling-index;
-            prefetch-pages: root.prefetch-pages;
-            memory-budget-mb: root.memory-budget-mb;
-            low-performance: root.low-performance;
-            webtoon-mode: root.webtoon-mode;
-            thumb-preset-index: root.thumb-preset-index;
-            thumb-software: root.thumb-software;
-            external-fallback: root.external-fallback;
-            page-cache-mb: root.page-cache-mb;
-            auto-scroll-speed <=> root.auto-scroll-speed;
-            show-magnifier: root.show-magnifier;
-            magnifier-width: root.magnifier-width;
-            magnifier-zoom: root.magnifier-zoom;
-            magnifier-shape: root.magnifier-shape;
-            magnifier-edge-ease: root.magnifier-edge-ease;
-            cache-stats: root.cache-stats;
-            bookmark1: root.bookmark1;
-            bookmark2: root.bookmark2;
-            bookmark3: root.bookmark3;
-            filters-changed => { root.filters-changed(); }
-            reset-filters => { root.reset-filters(); }
-            set-background(index) => { root.set-background(index); }
-            set-bookmark(slot) => { root.set-bookmark(slot); }
-            goto-bookmark(slot) => { root.goto-bookmark(slot); }
-            set-scaling(index) => { root.set-scaling(index); }
-            set-prefetch(pages) => { root.set-prefetch(pages); }
-            set-memory-budget(mb) => { root.set-memory-budget(mb); }
-            toggle-low-performance => { root.toggle-low-performance(); }
-            set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
-            set-thumb-preset(index) => { root.set-thumb-preset(index); }
-            toggle-thumb-software => { root.toggle-thumb-software(); }
-            toggle-external-fallback => { root.toggle-external-fallback(); }
-            set-page-cache(mb) => { root.set-page-cache(mb); }
-            set-auto-scroll-speed(tenths) => { root.set-auto-scroll-speed(tenths); }
-            toggle-magnifier => { root.toggle-magnifier(); }
-            magnifier-size(delta) => { root.magnifier-size(delta); }
-            magnifier-zoom-step(delta) => { root.magnifier-zoom-step(delta); }
-            set-magnifier-shape(shape) => { root.set-magnifier-shape(shape); }
-            toggle-magnifier-edge-ease => { root.toggle-magnifier-edge-ease(); }
-            clear-page-cache => { root.clear-page-cache(); }
-            save-filters-default => { root.save-filters-default(); }
-            set-direction(index) => { root.set-direction(index); }
-            set-cover-single(single) => { root.set-cover-single(single); }
-            apply-rotation-to-all => { root.apply-rotation-to-all(); }
-        }
-
-        // 文件问题面板（READ-30）：失败页清单 + 跳转 + 跳过（跳过页交付占位图）
-        if (root.show-problems && root.has-comic): Rectangle {
-            width: 300px;
-            background: Theme.surface;
-            Rectangle {
-                x: 0;
-                width: 1px;
-                height: parent.height;
-                background: Theme.border;
+            // ── 缩略图条（实现在 ui/reader-thumbnails.slint） ──
+            // 三个右侧面板（缩略图 / 调整 / 文件问题）都是**浮层**（2026-09-30 用户反馈：
+            // 面板把漫画挤窄、窗口右边一大块白）：不再作为布局列参与排版，而是盖在页面区右侧
+            // （带阴影），页面区始终占满窗口；用 `if` 实例化，收起时不占任何空间。
+            if (root.show-thumbs && root.has-comic): ReaderThumbnails {
+                x: page_area.width - self.width;
+                y: root.show-toolbar ? root.toolbar-height : 0px;
+                height: root.show-toolbar ? (page_area.height - 2 * root.toolbar-height) : page_area.height;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000066;
+                drop-shadow-offset-x: -6px;
+                drop-shadow-offset-y: 0px;
+                show-thumbs: root.show-thumbs;
+                has-comic: root.has-comic;
+                thumbs: root.thumbs;
+                thumb-preset-index: root.thumb-preset-index;
+                request-thumb(index) => { root.request-thumb(index); }
+                goto-page(index) => { root.goto-page(index); }
             }
-            ScrollView {
-                width: 100%;
-                height: 100%;
-                VerticalLayout {
-                    padding: 12px;
-                    spacing: 8px;
-                    Text {
-                        text: @tr("文件问题（") + root.problem-count + "）";
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    Text {
-                        text: @tr("这些页读取/解码失败。跳过后交付占位图、不再重试，可以直接继续阅读。");
-                        font-size: 10px;
-                        color: Theme.text-2;
-                        wrap: word-wrap;
-                    }
-                    for problem in root.problems: Rectangle {
-                        background: Theme.surface-2;
-                        border-radius: Theme.radius-s;
-                        VerticalLayout {
-                            padding: 8px;
-                            spacing: 4px;
-                            Text {
-                                text: @tr("第 {} 页 · {}", problem.page, problem.kind)
-                                    + (problem.skipped ? "（已跳过）" : "");
-                                font-size: 11px;
-                                color: Theme.text;
-                                wrap: word-wrap;
-                            }
-                            Text {
-                                text: problem.reason;
-                                font-size: 10px;
-                                color: Theme.text-2;
-                                wrap: word-wrap;
-                            }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                ToolButton {
-                                    text: @tr("跳转");
-                                    clicked => { root.goto-problem(problem.page); }
+
+            // ── 调整面板（实现在 ui/reader-adjust-panel.slint） ──
+            if (root.show-settings && root.has-comic): ReaderAdjustPanel {
+                x: page_area.width - self.width;
+                y: root.show-toolbar ? root.toolbar-height : 0px;
+                height: root.show-toolbar ? (page_area.height - 2 * root.toolbar-height) : page_area.height;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000066;
+                drop-shadow-offset-x: -6px;
+                drop-shadow-offset-y: 0px;
+                show-settings: root.show-settings;
+                has-comic: root.has-comic;
+                brightness <=> root.brightness;
+                contrast <=> root.contrast;
+                gamma <=> root.gamma;
+                mode-index: root.mode-index;
+                direction-index: root.direction-index;
+                cover-single: root.cover-single;
+                scaling-index: root.scaling-index;
+                prefetch-pages: root.prefetch-pages;
+                memory-budget-mb: root.memory-budget-mb;
+                low-performance: root.low-performance;
+                webtoon-mode: root.webtoon-mode;
+                thumb-preset-index: root.thumb-preset-index;
+                thumb-software: root.thumb-software;
+                external-fallback: root.external-fallback;
+                page-cache-mb: root.page-cache-mb;
+                auto-scroll-speed <=> root.auto-scroll-speed;
+                show-magnifier: root.show-magnifier;
+                magnifier-width: root.magnifier-width;
+                magnifier-zoom: root.magnifier-zoom;
+                magnifier-shape: root.magnifier-shape;
+                magnifier-edge-ease: root.magnifier-edge-ease;
+                cache-stats: root.cache-stats;
+                bookmark1: root.bookmark1;
+                bookmark2: root.bookmark2;
+                bookmark3: root.bookmark3;
+                filters-changed => { root.filters-changed(); }
+                reset-filters => { root.reset-filters(); }
+                set-background(index) => { root.set-background(index); }
+                set-bookmark(slot) => { root.set-bookmark(slot); }
+                goto-bookmark(slot) => { root.goto-bookmark(slot); }
+                set-scaling(index) => { root.set-scaling(index); }
+                set-prefetch(pages) => { root.set-prefetch(pages); }
+                set-memory-budget(mb) => { root.set-memory-budget(mb); }
+                toggle-low-performance => { root.toggle-low-performance(); }
+                set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
+                set-thumb-preset(index) => { root.set-thumb-preset(index); }
+                toggle-thumb-software => { root.toggle-thumb-software(); }
+                toggle-external-fallback => { root.toggle-external-fallback(); }
+                set-page-cache(mb) => { root.set-page-cache(mb); }
+                set-auto-scroll-speed(tenths) => { root.set-auto-scroll-speed(tenths); }
+                toggle-magnifier => { root.toggle-magnifier(); }
+                magnifier-size(delta) => { root.magnifier-size(delta); }
+                magnifier-zoom-step(delta) => { root.magnifier-zoom-step(delta); }
+                set-magnifier-shape(shape) => { root.set-magnifier-shape(shape); }
+                toggle-magnifier-edge-ease => { root.toggle-magnifier-edge-ease(); }
+                clear-page-cache => { root.clear-page-cache(); }
+                save-filters-default => { root.save-filters-default(); }
+                set-direction(index) => { root.set-direction(index); }
+                set-cover-single(single) => { root.set-cover-single(single); }
+                apply-rotation-to-all => { root.apply-rotation-to-all(); }
+            }
+
+            // 文件问题面板（READ-30）：失败页清单 + 跳转 + 跳过（跳过页交付占位图）
+            if (root.show-problems && root.has-comic): Rectangle {
+                x: page_area.width - self.width;
+                y: root.show-toolbar ? root.toolbar-height : 0px;
+                height: root.show-toolbar ? (page_area.height - 2 * root.toolbar-height) : page_area.height;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000066;
+                drop-shadow-offset-x: -6px;
+                drop-shadow-offset-y: 0px;
+                width: 300px;
+                background: Theme.surface;
+                Rectangle {
+                    x: 0;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.border;
+                }
+                ScrollView {
+                    width: 100%;
+                    height: 100%;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text {
+                            text: @tr("文件问题（") + root.problem-count + "）";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: @tr("这些页读取/解码失败。跳过后交付占位图、不再重试，可以直接继续阅读。");
+                            font-size: 10px;
+                            color: Theme.text-2;
+                            wrap: word-wrap;
+                        }
+                        for problem in root.problems: Rectangle {
+                            background: Theme.surface-2;
+                            border-radius: Theme.radius-s;
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("第 {} 页 · {}", problem.page, problem.kind)
+                                        + (problem.skipped ? "（已跳过）" : "");
+                                    font-size: 11px;
+                                    color: Theme.text;
+                                    wrap: word-wrap;
                                 }
-                                ToolButton {
-                                    text: problem.skipped ? @tr("已跳过") : @tr("跳过");
-                                    enabled: !problem.skipped;
-                                    clicked => { root.skip-problem(problem.page); }
+                                Text {
+                                    text: problem.reason;
+                                    font-size: 10px;
+                                    color: Theme.text-2;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    ToolButton {
+                                        text: @tr("跳转");
+                                        clicked => { root.goto-problem(problem.page); }
+                                    }
+                                    ToolButton {
+                                        text: problem.skipped ? @tr("已跳过") : @tr("跳过");
+                                        enabled: !problem.skipped;
+                                        clicked => { root.skip-problem(problem.page); }
+                                    }
                                 }
                             }
                         }
@@ -896,6 +919,7 @@ export component ReaderWindow inherits Window {
                 }
             }
         }
+
     }
 
 
@@ -929,6 +953,23 @@ export component ReaderWindow inherits Window {
         toggle-settings => { root.toggle-settings(); }
         toggle-problems => { root.toggle-problems(); }
         toggle-fullscreen => { root.toggle-fullscreen(); }
+    }
+
+    // 全屏自动隐藏后的唤回热区（用户 2026-09-30）：**只有指针进入这条顶部区域**（或 ⌘⇧T）
+    // 才重新显示工具栏——按键 / 翻页 / 滚动 / 在别处点鼠标都不再把它弹出来。
+    // 只在工具栏收起时实例化，所以不会挡住工具栏自己的按钮。
+    if (!root.show-toolbar): TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.toolbar-height + 4px;
+        mouse-cursor: default;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.move) {
+                root.reveal-toolbar();
+            }
+        }
+        clicked => { root.reveal-toolbar(); }
     }
 
     // ── 底部进度条（实现在 ui/reader-bottom-bar.slint） ──

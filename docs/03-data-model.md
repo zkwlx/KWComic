@@ -578,6 +578,10 @@ CREATE TABLE recent_file (
 
 `folderCoverMode`（`first_child` / `custom` / `none`）、`sortDefault`、`sortDirection`、`columnsPerRow`、`lastViewedFolder`、`continueReadingLimit`、`thumbnailQuality`、`excludedFolders`（不扫描的子目录数组）。
 
+**当前实现实际写入的键**（`comic-library-core` 的 `setting` 表；键名不做兼容保证）：
+`sortKey` / `sortDirection`（侧栏排序，LIB-11）、`sidebarExpandedFolders`（目录树展开状态，
+JSON 数组形式的目录 id，见 LIB-09；存库内而不是全局 settings.json —— 目录 id 只在本库里有效）。
+
 ---
 
 ## 8. 迁移、备份与修复

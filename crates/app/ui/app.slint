@@ -3,7 +3,7 @@
 
 import { AboutSlint, ComboBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, Consts, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, TaxoItem, TraySettings } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, TaxoItem, TraySettings } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -55,10 +55,14 @@ export component AppWindow inherits Window {
     in-out property <length> sidebar-width: 236px;
 
     // ── 侧栏 / 网格 / 信息面板 ──
-    in-out property <[SidebarItem]> view-items;
-    in-out property <[SidebarItem]> label-items;
-    in-out property <[SidebarItem]> folder-items;
-    in-out property <[SidebarItem]> list-items;
+    /// 侧栏统一行模型（分区标题 + 默认列表 + 标签 + 阅读列表 + 目录树）
+    in-out property <[SidebarItem]> sidebar-rows;
+    /// 目录树键盘游标行号（LIB-09；-1 = 没有游标）
+    in-out property <int> tree-cursor-index: -1;
+    /// 面包屑（LIB-09）：当前目录的路径分段；非目录视图为空
+    in-out property <[CrumbItem]> folder-crumbs;
+    /// 当前目录的计数说明（「N 部 · M 个子目录」）
+    in-out property <string> folder-meta: "";
     /// 当前阅读列表视图（LIB-16）：> 0 时显示「按当前顺序保存列表顺序」
     in-out property <int> current-list-id: -1;
     in-out property <string> current-list-name: "";
@@ -211,6 +215,10 @@ export component AppWindow inherits Window {
     callback toggle-sort-direction();
     callback select-item(string);
     callback toggle-folder(int);
+    /// 目录树方向键（LIB-09）：up / down / left / right / activate
+    callback sidebar-key-nav(string);
+    /// 面包屑点击跳转（LIB-09）
+    callback select-crumb(string);
     callback select-comic(int);
     callback request-cover(int);
     callback toggle-favorite(int);
@@ -558,10 +566,10 @@ export component AppWindow inherits Window {
             columns: root.columns;
             card-width: root.card-width;
             grid-scroll-y <=> root.grid-scroll-y;
-            view-items: root.view-items;
-            label-items: root.label-items;
-            folder-items: root.folder-items;
-            list-items: root.list-items;
+            sidebar-rows: root.sidebar-rows;
+            tree-cursor-index: root.tree-cursor-index;
+            folder-crumbs: root.folder-crumbs;
+            folder-meta: root.folder-meta;
             comics: root.comics;
             rows: root.rows;
             detail: root.detail;
@@ -582,6 +590,8 @@ export component AppWindow inherits Window {
             create-library => { root.create-library(); }
             select-item(key) => { root.select-item(key); }
             toggle-folder(id) => { root.toggle-folder(id); }
+            sidebar-key-nav(action) => { root.sidebar-key-nav(action); }
+            select-crumb(key) => { root.select-crumb(key); }
             select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
             request-cover(id) => { root.request-cover(id); }
             open-comic(id) => { root.open-comic(id); }

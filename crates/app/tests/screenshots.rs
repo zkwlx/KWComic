@@ -30,27 +30,29 @@ const CHANNEL_DELTA: i16 = 12;
 /// 固定的窗口尺寸（逻辑像素 × 缩放因子 1）：两个场景都用它，保证基线与当前一致。
 const WINDOW_SIZE: (u32, u32) = (1280, 860);
 
+/// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
+///
+/// 注意：事件循环可能被**别处残留的 `quit_event_loop()`**（例如上一段 `settle` 的定时器、
+/// 或应用自己的异步回调）提前结束。这里在超时之前反复重进事件循环，
+/// 而不是只跑一次就下结论——否则会出现「条件明明会成立，却因为循环被提前打断而判失败」的假阴性
+/// （2026-09-30 排查书签缩略图截图时实测到：缩略图随后就绪，但断言已经提前失败）。
 fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool + 'static) -> bool {
-    let satisfied = Rc::new(Cell::new(false));
-    let timer = slint::Timer::default();
     let deadline = Instant::now() + timeout;
-    {
-        let satisfied = Rc::clone(&satisfied);
-        timer.start(
-            slint::TimerMode::Repeated,
-            Duration::from_millis(20),
-            move || {
-                let ok = condition();
-                if ok || Instant::now() >= deadline {
-                    satisfied.set(ok);
-                    let _ = slint::quit_event_loop();
-                }
-            },
-        );
+    loop {
+        // 先跑一小段事件循环再判定：把刚刚 `invoke_from_event_loop` 投递进来的回调（例如
+        // 「打开漫画」的结果）消化掉——否则会读到上一部漫画的旧状态（2026-09-30 实测：
+        // 上一部也是 1 页，`page_count == 1 && !page_loading` 提前成立）。
+        slint::Timer::single_shot(Duration::from_millis(20), || {
+            let _ = slint::quit_event_loop();
+        });
+        slint::run_event_loop().expect("事件循环");
+        if condition() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
     }
-    slint::run_event_loop().expect("事件循环");
-    timer.stop();
-    satisfied.get()
 }
 
 fn settle(millis: u64) {
@@ -272,6 +274,57 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("搜索帮助截图");
         assert_matches_baseline("library-search-help", &snapshot);
         ui.set_show_search_help(false);
+
+        // 目录树（LIB-09）：两级目录 + 缩进参考线 + 展开箭头 + 面包屑；选中子目录后截图
+        {
+            let store = LibraryStore::open(&library_root).expect("打开库");
+            let series = store.create_folder(None, "系列").expect("建系列");
+            let volume = store.create_folder(Some(series), "卷一").expect("建卷一");
+            drop(store);
+            // 目录由 store 建在磁盘上（LIB-33），这里往里面放两部漫画再重扫
+            write_cbz(&library_root.join("系列/卷一/连载 001.cbz"), 60);
+            write_cbz(&library_root.join("系列/卷一/连载 002.cbz"), 100);
+            let store = LibraryStore::open(&library_root).expect("打开库");
+            scan_library(&store, ScanOptions::default()).expect("重扫");
+            drop(store);
+
+            ui.invoke_switch_library(slint::SharedString::from(
+                library_root.to_string_lossy().to_string(),
+            ));
+            let tree = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || {
+                    let rows = tree.get_sidebar_rows();
+                    (0..rows.row_count())
+                        .filter_map(|index| rows.row_data(index))
+                        .any(|row| row.kind == 2 && row.label == "系列")
+                }),
+                "侧栏应出现「系列」目录"
+            );
+            // 顶层目录默认展开；没展开就点一下（避免依赖具体默认值）
+            let series_expanded = {
+                let rows = ui.get_sidebar_rows();
+                (0..rows.row_count())
+                    .filter_map(|index| rows.row_data(index))
+                    .find(|row| row.kind == 2 && row.id == series as i32)
+                    .map(|row| row.expanded)
+                    .unwrap_or(false)
+            };
+            if !series_expanded {
+                ui.invoke_toggle_folder(series as i32);
+            }
+            ui.invoke_select_item(slint::SharedString::from(format!("folder:{volume}")));
+            let crumb = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || {
+                    crumb.get_view_title() == "卷一" && crumb.get_folder_crumbs().row_count() == 3
+                }),
+                "选中子目录后应有三级面包屑"
+            );
+            settle(300);
+            let snapshot = ui.window().take_snapshot().expect("目录树截图");
+            assert_matches_baseline("library-tree", &snapshot);
+        }
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──
@@ -409,7 +462,13 @@ fn screenshots_match_baseline() {
                         .is_some_and(|item| item.state == 1 && item.image.size().width > 0)
                 })
             }),
-            "书签缩略图应就绪"
+            "书签缩略图应就绪：{:?}",
+            (0..2)
+                .map(|index| ui
+                    .get_bookmarks()
+                    .row_data(index)
+                    .map(|item| (item.page, item.state)))
+                .collect::<Vec<_>>()
         );
         settle(150);
         let snapshot = ui.window().take_snapshot().expect("书签对话框截图");

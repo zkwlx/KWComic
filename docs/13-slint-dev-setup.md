@@ -147,7 +147,7 @@ open target/ComicSuiteReader.app --args /绝对路径/漫画.cbz
 | 构建（两个二进制） | `./scripts/run.sh build` |
 | 跑书库 / 带库启动 | `./scripts/run.sh` / `./scripts/run.sh fixtures/demo/comics` |
 | 跑阅读器 | `./scripts/run.sh reader <路径> [--page N] [--mode single\|double\|continuous]` |
-| 快速跑单个应用（只编一个 bin + 独立 bundle id 的临时 .app） | `./scripts/dev-app.sh reader <漫画> [参数…]` / `./scripts/dev-app.sh library [库目录]` |
+| 快速跑应用（一次编两个 bin + 两个独立 bundle id 的临时 .app，再启动对应的那个） | `./scripts/dev-app.sh reader <漫画> [参数…]` / `./scripts/dev-app.sh library [库目录]`；应用名可省略（文件 → 阅读器、目录 → 书库），`SKIP_BUILD=1` 跳过构建 |
 | 静态检查（与主仓库同口径） | `./scripts/run.sh clippy --all-targets` |
 | 格式检查 / 自动格式化 | `./scripts/run.sh fmt -- --check` / `./scripts/run.sh fmt` |
 | 查看依赖特性（确认 Skia） | `./scripts/run.sh tree -p comic-suite-desktop -e features` |
@@ -194,9 +194,11 @@ apps/
 经验规则：
 
 1. **验证功能一律用 debug 构建**（`run.sh` / `dev-app.sh` 默认就是 debug）——release 只在「要打包给你试」时跑；
-2. 改代码时先 `check` 看编译错误，再 `build --bin <一个>` 跑真机；用 `dev-app.sh` 一步到位（它只编一个 bin，
-   并把二进制包成 bundle id 为 `dev.kwcomic.<app>.dev` 的临时 `.app`，可以和正式包同时开）；
-3. 不要用 `bundle.sh` 做日常验证：它一次构建两个 bin 并覆盖 `target/*.app`；
+2. 改代码时先 `check` 看编译错误，再 `build --bin <一个>` 跑真机；用 `dev-app.sh` 一步到位：它一次把
+   两个 bin 都编好（`-p comic-library -p comic-reader --bins`），包成 `target/dev-{library,reader}.app`
+   （bundle id `dev.kwcomic.<app>.dev`，可以和正式包同时开），再按参数启动对应的那个；
+   想让它带前台激活（窗口一定在最前）用 `open target/dev-library.app --args …`；
+3. 不要用 `bundle.sh` 做日常验证：它覆盖 `target/*.app` 那份「正式」包；
 4. `.slint` 与 Rust 改动都在同一个 crate（`crates/app`），重编代价一样（约 7 s），不必刻意凑批；
 5. 正式打包前跑 `test --workspace`；只想试效果时 `package.sh --fast`（产物名带 `-fast`，`dist/` 每次打包都会重建）。
 

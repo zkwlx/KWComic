@@ -25,6 +25,8 @@ use super::selection::*;
 #[allow(unused_imports)]
 use super::sidebar::*;
 #[allow(unused_imports)]
+use super::sidebar_tree::*;
+#[allow(unused_imports)]
 use super::stats::*;
 #[allow(unused_imports)]
 use super::status::*;
@@ -128,6 +130,8 @@ impl App {
                 Ok((message, created_folder_id)) => {
                     // LIB-33：新建后直接选中这个目录（网格切到空目录也是明确反馈）
                     if let Some(folder_id) = created_folder_id {
+                        // 新建子目录：展开祖先链 + 把键盘游标放到它身上（LIB-09，不然新目录藏在折叠的父节点里）
+                        reveal_folder(&inner, folder_id);
                         if let Ok(mut query) = inner.query.lock() {
                             query.filter = LibraryFilter::All;
                             query.label_id = None;

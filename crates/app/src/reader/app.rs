@@ -48,6 +48,11 @@ const CONTINUOUS_GAP: f32 = 8.0;
 const PAGE_WORKERS: usize = 3;
 /// 连续滚动的设备像素比上限（一屏多页，2× 的目标太大）。
 const CONTINUOUS_MAX_SCALE: f32 = 1.5;
+/// 启动恢复全屏的最长等待（毫秒）：等原生窗口映射出来（尺寸从 preferred 变成工作区）。
+/// 超时就按当前状态请求一次，避免慢机器上永远不恢复。
+const FULLSCREEN_RESTORE_TIMEOUT_MS: u32 = 1200;
+/// 平铺模式相邻屏预取的总页数上限（约 4 屏；格子小，代价可控）。
+const TILE_PREFETCH_MAX_PAGES: usize = 48;
 
 thread_local! {
     /// 渲染好的页面：按字节预算淘汰（预算 = 设置里的 `memoryBudgetMb`）。
@@ -312,6 +317,12 @@ pub struct App {
     /// 平铺模式（READ-29）的窗口尺寸看门狗：窗口尺寸变了就重排，
     /// 不依赖某个控件是否在场/是否上报视口（见 `tile_viewport`）。
     _tile_size_watch: slint::Timer,
+    /// 系统全屏状态（绿灯按钮 / 系统 Esc）的同步与落盘看门狗。
+    _window_state_watch: slint::Timer,
+    /// 启动恢复全屏的分步看门狗：等原生窗口真正映射出来再请求（见 `restore_fullscreen_on_start`）。
+    _fullscreen_restore_watch: slint::Timer,
+    /// `show()` 之前的窗口逻辑尺寸：恢复全屏时用它判断原生窗口是否已经映射出来。
+    window_initial_size: Cell<(f32, f32)>,
     /// 自动滚动（READ-21）：是否在跑、速度（倍率）、以及「这次 content-y 变化是自己造成的」标记。
     auto_scroll: Cell<bool>,
     auto_scroll_speed: Cell<f32>,
@@ -396,6 +407,9 @@ impl App {
             inner,
             settings: RefCell::new(settings),
             _tile_size_watch: slint::Timer::default(),
+            _window_state_watch: slint::Timer::default(),
+            _fullscreen_restore_watch: slint::Timer::default(),
+            window_initial_size: Cell::new(logical_window_size(ui)),
             auto_scroll: Cell::new(false),
             auto_scroll_speed: Cell::new(DEFAULT_AUTO_SCROLL_SPEED),
             auto_scroll_step: Cell::new(false),
@@ -404,9 +418,9 @@ impl App {
         });
         app.wire(ui);
         app.apply_settings();
-        app.restore_fullscreen_on_start();
         app.start_toolbar_watchdog();
         app.start_tile_size_watch();
+        app.start_window_state_watch();
         app.start_auto_scroll_timer();
         app
     }
@@ -1011,6 +1025,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_fullscreen(move || this.toggle_fullscreen());
 
+        // 全屏自动隐藏后的唤回：指针进入窗口顶部那条热区（reader.slint 的 top_reveal）
+        let this = Rc::clone(self);
+        ui.on_reveal_toolbar(move || this.reveal_toolbar());
+
         let this = Rc::clone(self);
         ui.on_ui_activity(move || this.mark_activity());
 
@@ -1208,7 +1226,8 @@ impl App {
     }
 
     /// 记一次用户活动（按键 / 指针移动 / 滚动 / 拖拽）：
-    /// 重算工具栏倒计时，必要时把自动隐藏的工具栏唤回来。
+    /// 只重算工具栏倒计时；**不会**把自动收起的工具栏弹出来（那要指针移到窗口顶部，见
+    /// [`Self::reveal_toolbar`]）。
     fn mark_activity(self: &Rc<Self>) {
         // 自动滚动自己推进 `content-y` 也会走到这里（`auto_scroll_step` 标记）：
         // 那不算用户活动——既不该唤出工具栏，也不该重置隐藏倒计时，否则全屏下永远收不起来。
@@ -1226,17 +1245,100 @@ impl App {
         }
     }
 
-    /// 启动时按设置恢复上次的全屏状态（`display.fullscreenOnStart`，READ-14）。
-    fn restore_fullscreen_on_start(self: &Rc<Self>) {
-        if !self.settings.borrow().value().fullscreen_on_start {
-            return;
-        }
+    /// 指针进入窗口顶部条（工具栏收起后的唤回热区，READ-14）。
+    ///
+    /// 只对「看门狗自动收起」生效：手动收起（`⌘⇧T`）依然要手动切换。
+    fn reveal_toolbar(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
-        ui.window().set_fullscreen(true);
-        ui.set_fullscreen(true);
-        tracing::info!("按设置恢复全屏");
+        let next = {
+            let Ok(mut slot) = self.inner.toolbar_watch.lock() else {
+                return;
+            };
+            let next = slot.visibility.on_top_strip_hover();
+            slot.visibility = next;
+            next
+        };
+        if next.is_visible() {
+            apply_toolbar_visibility(&ui, next);
+            // 唤回后重新计时：2s 没有新活动就再收起（鼠标可以继续留在顶部）
+            self.mark_activity();
+            tracing::debug!("指针进入顶部条，唤出工具栏");
+        }
+    }
+
+    /// 启动时按设置恢复上次的全屏状态（`display.fullscreenOnStart`，READ-14）。
+    ///
+    /// **必须在窗口真正映射出来之后请求**：`ui.show()` 只是把「显示」写进窗口属性，
+    /// 原生窗口要到事件循环第一轮才创建、渲染器就绪后才 order-front；在那之前调
+    /// `set_fullscreen`，AppKit 的 `toggleFullScreen` 对未映射的窗口是静默无效的，
+    /// 而 Slint/winit 侧已经把「已请求」记成「已全屏」——于是看起来仍是窗口模式
+    /// （用户 2026-09-30 反馈：上次全屏 + 平铺，打开下一部却是窗口）。
+    ///
+    /// 所以这里用一个短时看门狗分步执行：窗口尺寸从 preferred 变成工作区尺寸
+    /// （说明原生窗口已经建好并应用了最大化）之后才请求全屏；最多等 2 秒。
+    pub fn restore_fullscreen_on_start(self: &Rc<Self>) {
+        if !self.settings.borrow().value().fullscreen_on_start {
+            return;
+        }
+        if std::env::args().any(|argument| argument == "--windowed") {
+            tracing::info!("--windowed：按调试约定跳过启动恢复全屏");
+            return;
+        }
+        let this = Rc::clone(self);
+        let initial = self.window_initial_size.get();
+        let waited_ms = Rc::new(Cell::new(0u32));
+        self._fullscreen_restore_watch.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(50),
+            move || {
+                let Some(ui) = this.ui.upgrade() else {
+                    return;
+                };
+                let waited = waited_ms.get() + 50;
+                waited_ms.set(waited);
+                let logical = logical_window_size(&ui);
+                // 「尺寸已经不是 show() 之前那个 preferred 尺寸」= 原生窗口已建好并应用了
+                // 最大化（apply_work_area 在 show 之前调用）；等不到就按时限兜底。
+                let mapped =
+                    (logical.0 - initial.0).abs() > 8.0 || (logical.1 - initial.1).abs() > 8.0;
+                if !mapped && waited < FULLSCREEN_RESTORE_TIMEOUT_MS {
+                    return;
+                }
+                this._fullscreen_restore_watch.stop();
+                this.apply_fullscreen_state(true);
+                tracing::info!(
+                    waited_ms = waited,
+                    mapped,
+                    width = logical.0,
+                    height = logical.1,
+                    "按设置恢复全屏"
+                );
+            },
+        );
+    }
+
+    /// 全屏状态的唯一写入口：窗口状态、UI 镜像、工具栏可见性与设置落盘一次写完。
+    fn apply_fullscreen_state(self: &Rc<Self>, fullscreen: bool) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if ui.window().is_fullscreen() != fullscreen {
+            ui.window().set_fullscreen(fullscreen);
+        }
+        ui.set_fullscreen(fullscreen);
+        // 进全屏时先让工具栏露一下（2s 后由看门狗自动隐藏），退出全屏则保持显示；
+        // 手动收起状态也在这里清掉（docs/06 READ-14：进出全屏都回到「显示」）。
+        if let Ok(mut slot) = self.inner.toolbar_watch.lock() {
+            slot.visibility = slot.visibility.on_fullscreen_change();
+            apply_toolbar_visibility(&ui, slot.visibility);
+        }
+        // 全屏状态落盘：下次启动按设置恢复（display.fullscreenOnStart）。
+        let _ = self.update_setting(
+            SettingKey::FullscreenOnStart,
+            SettingValue::Flag(fullscreen),
+        );
     }
 
     /// ⌃⌘F：进入 / 退出 macOS 原生全屏（READ-14）。
@@ -1245,18 +1347,33 @@ impl App {
             return;
         };
         let entering = !ui.window().is_fullscreen();
-        ui.window().set_fullscreen(entering);
-        ui.set_fullscreen(entering);
-        // 进全屏时先让工具栏露一下（2s 后由看门狗自动隐藏），退出全屏则保持显示；
-        // 手动收起状态也在这里清掉（docs/06 READ-14：进出全屏都回到「显示」）。
-        if let Ok(mut slot) = self.inner.toolbar_watch.lock() {
-            slot.visibility = slot.visibility.on_fullscreen_change();
-            apply_toolbar_visibility(&ui, slot.visibility);
-        }
+        self.apply_fullscreen_state(entering);
         self.mark_activity();
         tracing::info!(fullscreen = entering, "切换全屏");
-        // 全屏状态落盘：下次启动按设置恢复（display.fullscreenOnStart）。
-        let _ = self.update_setting(SettingKey::FullscreenOnStart, SettingValue::Flag(entering));
+    }
+
+    /// 系统全屏（绿灯按钮 / 系统 Esc）的同步与落盘：Slint 的 winit 后端会把原生
+    /// 全屏状态回写到 `Window::is_fullscreen`，这里把它收进应用状态并落盘，
+    /// 这样「退出全屏后关掉阅读器，下次打开」不会又弹回全屏。
+    fn start_window_state_watch(self: &Rc<Self>) {
+        let weak = self.ui.clone();
+        let this = Rc::clone(self);
+        self._window_state_watch.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(250),
+            move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                let fullscreen = ui.window().is_fullscreen();
+                if ui.get_fullscreen() == fullscreen {
+                    return;
+                }
+                tracing::info!(fullscreen, "全屏状态由系统改变，已同步并落盘");
+                this.apply_fullscreen_state(fullscreen);
+                this.mark_activity();
+            },
+        );
     }
 
     /// 工具栏自动隐藏看门狗（READ-14）：
@@ -1277,11 +1394,8 @@ impl App {
                         let Some(ui) = weak.upgrade() else {
                             return;
                         };
+                        // 全屏状态的同步与落盘在 `start_window_state_watch`；这里只用它做自动隐藏判定。
                         let fullscreen = ui.window().is_fullscreen();
-                        if ui.get_fullscreen() != fullscreen {
-                            tracing::debug!(fullscreen, "全屏状态由系统改变");
-                            ui.set_fullscreen(fullscreen);
-                        }
                         // 鼠标位置一变就算「有活动」：Slint 的指针事件会被正文里的 TouchArea 吃掉，
                         // 光靠 ui-activity 唤不出工具栏（用户 2026-09-29 反馈）。
                         let mouse_moved = {
@@ -1339,7 +1453,7 @@ impl App {
                             set_status_toast(
                                 &weak,
                                 crate::tr!(
-                                    "全屏下工具栏会自动隐藏：移动鼠标 / 按任意键 / ⌘⇧T 可以唤出"
+                                    "全屏下工具栏会自动隐藏：鼠标移到窗口顶部（或按 ⌘⇧T）可以唤出"
                                 ),
                             );
                         }
@@ -1481,7 +1595,9 @@ impl App {
             // 方向 / 封面单独成页同样是全局偏好（docs/03 §7.1），对任何漫画生效。
             layout.direction = preferred_direction;
             layout.cover_single = preferred_cover_single;
-            let page_sizes = if layout.mode == ViewMode::Continuous {
+            // 连续 / 平铺都要逐页尺寸：连续算占位高度、平铺算每格的大小
+            // （缺尺寸时平铺先用 1.4 兜底，拿到真实比例后整屏会再重排一次）。
+            let page_sizes = if matches!(layout.mode, ViewMode::Continuous | ViewMode::Tile) {
                 inner
                     .manager
                     .page_sizes(&opened.session_id)
@@ -1593,6 +1709,11 @@ impl App {
                         format!(" · {} 屏", spreads.len())
                     },
                 )));
+                // 打开瞬间页面区还没走过一次布局（Flickable 的 init 回调要等布局阶段），
+                // 先把窗口尺寸 / 像素比拉进渲染参数：否则第一张图按默认 900×700、1×
+                // 渲染，随后又被真实视口的结果替换——用户看到的就是「漫画先小后大、
+                // 先糊后清」（2026-09-30 反馈）。
+                sync_viewport_from_window(&ui, &inner);
                 push_pages_if_continuous(&ui, &inner, true);
                 if ui.get_show_thumbs() {
                     push_thumbs_for(&ui, &inner);
@@ -1600,7 +1721,14 @@ impl App {
                 if ui.get_show_problems() {
                     push_problems(&ui, &inner);
                 }
-                render_current(&ui, &inner);
+                if ui.get_mode_index() == mode_index(ViewMode::Tile) {
+                    // 平铺：按当前页直接铺一屏（不然要等 250ms 的窗口尺寸看门狗，
+                    // 而且会白渲染一张平铺模式根本不显示的整页图）
+                    set_tile_start(&inner, ui.get_page_index().max(1) as u32);
+                    push_tile_screen(&ui, &inner);
+                } else {
+                    render_current(&ui, &inner);
+                }
                 // 宽幅跨页（READ-05 / docs/12 R11 第①步）：单页/双页打开时逐页尺寸还没探测，
                 // 后台补齐后按新的屏划分重排（探测只读文件头，命中缓存时几乎瞬时）
                 Self::ensure_wide_pages_async(Arc::clone(&inner), weak.clone());
@@ -1680,8 +1808,9 @@ impl App {
             .map(|current| current.layout.mode == ViewMode::Tile)
             .unwrap_or(false)
         {
-            // 平铺模式（READ-29）：窗口尺寸变了重排同一屏（内容随尺寸自动调整）
-            clear_image_cache();
+            // 平铺模式（READ-29）：窗口尺寸变了重排同一屏（内容随尺寸自动调整）。
+            // 不清页面缓存：缓存键含格子的视口尺寸，旧尺寸的条目不会被误用，
+            // 留着才能在「拉大又缩小」时直接命中，字节预算由 LRU 自己兜住。
             push_tile_screen(&ui, &self.inner);
             return;
         }
@@ -2158,7 +2287,7 @@ impl App {
                     }
                     *last = size;
                 }
-                clear_image_cache();
+                // 同 `update_viewport` 的平铺分支：缓存键带视口尺寸，不清缓存。
                 push_tile_screen(&ui, &inner);
             },
         );
@@ -3555,27 +3684,55 @@ fn logical_window_size(ui: &ReaderWindow) -> (f32, f32) {
     (size.width as f32 / scale, size.height as f32 / scale)
 }
 
-/// 平铺模式的可用页面区（逻辑像素）：窗口尺寸扣掉顶部工具栏那条浮层。
+/// 把窗口当前逻辑尺寸与设备像素比写进渲染参数。
 ///
-/// 页面区就是整个窗口（工具栏/底栏都是浮层），所以**优先按窗口当前尺寸**算——
-/// 平铺模式下没有 Flickable 去上报视口，直接问窗口最可靠；窗口还没布局出来时退回 `spec.viewport`。
-/// 顶部固定留出工具栏高度：工具栏在平铺模式下也会显示/自动隐藏，固定预留可以让排版不跳。
+/// 单页 / 双页 / 连续的页面区就是整个窗口（工具栏 / 底栏都是浮层），所以直接取窗口尺寸；
+/// 打开漫画时页面区还没上报过视口（Flickable 的 `init` 要等布局阶段），先同步一次
+/// 才能让第一张交付图就是最终尺寸，而不是默认值。
+fn sync_viewport_from_window(ui: &ReaderWindow, inner: &Arc<Inner>) {
+    let (width, height) = logical_window_size(ui);
+    if width < 32.0 || height < 32.0 {
+        return;
+    }
+    let scale = ui.window().scale_factor().clamp(1.0, MAX_SCALE);
+    if let Ok(mut spec) = inner.spec.lock() {
+        spec.scale = scale;
+        spec.viewport = (width, height);
+        spec.continuous = (width, height);
+    }
+}
+
+/// 平铺排版在窗口里的纵向起点（逻辑像素）。
+///
+/// - **全屏**（用户 2026-09-30）：工具栏是浮层、且会自动隐藏，不再让出那 46px——
+///   内容铺满整窗；鼠标移到顶部时工具栏盖在内容上（临时浮层，符合"不要挤占"的要求）。
+/// - **窗口模式**：工具栏一直显示，内容从它下面开始，避免被挡住。
+/// - 手动收起工具栏（`⌘⇧T`）时也按全屏处理。
+fn tile_inset(ui: &ReaderWindow) -> f32 {
+    if ui.get_fullscreen() || !ui.get_show_toolbar() {
+        0.0
+    } else {
+        ui.get_toolbar_height().max(0.0)
+    }
+}
+
+/// 平铺模式的可用页面区（逻辑像素）：窗口尺寸扣掉 [`tile_inset`]。
+///
+/// 工具栏 / 底栏 / 缩略图 / 调整面板都是浮层（不参与布局），页面区始终等于窗口，
+/// 所以直接取窗口尺寸最可靠（平铺板的上报只在布局阶段发，窗口刚变尺寸时可能还没到）。
+/// 底栏与工具栏一起显隐，所以窗口模式下上下各让出一条。
 fn tile_viewport(ui: &ReaderWindow, inner: &Arc<Inner>) -> (f32, f32) {
-    let inset = ui.get_toolbar_height().max(0.0);
+    let inset = tile_inset(ui);
+    let bars = inset * 2.0;
     let logical = logical_window_size(ui);
-    if logical.0 >= 64.0 && logical.1 >= inset + 64.0 {
-        return (logical.0, logical.1 - inset);
+    if logical.0 >= 64.0 && logical.1 >= bars + 64.0 {
+        return (logical.0, logical.1 - bars);
     }
     let spec = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
     (
         spec.viewport.0.max(32.0),
-        (spec.viewport.1 - inset).max(32.0),
+        (spec.viewport.1 - bars).max(32.0),
     )
-}
-
-/// 平铺排版在窗口里的纵向起点（让开顶部工具栏）。
-fn tile_inset(ui: &ReaderWindow) -> f32 {
-    ui.get_toolbar_height().max(0.0)
 }
 
 /// 按起始页算一屏平铺（窗口尺寸决定一屏装几页）。
@@ -3603,19 +3760,14 @@ fn set_tile_start(inner: &Arc<Inner>, start: u32) {
 
 /// 某页所在屏的起始页（从第 1 页往后推；平铺的一屏与页码不是固定倍数关系）。
 fn tile_screen_start(ui: &ReaderWindow, inner: &Arc<Inner>, current: &Current, page: u32) -> u32 {
-    let mut start = 1u32;
-    loop {
-        let Some((_, last)) = tile_screen(ui, inner, current, start).range() else {
-            return page;
-        };
-        if page <= last {
-            return start;
-        }
-        if last >= current.page_count {
-            return start;
-        }
-        start = last + 1;
-    }
+    let sizes = current.page_sizes.clone();
+    crate::reader::tile::screen_start(
+        page,
+        current.page_count,
+        tile_viewport(ui, inner),
+        TILE_GAP,
+        move |page| page_ratio(&sizes, page),
+    )
 }
 
 /// 上一屏的起始页（已在第一屏时返回 1）。
@@ -3625,19 +3777,14 @@ fn tile_previous_screen_start(
     current: &Current,
     start: u32,
 ) -> u32 {
-    if start <= 1 {
-        return 1;
-    }
-    let mut candidate = 1u32;
-    loop {
-        let Some((_, last)) = tile_screen(ui, inner, current, candidate).range() else {
-            return 1;
-        };
-        if last + 1 >= start || last >= current.page_count {
-            return candidate;
-        }
-        candidate = last + 1;
-    }
+    let sizes = current.page_sizes.clone();
+    crate::reader::tile::previous_screen_start(
+        start,
+        current.page_count,
+        tile_viewport(ui, inner),
+        TILE_GAP,
+        move |page| page_ratio(&sizes, page),
+    )
 }
 
 /// 按当前起始页铺一屏（UI 线程）：写模型 + 逐页请求 + 页码提示。
@@ -3687,6 +3834,9 @@ fn push_tile_screen(ui: &ReaderWindow, inner: &Arc<Inner>) {
     for item in &screen.placements {
         request_tile_page(ui, inner, &current, item.page, (item.width, item.height));
     }
+    // 相邻屏预取（平铺模式的缓存专门优化）：格子小，多留几屏很便宜，
+    // 翻屏时直接命中内存 / 磁盘缓存。放在当前屏之后提交，当前屏永远先渲染。
+    request_tile_prefetch(ui, inner, &current, first, last);
     mark_active_thumb(ui, first);
 }
 
@@ -3697,6 +3847,65 @@ fn request_tile_page(
     current: &Current,
     page: u32,
     target: (f32, f32),
+) {
+    request_tile_page_with(ui, inner, current, page, target, false);
+}
+
+/// 平铺相邻屏预取（READ-29 缓存）：前后各 `prefetch-pages` 屏，最多 [`TILE_PREFETCH_MAX_PAGES`] 页。
+///
+/// 为什么平铺值得单独预取：一格只有屏宽/带高的尺寸（约 0.3–2 MB），一屏十来页，
+/// 与单页/双页一张几十 MB 的整页不同；翻屏时全部命中缓存才不会有等待感。
+fn request_tile_prefetch(
+    ui: &ReaderWindow,
+    inner: &Arc<Inner>,
+    current: &Current,
+    first: u32,
+    last: u32,
+) {
+    let screens = inner
+        .spec
+        .lock()
+        .map(|spec| spec.prefetch_pages)
+        .unwrap_or(0);
+    if screens == 0 || current.page_count <= last {
+        return;
+    }
+    let sizes = current.page_sizes.clone();
+    let starts = crate::reader::tile::adjacent_screen_starts(
+        first,
+        current.page_count,
+        tile_viewport(ui, inner),
+        TILE_GAP,
+        move |page| page_ratio(&sizes, page),
+        u32::from(screens),
+    );
+    let mut budget = TILE_PREFETCH_MAX_PAGES;
+    for start in starts {
+        let screen = tile_screen(ui, inner, current, start);
+        for item in &screen.placements {
+            if budget == 0 {
+                return;
+            }
+            budget -= 1;
+            request_tile_page_with(
+                ui,
+                inner,
+                current,
+                item.page,
+                (item.width, item.height),
+                true,
+            );
+        }
+    }
+}
+
+fn request_tile_page_with(
+    ui: &ReaderWindow,
+    inner: &Arc<Inner>,
+    current: &Current,
+    page: u32,
+    target: (f32, f32),
+    prefetch: bool,
 ) {
     let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
     let spec = RenderSpec {
@@ -3723,7 +3932,9 @@ fn request_tile_page(
         2,
     );
     if let Some((image, _)) = cached_page(&key) {
-        update_tile_item(ui, page, image, 1);
+        if !prefetch {
+            update_tile_item(ui, page, image, 1);
+        }
         return;
     }
     {
@@ -3740,8 +3951,8 @@ fn request_tile_page(
         pages: vec![page],
         spec,
         continuous: false,
-        // 平铺一屏就是「当前屏」：不做过期丢弃，避免快速换屏时整屏空白
-        prefetch: false,
+        // 当前屏不做过期丢弃（快速换屏时不能整屏空白）；相邻屏预取按序号过期丢弃。
+        prefetch,
         request_id: 0,
     });
 }

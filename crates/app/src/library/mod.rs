@@ -93,9 +93,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
         slint::run_event_loop()?;
         return Ok(());
     }
-    // 先把窗口映射出来，再设「铺满工作区」（docs/12 P2-6）
-    ui.show()?;
+    // 先设「铺满工作区」再映射窗口（docs/12 P2-6）：最大化会作为窗口创建属性生效，
+    // 窗口第一帧就是工作区尺寸——show 之后再最大化会走 macOS 的 Zoom 动画。
     crate::common::apply_work_area(ui.window());
+    ui.show()?;
     // 应用级性能探针（docs/12 GAP-P3-3）：只在 `--perf-probe` / `CS_PERF=1` 时创建
     let _probe_timer = crate::common::perf::enabled()
         .then(|| probe::run(&ui))

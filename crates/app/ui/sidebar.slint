@@ -1,9 +1,17 @@
-// 左侧栏（docs/05 LIB-09/LIB-15/LIB-17）：默认列表 + 标签 + 目录树。
+// 左侧栏（docs/05 LIB-09/LIB-15/LIB-16/LIB-17）：一个虚拟化列表承载
+// 分区标题 / 默认列表 / 标签 / 阅读列表 / 目录树，10,000 行目录也只实例化可视行。
+//
+// 行高统一 24px：键盘游标靠 `index × 行高` 算滚动位置（见 `changed tree-cursor-index`）。
 
-import { ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { SidebarItem } from "types.slint";
-import { SectionTitle } from "widgets.slint";
+import { Consts, SidebarItem } from "types.slint";
+
+/// 侧栏尺寸约定：行高统一（游标按 `index × 行高` 滚动）、目录树每层缩进。
+global SidebarMetrics {
+    out property <length> row-height: 24px;
+    out property <length> indent-step: 14px;
+}
 
 component SidebarRow inherits Rectangle {
     in property <SidebarItem> item;
@@ -12,56 +20,97 @@ component SidebarRow inherits Rectangle {
     /// 目录行右键（LIB-33）：参数 = 目录 id 与指针的窗口坐标
     callback folder-menu(int, length, length);
 
-    height: 26px;
+    height: SidebarMetrics.row-height;
     border-radius: 5px;
     background: root.item.active
         ? Theme.accent.transparentize(0.78)
         : (hover.has-hover ? Theme.surface-2 : transparent);
+    // 键盘游标（↑↓←→ 移动的那一行）：描边 + 浅底，与「当前视图」的实心高亮区分
+    border-width: root.item.cursor ? 1px : 0px;
+    border-color: Theme.accent;
+
+    // 目录树的层级参考线（绝对定位，不参与下面的布局；不在布局里，用 visible 隐藏不占位）
+    for guide in Consts.tree-guides: Rectangle {
+        x: 8px + guide * SidebarMetrics.indent-step + SidebarMetrics.indent-step / 2;
+        width: 1px;
+        height: 100%;
+        background: Theme.text-2.transparentize(0.72);
+        visible: root.item.kind == 2 && guide < root.item.depth;
+    }
 
     HorizontalLayout {
-        // 不要主轴居中：左对齐 + 标签 stretch 撑满，计数贴右缘（2026-09-29 用户要求侧栏左对齐）。
-        padding-left: 8px + root.item.indent;
+        padding-left: 8px;
         padding-right: 8px;
-        spacing: 5px;
+        spacing: 4px;
 
-        // 目录展开箭头（只负责显示；点击热区在整行 TouchArea 之上，见下方）
-        if (root.item.kind == 2 && root.item.has-children): Rectangle {
+        // 层级缩进
+        if (root.item.kind == 2): Rectangle {
+            width: root.item.indent;
+            background: transparent;
+        }
+
+        // 分区标题：小号灰字（不可选、没有计数）
+        if (root.item.kind == 3): Text {
+            text: root.item.label;
+            color: Theme.text-2;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        // 展开箭头槽（目录行固定留位，保证有 / 没有子目录时图标仍然对齐）
+        if (root.item.kind == 2): Rectangle {
             width: 14px;
             height: 18px;
             background: transparent;
             Text {
-                text: root.item.expanded ? "▾" : "▸";
+                text: root.item.has-children ? (root.item.expanded ? "▼" : "▶") : "";
                 color: Theme.text-2;
-                font-size: 10px;
+                font-size: 9px;
                 width: 100%;
                 height: 100%;
                 vertical-alignment: center;
                 horizontal-alignment: center;
             }
         }
+
         // 目录图标
         if (root.item.kind == 2): Text {
-            text: "📁";
+            text: root.item.expanded ? "📂" : "📁";
             font-size: 11px;
+            width: 16px;
             vertical-alignment: center;
+            horizontal-alignment: center;
         }
         // 标签色点
         if (root.item.kind == 1): Rectangle {
-            width: 8px;
-            height: 8px;
-            border-radius: 4px;
-            background: root.item.dot-color;
+            width: 14px;
+            height: 14px;
+            background: transparent;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                x: 3px;
+                y: 3px;
+                background: root.item.dot-color;
+            }
         }
-        Text {
+
+        // 普通条目（分区标题有自己的一段文字，不能再渲染一次）
+        if (root.item.kind != 3): Text {
             text: root.item.label;
-            color: root.item.active ? Theme.text : Theme.text;
+            color: Theme.text;
             font-size: 12px;
             font-weight: root.item.active ? 600 : 400;
             horizontal-stretch: 1;
             overflow: elide;
             vertical-alignment: center;
         }
-        Text {
+        if (root.item.kind != 3): Text {
             text: root.item.count-text;
             color: Theme.text-2;
             font-size: 10px;
@@ -72,6 +121,11 @@ component SidebarRow inherits Rectangle {
     hover := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.select(root.item.key); }
+        double-clicked => {
+            if (root.item.kind == 2 && root.item.has-children) {
+                root.toggle-folder(root.item.id);
+            }
+        }
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down
                 && event.button == PointerEventButton.right
@@ -90,8 +144,8 @@ component SidebarRow inherits Rectangle {
     if (root.item.kind == 2 && root.item.has-children): TouchArea {
         x: 8px + root.item.indent;
         y: (root.height - 18px) / 2;
-        width: 18px;
-        height: 22px;
+        width: 16px;
+        height: 20px;
         mouse-cursor: pointer;
         clicked => { root.toggle-folder(root.item.id); }
     }
@@ -101,10 +155,10 @@ export component Sidebar inherits Rectangle {
     in property <string> library-name: "";
     in property <string> library-path: "";
     in property <string> library-summary: "";
-    in property <[SidebarItem]> views;
-    in property <[SidebarItem]> labels;
-    in property <[SidebarItem]> lists;
-    in property <[SidebarItem]> folders;
+    /// 统一行模型（分区标题 + 默认列表 + 标签 + 阅读列表 + 目录树）
+    in property <[SidebarItem]> rows;
+    /// 目录树键盘游标行号（-1 = 没有游标）；变化时把它滚进视口
+    in-out property <int> tree-cursor-index: -1;
 
     callback select(string);
     callback toggle-folder(int);
@@ -112,6 +166,8 @@ export component Sidebar inherits Rectangle {
     callback folder-menu(int, length, length);
     /// 拖拽右缘调整左栏宽度（LIB-09）
     callback resize(length);
+    /// 目录树方向键（LIB-09）：up / down / left / right / activate
+    callback key-nav(string);
 
     background: Theme.surface;
 
@@ -138,77 +194,80 @@ export component Sidebar inherits Rectangle {
         }
     }
 
-    ScrollView {
-        VerticalLayout {
-            padding: 10px;
-            spacing: 2px;
+    // 目录树键盘导航：点过侧栏后 ↑↓←→ / 回车由这里处理。
+    // 声明在列表**之前**：FocusScope 不处理指针事件，但这样即使将来它拦截事件，
+    // 列表行也在更高的叠放层，点击不会被吃掉。
+    tree-keys := FocusScope {
+        width: 100%;
+        height: 100%;
+        KeyBinding { keys: @keys(UpArrow); activated => { root.key-nav("up"); } }
+        KeyBinding { keys: @keys(DownArrow); activated => { root.key-nav("down"); } }
+        KeyBinding { keys: @keys(LeftArrow); activated => { root.key-nav("left"); } }
+        KeyBinding { keys: @keys(RightArrow); activated => { root.key-nav("right"); } }
+        KeyBinding { keys: @keys(Return); activated => { root.key-nav("activate"); } }
+        KeyBinding { keys: @keys(Space); activated => { root.key-nav("activate"); } }
+    }
 
-            // 库信息
-            Rectangle {
-                height: 46px;
-                background: Theme.surface-2;
-                border-radius: Theme.radius-s;
-                VerticalLayout {
-                    padding: 8px;
-                    spacing: 1px;
-                    Text {
-                        text: root.library-name;
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: root.library-summary;
-                        font-size: 10px;
-                        color: Theme.text-2;
-                        overflow: elide;
-                    }
-                }
-            }
+    VerticalLayout {
+        spacing: 0px;
 
-            Rectangle { height: 6px; background: transparent; }
-            SectionTitle { text: @tr("默认列表"); }
-            for entry in root.views: SidebarRow {
-                item: entry;
-                select(key) => { root.select(key); }
-            }
-
-            if (root.labels.length > 0): VerticalLayout {
+        // 库信息（固定，不随列表滚动）
+        Rectangle {
+            height: 54px;
+            background: Theme.surface;
+            VerticalLayout {
+                padding: 10px;
                 spacing: 2px;
-                Rectangle { height: 8px; background: transparent; }
-                SectionTitle { text: @tr("标签"); }
-                for entry in root.labels: SidebarRow {
-                    item: entry;
-                    select(key) => { root.select(key); }
+                Rectangle {
+                    height: 40px;
+                    background: Theme.surface-2;
+                    border-radius: Theme.radius-s;
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 1px;
+                        Text {
+                            text: root.library-name;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.library-summary;
+                            font-size: 10px;
+                            color: Theme.text-2;
+                            overflow: elide;
+                        }
+                    }
                 }
             }
+        }
 
-            if (root.lists.length > 0): VerticalLayout {
-                spacing: 2px;
-                Rectangle { height: 8px; background: transparent; }
-                SectionTitle { text: @tr("阅读列表"); }
-                for entry in root.lists: SidebarRow {
-                    item: entry;
-                    select(key) => { root.select(key); }
+        list := ListView {
+            vertical-stretch: 1;
+            for row in root.rows: SidebarRow {
+                item: row;
+                select(key) => {
+                    root.select(key);
+                    tree-keys.focus();
                 }
-            }
-
-            Rectangle { height: 8px; background: transparent; }
-            SectionTitle { text: @tr("目录"); }
-            if (root.folders.length == 0): Text {
-                text: @tr("（还没有目录）");
-                font-size: 11px;
-                color: Theme.text-2;
-                height: 22px;
-                vertical-alignment: center;
-            }
-            for entry in root.folders: SidebarRow {
-                item: entry;
-                select(key) => { root.select(key); }
                 toggle-folder(id) => { root.toggle-folder(id); }
                 folder-menu(id, x, y) => { root.folder-menu(id, x, y); }
             }
+        }
+    }
+
+    // 游标行滚进视口（行高统一 → index × 行高就是位置，再夹在可滚动范围内）
+    changed tree-cursor-index => {
+        if (root.tree-cursor-index >= 0) {
+            list.content-y = max(
+                0px,
+                min(
+                    root.tree-cursor-index * SidebarMetrics.row-height + SidebarMetrics.row-height / 2
+                        - list.visible-height / 2,
+                    list.content-height - list.visible-height,
+                ),
+            );
         }
     }
 }

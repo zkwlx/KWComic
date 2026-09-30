@@ -125,6 +125,21 @@ fn reader_flow_smoke() {
         wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_mode_index() == 0),
         "应切到单页模式"
     );
+    // 首屏交付用真实窗口尺寸（2026-09-30 修「打开漫画先小后大」）：页面区就是整窗，
+    // 单页竖版的显示高度应等于窗口逻辑高度，而不是渲染参数的默认 700px。
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 1 && !ui.get_page_loading()
+        }),
+        "单页模式第 1 页渲染完成"
+    );
+    let scale = f64::from(ui.window().scale_factor()).max(1.0) as f32;
+    let window_height = ui.window().size().height as f32 / scale;
+    assert!(
+        (ui.get_page_display_height() - window_height).abs() <= 2.0,
+        "首屏应按窗口高度交付：期望 {window_height}，实际 {}",
+        ui.get_page_display_height()
+    );
 
     // ── 翻页：next-page 回调 → 页码推进（渲染在后台，页码先动）──
     ui.invoke_next_page();
@@ -227,7 +242,8 @@ fn reader_flow_smoke() {
     let first = tiles.row_data(0).expect("第一格");
     let last = tiles.row_data(count - 1).expect("最后一格");
     assert_eq!(first.index, 1);
-    assert_eq!(first.y, 46.0, "第一格在第一条带（让开顶部工具栏）");
+    // 窗口模式：工具栏一直显示，内容从它下面开始（避免被挡）
+    assert_eq!(first.y, 46.0, "窗口模式下让开顶部工具栏");
     assert!(last.y > first.y, "最后一格落到第二条带（从上到下）");
     let first_row_last = tiles.row_data(3).expect("第一条带最后一格");
     let logical_width = ui.window().size().width as f32 / ui.window().scale_factor();
@@ -242,8 +258,59 @@ fn reader_flow_smoke() {
         "底栏应显示这一屏的页码范围，实际 {}",
         ui.get_page_hint()
     );
-    assert_eq!(first.width, 269.33334, "页宽 = 带高 / 比例（404 / 1.5）");
-    assert_eq!(first.height, 404.0, "页高 = 带高");
+    // 两条带各 4 页、整块正好铺满视口高 → 这一屏 scale = 1：页高 = 带高、页宽 = 页高 / 比例。
+    // 视口高 = 2 × 带高 + 带间距（后面末屏的单页要按它判断"填满高度"）。
+    let board_height = first.height * 2.0 + 8.0;
+    assert!(
+        (first.width - first.height / 1.5).abs() < 0.1,
+        "页宽 = 页高 / 比例（40×60 的演示页 1.5）：{} vs {}",
+        first.width,
+        first.height
+    );
+    // 末屏只剩 1 页：应放大到至少占满一个方向（这里填满高度）
+    ui.invoke_goto_page(9);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            let items = ui.get_tile_items();
+            items.row_count() == 1 && items.row_data(0).is_some_and(|item| item.height > 500.0)
+        }),
+        "末屏单页应放大填满"
+    );
+    let only = ui.get_tile_items().row_data(0).expect("末屏那一页");
+    assert!(
+        only.height > first.height * 1.9 && only.height <= board_height + 4.0,
+        "单页末屏应放大到填满视口高度：两带页高 {} → 单页 {}（视口高约 {board_height}）",
+        first.height,
+        only.height,
+    );
+    ui.invoke_goto_page(1);
+    // 全屏（工具栏浮层 + 自动隐藏）：不再让出那 46px，内容铺满整窗（2026-09-30 用户要求）
+    ui.window().set_fullscreen(true);
+    ui.set_fullscreen(true);
+    ui.invoke_set_mode(0);
+    ui.invoke_set_mode(3);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_tile_items()
+                .row_data(0)
+                .is_some_and(|item| item.y == 0.0)
+        }),
+        "全屏下第一格应贴窗口顶部（不再让开工具栏）"
+    );
+    let fullscreen_first = ui.get_tile_items().row_data(0).expect("全屏第一格");
+    let logical_height = ui.window().size().height as f32 / ui.window().scale_factor();
+    let fullscreen_last = ui
+        .get_tile_items()
+        .row_data(ui.get_tile_items().row_count() - 1)
+        .expect("全屏最后一格");
+    assert!(
+        (fullscreen_last.y + fullscreen_last.height - logical_height).abs() < 2.0,
+        "全屏下整块应铺满窗口高度：{} vs {logical_height}",
+        fullscreen_last.y + fullscreen_last.height
+    );
+    assert!(fullscreen_first.y == 0.0);
+    ui.window().set_fullscreen(false);
+    ui.set_fullscreen(false);
     // 单击只高亮（模式不变）；双击才进单页（READ-29，2026-09-29 调整）
     ui.invoke_select_tile_page(2);
     assert!(

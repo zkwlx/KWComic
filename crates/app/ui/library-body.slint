@@ -3,11 +3,11 @@
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ComicCardData, ComicDetail, SidebarItem } from "types.slint";
+import { ComicCardData, ComicDetail, CrumbItem, SidebarItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
-import { ToolButton } from "widgets.slint";
+import { CrumbButton, ToolButton } from "widgets.slint";
 
 export component LibraryBody inherits HorizontalLayout {
     in-out property <bool> has-library: false;
@@ -28,10 +28,11 @@ export component LibraryBody inherits HorizontalLayout {
     in-out property <length> card-width: 160px;
     /// 网格滚动位置（LIB-38 导航栈保存/恢复它）
     in-out property <length> grid-scroll-y: 0px;
-    in-out property <[SidebarItem]> view-items;
-    in-out property <[SidebarItem]> label-items;
-    in-out property <[SidebarItem]> folder-items;
-    in-out property <[SidebarItem]> list-items;
+    /// 侧栏统一行模型 + 键盘游标 + 面包屑（LIB-09）
+    in-out property <[SidebarItem]> sidebar-rows;
+    in-out property <int> tree-cursor-index: -1;
+    in-out property <[CrumbItem]> folder-crumbs;
+    in-out property <string> folder-meta: "";
     in-out property <[ComicCardData]> comics;
     in-out property <[int]> rows;
     in-out property <ComicDetail> detail;
@@ -56,6 +57,8 @@ export component LibraryBody inherits HorizontalLayout {
     callback create-library();
     callback select-item(string);
     callback toggle-folder(int);
+    callback sidebar-key-nav(string);
+    callback select-crumb(string);
     callback select-comic-with(int, bool, bool);
     callback request-cover(int);
     callback open-comic(int);
@@ -80,12 +83,11 @@ export component LibraryBody inherits HorizontalLayout {
                 library-name: root.library-name;
                 library-path: root.library-path;
                 library-summary: root.library-summary;
-                views: root.view-items;
-                labels: root.label-items;
-                folders: root.folder-items;
-                lists: root.list-items;
+                rows: root.sidebar-rows;
+                tree-cursor-index <=> root.tree-cursor-index;
                 select(key) => { root.select-item(key); }
                 toggle-folder(id) => { root.toggle-folder(id); }
+                key-nav(action) => { root.sidebar-key-nav(action); }
                 resize(width) => { root.resize-sidebar(width); }
                 folder-menu(id, x, y) => {
                     root.folder-menu-id = id;
@@ -114,16 +116,38 @@ export component LibraryBody inherits HorizontalLayout {
                         HorizontalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
-                            spacing: 8px;
+                            spacing: 6px;
                             alignment: center;
-                            Text {
+                            // 目录视图：面包屑（LIB-09）——点任意一段跳到该目录
+                            for crumb in root.folder-crumbs: HorizontalLayout {
+                                spacing: 4px;
+                                alignment: center;
+                                CrumbButton {
+                                    label: crumb.label;
+                                    current: crumb.current;
+                                    jump => { root.select-crumb(crumb.key); }
+                                }
+                                if (!crumb.current): Text {
+                                    text: "/";
+                                    font-size: 11px;
+                                    color: Theme.text-2;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if (root.folder-crumbs.length > 0): Text {
+                                text: root.folder-meta;
+                                font-size: 11px;
+                                color: Theme.text-2;
+                                vertical-alignment: center;
+                            }
+                            if (root.folder-crumbs.length == 0): Text {
                                 text: root.view-title;
                                 font-size: 12px;
                                 font-weight: 600;
                                 color: Theme.text;
                                 vertical-alignment: center;
                             }
-                            Text {
+                            if (root.folder-crumbs.length == 0): Text {
                                 text: @tr("{} 部", root.total-count);
                                 font-size: 11px;
                                 color: Theme.text-2;

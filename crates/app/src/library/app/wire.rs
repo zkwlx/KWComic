@@ -33,6 +33,8 @@ use super::selection::*;
 #[allow(unused_imports)]
 use super::sidebar::*;
 #[allow(unused_imports)]
+use super::sidebar_tree::*;
+#[allow(unused_imports)]
 use super::stats::*;
 #[allow(unused_imports)]
 use super::status::*;
@@ -338,15 +340,35 @@ impl App {
 
         let this = Rc::clone(self);
         ui.on_toggle_folder(move |folder_id| {
-            if let Ok(mut expanded) = this.inner.expanded.lock() {
+            {
+                let Ok(mut expanded) = this.inner.expanded.lock() else {
+                    return;
+                };
                 if !expanded.insert(folder_id as i64) {
                     expanded.remove(&(folder_id as i64));
                 }
             }
+            // 展开状态落库（LIB-09），并把键盘游标移到被点的那一行
+            persist_expanded(&this);
+            let key = folder_key(folder_id as i64);
+            if let Ok(mut slot) = this.inner.tree_cursor.lock() {
+                *slot = Some(key.clone());
+            }
             if let Some(ui) = this.ui.upgrade() {
                 push_sidebar(&ui, &this.inner);
+                set_tree_cursor(&ui, Some(key.as_str()));
             }
         });
+
+        // 目录树键盘导航（LIB-09）：↑↓←→ 移动游标，回车进入目录
+        let this = Rc::clone(self);
+        ui.on_sidebar_key_nav(move |action| {
+            folder_key_nav(&this, action.as_str());
+        });
+
+        // 面包屑点击跳转（LIB-09）
+        let this = Rc::clone(self);
+        ui.on_select_crumb(move |key| this.select_item(key.to_string()));
 
         let this = Rc::clone(self);
         ui.on_select_comic(move |comic_id| this.select_comic(comic_id));

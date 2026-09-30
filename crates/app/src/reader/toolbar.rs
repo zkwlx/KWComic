@@ -1,9 +1,10 @@
 //! 顶部工具栏的显隐状态机（`docs/06` READ-14）。
 //!
-//! 规则（用户 2026-09-29 定稿）：
+//! 规则（2026-09-29 定稿，2026-09-30 按用户反馈调整唤回方式）：
 //! - **只在全屏下自动隐藏**；窗口模式一直显示（`⌘⇧T` 手动收起仍然可用）；
-//! - 自动收起后，鼠标移动 / 任意按键 / 滚动 / 点击 / 拖拽都会把它唤回来，
-//!   之后重新按空闲阈值计时（docs/07「鼠标移入顶部显示」的等价实现：放宽成「有鼠标动作就显示」）；
+//! - 自动收起后**只有指针进入窗口顶部条**才把它唤回来（`on_top_strip_hover`）：
+//!   按键 / 翻页 / 滚动 / 在别处点击都不再弹出工具栏（用户 2026-09-30 反馈：
+//!   全屏看漫画时按下一页会把顶栏弹出来，挡内容）；
 //! - 用户手动收起的工具栏不会被自动唤出，要再按一次 `⌘⇧T`；
 //! - 进出全屏都回到「显示」，并清掉手动状态。
 //!
@@ -33,7 +34,7 @@ pub enum ToolbarVisibility {
     /// 显示（默认；窗口模式一直是这个状态）。
     #[default]
     Shown,
-    /// 由看门狗自动收起：任何用户活动都会把它唤回来。
+    /// 由看门狗自动收起：只有指针进入顶部条才会把它唤回来。
     AutoHidden,
     /// 用户手动收起（`⌘⇧T`）：不自动唤出，直到再次手动切换。
     ManualHidden,
@@ -45,7 +46,16 @@ impl ToolbarVisibility {
     }
 
     /// 收到一次用户活动（按键 / 鼠标移动 / 滚动 / 点击 / 拖拽）。
+    ///
+    /// 只重置空闲倒计时（由调用方记 `last_activity_ms`）；**不**把自动收起的工具栏唤回来。
     pub fn on_activity(self) -> Self {
+        self
+    }
+
+    /// 指针进入窗口顶部条（工具栏收起时空出来的那条热区）。
+    ///
+    /// 这是自动收起后唯一的唤回路径；手动收起的不受影响。
+    pub fn on_top_strip_hover(self) -> Self {
         match self {
             Self::AutoHidden => Self::Shown,
             other => other,
@@ -124,14 +134,28 @@ mod tests {
     }
 
     #[test]
-    fn activity_reveals_auto_hidden_but_not_manual_hidden() {
+    fn activity_only_resets_timer_but_top_strip_reveals() {
         assert_eq!(
             ToolbarVisibility::AutoHidden.on_activity(),
-            ToolbarVisibility::Shown
+            ToolbarVisibility::AutoHidden,
+            "按键 / 点击 / 别处移动鼠标不再唤出工具栏"
         );
         assert_eq!(
             ToolbarVisibility::ManualHidden.on_activity(),
             ToolbarVisibility::ManualHidden
+        );
+        assert_eq!(
+            ToolbarVisibility::AutoHidden.on_top_strip_hover(),
+            ToolbarVisibility::Shown
+        );
+        assert_eq!(
+            ToolbarVisibility::ManualHidden.on_top_strip_hover(),
+            ToolbarVisibility::ManualHidden,
+            "手动收起后移到顶部也不弹出（要 ⌘⇧T）"
+        );
+        assert_eq!(
+            ToolbarVisibility::Shown.on_top_strip_hover(),
+            ToolbarVisibility::Shown
         );
         // 已经隐藏时 tick 不会把状态改回去
         assert_eq!(
