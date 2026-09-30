@@ -2,6 +2,25 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-09-30 — 开发循环：dev 书库双击打开漫画不再拉起旧阅读器
+
+- **根因**：书库找阅读器可执行文件的候选顺序是「`CS_READER_BIN` → 可执行文件同目录 →
+  **正式包隔壁的 `ComicSuiteReader.app`** → `target/release` → `target/debug`」。
+  `scripts/dev-app.sh` 产出的 `target/dev-library.app/Contents/MacOS` 里没有 `comic-reader`，
+  于是命中了下一条：`target/ComicSuiteReader.app`——那是 9-29 用 `bundle.sh` 打的**旧包**，
+  所以 dev 书库双击漫画拉起的是旧阅读器（实测时间戳：旧包 9-29 14:17，新 debug 9-30 13:00）。
+- **实现**：
+  - `find_reader_binary`：「正式包隔壁的 Reader.app」只在当前 bundle 名以 `ComicSuite` 开头时才作候选
+    （dev-*.app 直接跳过）；仓库构建目录改为 **debug 优先**（开发循环里 release 往往是旧的）；
+  - `dev-app.sh`：启动书库时导出 `CS_READER_BIN=target/dev-reader.app/Contents/MacOS/comic-reader`
+    （硬绑定同一份构建），并在「已有阅读器在运行」时打印提醒——阅读器是单实例，
+    路径会被转发给它后新进程退出，旧实例要先退出；
+  - `open_in_reader` 拉起阅读器时打印实际二进制路径与是否来自 `CS_READER_BIN`（这次排查全靠日志定位）。
+- **旧数据**：无变化，不需要重建。
+- **验证**：dev 书库（脚本启动）日志 `书库启动… cs_reader_bin=Ok(.../dev-reader.app/...)` 并用它拉起；
+  无 env 时（`open target/dev-library.app` + 双击卡片）日志 `拉起阅读器 binary=target/debug/comic-reader
+  from_env=false`——两条路径都指向当次构建，不再是 9-29 的旧包。
+
 ## 2026-09-30 — 阅读器：平铺铺满窗口 / 顶栏只按「鼠标到顶部」唤回 / 右侧面板改浮层
 
 - **根因**：

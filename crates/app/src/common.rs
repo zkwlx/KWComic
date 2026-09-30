@@ -313,7 +313,8 @@ pub fn reveal_in_finder(path: &Path) {
     }
 }
 
-/// 找阅读器可执行文件：环境变量 `CS_READER_BIN` → 可执行文件同目录 → `target/{debug,release}`。
+/// 找阅读器可执行文件：环境变量 `CS_READER_BIN` → 可执行文件同目录 → 正式包隔壁的 Reader.app
+/// → 仓库构建目录（debug 优先）。
 pub fn find_reader_binary() -> Option<PathBuf> {
     if let Ok(value) = std::env::var("CS_READER_BIN") {
         let candidate = PathBuf::from(value);
@@ -327,21 +328,29 @@ pub fn find_reader_binary() -> Option<PathBuf> {
     {
         // 同一个构建目录 / 同一个 .app 的 Contents/MacOS
         candidates.push(dir.join("comic-reader"));
-        // 打包形态：<…>/ComicSuiteLibrary.app/Contents/MacOS → 隔壁的 ComicSuiteReader.app
-        candidates.push(
-            dir.join("..")
-                .join("..")
-                .join("..")
-                .join("ComicSuiteReader.app")
-                .join("Contents")
-                .join("MacOS")
-                .join("comic-reader"),
-        );
-        if let Some(target) = dir.parent() {
-            candidates.push(target.join("release").join("comic-reader"));
+        // 打包形态：<…>/ComicSuiteLibrary.app/Contents/MacOS → 隔壁的 ComicSuiteReader.app。
+        // **只在正式包里这么找**：`scripts/dev-app.sh` 产出的 `dev-*.app` 旁边没有配套的
+        // Reader.app，而 `target/` 里可能还留着以前 bundle.sh 打出来的旧包——那样 dev 书库
+        // 会拉起旧阅读器（2026-09-30 实测踩坑）。dev 情况直接跳过，交给下面的仓库构建目录。
+        let bundle_name = dir
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str());
+        if bundle_name.is_some_and(|name| name.starts_with("ComicSuite")) {
+            candidates.push(
+                dir.join("..")
+                    .join("..")
+                    .join("..")
+                    .join("ComicSuiteReader.app")
+                    .join("Contents")
+                    .join("MacOS")
+                    .join("comic-reader"),
+            );
         }
     }
     // workspace 的构建目录（`CARGO_MANIFEST_DIR` = <仓库>/crates/app，仓库根在两级之上）
+    // debug 优先：开发循环里 debug 才是最新构建，release 只用于打包（旧 release 会让人以为"没更新"）
     let workspace_target = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -376,6 +385,12 @@ pub fn open_in_reader(path: &Path) -> Result<(), String> {
         tracing::warn!("{message}");
         return Err(message.to_string());
     };
+    // 拉起了哪一个二进制要留痕：dev 书库曾经命中 target/ 里旧的正式包，排查时全靠日志
+    tracing::info!(
+        binary = %binary.display(),
+        from_env = std::env::var("CS_READER_BIN").is_ok(),
+        "拉起阅读器"
+    );
     std::process::Command::new(binary)
         .arg(path)
         .spawn()

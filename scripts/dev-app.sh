@@ -73,10 +73,25 @@ case "$app" in
     library)
         bin="comic-library"
         other="阅读器：open target/dev-reader.app --args <漫画> [参数…]"
+        # dev 书库里「打开漫画」必须拉起**同一个构建**的阅读器：显式给出 CS_READER_BIN，
+        # 否则 find_reader_binary 可能命中 target/ 里以前打包留下的旧 Reader.app（实测踩坑）。
+        export CS_READER_BIN="$root/target/dev-reader.app/Contents/MacOS/comic-reader"
+        echo "→ 书库打开漫画时用：${CS_READER_BIN}（通过 CS_READER_BIN 指定）"
+        # 单实例通道：已有阅读器在监听时，打开请求会被转发给它（可能是旧版本）
+        if pgrep -f "comic-reader" >/dev/null 2>&1; then
+            echo "⚠ 检测到已在运行的阅读器：打开请求会先转发给它——如果是旧版本，"
+            echo "  先退出它（⌘Q 或 pkill -f comic-reader）再试。"
+        fi
         ;;
     reader)
         bin="comic-reader"
         other="书库：open target/dev-library.app --args [库目录]"
+        # 阅读器单实例：已有阅读器在监听时，新进程会把路径转发过去后自己退出——
+        # 如果那个实例是旧版本，你会看到旧窗口（先退出它再试）。
+        if pgrep -f "comic-reader" >/dev/null 2>&1; then
+            echo "⚠ 已有阅读器在运行：这次的路径会转发给它（新进程直接退出）。"
+            echo "  想用刚构建的版本，先退出旧实例（⌘Q 或 pkill -f comic-reader）。"
+        fi
         ;;
 esac
 echo "→ 启动 ${app}（target/dev-${app}.app）；另一个应用随时可用——${other}"

@@ -198,6 +198,10 @@ apps/
    两个 bin 都编好（`-p comic-library -p comic-reader --bins`），包成 `target/dev-{library,reader}.app`
    （bundle id `dev.kwcomic.<app>.dev`，可以和正式包同时开），再按参数启动对应的那个；
    想让它带前台激活（窗口一定在最前）用 `open target/dev-library.app --args …`；
+   **dev 书库里的「打开漫画」也走同一份构建**：脚本给书库导出 `CS_READER_BIN=target/dev-reader.app/…`，
+   否则 `find_reader_binary` 可能命中 `target/` 里以前 `bundle.sh` 留下的旧 `ComicSuiteReader.app`
+   （实测踩坑：双击漫画拉起的是旧阅读器）。阅读器是单实例：**已经有阅读器在运行时，新进程会把
+   路径转发给它后退出**——想验证刚构建的版本，先退出旧实例（脚本会打印这条提醒）；
 3. 不要用 `bundle.sh` 做日常验证：它覆盖 `target/*.app` 那份「正式」包；
 4. `.slint` 与 Rust 改动都在同一个 crate（`crates/app`），重编代价一样（约 7 s），不必刻意凑批；
 5. 正式打包前跑 `test --workspace`；只想试效果时 `package.sh --fast`（产物名带 `-fast`，`dist/` 每次打包都会重建）。
