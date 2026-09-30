@@ -271,7 +271,7 @@ msgid "备份是可恢复的数据库快照（<库>/.comiclibrarian/backups/）�
 msgstr "Backups are recoverable database snapshots (<library>/.comiclibrarian/backups/); repair only performs lossless actions, rebuild rescans the disk and replays user state."
 
 msgid "多选"
-msgstr "Multi-select"
+msgstr "Multi"
 
 msgid "存为默认"
 msgstr "Save as default"
@@ -323,9 +323,6 @@ msgstr "Decade distribution"
 
 msgid "年份"
 msgstr "Year"
-
-msgid "库 ▾"
-msgstr "Library ▾"
 
 msgid "库管理"
 msgstr "Manage library"
@@ -405,8 +402,17 @@ msgstr "Sort"
 msgid "搜索"
 msgstr "Search"
 
-msgid "搜索：关键词 / title:xxx / rating:>=4"
-msgstr "Search: keyword / title:xxx / rating:>=4"
+msgid "搜索 / title:xxx"
+msgstr "Search / title:xxx"
+
+msgid "新建"
+msgstr "New"
+
+msgid "库"
+msgstr "Library"
+
+msgid "更新"
+msgstr "Update"
 
 msgid "撤销上次"
 msgstr "Undo last"
@@ -1100,9 +1106,6 @@ msgstr "Labels / Reading lists"
 
 msgid "更多"
 msgstr "More"
-
-msgid "搜索语法帮助"
-msgstr "Search syntax help"
 
 msgid "版本 {} · 书库与阅读器共用同一版本号"
 msgstr "Version {} · the library and reader share one version number"

@@ -384,6 +384,12 @@ fn screenshots_match_baseline() {
         switch_language(&ui, &language_root, "en", 2);
         let snapshot = ui.window().take_snapshot().expect("英文小窗口截图");
         assert_matches_baseline("library-narrow-en", &snapshot);
+        // 英文宽窗口：量出英文行的真实占用，作为「单行能放多少控件」的依据
+        ui.window()
+            .set_size(PhysicalSize::new(WIDE_WINDOW_SIZE.0, WIDE_WINDOW_SIZE.1));
+        settle(300);
+        let snapshot = ui.window().take_snapshot().expect("英文宽窗口截图");
+        assert_matches_baseline("library-wide-en", &snapshot);
         switch_language(&ui, &language_root, "zh-CN", 1);
         ui.window()
             .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));

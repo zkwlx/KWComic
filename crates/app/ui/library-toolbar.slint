@@ -8,10 +8,62 @@
 // 与弹性空格吸收余量，右侧分组贴右。回归基线：`library-wide`、`library-narrow`、
 // `library-narrow-more`、`library-narrow-en`。
 
-import { ComboBox, LineEdit } from "std-widgets.slint";
+import { ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Consts } from "types.slint";
 import { ToolButton } from "widgets.slint";
+
+// 搜索输入框（自定义）：std-widgets 的 LineEdit 把 `min-width: max(160px, 占位文本宽)` 写死在
+// 组件内部，实例上的 min/max/stretch 都不生效——英文占位文本会把搜索框顶到 300px+，
+// 单行工具栏在 960px 窗口放不下。这里用底层 `TextInput` 自己包一层，宽度由外部显式给定。
+component SearchField inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "";
+    in property <bool> enabled: true;
+    callback edited(string);
+    callback accepted(string);
+    out property <bool> has-focus: input.has-focus;
+    public function focus-input() { input.focus(); }
+
+    height: Theme.control-height;
+    // 不让内部控件的隐式 stretch 传导到外层工具栏布局（否则显式宽度会被父布局重算）
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-s;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.surface-2;
+    opacity: root.enabled ? 1.0 : 0.55;
+
+    // 点空白处也能聚焦输入框（声明在 input 之前 = 在它下面，不抢输入）
+    TouchArea {
+        clicked => { input.focus(); }
+    }
+    // TextInput 没有 placeholder 属性，自己画一层（有内容就隐藏）
+    if (root.text == ""): Text {
+        x: 9px;
+        width: parent.width - 18px;
+        height: parent.height;
+        text: root.placeholder;
+        font-size: 12px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        enabled: root.enabled;
+        single-line: true;
+        horizontal-stretch: 0;
+        font-size: 12px;
+        color: Theme.text;
+        vertical-alignment: center;
+        text <=> root.text;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+}
 
 export component LibraryToolbar inherits Rectangle {
     height: Theme.toolbar-height;
@@ -26,24 +78,29 @@ export component LibraryToolbar inherits Rectangle {
     in-out property <bool> sort-ascending: true;
     in-out property <bool> show-sidebar: true;
     in-out property <bool> show-inspector: true;
+    in-out property <bool> multi-select: false;
     /// 窗口（内容区）宽度：由 AppWindow 传入。
     /// 不能在组件内部用 `root.width` 自己算宽度——那会形成
     /// 「自己的宽度 → 子控件宽度 → 布局 preferred → 自己的宽度」的绑定循环。
     in property <length> available-width: 1280px;
 
     callback open-library();
+    callback create-library();
     callback open-library-menu();
     callback scan-library();
     callback search-changed(string);
+    /// 打开「搜索语法帮助」对话框（LIB-10）
+    callback open-search-help();
     callback sort-changed(int);
     callback toggle-sort-direction();
+    callback toggle-multi-select();
     /// 打开「更多 ▾」溢出菜单（菜单本体在 app.slint 的浮层里，保证不被窗口宽度裁剪）
     callback open-more-menu();
 
     /// 搜索框是否聚焦：AppWindow 的键盘作用域要据此避让（不得抢输入框按键）。
     out property <bool> search-focused: search_input.has-focus;
     /// ⌘F / 菜单「搜索」把焦点交给搜索框。
-    public function focus-search() { search_input.focus(); }
+    public function focus-search() { search_input.focus-input(); }
 
     // 工具栏底边（与内容区的分隔线）
     Rectangle {
@@ -79,7 +136,7 @@ export component LibraryToolbar inherits Rectangle {
         }
         // 库名与摘要：宽窗口才占 176px；< 1100px 直接隐藏（名字在侧栏与窗口标题里都有），
         // 省下的宽度留给搜索与右侧动作，保证 960px 最小窗口也是单行。
-        if (root.available-width >= 1100px): VerticalLayout {
+        if (root.available-width >= 1380px): VerticalLayout {
             width: 176px;
             spacing: 0px;
             alignment: center;
@@ -99,17 +156,22 @@ export component LibraryToolbar inherits Rectangle {
         }
 
         ToolButton {
-            text: @tr("打开库");
+            text: @tr("打开");
             icon: "📂";
             clicked => { root.open-library(); }
         }
         ToolButton {
-            text: @tr("库 ▾");
+            text: @tr("新建");
+            icon: "＋";
+            clicked => { root.create-library(); }
+        }
+        ToolButton {
+            text: @tr("库") + " ▾";
             enabled: root.has-library;
             clicked => { root.open-library-menu(); }
         }
         ToolButton {
-            text: @tr("更新库");
+            text: @tr("更新");
             icon: "⟳";
             primary: true;
             enabled: root.has-library && !root.scanning;
@@ -124,24 +186,26 @@ export component LibraryToolbar inherits Rectangle {
 
         // 搜索框宽度按窗口自适应（160–360px）：显式算宽度，避免 std-widgets 内部
         // 自带的 stretch/min 在宽窗口把整行撑散（同 ComboBox 的已知问题）。
-        Rectangle {
-            width: Math.min(360px, Math.max(160px, root.available-width * 0.18));
-            height: Theme.control-height;
-            background: transparent;
-            search_input := LineEdit {
-                width: 100%;
-                height: 100%;
-                enabled: root.has-library;
-                placeholder-text: @tr("搜索：关键词 / title:xxx / rating:>=4");
-                // 双向绑定：Rust 侧（打开库/清空）与控件内部编辑都要能改
-                text <=> root.search-text;
-                edited(text) => {
-                    root.search-changed(text);
-                }
-                accepted(text) => {
-                    root.search-changed(text);
-                }
+        // 搜索框宽度按窗口自适应（140–320px）：显式宽度，SearchField 内部不做伸缩
+        search_input := SearchField {
+            width: Math.min(320px, Math.max(140px, root.available-width * 0.16));
+            // 布局按 preferred 分配，显式宽度必须和 preferred 一致才会被保留
+            preferred-width: Math.min(320px, Math.max(140px, root.available-width * 0.16));
+            enabled: root.has-library;
+            placeholder: @tr("搜索 / title:xxx");
+            text <=> root.search-text;
+            edited(text) => {
+                root.search-changed(text);
             }
+            accepted(text) => {
+                root.search-changed(text);
+            }
+        }
+        // 搜索语法帮助（LIB-10）：紧挨搜索框，属于搜索功能的一部分
+        ToolButton {
+            text: "?";
+            enabled: root.has-library;
+            clicked => { root.open-search-help(); }
         }
 
         // 弹性空格：宽窗口把右侧「排序 / 视图 / 更多」推到右缘，窄窗口自动压到 0
@@ -151,7 +215,7 @@ export component LibraryToolbar inherits Rectangle {
             background: transparent;
         }
 
-        Rectangle {
+        if (root.available-width >= 1180px): Rectangle {
             width: 26px;
             height: Theme.control-height;
             background: transparent;
@@ -168,7 +232,7 @@ export component LibraryToolbar inherits Rectangle {
         // std-widgets 的 ComboBox 自带 min-width/stretch，实例上改不动：
         // 用一个定宽容器夹住它（宽度按窄窗口预算收在 104px）。
         Rectangle {
-            width: 104px;
+            width: 96px;
             height: Theme.control-height;
             sort_combo := ComboBox {
                 width: 100%;
@@ -191,17 +255,24 @@ export component LibraryToolbar inherits Rectangle {
             background: Theme.border;
         }
 
-        ToolButton {
+        if (root.available-width >= 1180px): ToolButton {
             text: @tr("侧栏");
             icon: "☰";
             active: root.show-sidebar;
             clicked => { root.show-sidebar = !root.show-sidebar; }
         }
-        ToolButton {
+        if (root.available-width >= 1180px): ToolButton {
             text: @tr("信息");
             icon: "ⓘ";
             active: root.show-inspector;
             clicked => { root.show-inspector = !root.show-inspector; }
+        }
+        ToolButton {
+            text: @tr("多选");
+            icon: "☑";
+            active: root.multi-select;
+            enabled: root.has-library;
+            clicked => { root.toggle-multi-select(); }
         }
         ToolButton {
             text: @tr("更多");

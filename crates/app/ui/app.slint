@@ -519,13 +519,17 @@ export component AppWindow inherits Window {
             sort-ascending <=> root.sort-ascending;
             show-sidebar <=> root.show-sidebar;
             show-inspector <=> root.show-inspector;
+            multi-select <=> root.multi-select;
             available-width: root.toolbar-width;
             open-library => { root.open-library(); }
+            create-library => { root.create-library(); }
             open-library-menu => { root.open-library-menu(); }
             scan-library => { root.scan-library(); }
             search-changed(text) => { root.search-changed(text); }
+            open-search-help => { root.show-search-help = true; }
             sort-changed(index) => { root.sort-changed(index); }
             toggle-sort-direction => { root.toggle-sort-direction(); }
+            toggle-multi-select => { root.toggle-multi-select(); }
             open-more-menu => { root.show-toolbar-menu = !root.show-toolbar-menu; }
         }
 
@@ -891,19 +895,21 @@ export component AppWindow inherits Window {
                     padding: 6px;
                     spacing: 1px;
 
-                    MenuItem {
-                        icon: "＋";
-                        text: @tr("新建库…");
-                        clicked => { root.show-toolbar-menu = false; root.create-library(); }
+                    // 窄窗口下「侧栏 / 信息」收进这里（宽窗口时它们直接显示在工具栏上）
+                    if (root.toolbar-width < 1180px): MenuItem {
+                        icon: "☰";
+                        text: @tr("侧栏");
+                        checked: root.show-sidebar;
+                        clicked => { root.show-toolbar-menu = false; root.show-sidebar = !root.show-sidebar; }
                     }
-                    MenuItem {
-                        icon: "?";
-                        text: @tr("搜索语法帮助");
-                        enabled: root.has-library;
-                        clicked => { root.show-toolbar-menu = false; root.show-search-help = true; }
+                    if (root.toolbar-width < 1180px): MenuItem {
+                        icon: "ⓘ";
+                        text: @tr("信息");
+                        checked: root.show-inspector;
+                        clicked => { root.show-toolbar-menu = false; root.show-inspector = !root.show-inspector; }
                     }
+                    if (root.toolbar-width < 1180px): MenuDivider {}
 
-                    MenuDivider {}
                     MenuItem {
                         icon: "◀";
                         text: @tr("后退");
@@ -916,14 +922,6 @@ export component AppWindow inherits Window {
                         enabled: root.can-go-forward;
                         clicked => { root.show-toolbar-menu = false; root.go-forward(); }
                     }
-                    MenuItem {
-                        icon: "☑";
-                        text: @tr("多选");
-                        enabled: root.has-library;
-                        checked: root.multi-select;
-                        clicked => { root.show-toolbar-menu = false; root.toggle-multi-select(); }
-                    }
-
                     MenuDivider {}
                     MenuItem {
                         icon: "📊";
