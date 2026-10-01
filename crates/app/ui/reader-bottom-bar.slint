@@ -34,7 +34,7 @@ export component ReaderBottomBar inherits Rectangle {
 
     /// 跳页输入框是否聚焦（AppWindow 的键盘作用域要避让）
     out property <bool> jump-focused: jump_input.has-focus;
-    /// ⌘G / 菜单「跳转到页…」把焦点交给输入框
+    /// 裸键 G / 右键菜单「跳转到页…」把焦点交给输入框
     public function focus-jump() { jump_input.focus(); }
             Rectangle {
                 y: 0;
