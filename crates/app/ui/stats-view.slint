@@ -1,0 +1,261 @@
+// 统计对话框的可视化组件（`docs/05` LIB-19 / LIB-43）。
+//
+// 设计口径（2026-10-01 重做，用户反馈「统计页太丑」）：
+// - 一屏三层：KPI 卡片（一眼看到总量）→ 分布可视化（条形 / 柱形）→ 榜单与库占用；
+// - 只用主题 token（`Theme.surface-2` 卡片、`Theme.accent` 数据色、`Theme.border` 分隔线），
+//   字号不再小于 10px，数字右对齐、标签左对齐，条形统一高度与圆角；
+// - 卡片 / 分组 / 图表都是纯展示组件，数据由 Rust 侧算好（`stats_view.rs`）。
+
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { StatsBucketRow, StatsComicRow, StatsKpiRow } from "types.slint";
+
+/// KPI 卡片：大数字 + 标签 + 一行注释（宽度由父布局平分）。
+export component StatsCard inherits Rectangle {
+    in property <StatsKpiRow> data;
+
+    horizontal-stretch: 1;
+    height: 74px;
+    border-radius: Theme.radius;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 2px;
+        Text {
+            text: root.data.label;
+            font-size: 11px;
+            color: Theme.text-2;
+            overflow: elide;
+        }
+        Text {
+            text: root.data.value;
+            font-size: 22px;
+            font-weight: 600;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            text: root.data.note;
+            font-size: 10px;
+            color: Theme.text-2;
+            overflow: elide;
+        }
+    }
+}
+
+/// 分组标题（比正文略重，带一条底线把分组和内容分开）。
+export component StatsSection inherits Rectangle {
+    in property <string> title: "";
+    in property <bool> show-divider: true;
+
+    height: 22px;
+    Rectangle {
+        y: parent.height - 1px;
+        width: 100%;
+        height: 1px;
+        background: root.show-divider ? Theme.border : transparent;
+    }
+    Text {
+        text: root.title;
+        font-size: 11px;
+        font-weight: 600;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+}
+
+/// 横向条形行：标签（左）· 条形（中，相对最大值）· 数值（右，右对齐）。
+export component StatsBarRow inherits HorizontalLayout {
+    in property <StatsBucketRow> data;
+    /// 标签列宽（年代 / 评分这类短标签用窄列，出版社用宽列）。
+    in property <length> label-width: 84px;
+    /// 数值列宽。
+    in property <length> value-width: 132px;
+    /// 条形颜色（默认强调色；阅读进度那类会按语义换色）。
+    in property <color> tint: Theme.accent;
+
+    height: 20px;
+    spacing: 8px;
+    Text {
+        width: root.label-width;
+        text: root.data.label;
+        font-size: 11px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // 条形轨道：占满剩余宽度，数值列因此贴着各自栏的右缘（两栏并排时对齐）
+    Rectangle {
+        horizontal-stretch: 1;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.surface-3;
+        Rectangle {
+            width: max(2px, parent.width * root.data.share);
+            height: parent.height;
+            border-radius: 4px;
+            background: root.tint;
+        }
+    }
+    Text {
+        width: root.value-width;
+        text: root.data.value-text;
+        font-size: 10px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+}
+
+/// 柱状图（年代分布 / 最近 30 天）：每根柱子按 `share`（相对最大值）取高。
+///
+/// `label-every` 控制底部刻度：`0` = 不标；`n` = 每隔 n 根标一个（首尾总是标）。
+export component StatsColumns inherits VerticalLayout {
+    in property <[StatsBucketRow]> rows;
+    in property <length> chart-height: 96px;
+    in property <int> label-every: 0;
+    /// 数据全为 0（例如最近 30 天没有打开记录）：不画空柱子，给一句说明
+    in property <bool> empty: false;
+
+    spacing: 4px;
+    Rectangle {
+        // 空态也占满画布高度：两栏图表并排时基线一致，不会一高一矮
+        height: root.chart-height;
+        background: transparent;
+        if (root.empty): Text {
+            text: @tr("暂无数据");
+            width: 100%;
+            font-size: 10px;
+            color: Theme.text-2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if (!root.empty): HorizontalLayout {
+            // 这层布局必须显式占满父级高度：父 Rectangle 只有 height 绑定，
+            // 布局若按内容 preferred 取高，里面 `height: 100%` 的柱子会算成 0 并被裁掉。
+            width: 100%;
+            height: 100%;
+            spacing: 2px;
+            // 柱子平分宽度但有 32px 上限：桶少时靠左排成一面小旗，桶多（30 天）时刚好铺满。
+            // 注意不能写 `alignment: start`——那会让带 `horizontal-stretch` 的柱子按「偏好宽度」
+            // 参与排布，而它们的宽度只来自 stretch，结果为 0，整组柱子会消失。
+            for row in root.rows: Rectangle {
+                horizontal-stretch: 1;
+                max-width: 32px;
+                height: 100%;
+                background: transparent;
+                Rectangle {
+                    width: 100%;
+                    height: max(3px, parent.height * row.share);
+                    y: parent.height - self.height;
+                    border-radius: 3px;
+                    background: row.share > 0.001 ? Theme.accent : Theme.surface-3;
+                }
+            }
+        }
+    }
+    if (root.label-every > 0 && !root.empty): HorizontalLayout {
+        height: 12px;
+        spacing: 2px;
+        for row in root.rows: Text {
+            horizontal-stretch: 1;
+            // 与柱子同样的宽度上限，刻度才会和柱子对齐；`if` 会把元素整个拿掉、列宽对不齐，
+            // 所以每根柱子都留一个等宽 Text，只是多数留空（`show-label` 由 Rust 侧算）。
+            max-width: 32px;
+            text: row.show-label ? row.label : "";
+            font-size: 9px;
+            color: Theme.text-2;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+/// 「体积最大的 N 部」一行：名次 + 文件名 + 占比条 + 体积 / 页数。
+export component StatsTopRow inherits HorizontalLayout {
+    in property <StatsComicRow> data;
+
+    height: 22px;
+    spacing: 8px;
+    Text {
+        width: 22px;
+        text: root.data.rank;
+        font-size: 10px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+    Text {
+        text: root.data.title;
+        font-size: 11px;
+        color: Theme.text;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 3;
+        // 名字不无限拉长：条形紧跟在名字后面，像一张表
+        max-width: 380px;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        max-width: 200px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.surface-3;
+        Rectangle {
+            width: max(2px, parent.width * root.data.share);
+            height: parent.height;
+            border-radius: 3px;
+            background: Theme.accent.transparentize(0.25);
+        }
+    }
+    Text {
+        width: 78px;
+        text: root.data.size-text;
+        font-size: 10px;
+        color: Theme.text;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+    Text {
+        width: 56px;
+        text: root.data.pages-text;
+        font-size: 10px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+}
+
+/// 库占用一行：图标 + 名称 + 数值（右对齐）。
+export component StatsInfoRow inherits HorizontalLayout {
+    in property <string> icon-name: "";
+    in property <string> label: "";
+    in property <string> value: "";
+
+    height: 18px;
+    spacing: 6px;
+    Icon {
+        source: Icons.of(root.icon-name);
+        size: 12px;
+        tint: Theme.text-2;
+    }
+    Text {
+        text: root.label;
+        font-size: 10px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.value;
+        font-size: 10px;
+        color: Theme.text;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+}

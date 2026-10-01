@@ -302,9 +302,11 @@ fn recent_reads(
 /// 体积最大的 10 部。
 fn largest_comics(connection: &rusqlite::Connection) -> Result<Vec<LargestComic>, LibraryError> {
     let mut statement = connection.prepare(
+        // 并列体积用文件名 / 路径兜底排序：扫描是并行的，自增 id 随完成顺序变化，
+        // 按 id 排会让榜单（和截图基线）每次都不一样。
         "SELECT c.id, c.file_name, c.size_bytes, info.num_pages
          FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
-         ORDER BY c.size_bytes DESC, c.id LIMIT 10",
+         ORDER BY c.size_bytes DESC, c.file_name, c.path LIMIT 10",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(LargestComic {

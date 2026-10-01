@@ -2,6 +2,41 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-10-01 — 统计面板重做（0.1.14）
+
+- **背景**（用户 2026-10-01 反馈）：统计页太丑，希望按设计师角度重做；同时要把「现在到底统计了什么」讲清楚。
+- **根因**：老面板把三行「一句话字符串」+ 五组同构的 10px 细条塞进一个滚动区——没有信息层级
+  （总量、分布、榜单混在一起）、字号最小 10px、条形铺满整行、最近 30 天用 30 行横条当趋势图、
+  按钮与说明挤在最后一行；数据侧也只有「字符串」而没有结构化字段，UI 想排版也无从下手。
+- **实现**：
+  - 数据接口结构化：`stats-totals/reading/library-info` 三个字符串 → `stats-kpis`（KPI 卡片模型）、
+    `stats-reading` + `stats-read-share/progress-share`（阅读进度）、`stats-storage`（库占用行）、
+    `stats-recent-empty`；`StatsBucketRow` 增加 `value-text`（「612 部 · 12%」）与 `show-label`，
+    `StatsComicRow` 改成 `rank / title / size-text / pages-text / share`。
+  - 换算集中在 `crates/app/src/library/stats_view.rs`（`kpi_rows` / `reading_rows` / `rating_rows` /
+    `column_rows` / `recent_day_rows` / `top_rows` / `storage_rows`，都带单测）；新增
+    `common::format_count`（千位分隔）。
+  - 新组件 `crates/app/ui/stats-view.slint`：`StatsCard`（KPI）/ `StatsSection` / `StatsBarRow`
+    （标签 · 条 · 数值右对齐，条高 8px）/ `StatsColumns`（柱状图，柱宽上限 32px、空数据显示「暂无数据」）/
+    `StatsTopRow`（名次 + 名称 + 占比条 + 体积 / 页数）/ `StatsInfoRow`。
+  - 版面：头部（库名 + 库目录 + 更新日期 + 刷新 / 关闭）→ KPI 卡片行 → 阅读进度分段条 + 图例 →
+    评分 / 出版社两栏条形 → 年代 / 最近 30 天两栏柱状 → 体积最大的 10 部 → 库占用 → 底部操作；
+    面板 880×720，字号不再小于 9px，全部走 `Theme` token。
+  - 柱状图两处布局约束（踩过的坑）：柱子的行布局必须显式 `width/height: 100%`，且**不能**加
+    `alignment: start`——那会让只有 `horizontal-stretch` 的柱子按「偏好宽度 0」排布，整组柱子消失；
+    空态也占满画布高度，两栏并排时基线一致。
+  - 「体积最大的 10 部」并列体积改用文件名 / 路径兜底排序（`crates/library/src/stats.rs`）：
+    扫描是并行的，自增 id 随完成顺序变化，按 id 排会让榜单每次都不一样。
+- **旧数据**：无变化（只读统计）。
+- **验证**：`stats_view` 单测（KPI 四个值、阅读进度百分比、评分档位文案、柱状图刻度稀疏化与空态、
+  榜单名次/占比、库占用三行）；截图基线新增 `library-stats` 并肉眼逐轮复核（面板高度、条形上限、
+  刻度对齐、柱状图有数据 / 空态、并列体积名次稳定）；`docs/05` LIB-43 记录新呈现与
+  「尚未统计的候选」，`docs/12` 新增 §5b 列出候选补充数据（格式 / 体积页数分档 /
+  作者系列标签 Top N / 入库时间线 / 数据健康度 /
+  真正的阅读历史需要新埋点）；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace` / `check-i18n.sh` 全绿。
+  版本号 0.1.13 → 0.1.14（`Cargo.lock` 已同步）。
+
 ## 2026-10-01 — 改名：书库 `KWComic` / 阅读器 `KWComicReader`（0.1.13）
 
 - **背景**（用户 2026-10-01 要求）：两个应用改成 **`KWComic`**（书库）与 **`KWComicReader`**（阅读器）；

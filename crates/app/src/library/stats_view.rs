@@ -1,36 +1,50 @@
 //! 统计面板的展示层计算（`docs/05` LIB-19 / LIB-43，GAP-P1-8）。
 //!
 //! 数据来源：`comic-library-core` 的 `LibraryStats`（SQL 聚合）。
-//! 唯一写入方：不改库——只把聚合结果换算成「标签 / 计数字符串 / 条形占比」与目录体积。
-//! 被谁消费：书库「统计」对话框（`ui/app.slint` 的 `stats-*` 模型）。
+//! 唯一写入方：不改库——只把聚合结果换算成「KPI 卡片 / 柱条 / 榜单 / 库占用」四类展示模型
+//! （2026-10-01 重做统计页时从「一句话字符串」改成结构化行）。
+//! 被谁消费：书库「统计」对话框（`ui/stats-view.slint` 的组件）。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;
 
-use comic_library_core::StatsBucket;
+use comic_library_core::{LibraryStats, StatsBucket};
 
-use crate::StatsBucketRow;
+use slint::SharedString;
 
-/// 分桶 → 条形行：`share` 是相对**最大值**的比例（0–1，空桶为 0）。
+use crate::{StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow};
+
+/// 百分比文案（总数 0 时给 0%）。
+fn percent(count: u32, total: u32) -> u32 {
+    if total == 0 {
+        return 0;
+    }
+    ((count as f64 / total as f64) * 100.0).round() as u32
+}
+
+/// 分桶 → 条形行：`share` 是相对**最大值**的比例（0–1，空桶为 0），
+/// `value-text` 是「N 部 · P%」（P 相对该组总数）。
 pub fn bucket_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
     let max = buckets.iter().map(|bucket| bucket.count).max().unwrap_or(0);
+    let total: u32 = buckets.iter().map(|bucket| bucket.count).sum();
     buckets
         .iter()
         .map(|bucket| StatsBucketRow {
             label: bucket.label.clone().into(),
-            count_text: count_text(bucket).into(),
+            value_text: value_text(bucket, percent(bucket.count, total)).into(),
             share: if max == 0 {
                 0.0
             } else {
                 bucket.count as f32 / max as f32
             },
+            show_label: true,
         })
         .collect()
 }
 
-/// 桶的计数文案：有体积的维度（出版社）带上体积。
-pub fn count_text(bucket: &StatsBucket) -> String {
+/// 桶的数值文案：有体积的维度（出版社）带上体积，否则「N 部 · P%」。
+fn value_text(bucket: &StatsBucket, percent: u32) -> String {
     if bucket.size_bytes > 0 {
         crate::tr!(
             "{} 部 · {}",
@@ -38,19 +52,162 @@ pub fn count_text(bucket: &StatsBucket) -> String {
             crate::common::format_bytes(bucket.size_bytes),
         )
     } else {
-        crate::tr!("{} 部", bucket.count)
+        crate::tr!("{} 部 · {}%", bucket.count, percent)
     }
 }
 
-/// 「最近 30 天」的桶：标签是当天的 UTC epoch 秒（core 的约定），这里换成 `MM-DD`。
-pub fn recent_day_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
+/// 柱状图行（年代分布）：标签本身就是刻度，`show_label` 全开。
+pub fn column_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
+    bucket_rows(buckets)
+}
+
+/// 评分分布：`0` 档叫「未评分」，其余显示成「★ 4.5」（星号在前，扫一眼就知道是评分轴）。
+pub fn rating_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
     let mut rows = bucket_rows(buckets);
     for (row, bucket) in rows.iter_mut().zip(buckets) {
-        if let Ok(epoch) = bucket.label.parse::<i64>() {
-            row.label = crate::common::format_day(epoch).into();
-        }
+        row.label = if bucket.label == "0.0" {
+            crate::tr!("未评分").into()
+        } else {
+            format!("★ {}", bucket.label).into()
+        };
     }
     rows
+}
+
+/// 「最近 30 天」的柱状图行：标签是当天的 UTC epoch 秒（core 的约定），这里换成 `MM-DD`，
+/// 并且只给首 / 每 `label_every` 天 / 尾显示刻度（30 根柱子全标会糊成一片）。
+pub fn recent_day_rows(buckets: &[StatsBucket], label_every: usize) -> Vec<StatsBucketRow> {
+    let mut rows = bucket_rows(buckets);
+    let last = rows.len().saturating_sub(1);
+    for (index, row) in rows.iter_mut().enumerate() {
+        if let Ok(epoch) = buckets[index].label.parse::<i64>() {
+            row.label = crate::common::format_day(epoch).into();
+        }
+        let step = label_every.max(1);
+        row.show_label = index == 0 || index == last || index % step == 0;
+    }
+    rows
+}
+
+/// KPI 卡片：漫画数 / 总页数 / 总体积 / 已读率。
+pub fn kpi_rows(stats: &LibraryStats) -> Vec<StatsKpiRow> {
+    let comics = stats.comics.max(1);
+    let average_pages = stats.pages / i64::from(comics);
+    let average_size = stats.size_bytes / i64::from(comics);
+    let read_percent = percent(stats.read, stats.comics);
+    vec![
+        StatsKpiRow {
+            label: crate::tr!("漫画").into(),
+            value: crate::common::format_count(i64::from(stats.comics)).into(),
+            note: crate::tr!("{} 个目录", stats.folders).into(),
+        },
+        StatsKpiRow {
+            label: crate::tr!("总页数").into(),
+            value: crate::common::format_count(stats.pages).into(),
+            note: crate::tr!("平均 {} 页 / 部", average_pages).into(),
+        },
+        StatsKpiRow {
+            label: crate::tr!("总体积").into(),
+            value: crate::common::format_bytes(stats.size_bytes).into(),
+            note: crate::tr!("平均 {} / 部", crate::common::format_bytes(average_size)).into(),
+        },
+        StatsKpiRow {
+            label: crate::tr!("已读率").into(),
+            value: crate::tr!("{}%", read_percent).into(),
+            note: crate::tr!(
+                "已读 {} · 在读 {} · 未读 {}",
+                stats.read,
+                stats.in_progress,
+                stats.unread
+            )
+            .into(),
+        },
+    ]
+}
+
+/// 阅读进度图例：已读 / 在读 / 未读（数值带百分比，颜色由 UI 按标签分配）。
+pub fn reading_rows(stats: &LibraryStats) -> Vec<StatsBucketRow> {
+    let total = stats.comics;
+    [
+        (crate::tr!("已读"), stats.read),
+        (crate::tr!("在读"), stats.in_progress),
+        (crate::tr!("未读"), stats.unread),
+    ]
+    .into_iter()
+    .map(|(label, count)| {
+        let value_text = crate::tr!(
+            "{}：{} 部 · {}%",
+            label,
+            crate::common::format_count(i64::from(count)),
+            percent(count, total)
+        );
+        StatsBucketRow {
+            label: label.into(),
+            value_text: value_text.into(),
+            share: if total == 0 {
+                0.0
+            } else {
+                count as f32 / total as f32
+            },
+            show_label: true,
+        }
+    })
+    .collect()
+}
+
+/// 体积最大的 N 部：名次 + 文件名 + 体积 / 页数 + 相对最大那部的占比。
+pub fn top_rows(stats: &LibraryStats) -> Vec<StatsComicRow> {
+    let max = stats
+        .largest
+        .iter()
+        .map(|comic| comic.size_bytes)
+        .max()
+        .unwrap_or(0);
+    stats
+        .largest
+        .iter()
+        .enumerate()
+        .map(|(index, comic)| StatsComicRow {
+            rank: (index + 1).to_string().into(),
+            title: comic.file_name.clone().into(),
+            size_text: crate::common::format_bytes(comic.size_bytes).into(),
+            pages_text: match comic.page_count {
+                Some(pages) => crate::tr!("{} 页", pages).into(),
+                None => SharedString::from("—"),
+            },
+            share: if max <= 0 {
+                0.0
+            } else {
+                comic.size_bytes as f32 / max as f32
+            },
+        })
+        .collect()
+}
+
+/// 库占用：库目录 / 数据库（含 WAL）/ 封面缓存。
+pub fn storage_rows(root_path: &str, db_bytes: u64, cache_bytes: u64) -> Vec<StatsInfoRowData> {
+    vec![
+        StatsInfoRowData {
+            icon_name: "folder".into(),
+            label: crate::tr!("库目录").into(),
+            value: root_path.into(),
+        },
+        StatsInfoRowData {
+            icon_name: "database".into(),
+            label: crate::tr!("数据库").into(),
+            value: crate::common::format_bytes(db_bytes as i64).into(),
+        },
+        StatsInfoRowData {
+            icon_name: "photo".into(),
+            label: crate::tr!("封面缓存").into(),
+            value: crate::common::format_bytes(cache_bytes as i64).into(),
+        },
+    ]
+}
+
+/// 「更新于 …」文案（当天 `MM-DD`）。
+pub fn updated_text(now: i64) -> String {
+    crate::tr!("更新于 {}", crate::common::format_day(now))
 }
 
 /// 目录（含子目录）总字节数；读不到的条目按 0 计（统计用途，不报错）。
@@ -76,15 +233,13 @@ pub fn dir_size_bytes(path: &Path) -> u64 {
 pub fn file_size(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
-
 #[cfg(test)]
 mod tests {
     // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use super::recent_day_rows;
-    use super::{bucket_rows, dir_size_bytes};
-    use comic_library_core::StatsBucket;
+    use super::*;
+    use comic_library_core::{LargestComic, StatsBucket};
 
     fn bucket(label: &str, count: u32, size: i64) -> StatsBucket {
         StatsBucket {
@@ -101,7 +256,7 @@ mod tests {
         assert!((rows[0].share - 1.0).abs() < 1e-6);
         assert!((rows[1].share - 0.5).abs() < 1e-6);
         assert_eq!(rows[2].share, 0.0);
-        assert_eq!(rows[1].count_text, "5 部");
+        assert_eq!(rows[1].value_text, "5 部 · 33%");
     }
 
     #[test]
@@ -109,21 +264,92 @@ mod tests {
         assert!(bucket_rows(&[]).is_empty());
         let rows = bucket_rows(&[bucket("empty", 0, 0)]);
         assert_eq!(rows[0].share, 0.0);
+        assert_eq!(rows[0].value_text, "0 部 · 0%");
     }
 
     #[test]
     fn size_bearing_buckets_show_size() {
         let rows = bucket_rows(&[bucket("出版社", 2, 1024)]);
         assert!(
-            rows[0].count_text.contains("2 部"),
+            rows[0].value_text.contains("2 部"),
             "{}",
-            rows[0].count_text
+            rows[0].value_text
         );
         assert!(
-            rows[0].count_text.contains("1.0 KB"),
+            rows[0].value_text.contains("1.0 KB"),
             "{}",
-            rows[0].count_text
+            rows[0].value_text
         );
+    }
+
+    #[test]
+    fn recent_day_labels_are_human_readable_and_sparse() {
+        // 10 天，每 7 天一个刻度：首、第 7 根（index 7）、尾
+        let buckets: Vec<StatsBucket> = (0..10)
+            .map(|index| StatsBucket {
+                label: (1788048000 + index * 86_400).to_string(),
+                count: index as u32,
+                size_bytes: 0,
+            })
+            .collect();
+        let rows = recent_day_rows(&buckets, 7);
+        assert_eq!(rows.len(), 10);
+        assert_eq!(rows[0].label, "08-30");
+        assert!(rows[0].show_label);
+        assert!(!rows[1].show_label);
+        assert!(rows[7].show_label, "每 7 天一个刻度");
+        assert!(rows[9].show_label, "最后一根总是标");
+        assert_eq!(
+            rows[2].value_text, "2 部 · 4%",
+            "百分比按该组总数（1..9 之和 45）算"
+        );
+    }
+
+    #[test]
+    fn kpi_cards_cover_totals_pages_size_and_read_rate() {
+        let stats = LibraryStats {
+            comics: 4,
+            folders: 2,
+            size_bytes: 4096,
+            pages: 400,
+            read: 1,
+            in_progress: 1,
+            unread: 2,
+            favorite: 0,
+            largest: vec![LargestComic {
+                comic_id: 1,
+                file_name: "大书.cbz".to_string(),
+                size_bytes: 2048,
+                page_count: Some(100),
+            }],
+            ..Default::default()
+        };
+        let kpis = kpi_rows(&stats);
+        assert_eq!(kpis.len(), 4);
+        assert_eq!(kpis[0].value, "4");
+        assert_eq!(kpis[0].note, "2 个目录");
+        assert_eq!(kpis[1].value, "400");
+        assert_eq!(kpis[1].note, "平均 100 页 / 部");
+        assert_eq!(kpis[2].value, "4.0 KB");
+        assert_eq!(kpis[3].value, "25%");
+        assert!(kpis[3].note.contains("已读 1"));
+        // 阅读进度三条：已读 / 在读 / 未读，百分比按总数算
+        let reading = reading_rows(&stats);
+        assert_eq!(reading.len(), 3);
+        assert!(reading[0].value_text.starts_with("已读：1 部 · 25%"));
+        assert!(reading[2].value_text.contains("50%"));
+        // 榜单：名次 + 体积 + 相对占比
+        let top = top_rows(&stats);
+        assert_eq!(top[0].rank, "1");
+        assert_eq!(top[0].size_text, "2.0 KB");
+        assert_eq!(top[0].pages_text, "100 页");
+        assert!((top[0].share - 1.0).abs() < 1e-6);
+        // 库占用三行
+        let storage = storage_rows("/tmp/库", 1024, 2048);
+        assert_eq!(storage.len(), 3);
+        assert_eq!(storage[0].value, "/tmp/库");
+        assert_eq!(storage[1].value, "1.0 KB");
+        assert_eq!(storage[2].value, "2.0 KB");
     }
 
     #[test]
@@ -134,13 +360,5 @@ mod tests {
         std::fs::write(dir.path().join("sub/b.bin"), vec![0u8; 23]).expect("write");
         assert_eq!(dir_size_bytes(dir.path()), 123);
         assert_eq!(dir_size_bytes(&dir.path().join("missing")), 0);
-    }
-
-    #[test]
-    fn recent_day_labels_are_human_readable() {
-        let rows = recent_day_rows(&[bucket("1788048000", 3, 0), bucket("not-epoch", 1, 0)]);
-        assert_eq!(rows[0].label, "08-30");
-        assert_eq!(rows[0].count_text, "3 部");
-        assert_eq!(rows[1].label, "not-epoch", "解析不了就保留原标签");
     }
 }

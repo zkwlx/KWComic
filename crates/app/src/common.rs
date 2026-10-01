@@ -276,6 +276,20 @@ impl<K: std::hash::Hash + Eq + Clone, V> ByteLruCache<K, V> {
     }
 }
 
+/// 计数加千位分隔符（5125 → "5,125"；统计页的大数字用）。
+pub fn format_count(value: i64) -> String {
+    let digits = value.max(0).to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    let bytes = digits.as_bytes();
+    for (index, byte) in bytes.iter().enumerate() {
+        if index > 0 && (bytes.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(*byte as char);
+    }
+    out
+}
+
 /// 人类可读体积（1234567 → "1.2 MB"）。
 pub fn format_bytes(bytes: i64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];

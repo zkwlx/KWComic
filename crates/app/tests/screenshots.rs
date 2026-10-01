@@ -348,6 +348,22 @@ fn screenshots_match_baseline() {
         ui.set_show_sort_menu(false);
         settle(80);
 
+        // 统计对话框（2026-10-01 重做视觉）：KPI 卡片 + 阅读进度分段条 + 分布 / 趋势 / 榜单
+        ui.invoke_open_stats();
+        let stats_ui = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                stats_ui.get_stats_kpis().row_count() == 4
+                    && stats_ui.get_stats_recent().row_count() == 30
+            }),
+            "统计模型应就绪（4 张 KPI + 最近 30 天）"
+        );
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("统计对话框截图");
+        assert_matches_baseline("library-stats", &snapshot);
+        ui.set_show_stats(false);
+        settle(100);
+
         // 大库加载遮罩（LIB-02）：阻塞式加载页排版单独留基线
         ui.set_show_loading(true);
         ui.set_loading_progress(0.42);

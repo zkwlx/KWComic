@@ -137,17 +137,40 @@ export struct MetadataForm {
 }
 
 /// 统计面板里的一个条形行（LIB-43）。
+/// 统计面板：一个分桶（评分档 / 出版社 / 年代 / 某一天）。
 export struct StatsBucketRow {
     label: string,
-    count-text: string,
-    /// 相对最大值的占比（0–1），条形宽度用。
+    /// 右侧数值文案（「612 部 · 12%」「3.4 GB」…）
+    value-text: string,
+    /// 相对最大值的占比（0–1），条形 / 柱形高度用。
+    share: float,
+    /// 柱状图的底部刻度是否显示这个标签（30 天图只标首 / 中 / 尾 + 每周）
+    show-label: bool,
+}
+
+/// 统计面板 KPI 卡片（漫画数 / 页数 / 体积 / 已读率）。
+export struct StatsKpiRow {
+    label: string,
+    value: string,
+    note: string,
+}
+
+/// 统计面板「体积最大的 10 部」一行。
+export struct StatsComicRow {
+    /// 名次（「1」「2」…）
+    rank: string,
+    title: string,
+    size-text: string,
+    pages-text: string,
+    /// 相对最大那部的体积占比（0–1），条形用
     share: float,
 }
 
-/// 统计面板「最大的 N 部」一行。
-export struct StatsComicRow {
-    title: string,
-    detail: string,
+/// 统计面板「库占用」一行（图标名 / 名称 / 数值）。
+export struct StatsInfoRowData {
+    icon-name: string,
+    label: string,
+    value: string,
 }
 
 /// 标签 / 阅读列表的一行（管理对话框与右键勾选菜单共用，LIB-15 / LIB-16，GAP-P1-7）。

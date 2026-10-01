@@ -3,8 +3,17 @@
 
 import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ComicDetail, Consts, MetadataForm, SearchHelpRow, StatsBucketRow, StatsComicRow, TaxoItem } from "types.slint";
-import { MetaField, StatsBar, ToolButton } from "widgets.slint";
+import { ComicDetail, Consts, MetadataForm, SearchHelpRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, TaxoItem } from "types.slint";
+import { MetaField, ToolButton } from "widgets.slint";
+import { Icon, Icons } from "icons.slint";
+import {
+    StatsBarRow,
+    StatsCard,
+    StatsColumns,
+    StatsInfoRow,
+    StatsSection,
+    StatsTopRow,
+} from "stats-view.slint";
 import { MenuDivider, MenuItem, MenuPopup, MenuSectionTitle } from "menu.slint";
 
 export component LibraryContentDialogs inherits Rectangle {
@@ -32,14 +41,25 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <[SearchHelpRow]> search-help-rows;
 
     in-out property <bool> show-stats: false;
-    in-out property <string> stats-totals: "";
-    in-out property <string> stats-reading: "";
-    in-out property <string> stats-library-info: "";
+    /// 头部：「库名」+ 一行副标题（路径）
+    in-out property <string> stats-title: "";
+    in-out property <string> stats-subtitle: "";
+    /// 头部右侧的「更新于 …」
+    in-out property <string> stats-updated-text: "";
+    /// KPI 卡片（漫画 / 页数 / 体积 / 已读率）
+    in-out property <[StatsKpiRow]> stats-kpis;
+    /// 阅读进度：分段条的三段占比 + 图例行
+    in-out property <float> stats-read-share: 0;
+    in-out property <float> stats-progress-share: 0;
+    in-out property <[StatsBucketRow]> stats-reading;
+    /// 库占用（库目录 / 数据库 / 封面缓存）
+    in-out property <[StatsInfoRowData]> stats-storage;
     in-out property <string> stats-sample-note: "";
     in-out property <[StatsBucketRow]> stats-rating;
     in-out property <[StatsBucketRow]> stats-publisher;
     in-out property <[StatsBucketRow]> stats-decade;
     in-out property <[StatsBucketRow]> stats-recent;
+    in-out property <bool> stats-recent-empty: false;
     in-out property <[StatsComicRow]> stats-largest;
 
     in-out property <bool> show-cover-dialog: false;
@@ -441,6 +461,11 @@ export component LibraryContentDialogs inherits Rectangle {
     }
 
     // ── 统计与库信息（LIB-19 / LIB-43，GAP-P1-8） ──
+    // ── 统计与库信息（LIB-19 / LIB-43，GAP-P1-8；2026-10-01 重做视觉） ──
+    //
+    // 结构：头部（库名 + 路径 + 刷新/关闭）→ KPI 卡片行 → 阅读进度分段条 + 图例
+    //      → 评分 / 出版社分布（两栏条形）→ 年代分布（柱状）→ 最近 30 天（柱状趋势）
+    //      → 体积最大的 10 部（榜单）→ 底部（库占用 + 采样说明 + 操作按钮）。
     if (root.show-stats): Rectangle {
         width: 100%;
         height: 100%;
@@ -452,121 +477,260 @@ export component LibraryContentDialogs inherits Rectangle {
         stats-panel := Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(parent.width - 48px, 720px);
-            height: min(parent.height - 48px, 620px);
+            width: min(parent.width - 48px, 880px);
+            height: min(parent.height - 40px, 720px);
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
+            drop-shadow-color: #00000088;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+
             VerticalLayout {
-                padding: 14px;
-                spacing: 6px;
-                Text {
-                    text: @tr("统计与库信息");
-                    font-size: 14px;
-                    font-weight: 600;
-                    color: Theme.text;
-                    horizontal-alignment: center;
+                spacing: 0px;
+
+                // ── 头部 ──
+                Rectangle {
+                    height: 56px;
+                    background: Theme.surface;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: 100%;
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 1px;
+                            alignment: center;
+                            Text {
+                                text: @tr("统计 · {}", root.stats-title);
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.stats-subtitle;
+                                font-size: 10px;
+                                color: Theme.text-2;
+                                overflow: elide;
+                            }
+                        }
+                        if (root.stats-updated-text != ""): Text {
+                            text: root.stats-updated-text;
+                            font-size: 10px;
+                            color: Theme.text-2;
+                            vertical-alignment: center;
+                        }
+                        ToolButton {
+                            icon: "refresh";
+                            text: @tr("刷新");
+                            clicked => { root.open-stats(); }
+                        }
+                        ToolButton {
+                            icon: "close";
+                            text: @tr("关闭");
+                            clicked => { root.show-stats = false; }
+                        }
+                    }
                 }
-                Text {
-                    text: root.stats-totals;
-                    font-size: 11px;
-                    color: Theme.text;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: root.stats-reading;
-                    font-size: 11px;
-                    color: Theme.text;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: root.stats-library-info;
-                    font-size: 10px;
-                    color: Theme.text-2;
-                    wrap: word-wrap;
-                }
+
+                // ── 主体（滚动）──
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
-                        spacing: 4px;
-                        Text { text: @tr("评分分布"); font-size: 11px; font-weight: 600; color: Theme.text; }
-                        for bucket in root.stats-rating: StatsBar {
-                            label: bucket.label;
-                            count-text: bucket.count-text;
-                            share: bucket.share;
+                        padding: 16px;
+                        spacing: 12px;
+
+                        // KPI 卡片
+                        HorizontalLayout {
+                            spacing: 12px;
+                            for kpi in root.stats-kpis: StatsCard { data: kpi; }
                         }
-                        Text { text: @tr("出版社分布（前 8）"); font-size: 11px; font-weight: 600; color: Theme.text; }
-                        for bucket in root.stats-publisher: StatsBar {
-                            label: bucket.label;
-                            count-text: bucket.count-text;
-                            share: bucket.share;
-                        }
-                        Text { text: @tr("年代分布"); font-size: 11px; font-weight: 600; color: Theme.text; }
-                        for bucket in root.stats-decade: StatsBar {
-                            label: bucket.label;
-                            count-text: bucket.count-text;
-                            share: bucket.share;
-                        }
-                        Text { text: @tr("最近 30 天阅读量"); font-size: 11px; font-weight: 600; color: Theme.text; }
-                        for bucket in root.stats-recent: StatsBar {
-                            label: bucket.label;
-                            count-text: bucket.count-text;
-                            share: bucket.share;
-                        }
-                        Text { text: @tr("最大的 10 部"); font-size: 11px; font-weight: 600; color: Theme.text; }
-                        for comic in root.stats-largest: HorizontalLayout {
-                            height: 18px;
-                            spacing: 8px;
-                            Text {
-                                text: comic.title;
-                                width: 300px;
-                                font-size: 10px;
-                                color: Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
+
+                        // 阅读进度：一条分段条 + 图例
+                        VerticalLayout {
+                            spacing: 6px;
+                            StatsSection { title: @tr("阅读进度"); }
+                            Rectangle {
+                                height: 10px;
+                                border-radius: 5px;
+                                background: Theme.surface-3;
+                                clip: true;
+                                Rectangle {
+                                    x: 0px;
+                                    width: parent.width * root.stats-read-share;
+                                    height: parent.height;
+                                    background: Theme.success;
+                                }
+                                Rectangle {
+                                    x: parent.width * root.stats-read-share;
+                                    width: parent.width * root.stats-progress-share;
+                                    height: parent.height;
+                                    background: Theme.accent;
+                                }
                             }
-                            Text {
-                                text: comic.detail;
-                                font-size: 10px;
-                                color: Theme.text-2;
-                                vertical-alignment: center;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                for row in root.stats-reading: HorizontalLayout {
+                                    spacing: 4px;
+                                    cross-axis-alignment: center;
+                                    Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        background: row.label == @tr("已读")
+                                            ? Theme.success
+                                            : (row.label == @tr("在读") ? Theme.accent : Theme.surface-3);
+                                    }
+                                    Text {
+                                        text: row.value-text;
+                                        font-size: 10px;
+                                        color: Theme.text-2;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                            }
+                        }
+
+                        // 评分分布 + 出版社分布（两栏）
+                        HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
                                 horizontal-stretch: 1;
-                                overflow: elide;
+                                spacing: 2px;
+                                StatsSection { title: @tr("评分分布"); }
+                                for bucket in root.stats-rating: StatsBarRow {
+                                    data: bucket;
+                                    label-width: 56px;
+                                    value-width: 96px;
+                                    tint: Theme.warning;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                StatsSection { title: @tr("出版社分布（前 10）"); }
+                                for bucket in root.stats-publisher: StatsBarRow {
+                                    data: bucket;
+                                    label-width: 120px;
+                                    value-width: 116px;
+                                }
+                            }
+                        }
+
+                        // 年代分布 + 最近 30 天（两栏柱状图）
+                        HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                StatsSection {
+                                    title: @tr("年代分布（按出版年份）");
+                                    show-divider: false;
+                                }
+                                StatsColumns {
+                                    rows: root.stats-decade;
+                                    chart-height: 72px;
+                                    label-every: 1;
+                                    empty: root.stats-decade.length == 0;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                StatsSection {
+                                    title: @tr("最近 30 天：每天打开过的漫画");
+                                    show-divider: false;
+                                }
+                                StatsColumns {
+                                    rows: root.stats-recent;
+                                    chart-height: 72px;
+                                    label-every: 7;
+                                    empty: root.stats-recent-empty;
+                                }
+                            }
+                        }
+                        Text {
+                            text: @tr("「最近 30 天」按每部漫画「最后一次打开」的日期归日；同一天打开的算一起。");
+                            font-size: 9px;
+                            color: Theme.text-2;
+                        }
+
+                        // 体积最大的 10 部
+                        VerticalLayout {
+                            spacing: 2px;
+                            StatsSection {
+                                title: @tr("体积最大的 10 部");
+                                show-divider: false;
+                            }
+                            for comic in root.stats-largest: StatsTopRow { data: comic; }
+                        }
+
+                        // 库占用
+                        VerticalLayout {
+                            spacing: 2px;
+                            StatsSection {
+                                title: @tr("库占用");
+                                show-divider: false;
+                            }
+                            for row in root.stats-storage: StatsInfoRow {
+                                icon-name: row.icon-name;
+                                label: row.label;
+                                value: row.value;
                             }
                         }
                     }
                 }
-                Text {
-                    text: root.stats-sample-note;
-                    font-size: 10px;
-                    color: Theme.text-2;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        text: @tr("更新库");
-                        enabled: !root.scanning;
-                        clicked => { root.scan-library(); }
+
+                // ── 底部：采样说明 + 操作 ──
+                Rectangle {
+                    height: 48px;
+                    background: Theme.surface;
+                    Rectangle {
+                        y: 0px;
+                        width: 100%;
+                        height: 1px;
+                        background: Theme.border;
                     }
-                    ToolButton {
-                        text: @tr("打开库目录");
-                        clicked => { root.reveal-library-root(); }
-                    }
-                    ToolButton {
-                        text: @tr("刷新");
-                        clicked => { root.open-stats(); }
-                    }
-                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
-                    ToolButton {
-                        text: @tr("关闭");
-                        clicked => { root.show-stats = false; }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: root.stats-sample-note;
+                            font-size: 10px;
+                            color: Theme.text-2;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        ToolButton {
+                            icon: "refresh";
+                            text: @tr("更新库");
+                            enabled: !root.scanning;
+                            clicked => { root.scan-library(); }
+                        }
+                        ToolButton {
+                            icon: "folder";
+                            text: @tr("打开库目录");
+                            clicked => { root.reveal-library-root(); }
+                        }
                     }
                 }
             }
         }
     }
+
 
     // ── 设为封面页（LIB-07，GAP-P1-6）：填页码，Rust 侧提取并生成新缩略图 ──
     if (root.show-cover-dialog): Rectangle {

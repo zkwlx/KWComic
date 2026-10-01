@@ -168,9 +168,6 @@ msgstr "Memory budget {} MB"
 msgid "出版社"
 msgstr "Publisher"
 
-msgid "出版社分布（前 8）"
-msgstr "Publisher distribution (top 8)"
-
 msgid "切换已读"
 msgstr "Toggle read"
 
@@ -314,9 +311,6 @@ msgstr "1 selected"
 
 msgid "已选中 {} 部"
 msgstr "{} selected"
-
-msgid "年代分布"
-msgstr "Decade distribution"
 
 msgid "年份"
 msgstr "Year"
@@ -501,12 +495,6 @@ msgstr "Update library"
 msgid "更新当前库"
 msgstr "Update current library"
 
-msgid "最大的 10 部"
-msgstr "Top 10 largest"
-
-msgid "最近 30 天阅读量"
-msgstr "Pages read in the last 30 days"
-
 msgid "最近打开"
 msgstr "Recently opened"
 
@@ -674,9 +662,6 @@ msgstr "Pure black"
 
 msgid "统计"
 msgstr "Statistics"
-
-msgid "统计与库信息"
-msgstr "Statistics & library info"
 
 msgid "继续阅读"
 msgstr "Continue reading"
@@ -1106,3 +1091,33 @@ msgstr "More"
 
 msgid "版本 {} · 书库与阅读器共用同一版本号"
 msgstr "Version {} · the library and reader share one version number"
+
+msgid "统计 · {}"
+msgstr "Statistics · {}"
+
+msgid "阅读进度"
+msgstr "Reading progress"
+
+msgid "在读"
+msgstr "In progress"
+
+msgid "出版社分布（前 10）"
+msgstr "Publisher distribution (top 10)"
+
+msgid "年代分布（按出版年份）"
+msgstr "Decade distribution (by year)"
+
+msgid "最近 30 天：每天打开过的漫画"
+msgstr "Last 30 days: comics opened per day"
+
+msgid "「最近 30 天」按每部漫画「最后一次打开」的日期归日；同一天打开的算一起。"
+msgstr "The last-30-days chart groups comics by their last-opened date; comics opened on the same day count together."
+
+msgid "体积最大的 10 部"
+msgstr "Top 10 by size"
+
+msgid "库占用"
+msgstr "Library footprint"
+
+msgid "暂无数据"
+msgstr "No data yet"

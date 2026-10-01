@@ -3,11 +3,11 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, TaxoItem, TraySettings } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, TaxoItem, TraySettings } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
-import { MetaField, StatsBar, ToolButton } from "widgets.slint";
+import { MetaField, ToolButton } from "widgets.slint";
 import { LibraryToolbar } from "library-toolbar.slint";
 import { LibraryDropTarget } from "library-drop-target.slint";
 import { LibraryBody } from "library-body.slint";
@@ -90,14 +90,21 @@ export component AppWindow inherits Window {
     in-out property <length> context-menu-y: 0px;
     /// 统计面板（LIB-19 / LIB-43，GAP-P1-8）
     in-out property <bool> show-stats: false;
-    in-out property <string> stats-totals: "";
-    in-out property <string> stats-reading: "";
-    in-out property <string> stats-library-info: "";
+    in-out property <string> stats-title: "";
+    in-out property <string> stats-subtitle: "";
+    in-out property <string> stats-updated-text: "";
+    in-out property <[StatsKpiRow]> stats-kpis;
+    in-out property <float> stats-read-share: 0;
+    in-out property <float> stats-progress-share: 0;
+    in-out property <[StatsBucketRow]> stats-reading;
+    in-out property <[StatsInfoRowData]> stats-storage;
     in-out property <string> stats-sample-note: "";
     in-out property <[StatsBucketRow]> stats-rating;
     in-out property <[StatsBucketRow]> stats-publisher;
     in-out property <[StatsBucketRow]> stats-decade;
     in-out property <[StatsBucketRow]> stats-recent;
+    /// 最近 30 天一条记录都没有（图表显示「暂无数据」）
+    in-out property <bool> stats-recent-empty: false;
     in-out property <[StatsComicRow]> stats-largest;
     /// 封面操作（GAP-P1-6）：封面页输入框 + 缓存占用
     in-out property <bool> show-cover-dialog: false;
@@ -684,14 +691,20 @@ export component AppWindow inherits Window {
             show-search-help <=> root.show-search-help;
             search-help-rows <=> root.search-help-rows;
             show-stats <=> root.show-stats;
-            stats-totals <=> root.stats-totals;
+            stats-title <=> root.stats-title;
+            stats-subtitle <=> root.stats-subtitle;
+            stats-updated-text <=> root.stats-updated-text;
+            stats-kpis <=> root.stats-kpis;
+            stats-read-share <=> root.stats-read-share;
+            stats-progress-share <=> root.stats-progress-share;
             stats-reading <=> root.stats-reading;
-            stats-library-info <=> root.stats-library-info;
+            stats-storage <=> root.stats-storage;
             stats-sample-note <=> root.stats-sample-note;
             stats-rating <=> root.stats-rating;
             stats-publisher <=> root.stats-publisher;
             stats-decade <=> root.stats-decade;
             stats-recent <=> root.stats-recent;
+            stats-recent-empty <=> root.stats-recent-empty;
             stats-largest <=> root.stats-largest;
             show-cover-dialog <=> root.show-cover-dialog;
             cover-target-id <=> root.cover-target-id;

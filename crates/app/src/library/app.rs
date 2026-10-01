@@ -29,7 +29,7 @@ use crate::library::stats_view;
 use crate::settings::{SettingKey, SettingValue, Settings};
 use crate::{
     AppWindow, BackupRow, ComicCardData, ComicDetail, CrumbItem, LibraryEntryItem, NumberRow,
-    OrganizeRow, SidebarItem, StatsComicRow, TaxoItem,
+    OrganizeRow, SidebarItem, TaxoItem,
 };
 
 /// 排序下拉的顺序（与 types.slint 的 `Consts.sort-options` 一一对应）。
