@@ -885,6 +885,7 @@ export component AppWindow inherits Window {
 
             for index in Consts.sort-indexes: MenuItem {
                 text: Consts.sort-options[index];
+                icon: Consts.sort-icons[index];
                 checked: index == root.sort-index;
                 enabled: root.has-library;
                 clicked => {
@@ -905,13 +906,13 @@ export component AppWindow inherits Window {
 
             // 窄窗口下「侧栏 / 信息」收进这里（宽窗口时它们直接显示在工具栏上）
             if (root.toolbar-width < 1180px): MenuItem {
-                icon: "☰";
+                icon: "sidebar";
                 text: @tr("侧栏");
                 checked: root.show-sidebar;
                 clicked => { root.show-toolbar-menu = false; root.show-sidebar = !root.show-sidebar; }
             }
             if (root.toolbar-width < 1180px): MenuItem {
-                icon: "ⓘ";
+                icon: "info";
                 text: @tr("信息");
                 checked: root.show-inspector;
                 clicked => { root.show-toolbar-menu = false; root.show-inspector = !root.show-inspector; }
@@ -919,32 +920,32 @@ export component AppWindow inherits Window {
             if (root.toolbar-width < 1180px): MenuDivider {}
 
             MenuItem {
-                icon: "◀";
+                icon: "chevron-left";
                 text: @tr("后退");
                 enabled: root.can-go-back;
                 clicked => { root.show-toolbar-menu = false; root.go-back(); }
             }
             MenuItem {
-                icon: "▶";
+                icon: "chevron-right";
                 text: @tr("前进");
                 enabled: root.can-go-forward;
                 clicked => { root.show-toolbar-menu = false; root.go-forward(); }
             }
             MenuDivider {}
             MenuItem {
-                icon: "📊";
+                icon: "stats";
                 text: @tr("统计");
                 enabled: root.has-library;
                 clicked => { root.show-toolbar-menu = false; root.open-stats(); }
             }
             MenuItem {
-                icon: "🏷";
+                icon: "tag";
                 text: @tr("标签与阅读列表");
                 enabled: root.has-library;
                 clicked => { root.show-toolbar-menu = false; root.open-taxonomy-dialog(); }
             }
             MenuItem {
-                icon: "⧉";
+                icon: "duplicate";
                 text: @tr("查找重复项");
                 enabled: root.has-library;
                 clicked => { root.show-toolbar-menu = false; root.open-duplicates(); }
@@ -952,12 +953,12 @@ export component AppWindow inherits Window {
 
             MenuDivider {}
             MenuItem {
-                icon: "ⓘ";
+                icon: "info";
                 text: @tr("关于");
                 clicked => { root.show-toolbar-menu = false; root.show-about = !root.show-about; }
             }
             MenuItem {
-                icon: "⚙";
+                icon: "settings";
                 text: @tr("设置");
                 clicked => { root.show-toolbar-menu = false; root.show-settings = !root.show-settings; }
             }

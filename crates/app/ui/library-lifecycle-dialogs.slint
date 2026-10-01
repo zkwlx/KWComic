@@ -37,6 +37,7 @@ export component LibraryLifecycleDialogs inherits Rectangle {
         dismissed => { root.show-library-menu = false; }
 
         for entry in root.library-entries: MenuItem {
+            icon: "library";
             text: entry.name;
             subtitle: entry.path;
             checked: entry.current;
@@ -47,7 +48,7 @@ export component LibraryLifecycleDialogs inherits Rectangle {
         }
         MenuDivider {}
         MenuItem {
-            icon: "⚙";
+            icon: "settings";
             text: @tr("管理当前库…");
             enabled: root.has-library;
             clicked => {
@@ -56,7 +57,7 @@ export component LibraryLifecycleDialogs inherits Rectangle {
             }
         }
         MenuItem {
-            icon: "✕";
+            icon: "close";
             text: @tr("关闭");
             clicked => { root.show-library-menu = false; }
         }

@@ -160,12 +160,14 @@ export component AppDialogs inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     ToolButton {
-                        text: (root.tray-settings.close-to-tray ? "✓ " : "") + @tr("关闭窗口隐藏到托盘");
+                        icon: root.tray-settings.close-to-tray ? "check" : "";
+                        text: @tr("关闭窗口隐藏到托盘");
                         active: root.tray-settings.close-to-tray;
                         clicked => { root.set-tray-setting(0, !root.tray-settings.close-to-tray); }
                     }
                     ToolButton {
-                        text: (root.tray-settings.start-hidden ? "✓ " : "") + @tr("启动时不显示窗口");
+                        icon: root.tray-settings.start-hidden ? "check" : "";
+                        text: @tr("启动时不显示窗口");
                         active: root.tray-settings.start-hidden;
                         clicked => { root.set-tray-setting(1, !root.tray-settings.start-hidden); }
                     }

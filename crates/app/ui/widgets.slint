@@ -3,6 +3,7 @@
 import { LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Consts } from "types.slint";
+import { Icon, Icons } from "icons.slint";
 
 export component ToolButton inherits Rectangle {
     in property <string> text: "";
@@ -37,13 +38,13 @@ export component ToolButton inherits Rectangle {
         padding-left: primary ? 10px : 9px;
         padding-right: primary ? 10px : 9px;
         spacing: 5px;
-        if (root.icon != ""): Text {
+        if (root.icon != ""): Image {
             width: Theme.icon-slot;
-            text: root.icon;
-            font-size: 13px;
-            color: (primary || active) ? Theme.on-accent : Theme.text;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            height: Theme.icon-slot;
+            source: Icons.of(root.icon);
+            image-fit: contain;
+            colorize: (primary || active) ? Theme.on-accent : Theme.text;
+            accessible-role: none;
         }
         if (root.text != ""): Text {
             text: root.text;
@@ -132,12 +133,12 @@ export component StarRating inherits HorizontalLayout {
         width: 15px;
         height: 15px;
         background: transparent;
-        star-text := Text {
-            text: (root.rating >= star - 0.25) ? "★" : "☆";
-            color: (root.rating >= star - 0.25) ? Theme.warning : Theme.text-2;
-            font-size: 12px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: (root.rating >= star - 0.25) ? Icons.star-filled : Icons.star;
+            size: 13px;
+            tint: (root.rating >= star - 0.25) ? Theme.warning : Theme.text-2;
         }
         TouchArea {
             mouse-cursor: pointer;

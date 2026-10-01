@@ -98,6 +98,9 @@ fn reader_flow_smoke() {
     let settings = Settings::load(AppScope::Reader, &data_root);
 
     let ui = ReaderWindow::new().expect("创建阅读器窗口");
+    // 固定窗口尺寸：平铺排版按窗口尺寸算一屏装几页，不能依赖测试后端「按内容 preferred 尺寸开窗」
+    // 的行为（图标/文案一改就会变，2026-10-01 实测：空状态里的图标让窗口宽度从 1280 掉到 760）。
+    ui.window().set_size(slint::PhysicalSize::new(1280, 860));
     let app = App::new(
         &ui,
         manager,

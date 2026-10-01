@@ -5,6 +5,7 @@
 
 import { CheckBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
 import { DuplicateCopyRow } from "types.slint";
 import { ToolButton } from "widgets.slint";
 
@@ -132,12 +133,12 @@ export component LibraryDuplicatesDialogs inherits Rectangle {
                                         background: row.keeper ? Theme.accent : Theme.surface;
                                         border-width: 1px;
                                         border-color: Theme.border;
-                                        Text {
-                                            text: row.keeper ? "✓" : "";
-                                            font-size: 9px;
-                                            color: Theme.on-accent;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                        if (row.keeper): Icon {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            source: Icons.check;
+                                            size: 10px;
+                                            tint: Theme.on-accent;
                                         }
                                         TouchArea {
                                             mouse-cursor: pointer;

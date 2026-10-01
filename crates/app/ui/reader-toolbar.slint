@@ -63,16 +63,16 @@ export component ReaderToolbar inherits Rectangle {
 
                 ToolButton {
                     text: @tr("打开");
-                    icon: "📂";
+                    icon: "open";
                     clicked => { root.open-file(); }
                 }
                 ToolButton {
-                    icon: "⏮";
+                    icon: "player-prev";
                     enabled: root.has-prev-comic;
                     clicked => { root.open-adjacent(-1); }
                 }
                 ToolButton {
-                    icon: "⏭";
+                    icon: "player-next";
                     enabled: root.has-next-comic;
                     clicked => { root.open-adjacent(1); }
                 }
@@ -156,7 +156,7 @@ export component ReaderToolbar inherits Rectangle {
                 }
 
                 ToolButton {
-                    text: "−";
+                    icon: "minus";
                     enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.zoom-out(); }
                 }
@@ -169,47 +169,47 @@ export component ReaderToolbar inherits Rectangle {
                     vertical-alignment: center;
                 }
                 ToolButton {
-                    text: "＋";
+                    icon: "plus";
                     enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.zoom-in(); }
                 }
 
                 ToolButton {
                     text: @tr("旋转");
-                    icon: "⟳";
+                    icon: "rotate";
                     enabled: root.has-comic;
                     clicked => { root.rotate(); }
                 }
                 ToolButton {
                     text: @tr("放大镜");
-                    icon: "🔍";
+                    icon: "zoom";
                     active: root.show-magnifier;
                     enabled: root.has-comic && root.mode-index <= 1;
                     clicked => { root.toggle-magnifier(); }
                 }
                 ToolButton {
                     text: @tr("调整");
-                    icon: "☀";
+                    icon: "adjustments";
                     active: root.show-settings;
                     enabled: root.has-comic;
                     clicked => { root.toggle-settings(); }
                 }
                 ToolButton {
                     text: @tr("缩略图");
-                    icon: "▤";
+                    icon: "grid";
                     active: root.show-thumbs;
                     enabled: root.has-comic;
                     clicked => { root.toggle-thumbs(); }
                 }
                 ToolButton {
                     text: @tr("全屏");
-                    icon: "⛶";
+                    icon: "maximize";
                     active: root.fullscreen;
                     clicked => { root.toggle-fullscreen(); }
                 }
                 if (root.problem-count > 0): ToolButton {
                     text: @tr("问题 {}", root.problem-count);
-                    icon: "⚠";
+                    icon: "warning";
                     active: root.show-problems;
                     clicked => { root.toggle-problems(); }
                 }

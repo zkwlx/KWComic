@@ -10,6 +10,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
 
 export component MenuItem inherits Rectangle {
     in property <string> text: "";
@@ -34,13 +35,13 @@ export component MenuItem inherits Rectangle {
         padding-right: 8px;
         spacing: 6px;
 
-        Text {
+        Image {
             width: Theme.icon-slot;
-            text: root.checked ? "✓" : root.icon;
-            font-size: 12px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            color: root.checked ? Theme.accent : (root.danger ? Theme.danger : Theme.text-2);
+            height: Theme.icon-slot;
+            source: root.checked ? Icons.check : Icons.of(root.icon);
+            image-fit: contain;
+            colorize: root.checked ? Theme.accent : (root.danger ? Theme.danger : Theme.text-2);
+            accessible-role: none;
         }
         VerticalLayout {
             horizontal-stretch: 1;

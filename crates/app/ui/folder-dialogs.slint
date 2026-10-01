@@ -38,7 +38,7 @@ export component LibraryFolderDialogs inherits Rectangle {
         dismissed => { root.show-folder-menu = false; }
 
         MenuItem {
-            icon: "＋";
+            icon: "plus";
             text: root.folder-menu-id > 0 ? @tr("新建子目录…") : @tr("新建目录…");
             clicked => {
                 root.show-folder-menu = false;
@@ -46,7 +46,7 @@ export component LibraryFolderDialogs inherits Rectangle {
             }
         }
         if (root.folder-menu-id > 0): MenuItem {
-            icon: "✎";
+            icon: "pencil";
             text: @tr("重命名…");
             clicked => {
                 root.show-folder-menu = false;
@@ -54,7 +54,7 @@ export component LibraryFolderDialogs inherits Rectangle {
             }
         }
         MenuItem {
-            icon: "🗂";
+            icon: "folder";
             text: @tr("在访达中显示");
             clicked => {
                 root.show-folder-menu = false;
@@ -63,7 +63,7 @@ export component LibraryFolderDialogs inherits Rectangle {
         }
         if (root.folder-menu-id > 0): MenuDivider {}
         if (root.folder-menu-id > 0): MenuItem {
-            icon: "🗑";
+            icon: "trash";
             text: @tr("删除目录…");
             danger: true;
             clicked => {

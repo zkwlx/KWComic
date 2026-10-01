@@ -5,6 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
+import { Icon, Icons } from "icons.slint";
 
 export component ReaderEmptyState inherits VerticalLayout {
     in-out property <bool> has-comic: false;
@@ -16,11 +17,7 @@ export component ReaderEmptyState inherits VerticalLayout {
     alignment: center;
     spacing: 10px;
 
-                Text {
-                    text: "🖼";
-                    font-size: 40px;
-                    horizontal-alignment: center;
-                }
+                Icon { source: Icons.photo; size: 40px; tint: Theme.text-2; horizontal-alignment: center; }
                 Text {
                     text: @tr("把漫画拖到这里，或按 ⌘O 打开");
                     font-size: 16px;
@@ -39,7 +36,7 @@ export component ReaderEmptyState inherits VerticalLayout {
                     spacing: 8px;
                     ToolButton {
                         text: @tr("打开文件…");
-                        icon: "📂";
+                        icon: "open";
                         primary: true;
                         clicked => { root.open-file(); }
                     }

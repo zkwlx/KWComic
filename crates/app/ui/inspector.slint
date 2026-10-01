@@ -4,6 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ComicDetail } from "types.slint";
 import { Chip, InfoRow, SectionTitle, StarRating, ToolButton } from "widgets.slint";
+import { Icon, Icons } from "icons.slint";
 
 export component Inspector inherits Rectangle {
     in property <ComicDetail> detail;
@@ -35,11 +36,7 @@ export component Inspector inherits Rectangle {
     if (!root.has-selection): VerticalLayout {
         alignment: center;
         spacing: 6px;
-        Text {
-            text: "🗂";
-            font-size: 28px;
-            horizontal-alignment: center;
-        }
+        Icon { source: Icons.library; size: 28px; tint: Theme.text-2; horizontal-alignment: center; }
         Text {
             text: @tr("选中一部漫画查看信息");
             color: Theme.text-2;
@@ -141,12 +138,12 @@ export component Inspector inherits Rectangle {
                 spacing: 6px;
                 ToolButton {
                     text: root.detail.read ? @tr("标记未读") : @tr("标记已读");
-                    icon: root.detail.read ? "↺" : "✓";
+                    icon: root.detail.read ? "reset" : "check";
                     clicked => { root.toggle-read(root.detail.id); }
                 }
                 ToolButton {
                     text: root.detail.favorite ? @tr("取消收藏") : @tr("加入收藏");
-                    icon: root.detail.favorite ? "♥" : "♡";
+                    icon: root.detail.favorite ? "heart-filled" : "heart";
                     clicked => { root.toggle-favorite(root.detail.id); }
                 }
             }
@@ -185,18 +182,18 @@ export component Inspector inherits Rectangle {
             Rectangle { height: 6px; background: transparent; }
             ToolButton {
                 text: @tr("打开阅读器");
-                icon: "▶";
+                icon: "chevron-right";
                 primary: true;
                 clicked => { root.open-comic(root.detail.id); }
             }
             ToolButton {
                 text: @tr("在访达中显示");
-                icon: "🗂";
+                icon: "folder";
                 clicked => { root.reveal(root.detail.id); }
             }
             ToolButton {
                 text: @tr("编辑信息");
-                icon: "✎";
+                icon: "pencil";
                 clicked => { root.edit-metadata(root.detail.id); }
             }
 
@@ -210,12 +207,12 @@ export component Inspector inherits Rectangle {
             }
             ToolButton {
                 text: @tr("设为封面页…");
-                icon: "🖼";
+                icon: "photo";
                 clicked => { root.set-cover-page(root.detail.id); }
             }
             ToolButton {
                 text: @tr("自定义封面…");
-                icon: "📎";
+                icon: "paperclip";
                 clicked => { root.set-custom-cover(root.detail.id); }
             }
             ToolButton {
@@ -224,7 +221,7 @@ export component Inspector inherits Rectangle {
             }
             ToolButton {
                 text: @tr("导出封面…");
-                icon: "⤓";
+                icon: "download";
                 clicked => { root.export-covers(root.detail.id); }
             }
             ToolButton {

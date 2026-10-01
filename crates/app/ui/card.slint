@@ -3,6 +3,7 @@
 import { Theme } from "theme.slint";
 import { ToolButton } from "widgets.slint";
 import { ComicCardData, Consts } from "types.slint";
+import { Icon, Icons } from "icons.slint";
 
 export component ComicCard inherits Rectangle {
     in property <ComicCardData> data;
@@ -60,12 +61,7 @@ export component ComicCard inherits Rectangle {
         if (!root.data.has-cover): VerticalLayout {
             alignment: center;
             spacing: 4px;
-            Text {
-                text: "🖼";
-                font-size: 26px;
-                color: Theme.text-2;
-                horizontal-alignment: center;
-            }
+            Icon { source: Icons.photo; size: 26px; tint: Theme.text-2; horizontal-alignment: center; }
             Text {
                 text: root.data.title;
                 font-size: 10px;
@@ -91,12 +87,12 @@ export component ComicCard inherits Rectangle {
             height: 20px;
             border-radius: 10px;
             background: #00000066;
-            Text {
-                text: "♥";
-                color: #ff7a8a;
-                font-size: 11px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.heart-filled;
+                size: 12px;
+                tint: #ff7a8a;
             }
         }
         if (root.data.missing): Rectangle {
@@ -137,12 +133,12 @@ export component ComicCard inherits Rectangle {
             height: 20px;
             border-radius: 10px;
             background: Theme.success;
-            Text {
-                text: "✓";
-                color: #0e1a12;
-                font-size: 12px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.check;
+                size: 13px;
+                tint: #0e1a12;
             }
         }
     }
@@ -196,12 +192,12 @@ export component ComicCard inherits Rectangle {
         background: root.selected ? Theme.accent : #00000088;
         border-width: 1px;
         border-color: #ffffff66;
-        Text {
-            text: root.selected ? "✓" : "";
-            font-size: 12px;
-            color: #ffffff;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        if (root.selected): Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.check;
+            size: 13px;
+            tint: #ffffff;
         }
     }
 
@@ -236,25 +232,19 @@ export component ComicCard inherits Rectangle {
         opacity: card-touch.has-hover ? 1.0 : 0.72;
         animate opacity { duration: 120ms; }
 
-        Text {
-            x: 0;
-            width: 30px;
-            height: 100%;
-            text: "◀";
-            font-size: 11px;
-            color: #ffffff;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Icon {
+            x: (31px - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.chevron-left;
+            size: 13px;
+            tint: #ffffff;
         }
-        Text {
-            x: 32px;
-            width: 30px;
-            height: 100%;
-            text: "▶";
-            font-size: 11px;
-            color: #ffffff;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Icon {
+            x: 31px + (31px - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.chevron-right;
+            size: 13px;
+            tint: #ffffff;
         }
         Rectangle {
             x: 31px;
@@ -284,7 +274,7 @@ export component ComicCard inherits Rectangle {
         spacing: 4px;
         alignment: center;
         ToolButton {
-            text: "◀";
+            icon: "chevron-left";
             height: 24px;
             clicked => { root.move-in-list(root.data.id, -1); }
         }
@@ -295,7 +285,7 @@ export component ComicCard inherits Rectangle {
             vertical-alignment: center;
         }
         ToolButton {
-            text: "▶";
+            icon: "chevron-right";
             height: 24px;
             clicked => { root.move-in-list(root.data.id, 1); }
         }

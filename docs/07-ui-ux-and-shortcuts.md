@@ -134,6 +134,7 @@
 | `ShortcutEditor` | 快捷键编辑 | 冲突检测、录制、恢复默认 |
 | `Toast` | 轻提示 | 最多同时 3 条，自动消失 4 s |
 | `MenuPopup` / `MenuItem` / `MenuSectionTitle` / `MenuDivider` | 弹出菜单（卡片右键菜单 / 目录右键菜单 / 库切换菜单 / 工具栏「更多 ▾」/ 排序下拉） | Slint 实现：`crates/app/ui/menu.slint`；**所有弹出菜单共用同一套面板**（阴影 + `Theme.radius` + 边框 + 6px 内边距 + 1px 行距、宽度自适应最宽项并夹在 8px 边距内、超出 `panel-max-height` 滚动、点空白关闭）；菜单项固定行高与图标槽 → 同列文字左边缘对齐，危险项用 `danger` 色，可选第二行副标题（库切换菜单的路径）。2026-10-01 统一：此前目录右键菜单用 `ToolButton`、库切换菜单是临时行块、排序用 std-widgets `ComboBox`，观感各不相同 |
+| `Icon` / `Icons` | 图标（按钮 / 菜单项 / 卡片角标 / 侧栏目录 / 阅读器工具栏与面板） | Slint 实现：`crates/app/ui/icons.slint`，资产在 `crates/app/ui/icons/`。**只用一个图标集**：Tabler Icons（outline，MIT，版本与完整映射见 `ui/icons/README.md`）；`Icon { source: Icons.x; size:; tint: }` 走 Slint `colorize` 跟随主题色；`ToolButton` / `MenuItem` 的 `icon` 是**名字字符串**（`Icons.of(name)` 解析，空串 = 不留图标位），`crates/app/tests/icon_names.rs` 检查所有用到的名字都登记过。2026-10-01 统一：此前混用 emoji（📂 🗂 ⚙ …）与零散符号（＋ ⟳ ✎），粗细/基线/颜色都不一致，菜单里还有空图标位 |
 
 > **Slint 布局注意**（2026-09-29 实测）：布局**不会**跳过 `visible: false` 的元素，隐藏后仍要占位——
 > 需要"隐藏且不占位"时必须用 `if` 条件实例化（`for` 循环里用高度 0 代替）。控件与文字同排时，

@@ -222,6 +222,21 @@ export global Consts {
         @tr("添加时间"),
         @tr("最近打开"),
     ];
+    /// 排序键对应的图标名（与 `sort-options` / `sort-indexes` 一一对应；`Icons.of` 解析）
+    out property <[string]> sort-icons: [
+        "file-text",
+        "heading",
+        "stack",
+        "hash",
+        "volume",
+        "building",
+        "calendar",
+        "star",
+        "files",
+        "database",
+        "clock",
+        "history",
+    ];
     /// 标签调色板（与 core 的 LABEL_COLORS 一一对应，LIB-15）
     out property <[color]> label-colors: [
         #E4572E, #F3A712, #A8C256, #2E9E5B, #2F6FEB, #8E5BD9, #D94F8A, #6B6B70,

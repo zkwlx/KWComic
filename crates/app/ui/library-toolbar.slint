@@ -11,6 +11,7 @@
 import { Theme } from "theme.slint";
 import { Consts } from "types.slint";
 import { ToolButton } from "widgets.slint";
+import { Icon, Icons } from "icons.slint";
 
 // 搜索输入框（自定义）：std-widgets 的 LineEdit 把 `min-width: max(160px, 占位文本宽)` 写死在
 // 组件内部，实例上的 min/max/stretch 都不生效——英文占位文本会把搜索框顶到 300px+，
@@ -173,13 +174,12 @@ export component LibraryToolbar inherits Rectangle {
             width: 22px;
             height: Theme.control-height;
             background: transparent;
-            Text {
-                text: "📚";
-                font-size: 17px;
-                width: 100%;
-                height: 100%;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.library;
+                size: 17px;
+                tint: Theme.text;
             }
         }
         // 库名与摘要：宽窗口才占 176px；< 1100px 直接隐藏（名字在侧栏与窗口标题里都有），
@@ -205,22 +205,23 @@ export component LibraryToolbar inherits Rectangle {
 
         ToolButton {
             text: @tr("打开");
-            icon: "📂";
+            icon: "open";
             clicked => { root.open-library(); }
         }
         ToolButton {
             text: @tr("新建");
-            icon: "＋";
+            icon: "plus";
             clicked => { root.create-library(); }
         }
         ToolButton {
+            icon: "library";
             text: @tr("库") + " ▾";
             enabled: root.has-library;
             clicked => { root.open-library-menu(); }
         }
         ToolButton {
             text: @tr("更新");
-            icon: "⟳";
+            icon: "refresh";
             primary: true;
             enabled: root.has-library && !root.scanning;
             clicked => { root.scan-library(); }
@@ -251,7 +252,7 @@ export component LibraryToolbar inherits Rectangle {
         }
         // 搜索语法帮助（LIB-10）：紧挨搜索框，属于搜索功能的一部分
         ToolButton {
-            text: "?";
+            icon: "help";
             enabled: root.has-library;
             clicked => { root.open-search-help(); }
         }
@@ -287,7 +288,7 @@ export component LibraryToolbar inherits Rectangle {
             clicked => { root.open-sort-menu(); }
         }
         ToolButton {
-            text: root.sort-ascending ? "↑" : "↓";
+            icon: root.sort-ascending ? "sort-asc" : "sort-desc";
             enabled: root.has-library;
             clicked => { root.toggle-sort-direction(); }
         }
@@ -300,26 +301,26 @@ export component LibraryToolbar inherits Rectangle {
 
         if (root.available-width >= 1180px): ToolButton {
             text: @tr("侧栏");
-            icon: "☰";
+            icon: "sidebar";
             active: root.show-sidebar;
             clicked => { root.show-sidebar = !root.show-sidebar; }
         }
         if (root.available-width >= 1180px): ToolButton {
             text: @tr("信息");
-            icon: "ⓘ";
+            icon: "info";
             active: root.show-inspector;
             clicked => { root.show-inspector = !root.show-inspector; }
         }
         ToolButton {
             text: @tr("多选");
-            icon: "☑";
+            icon: "checkbox";
             active: root.multi-select;
             enabled: root.has-library;
             clicked => { root.toggle-multi-select(); }
         }
         ToolButton {
             text: @tr("更多");
-            icon: "⋯";
+            icon: "more";
             clicked => { root.open-more-menu(); }
         }
     }

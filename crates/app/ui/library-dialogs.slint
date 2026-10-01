@@ -314,22 +314,22 @@ export component LibraryContentDialogs inherits Rectangle {
         // 下面每一项的缩进保持原样（Slint 不看缩进），改动只到这一层
                     // ── 阅读 ──
                     MenuItem {
-                        icon: "📖";
+                        icon: "book";
                         text: @tr("打开");
                         clicked => { root.open-comic(root.context-menu-id); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "✎";
+                        icon: "pencil";
                         text: @tr("编辑信息…");
                         clicked => { root.edit-metadata(root.context-menu-id); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "✓";
+                        icon: "check";
                         text: @tr("切换已读");
                         clicked => { root.toggle-read(root.context-menu-id); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "♡";
+                        icon: "heart";
                         text: @tr("切换收藏");
                         clicked => { root.toggle-favorite(root.context-menu-id); root.show-context-menu = false; }
                     }
@@ -337,18 +337,18 @@ export component LibraryContentDialogs inherits Rectangle {
                     MenuDivider {}
                     MenuSectionTitle { text: @tr("位置"); }
                     MenuItem {
-                        icon: "🗂";
+                        icon: "folder";
                         text: @tr("在访达中显示");
                         clicked => { root.reveal-comic(root.context-menu-id); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "⟳";
+                        icon: "refresh";
                         text: @tr("重新扫描这本");
                         clicked => { root.rescan-comic(root.context-menu-id); root.show-context-menu = false; }
                     }
                     // 第三方阅读器（LIB-34）：没配模板就不出现这一项
                     if (root.third-party-configured): MenuItem {
-                        icon: "↗";
+                        icon: "external";
                         text: @tr("用第三方阅读器打开");
                         clicked => { root.open-third-party(root.context-menu-id); root.show-context-menu = false; }
                     }
@@ -356,7 +356,7 @@ export component LibraryContentDialogs inherits Rectangle {
                     MenuDivider {}
                     MenuSectionTitle { text: @tr("封面"); }
                     MenuItem {
-                        icon: "🖼";
+                        icon: "photo";
                         text: @tr("设为封面页…");
                         clicked => {
                             root.cover-target-id = root.context-menu-id;
@@ -366,17 +366,17 @@ export component LibraryContentDialogs inherits Rectangle {
                         }
                     }
                     MenuItem {
-                        icon: "📷";
+                        icon: "photo-plus";
                         text: @tr("自定义封面…");
                         clicked => { root.pick-custom-cover(root.context-menu-id); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "↺";
+                        icon: "reset";
                         text: @tr("重置封面");
                         clicked => { root.reset-cover(root.context-menu-id); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "⤓";
+                        icon: "download";
                         text: @tr("导出封面…");
                         clicked => { root.export-covers(root.context-menu-id); root.show-context-menu = false; }
                     }
@@ -384,22 +384,22 @@ export component LibraryContentDialogs inherits Rectangle {
                     MenuDivider {}
                     MenuSectionTitle { text: @tr("整理"); }
                     MenuItem {
-                        icon: "✏";
+                        icon: "file-pencil";
                         text: @tr("重命名文件…");
                         clicked => { root.open-organize(root.context-menu-id, 0); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "📁";
+                        icon: "folder";
                         text: @tr("整理到文件夹…");
                         clicked => { root.open-organize(root.context-menu-id, 1); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "#";
+                        icon: "hash";
                         text: @tr("按当前顺序分配期号…");
                         clicked => { root.open-numbers(); root.show-context-menu = false; }
                     }
                     MenuItem {
-                        icon: "☑";
+                        icon: "checkbox";
                         text: @tr("加入选择 / 移出选择");
                         clicked => {
                             root.select-comic-with(root.context-menu-id, true, false);
@@ -411,11 +411,13 @@ export component LibraryContentDialogs inherits Rectangle {
                     if (root.context-labels.length > 0 || root.context-lists.length > 0): MenuDivider {}
                     if (root.context-labels.length > 0 || root.context-lists.length > 0): MenuSectionTitle { text: @tr("标签 / 阅读列表"); }
                     for item in root.context-labels: MenuItem {
+                        icon: "tag";
                         checked: item.checked;
                         text: item.name;
                         clicked => { root.toggle-taxonomy(item.kind, item.id); }
                     }
                     for item in root.context-lists: MenuItem {
+                        icon: "list";
                         checked: item.checked;
                         text: item.name;
                         clicked => { root.toggle-taxonomy(item.kind, item.id); }
@@ -423,7 +425,7 @@ export component LibraryContentDialogs inherits Rectangle {
 
                     MenuDivider {}
                     MenuItem {
-                        icon: "＋";
+                        icon: "plus";
                         text: @tr("新建标签 / 列表…");
                         clicked => {
                             root.show-context-menu = false;
@@ -431,7 +433,7 @@ export component LibraryContentDialogs inherits Rectangle {
                         }
                     }
                     MenuItem {
-                        icon: "🗑";
+                        icon: "trash";
                         text: @tr("删除…");
                         danger: true;
                         clicked => { root.request-delete-comics(root.context-menu-id); root.show-context-menu = false; }

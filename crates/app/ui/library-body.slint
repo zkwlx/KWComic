@@ -225,13 +225,13 @@ export component LibraryBody inherits HorizontalLayout {
                             spacing: 8px;
                             ToolButton {
                                 text: @tr("打开库");
-                                icon: "📂";
+                                icon: "open";
                                 primary: true;
                                 clicked => { root.open-library(); }
                             }
                             ToolButton {
                                 text: @tr("新建库");
-                                icon: "＋";
+                                icon: "plus";
                                 clicked => { root.create-library(); }
                             }
                         }

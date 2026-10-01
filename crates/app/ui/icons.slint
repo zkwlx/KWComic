@@ -1,0 +1,164 @@
+// 统一图标集（Tabler Icons outline，MIT，见 ui/icons/README.md 与 ui/icons/LICENSE）。
+//
+// 用法：
+//   Icon { source: Icons.open; size: 16px; tint: Theme.text; }
+//   ToolButton { text: @tr("更新"); icon: "refresh"; }   // 字符串名 → Icons.of()
+//
+// 为什么用「名字 → 图」而不是到处写 `@image-url`：`ToolButton` / `MenuItem` 的 `icon` 属性是
+// `string`（空串 = 不留图标位），名字表集中在这里、`crates/app/tests/icon_names.rs` 会检查
+// 所有 `icon: "…"` 的名字都存在，写错不会静默变空白。
+
+import { Theme } from "theme.slint";
+
+export global Icons {
+    out property <image> open: @image-url("icons/open.svg");
+    out property <image> new: @image-url("icons/new.svg");
+    out property <image> library: @image-url("icons/library.svg");
+    out property <image> refresh: @image-url("icons/refresh.svg");
+    out property <image> help: @image-url("icons/help.svg");
+    out property <image> sidebar: @image-url("icons/sidebar.svg");
+    out property <image> info: @image-url("icons/info.svg");
+    out property <image> checkbox: @image-url("icons/checkbox.svg");
+    out property <image> more: @image-url("icons/more.svg");
+    out property <image> back: @image-url("icons/back.svg");
+    out property <image> forward: @image-url("icons/forward.svg");
+    out property <image> stats: @image-url("icons/stats.svg");
+    out property <image> tag: @image-url("icons/tag.svg");
+    out property <image> list: @image-url("icons/list.svg");
+    out property <image> duplicate: @image-url("icons/duplicate.svg");
+    out property <image> settings: @image-url("icons/settings.svg");
+    out property <image> sort: @image-url("icons/sort.svg");
+    out property <image> sort-asc: @image-url("icons/sort-asc.svg");
+    out property <image> sort-desc: @image-url("icons/sort-desc.svg");
+    out property <image> close: @image-url("icons/close.svg");
+    out property <image> check: @image-url("icons/check.svg");
+    out property <image> chevron-left: @image-url("icons/chevron-left.svg");
+    out property <image> chevron-right: @image-url("icons/chevron-right.svg");
+    out property <image> chevron-up: @image-url("icons/chevron-up.svg");
+    out property <image> chevron-down: @image-url("icons/chevron-down.svg");
+    out property <image> folder: @image-url("icons/folder.svg");
+    out property <image> pencil: @image-url("icons/pencil.svg");
+    out property <image> file-pencil: @image-url("icons/file-pencil.svg");
+    out property <image> trash: @image-url("icons/trash.svg");
+    out property <image> photo: @image-url("icons/photo.svg");
+    out property <image> photo-plus: @image-url("icons/photo-plus.svg");
+    out property <image> download: @image-url("icons/download.svg");
+    out property <image> reset: @image-url("icons/reset.svg");
+    out property <image> rotate: @image-url("icons/rotate.svg");
+    out property <image> external: @image-url("icons/external.svg");
+    out property <image> heart: @image-url("icons/heart.svg");
+    out property <image> heart-filled: @image-url("icons/heart-filled.svg");
+    out property <image> book: @image-url("icons/book.svg");
+    out property <image> bookmark: @image-url("icons/bookmark.svg");
+    out property <image> bookmark-plus: @image-url("icons/bookmark-plus.svg");
+    out property <image> paperclip: @image-url("icons/paperclip.svg");
+    out property <image> warning: @image-url("icons/warning.svg");
+    out property <image> adjustments: @image-url("icons/adjustments.svg");
+    out property <image> grid: @image-url("icons/grid.svg");
+    out property <image> maximize: @image-url("icons/maximize.svg");
+    out property <image> player-prev: @image-url("icons/player-prev.svg");
+    out property <image> player-next: @image-url("icons/player-next.svg");
+    out property <image> zoom: @image-url("icons/zoom.svg");
+    out property <image> minus: @image-url("icons/minus.svg");
+    out property <image> plus: @image-url("icons/plus.svg");
+    out property <image> hash: @image-url("icons/hash.svg");
+    out property <image> star: @image-url("icons/star.svg");
+    out property <image> star-filled: @image-url("icons/star-filled.svg");
+    out property <image> file-text: @image-url("icons/file-text.svg");
+    out property <image> heading: @image-url("icons/heading.svg");
+    out property <image> stack: @image-url("icons/stack.svg");
+    out property <image> volume: @image-url("icons/volume.svg");
+    out property <image> building: @image-url("icons/building.svg");
+    out property <image> calendar: @image-url("icons/calendar.svg");
+    out property <image> files: @image-url("icons/files.svg");
+    out property <image> database: @image-url("icons/database.svg");
+    out property <image> clock: @image-url("icons/clock.svg");
+    out property <image> history: @image-url("icons/history.svg");
+    out property <image> keyboard: @image-url("icons/keyboard.svg");
+    out property <image> eye: @image-url("icons/eye.svg");
+    /// 空图标：不留图标位的地方用它显式表示「这里没有图标」（默认值）。
+    out property <image> none: @image-url("icons/none.svg");
+
+    /// 名字 → 图标；名字为空或未登记时返回 [`none`]（1×1 透明图，画出来等于没画）。
+    public pure function of(name: string) -> image {
+        if (name == "") { return none; }
+        if (name == "open") { return open; }
+        if (name == "new") { return new; }
+        if (name == "library") { return library; }
+        if (name == "refresh") { return refresh; }
+        if (name == "help") { return help; }
+        if (name == "sidebar") { return sidebar; }
+        if (name == "info") { return info; }
+        if (name == "checkbox") { return checkbox; }
+        if (name == "more") { return more; }
+        if (name == "back") { return back; }
+        if (name == "forward") { return forward; }
+        if (name == "stats") { return stats; }
+        if (name == "tag") { return tag; }
+        if (name == "list") { return list; }
+        if (name == "duplicate") { return duplicate; }
+        if (name == "settings") { return settings; }
+        if (name == "sort") { return sort; }
+        if (name == "sort-asc") { return sort-asc; }
+        if (name == "sort-desc") { return sort-desc; }
+        if (name == "close") { return close; }
+        if (name == "check") { return check; }
+        if (name == "chevron-left") { return chevron-left; }
+        if (name == "chevron-right") { return chevron-right; }
+        if (name == "chevron-up") { return chevron-up; }
+        if (name == "chevron-down") { return chevron-down; }
+        if (name == "folder") { return folder; }
+        if (name == "pencil") { return pencil; }
+        if (name == "file-pencil") { return file-pencil; }
+        if (name == "trash") { return trash; }
+        if (name == "photo") { return photo; }
+        if (name == "photo-plus") { return photo-plus; }
+        if (name == "download") { return download; }
+        if (name == "reset") { return reset; }
+        if (name == "rotate") { return rotate; }
+        if (name == "external") { return external; }
+        if (name == "heart") { return heart; }
+        if (name == "heart-filled") { return heart-filled; }
+        if (name == "book") { return book; }
+        if (name == "bookmark") { return bookmark; }
+        if (name == "bookmark-plus") { return bookmark-plus; }
+        if (name == "paperclip") { return paperclip; }
+        if (name == "warning") { return warning; }
+        if (name == "adjustments") { return adjustments; }
+        if (name == "grid") { return grid; }
+        if (name == "maximize") { return maximize; }
+        if (name == "player-prev") { return player-prev; }
+        if (name == "player-next") { return player-next; }
+        if (name == "zoom") { return zoom; }
+        if (name == "minus") { return minus; }
+        if (name == "plus") { return plus; }
+        if (name == "hash") { return hash; }
+        if (name == "star") { return star; }
+        if (name == "star-filled") { return star-filled; }
+        if (name == "file-text") { return file-text; }
+        if (name == "heading") { return heading; }
+        if (name == "stack") { return stack; }
+        if (name == "volume") { return volume; }
+        if (name == "building") { return building; }
+        if (name == "calendar") { return calendar; }
+        if (name == "files") { return files; }
+        if (name == "database") { return database; }
+        if (name == "clock") { return clock; }
+        if (name == "history") { return history; }
+        if (name == "keyboard") { return keyboard; }
+        if (name == "eye") { return eye; }
+        return none;
+    }
+}
+
+/// 一个图标（统一尺寸与颜色）：默认 16px、跟随主题正文色。
+export component Icon inherits Image {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.text;
+
+    width: root.size;
+    height: root.size;
+    image-fit: contain;
+    colorize: root.tint;
+    accessible-role: none;
+}

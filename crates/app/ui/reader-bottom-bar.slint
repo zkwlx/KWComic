@@ -53,7 +53,7 @@ export component ReaderBottomBar inherits Rectangle {
                 alignment: center;
 
                 ToolButton {
-                    text: "◀";
+                    icon: "chevron-left";
                     enabled: root.has-comic && root.page-index > 1;
                     clicked => { root.prev-page(); }
                 }
@@ -98,7 +98,7 @@ export component ReaderBottomBar inherits Rectangle {
                     }
                 }
                 ToolButton {
-                    text: "▶";
+                    icon: "chevron-right";
                     enabled: root.has-comic && root.page-index < root.page-count;
                     clicked => { root.next-page(); }
                 }

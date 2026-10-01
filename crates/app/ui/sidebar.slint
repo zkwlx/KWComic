@@ -6,6 +6,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Consts, SidebarItem } from "types.slint";
+import { Icon, Icons } from "icons.slint";
 
 /// 侧栏尺寸约定：行高统一（游标按 `index × 行高` 滚动）、目录树每层缩进。
 /// 2026-10-01（用户反馈「目录上下间隔太大、字太小」）：行高 24 → 22，条目字号 12 → 13，
@@ -68,24 +69,22 @@ component SidebarRow inherits Rectangle {
             width: 14px;
             height: 18px;
             background: transparent;
-            Text {
-                text: root.item.has-children ? (root.item.expanded ? "▼" : "▶") : "";
-                color: Theme.text-2;
-                font-size: 9px;
-                width: 100%;
-                height: 100%;
-                vertical-alignment: center;
-                horizontal-alignment: center;
+            if (root.item.has-children): Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.item.expanded ? Icons.chevron-down : Icons.chevron-right;
+                size: 12px;
+                tint: Theme.text-2;
             }
         }
 
         // 目录图标
-        if (root.item.kind == 2): Text {
-            text: root.item.expanded ? "📂" : "📁";
-            font-size: 11px;
+        if (root.item.kind == 2): Icon {
             width: 16px;
-            vertical-alignment: center;
-            horizontal-alignment: center;
+            height: 16px;
+            source: root.item.expanded ? Icons.open : Icons.folder;
+            size: 14px;
+            tint: Theme.text-2;
         }
         // 标签色点
         if (root.item.kind == 1): Rectangle {

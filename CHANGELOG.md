@@ -2,6 +2,37 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-10-01 — 界面图标统一成一套（Tabler outline，0.1.11）
+
+- **背景**（用户 2026-10-01 反馈）：界面里混用 emoji（📂 🗂 ⚙ 📚 🖼）和零散符号（＋ ⟳ ✎ ↑ ⋯），
+  粗细、基线、颜色都不一致；菜单里还有「留了图标位却没有图标」的空槽（标签 / 阅读列表 / 库切换 /
+  排序项）。要求：统一风格、语义明确的图标。
+- **实现**：
+  - 图标源：**Tabler Icons v3.31.0 outline**（MIT，`crates/app/ui/icons/LICENSE`），取用 66 个子集，
+    逐个把 SVG 的 intrinsic 尺寸改成 48×48（`viewBox` 不变）——Slint 在**编译期**用 resvg 光栅化 SVGs，
+    这样 16px 图标在 Retina（2×）下不糊；名字表、来源映射与「怎么加图标」写进 `ui/icons/README.md`。
+  - `ui/icons.slint`：`Icons`（名字 → 图） + `Icon` 组件（`size` / `tint`，`colorize` 跟随主题）；
+    `ToolButton.icon` / `MenuItem.icon` 继续用字符串名（空串 = 不留图标位），内部走 `Icons.of(name)`。
+  - 全部 `icon:` 调用点（59 处）换成统一名字；**把空槽填满**：标签 → `tag`、阅读列表 → `list`、
+    库 ↔ `library`（当前库仍打 ✓）、排序 12 个键各配一个语义图标（`file-text`/`heading`/`stack`/
+    `hash`/`volume`/`building`/`calendar`/`star`/`files`/`database`/`clock`/`history`）。
+  - emoji 也一并清掉：侧栏目录（folder / folder-open + chevron 展开箭头）、卡片占位（photo）、已读勾
+    （check）、收藏角标（heart-filled）、封面翻页（chevron）、选中勾（check）、星级评分（star /
+    star-filled）、阅读器工具栏（folder-open / player-skip / minus / plus / rotate-clockwise /
+    zoom-in / adjustments / layout-grid / maximize / alert-triangle）、底栏翻页（chevron）、
+    空状态（photo / alert-triangle）、「更多」按钮 ⋯ → `dots`、帮助「?」→ `help-circle`、
+    设置里的「✓ 关闭窗口隐藏到托盘」→ `check` 图标 + `active` 高亮。
+  - 门禁：新增 `crates/app/tests/icon_names.rs`——抠出 `.slint` 里所有 `icon: "…"` 名字，
+    与 `Icons.of` 登记的名字比对（写错名字不会编译报错，只会静默空白）。
+  - 顺带修了 `reader_flow` 的一个脆弱点：它原来依赖「测试后端按内容 preferred 尺寸开窗」，
+    图标一动窗口宽度就从 1280 掉到 760（平铺一屏页数跟着变）——现在测试里显式
+    `window().set_size(1280×860)`，平铺/单页的排版断言不再随内容尺寸漂移。
+- **旧数据**：无变化。
+- **验证**：截图基线全部重生成并肉眼复核（书库主界面 / 右键菜单 / 目录菜单 / 库切换菜单 /
+  更多菜单 / 排序下拉 / 目录树 / 阅读器工具栏、调整面板、平铺、空状态）；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace`（含 icon_names 与截图回归）/
+  `check-i18n.sh` 全绿。版本号 0.1.10 → 0.1.11（`Cargo.lock` 已同步）。
+
 ## 2026-10-01 — 书库：弹出菜单统一成一套（0.1.10）
 
 - **背景**（用户 2026-10-01 反馈）：书库里「有很多弹出菜单的 UI 完全没有优化」，风格各不相同。
