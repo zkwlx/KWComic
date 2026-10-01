@@ -10,7 +10,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Icons } from "icons.slint";
+import { Icon, Icons } from "icons.slint";
 
 export component MenuItem inherits Rectangle {
     in property <string> text: "";
@@ -31,17 +31,16 @@ export component MenuItem inherits Rectangle {
     HorizontalLayout {
         // 主轴（水平）左对齐；交叉轴（垂直）默认撑满，文字用 vertical-alignment 居中。
         alignment: start;
+        // 图标与两行文字在行内垂直居中（固定高度的图标默认会顶到行首）
+        cross-axis-alignment: center;
         padding-left: 8px;
         padding-right: 8px;
         spacing: 6px;
 
-        Image {
-            width: Theme.icon-slot;
-            height: Theme.icon-slot;
+        Icon {
+            size: Theme.icon-slot;
             source: root.checked ? Icons.check : Icons.of(root.icon);
-            image-fit: contain;
-            colorize: root.checked ? Theme.accent : (root.danger ? Theme.danger : Theme.text-2);
-            accessible-role: none;
+            tint: root.checked ? Theme.accent : (root.danger ? Theme.danger : Theme.text-2);
         }
         VerticalLayout {
             horizontal-stretch: 1;

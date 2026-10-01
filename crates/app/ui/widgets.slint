@@ -35,16 +35,15 @@ export component ToolButton inherits Rectangle {
     // 把文字往右推并挤出按钮（2026-09-29 修复"文字跑出控件"）。
     content := HorizontalLayout {
         alignment: center;
+        // 交叉轴居中：图标与文字同高对齐（否则图标顶到行首，比文字高一截）
+        cross-axis-alignment: center;
         padding-left: primary ? 10px : 9px;
         padding-right: primary ? 10px : 9px;
         spacing: 5px;
-        if (root.icon != ""): Image {
-            width: Theme.icon-slot;
-            height: Theme.icon-slot;
+        if (root.icon != ""): Icon {
+            size: Theme.icon-slot;
             source: Icons.of(root.icon);
-            image-fit: contain;
-            colorize: (primary || active) ? Theme.on-accent : Theme.text;
-            accessible-role: none;
+            tint: (primary || active) ? Theme.on-accent : Theme.text;
         }
         if (root.text != ""): Text {
             text: root.text;

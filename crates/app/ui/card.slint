@@ -61,7 +61,7 @@ export component ComicCard inherits Rectangle {
         if (!root.data.has-cover): VerticalLayout {
             alignment: center;
             spacing: 4px;
-            Icon { source: Icons.photo; size: 26px; tint: Theme.text-2; horizontal-alignment: center; }
+            Icon { source: Icons.photo; size: 26px; tint: Theme.text-2; cross-axis-self-alignment: center; }
             Text {
                 text: root.data.title;
                 font-size: 10px;

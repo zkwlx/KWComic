@@ -497,7 +497,15 @@ fn version_notice_for_reader(remote_version: Option<&str>) -> Option<String> {
 /// 那会把创建时的最大化撤销（实测 3716×2054 → 2880×1800）；设过显式尺寸后这条路径被跳过。
 pub fn apply_work_area(window: &slint::Window) {
     if std::env::args().any(|argument| argument == "--windowed") {
-        tracing::info!("--windowed：保留固定窗口尺寸");
+        // 显式给一个尺寸：winit 后端首次 show 时若没设过尺寸，会按**组件布局信息**的
+        // preferred 开窗；而布局 preferred 取决于内容（读者/书库都可能被某个窄元素带偏，
+        // 2026-10-01 实测阅读器一度只有 760×480）。`--windowed` 是调试布局用的，固定 1440×900。
+        let scale = f64::from(window.scale_factor()).max(1.0);
+        window.set_size(slint::PhysicalSize::new(
+            (1440.0 * scale) as u32,
+            (900.0 * scale) as u32,
+        ));
+        tracing::info!(width = 1440, height = 900, "--windowed：固定窗口尺寸");
         return;
     }
     let current = window.size();

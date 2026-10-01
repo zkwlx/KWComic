@@ -21,6 +21,10 @@ export component ReaderWindow inherits Window {
     preferred-height: 860px;
     min-width: 760px;
     min-height: 480px;
+    // 显式放开上限：winit 后端的 `max_inner_size` 取自组件布局信息，不给上限时会被内容
+    // 推导出的值（实测 760px）挡住——窗口最大只能到 760 宽，最大化也铺不满（2026-10-01 修复）。
+    max-width: 100000px;
+    max-height: 100000px;
     background: Theme.bg;
     default-font-family: "PingFang SC";
 
@@ -605,12 +609,13 @@ export component ReaderWindow inherits Window {
     }
 
     // ── 主体（铺满窗口；工具栏与底栏是 overlay，显隐不重排页面内容 —— READ-14 验收） ──
-    HorizontalLayout {
-        spacing: 0px;
-
-        page_area := Rectangle {
-            horizontal-stretch: 1;
-            background: root.reader-background;
+    // 页面区**直接铺满窗口**：以前外面套了一个没写宽高的 `HorizontalLayout`，
+    // Slint 就按内容 preferred 给它定尺寸——空状态里最宽那行（实测 344px）成了页面区宽度，
+    // 渲染视口跟着缩、整页贴到左下角（2026-10-01 图标改动让空状态变窄后暴露）。
+    page_area := Rectangle {
+        width: 100%;
+        height: 100%;
+        background: root.reader-background;
 
             // 单页 / 双页
             if (root.has-comic && root.mode-index != 2 && root.mode-index != 3): single_flick := Flickable {
@@ -976,8 +981,6 @@ export component ReaderWindow inherits Window {
                 toggle-settings => { root.toggle-settings(); }
                 toggle-help => { root.toggle-help(); }
             }
-        }
-
     }
 
 

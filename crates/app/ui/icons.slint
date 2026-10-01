@@ -152,6 +152,11 @@ export global Icons {
 }
 
 /// 一个图标（统一尺寸与颜色）：默认 16px、跟随主题正文色。
+///
+/// **放进布局时**：Slint 的布局默认把固定高度的子项顶到行首，图标会比同一行的文字高一截
+/// （用户 2026-10-01 反馈）。所以要么给所在布局加 `cross-axis-alignment: center`，
+/// 要么给这个图标项加 `cross-axis-self-alignment: center`——两种写法在调用方（见 widgets.slint
+/// 的 ToolButton / menu.slint 的 MenuItem / sidebar.slint 的行布局）。
 export component Icon inherits Image {
     in property <length> size: 16px;
     in property <color> tint: Theme.text;

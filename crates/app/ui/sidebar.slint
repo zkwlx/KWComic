@@ -45,6 +45,8 @@ component SidebarRow inherits Rectangle {
         padding-left: 8px;
         padding-right: 8px;
         spacing: 4px;
+        // 图标 / 文字 / 计数在 22px 行内垂直居中（固定高度的图标默认会顶到行首）
+        cross-axis-alignment: center;
 
         // 层级缩进
         if (root.item.kind == 2): Rectangle {

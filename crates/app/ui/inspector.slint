@@ -36,7 +36,7 @@ export component Inspector inherits Rectangle {
     if (!root.has-selection): VerticalLayout {
         alignment: center;
         spacing: 6px;
-        Icon { source: Icons.library; size: 28px; tint: Theme.text-2; horizontal-alignment: center; }
+        Icon { source: Icons.library; size: 28px; tint: Theme.text-2; cross-axis-self-alignment: center; }
         Text {
             text: @tr("选中一部漫画查看信息");
             color: Theme.text-2;
