@@ -1,4 +1,4 @@
-# Comic Suite：漫画书库 + 阅读器（Slint + Rust）
+# KWComic：漫画书库 + 阅读器（Slint + Rust）
 
 > 两个桌面应用（**书库**与**阅读器**）用 Slint 1.18 + **Skia** 渲染，编译进单个二进制（无 WebView、无 JS）；
 > 业务逻辑复用 `crates/*` 的 Rust 核心（`comic-library-core` / `comic-reader-core` / `archive` / `imaging` / `core`）。
@@ -49,8 +49,8 @@
 python3 demo/make-demo-library.py   # 重新生成演示库（8 个系列 / 28 部 / 带 ComicInfo.xml）
 ./scripts/bundle.sh                         # 打包成两个 .app，可双击启动
 ./scripts/package.sh                        # 发布打包：带图标与文件关联的 .app + 校验过的 DMG（dist/，不进 git）
-open target/ComicSuiteLibrary.app --args /绝对路径/漫画库
-open target/ComicSuiteReader.app  --args /绝对路径/漫画.cbz
+open target/KWComic.app --args /绝对路径/漫画库
+open target/KWComicReader.app  --args /绝对路径/漫画.cbz
 ```
 
 其他命令（都走本地工具链）：`./scripts/run.sh build`、`./scripts/run.sh clippy --all-targets`、`./scripts/run.sh fmt -- --check`。
@@ -82,11 +82,11 @@ release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts
 | cargo registry / 源码缓存 | `.toolchain/cargo` | ~0.5 GB |
 | Skia 预编译静态库（首次构建自动下载） | `target/debug/build/skia-bindings-*/out/skia/libskia.a` | ~14 MB ×2 |
 | 构建产物 + 两个 `.app` | `target/` | ~5 GB（debug） |
-| 演示漫画库 | `fixtures/demo/comics/`（含 `.comiclibrarian/`） | ~5 MB |
+| 演示漫画库 | `fixtures/demo/comics/`（含 `.kwcomic/`） | ~5 MB |
 
 回退：删掉整个 `apps/`。主仓库只多了这一个未跟踪目录（`git status` 可验证）。
 
-数据目录沿用主仓库约定（`~/Library/Application Support/ComicSuite`）：两个 Slint 应用
+数据目录沿用主仓库约定（`~/Library/Application Support/KWComic`）：两个 Slint 应用
 **共用同一份库注册表、库文件与阅读状态库**（`docs/11` 第 8 节）。演示库会被登记进
 `libraries.json`，删掉 `fixtures/demo/comics` 后从注册表移除即可。
 
@@ -106,7 +106,7 @@ release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts
 | 排序 | 12 个排序键 + 升降序 |
 | 信息面板 | 封面、进度、五星评分、收藏/已读、`ComicInfo.xml` 全字段、简介、打开阅读器、在访达中显示 |
 | 与阅读器联动 | 监听阅读器的进度通知 socket，收到后 `sync_from_reader_state` 同步进库并刷新界面 |
-| 文件监听 | `notify` 递归监听库根 + 1.5s 去抖 → 自动增量扫描（忽略 `.comiclibrarian/`，不会自触发）；拖进来的漫画 2s 内进网格 |
+| 文件监听 | `notify` 递归监听库根 + 1.5s 去抖 → 自动增量扫描（忽略 `.kwcomic/`，不会自触发）；拖进来的漫画 2s 内进网格 |
 | 窗口 | 启动铺满显示器工作区（`--windowed` 关）：**创建窗口时就带最大化属性**（无 macOS Zoom 动画；show 之后再最大化会看到窗口/内容从「preferred 尺寸」放大） |
 | 设置 | 「设置」对话框：主题（跟随系统/浅色/深色，**启动时生效**）写入共用的 `library/settings.json`，并显示设置文件路径 |
 | 元数据编辑 | 「编辑信息」对话框（信息面板按钮或 **⌘E**）：20 个字段，保存时**只写改过的字段** + 乐观锁；「保存并写回 ComicInfo」（zip 原地/侧车，模式取设置）、「导出 XML…」、「清空元数据」（二次确认，进度/评分/标签保留）。信息面板的元数据也改为**读库内字段**（原来读文件，编辑后不一致） |
@@ -131,7 +131,7 @@ release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts
 | 导航 | ←/→、PgUp/PgDn、空格、Home/End；底部滑杆、页码跳转输入、缩略图条点击跳页；上一部/下一部（同目录自然序队列） |
 | 全屏与工具栏 | `⌃⌘F` 原生全屏、`⌘⇧T` 手动显隐；工具栏与底部进度条是 **overlay**（y 位移 + 淡入淡出 150ms，不重排页面）；**只在全屏**空闲 2s 自动隐藏，鼠标移动 / 任意按键 / 滚动 / 点击即唤回（手动收起后不自动唤出）；启动按 `fullscreenOnStart` 恢复全屏（等原生窗口映射出来再请求），系统侧进出全屏（绿灯/Esc）也会同步 UI 并落盘 |
 | 渲染 | 解码 → 双页合成 → 滤镜 → 旋转 → 缩放 → RGBA → `Image::from_rgba8`（**不经 JPEG 编解码**，docs/11 §3.3）；3 个工作线程 + 页面 LRU（按 `memoryBudgetMb` 字节预算淘汰）+ 解码 LRU + 前后各 N 屏预取；打开漫画时先按窗口尺寸 + 设备像素比同步一次渲染参数（首张图就是最终尺寸，不会先小后大）；平铺模式额外预取相邻屏（前后各 `prefetchPages` 屏、上限 48 页），窗口尺寸变化不清缓存 |
-| 磁盘交付缓存 | 渲染成功的 RGBA 落盘（`~/Library/Caches/ComicSuite/reader/rgba/`，与旧版目录分开：POC 存未编码像素）；键 = 内容哈希 + 页 + 视口 + 设备像素比 + 滤镜 + 旋转 + 算法 + 低性能；SQLite 索引 + `used_tick` LRU + `pageCacheMb` 上限（0 = 关闭并清空）；设置面板显示「已用 / 上限 / 条数」并可一键清空。**第二次打开同一本书实测 9/9 命中，跳过解码/滤镜/缩放** |
+| 磁盘交付缓存 | 渲染成功的 RGBA 落盘（`~/Library/Caches/KWComic/reader/rgba/`，与旧版目录分开：POC 存未编码像素）；键 = 内容哈希 + 页 + 视口 + 设备像素比 + 滤镜 + 旋转 + 算法 + 低性能；SQLite 索引 + `used_tick` LRU + `pageCacheMb` 上限（0 = 关闭并清空）；设置面板显示「已用 / 上限 / 条数」并可一键清空。**第二次打开同一本书实测 9/9 命中，跳过解码/滤镜/缩放** |
 | 文件问题面板 | 坏页在渲染失败时登记进会话（加密/损坏/截断/不支持/未知，原因已脱敏）；工具栏「⚠ 问题 N」→ 面板列出页码/类型/原因，可「跳转 / 跳过」；跳过页交付**占位图**（深灰底 + 边框）不再重试，翻页与滚动不被坏页卡住（清单是会话内存态；规格里的 `problem` 表尚未落库） |
 | PDF | spike 已验证：`pdfium-render 0.9.4` 动态加载 bblanchon 预编译 `libpdfium.dylib`（放 `vendor/pdfium/`，gitignore），能读页数并把一页渲染成 RGBA（`src/reader/pdf.rs` + 单测）。**内嵌阅读尚未接入**：打开 `.pdf` 现在是「探测 pdfium → 日志页数 → 用系统程序打开」；缺库也不崩，同样降级外部打开 |
 | 调整 | 亮度/对比度/伽马（LUT，与 core 的 `Filters` 一致）、整体旋转 90°、三种阅读背景色 |
@@ -215,7 +215,7 @@ release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts
 | `cargo test` | 62 项通过（设置 26 + 翻页导航 6 + 磁盘缓存 7 + 问题类型/占位图 2 + PDF 渲染 1 + 元数据表单 4 + 多选语义 6 + 统计展示 5 + 整理展示 5 + 编号展示 4 + 重复展示 4 + 维护展示 3） |
 
 工具：`tools/window-id.c` 给视觉检查用（`clang -framework CoreGraphics tools/window-id.c -o /tmp/window-id` →
-`/tmp/window-id "Comic Suite 漫画阅读器"` 拿窗口号，再 `screencapture -l <id>`）。
+`/tmp/window-id "KWComicReader"` 拿窗口号，再 `screencapture -l <id>`）。
 
 ---
 
@@ -239,7 +239,7 @@ release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts
   属于后续任务，POC 会原样保留、不会写坏。
 - **磁盘交付缓存（GAP-P0-4）与旧版目录分开**：POC 交付的是未编码 RGBA（不做 JPEG 往返），
   旧版缓存的是编码后的交付字节——格式不同、互相读会花屏，所以 POC 用自己的
-  `~/Library/Caches/ComicSuite/reader/rgba/`。大页在预算偏小时会被淘汰（例如双页 Retina 交付图
+  `~/Library/Caches/KWComic/reader/rgba/`。大页在预算偏小时会被淘汰（例如双页 Retina 交付图
   单张 12.8MB，预算 8MB 就一条都留不住），这是「超预算就淘汰」的语义。
 - **⚠️ 快捷键必须走原生菜单（GAP-P0-2 / docs/12 R8）**：Slint 1.18.1 的 winit 后端在 macOS 上
   **不投递修饰键状态**（事件探针实测：按 ⌘F 收到的是纯 `f`，`modifiers` 全 0），并且 Apple 平台

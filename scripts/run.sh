@@ -2,7 +2,7 @@
 # 用仓库自带的本地工具链（`.toolchain/`）运行/构建整个 workspace，
 # 不依赖系统里的 Rust，也不污染 ~/.cargo。
 #   ./scripts/run.sh                          # 跑书库（空状态，从界面里选库）
-#   ./scripts/run.sh fixtures/demo/comics     # 跑书库并打开指定目录（没有 .comiclibrarian 时建库并首扫）
+#   ./scripts/run.sh fixtures/demo/comics     # 跑书库并打开指定目录（没有 .kwcomic 时建库并首扫）
 #   ./scripts/run.sh reader <漫画>             # 跑阅读器并打开指定漫画
 #   ./scripts/run.sh build                    # 只构建（cargo 参数原样透传）
 #   ./scripts/run.sh clippy --all-targets     # 静态检查

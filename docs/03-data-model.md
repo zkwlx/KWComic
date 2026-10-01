@@ -10,7 +10,7 @@
 
 ```
 <库根>/
-├── .comiclibrarian/
+├── .kwcomic/
 │   ├── library.db              # 主数据库（SQLite, WAL）
 │   ├── library.db-wal / -shm   # WAL 伴生文件（自动）
 │   ├── backups/
@@ -26,13 +26,13 @@
 └── …（用户的漫画文件与目录，原样保留，不移动、不隐藏）
 ```
 
-> 与 YACReader 的差异：YACReader 用 `.yacreaderlibrary/` + `library.ydb`。我们用 `.comiclibrarian/` + `library.db`，
+> 与 YACReader 的差异：YACReader 用 `.yacreaderlibrary/` + `library.ydb`。我们用 `.kwcomic/` + `library.db`，
 > 不记录 `yacreader_compat`，也不提供 YACReader 库 / `.ydb` 信息包的导入（LIB-42 于 2026-09-27、LIB-31 于 2026-09-29 决定不做）。
 
 ### 1.2 应用数据目录
 
 ```
-~/Library/Application Support/ComicSuite/
+~/Library/Application Support/KWComic/
 ├── reader/
 │   ├── settings.json        # 阅读器应用设置
 │   ├── reader-state.db      # 独立文件阅读状态（无库时）
@@ -274,7 +274,7 @@ CREATE TABLE page_index (
 -- 自定义封面（拖放 / 选图），每部漫画最多一条
 CREATE TABLE custom_cover (
     comic_info_id INTEGER PRIMARY KEY REFERENCES comic_info(id) ON DELETE CASCADE,
-    file_path     TEXT NOT NULL,   -- 相对 .comiclibrarian/cache/covers/
+    file_path     TEXT NOT NULL,   -- 相对 .kwcomic/cache/covers/
     added_at      INTEGER NOT NULL
 );
 ```
@@ -445,7 +445,7 @@ v2.0 支持逐页信息。`ComicPageInfo` 属性：`Image`（序号，0 起）�
 | 概念 | 存储 | 说明 |
 |---|---|---|
 | 默认封面 | 由 `cover_page` 指向的页实时生成 | 不落盘原图 |
-| 缩略图 | `.comiclibrarian/cache/thumbs/<xx>/<hash>-<coverStamp>.webp` | 320×480，质量 82 |
+| 缩略图 | `.kwcomic/cache/thumbs/<xx>/<hash>-<coverStamp>.webp` | 320×480，质量 82 |
 | 自定义封面 | `cache/covers/<hash>-<coverStamp>.<ext>` + `custom_cover` 表 | 用户拖放或选图 |
 | 目录封面 | `folder.custom_image` → `cache/folder-covers/` | 或用 `first_child_hash` 自动取首本漫画封面 |
 
@@ -456,7 +456,7 @@ v2.0 支持逐页信息。`ComicPageInfo` 属性：`Image`（序号，0 起）�
 ## 6. 阅读器独立状态库
 
 阅读器打开**不属于任何已注册库**的文件（或用户完全不用书库功能）时，状态写入：
-`~/Library/Application Support/ComicSuite/reader/reader-state.db`
+`~/Library/Application Support/KWComic/reader/reader-state.db`
 
 ```sql
 CREATE TABLE reader_state (
@@ -602,14 +602,14 @@ JSON 数组形式的目录 id，见 LIB-09；存库内而不是全局 settings.j
 | 每日首次打开 | `auto` | 最近 5 |
 | 用户手动 | `manual` | 最近 10 |
 
-备份使用 SQLite Online Backup API（`rusqlite::backup`），期间不阻塞读写。备份文件写入 `.comiclibrarian/backups/`，文件名 `<ISO8601>.db`，并登记到 `backup_history`。
+备份使用 SQLite Online Backup API（`rusqlite::backup`），期间不阻塞读写。备份文件写入 `.kwcomic/backups/`，文件名 `<ISO8601>.db`，并登记到 `backup_history`。
 
 ### 8.3 修复流程（维护菜单）
 
 1. **快速检查**：`PRAGMA quick_check`（秒级）。
 2. **深度检查**：`PRAGMA integrity_check`（耗时，需提示用户）。
 3. **轻微问题**：`REINDEX` + `VACUUM` + 清理孤立 `comic_info` / `page_index`。
-4. **损坏**：损坏文件移入 `.comiclibrarian/recovery/<时间戳>.db`，从最近备份恢复，再提示"更新库"补齐差异。
+4. **损坏**：损坏文件移入 `.kwcomic/recovery/<时间戳>.db`，从最近备份恢复，再提示"更新库"补齐差异。
 5. **数据重建**（最后手段）：保留用户状态（评分/进度/标签/列表/封面），重建索引类数据；重建前导出 `rebuilt-state.json` 供人工抢救。
 
 ### 8.4 "修复封面与缺失信息"（LIB-30 的一部分）

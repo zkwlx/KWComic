@@ -555,8 +555,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("设置项不接受", "Setting does not accept"),
     (
-        "该目录不是漫画库（缺少 .comiclibrarian/library.db）",
-        "That folder is not a library (no .comiclibrarian/library.db)",
+        "该目录不是漫画库（缺少 .kwcomic/library.db）",
+        "That folder is not a library (no .kwcomic/library.db)",
     ),
     ("读取元数据失败：{}", "Failed to read metadata: {}"),
     ("读取第 {} 页失败：{}", "Failed to read page {}: {}"),
@@ -569,8 +569,8 @@ static ENTRIES: &[(&str, &str)] = &[
         "Approximate statistics: distributions use a 1/{} sample; totals and sizes stay exact",
     ),
     (
-        "还没有备份；「立即备份」会在 <库>/.comiclibrarian/backups/ 生成快照。",
-        "No backups yet; \"Back up now\" creates a snapshot under <library>/.comiclibrarian/backups/.",
+        "还没有备份；「立即备份」会在 <库>/.kwcomic/backups/ 生成快照。",
+        "No backups yet; \"Back up now\" creates a snapshot under <library>/.kwcomic/backups/.",
     ),
     (
         "选择导出重复项报告的目录",
@@ -579,8 +579,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("选择封面图片", "Choose a cover image"),
     ("选择库的新位置", "Choose the new library location"),
     (
-        "选择漫画库目录（含 .comiclibrarian）",
-        "Choose a library folder (containing .comiclibrarian)",
+        "选择漫画库目录（含 .kwcomic）",
+        "Choose a library folder (containing .kwcomic)",
     ),
     ("选择要体检的库目录", "Choose a library folder to diagnose"),
     ("选择要修复的库目录", "Choose a library folder to repair"),

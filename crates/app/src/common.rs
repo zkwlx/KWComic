@@ -97,7 +97,7 @@ pub fn init_logging() {
 /// 日志文件位置：`CS_LOG_DIR` > 开发检出根目录的 `target/` > 用户数据目录的 `logs/`。
 ///
 /// 开发时希望日志就在仓库里（`target/app.log`，方便 tail）；打包后的 `.app` 没有仓库目录，
-/// 于是落到 `~/Library/Application Support/ComicSuite/logs/`（`docs/03` 的数据目录约定）。
+/// 于是落到 `~/Library/Application Support/KWComic/logs/`（`docs/03` 的数据目录约定）。
 fn log_file_path() -> PathBuf {
     if let Some(dir) = std::env::var_os("CS_LOG_DIR") {
         return PathBuf::from(dir).join("app.log");
@@ -159,7 +159,7 @@ fn system_prefers_dark() -> Option<bool> {
     Some(String::from_utf8_lossy(&output.stdout).trim() == "Dark")
 }
 
-/// 应用数据根目录（macOS: `~/Library/Application Support/ComicSuite`）。
+/// 应用数据根目录（macOS: `~/Library/Application Support/KWComic`）。
 ///
 /// 两个应用共用同一份数据目录：设置、库注册表、阅读状态库都在这里（docs/11 第 8 节）。
 /// `CS_DATA_ROOT` 可以覆盖（集成测试与「书库用自定义数据目录」时，拉起阅读器会把它传下去，
@@ -371,7 +371,7 @@ pub fn find_reader_binary() -> Option<PathBuf> {
     {
         // 同一个构建目录 / 同一个 .app 的 Contents/MacOS
         candidates.push(dir.join("comic-reader"));
-        // 打包形态：<…>/ComicSuiteLibrary.app/Contents/MacOS → 隔壁的 ComicSuiteReader.app。
+        // 打包形态：<…>/KWComic.app/Contents/MacOS → 隔壁的 KWComicReader.app。
         // **只在正式包里这么找**：`scripts/dev-app.sh` 产出的 `dev-*.app` 旁边没有配套的
         // Reader.app，而 `target/` 里可能还留着以前 bundle.sh 打出来的旧包——那样 dev 书库
         // 会拉起旧阅读器（2026-09-30 实测踩坑）。dev 情况直接跳过，交给下面的仓库构建目录。
@@ -380,12 +380,12 @@ pub fn find_reader_binary() -> Option<PathBuf> {
             .and_then(Path::parent)
             .and_then(Path::file_name)
             .and_then(|name| name.to_str());
-        if bundle_name.is_some_and(|name| name.starts_with("ComicSuite")) {
+        if bundle_name.is_some_and(|name| name.starts_with("KWComic")) {
             candidates.push(
                 dir.join("..")
                     .join("..")
                     .join("..")
-                    .join("ComicSuiteReader.app")
+                    .join("KWComicReader.app")
                     .join("Contents")
                     .join("MacOS")
                     .join("comic-reader"),

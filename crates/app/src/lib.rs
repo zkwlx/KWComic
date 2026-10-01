@@ -1,4 +1,4 @@
-//! Comic Suite 桌面应用的共享实现（书库 + 阅读器；进程入口见 `apps/library`、`apps/reader`）。
+//! KWComic 桌面应用的共享实现（书库 + 阅读器；进程入口见 `apps/library`、`apps/reader`）。
 //!
 //! 结构：
 //! - `ui/all.slint` 是唯一编译入口，两个窗口组件都在里面导出；

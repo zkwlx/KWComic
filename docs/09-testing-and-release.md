@@ -140,13 +140,13 @@ jobs:
 ### 5.1 构建
 
 ```bash
-./scripts/bundle.sh                  # 开发用：debug .app → target/{ComicSuiteLibrary,ComicSuiteReader}.app
-./scripts/package.sh                 # 发布用：release .app + 图标 + 文件关联声明 + dist/ComicSuite-<version>.dmg
+./scripts/bundle.sh                  # 开发用：debug .app → target/{KWComic,KWComicReader}.app
+./scripts/package.sh                 # 发布用：release .app + 图标 + 文件关联声明 + dist/KWComic-<version>.dmg
 ./scripts/package.sh --skip-dmg      # 只要 .app（跳过 hdiutil）
 # 通用二进制（x86_64 + arm64）与签名公证仍待办（P3-4）
 ```
 
-产物：`dist/Comic Suite/ComicSuiteReader.app` / `ComicSuiteLibrary.app` 与 `dist/ComicSuite-<version>.dmg`
+产物：`dist/KWComic/KWComicReader.app` / `KWComic.app` 与 `dist/KWComic-<version>.dmg`
 （版本号取自根 `Cargo.toml`；`dist/` 不进 git）。本地迭代可只构建 `aarch64-apple-darwin` 以节省时间。
 
 ### 5.2 签名与公证（分发给他人时必须）
@@ -207,7 +207,7 @@ spctl -a -vvv -t install "Comic Reader.dmg"     # 校验
 ### 5.5 回滚
 
 - 保留上一版 DMG 与签名产物。
-- 库 schema 迁移是**单向**的：回滚应用前需从 `.comiclibrarian/backups/` 恢复数据库；应用打开更高版本的库时会明确提示并拒绝写入。
+- 库 schema 迁移是**单向**的：回滚应用前需从 `.kwcomic/backups/` 恢复数据库；应用打开更高版本的库时会明确提示并拒绝写入。
 
 ---
 

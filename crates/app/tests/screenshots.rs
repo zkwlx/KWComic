@@ -492,8 +492,10 @@ fn screenshots_match_baseline() {
             .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
         app.open_external_path(library_root.join("样书 000.cbz"));
         let reader = ui.clone_strong();
+        // 30s：机器在跑其它构建/视频时，逐页尺寸探测 + 每格渲染可能超过 20s
+        //（2026-10-01 实测过一次 20s 超时的假失败）
         assert!(
-            wait_until(Duration::from_secs(20), move || {
+            wait_until(Duration::from_secs(30), move || {
                 reader.get_has_comic() && !reader.get_page_loading()
             }),
             "阅读器应打开第一页并结束加载态"
@@ -674,7 +676,7 @@ fn screenshots_match_baseline() {
                 });
                 stable_polls.get() >= 5
             }),
-            "平铺屏应在 20s 内稳定（各格渲染完成且不再重排）"
+            "平铺屏应在 30s 内稳定（各格渲染完成且不再重排）"
         );
         // 平铺模式会空闲 2s 自动隐藏工具栏（overlay）：截图前固定成「显示」并等动画走完，
         // 否则基线会随看门狗抓到的时机漂移（实测差异 4%）。

@@ -172,7 +172,7 @@
 **D3：Rust 侧负责一切重活，Slint 只负责显示**
 解压、解码、缩放、合成、瓦片裁剪全部在 Rust 完成；Slint 只做布局、虚拟滚动与交互，页面以 `SharedPixelBuffer` 直接上屏（不做 JPEG/PNG 往返）。
 
-**D4：每库一个 SQLite 文件，放在库根目录 `.comiclibrarian/`**
+**D4：每库一个 SQLite 文件，放在库根目录 `.kwcomic/`**
 WAL 模式，多进程读写安全；阅读器直接写回进度（只写自己的行），不引入常驻服务。
 
 **D5：库内文件路径以"相对库根"存储**
@@ -197,7 +197,7 @@ WAL 模式，多进程读写安全；阅读器直接写回进度（只写自己�
 
 | # | 问题 | 当前默认 | 影响 |
 |---|---|---|---|
-| Q1 | 项目正式名称与 bundle id | `Comic Suite` / `com.zak.comicsuite` | 打包、路径、签名 |
+| Q1 | 项目正式名称与 bundle id | ✅ 已定（2026-10-01）：书库 **`KWComic`**、阅读器 **`KWComicReader`**；bundle id 保持 `dev.kwcomic.library` / `dev.kwcomic.reader`（改名前的 `ComicSuite` 数据目录与库内 `.comiclibrarian` 由一次性迁移自动搬成 `KWComic` / `.kwcomic`） | 打包、路径、签名 |
 | Q2 | 是否也做 Windows/Linux | 仅 macOS，代码保持跨平台可编译 | 文件对话框、快捷键、字体、打包 |
 | Q3 | 许可证选择 | MIT OR Apache-2.0 | 仓库 LICENSE |
 | Q4 | 是否上架 App Store | 不上架，直接分发（DMG） | 沙盒、文件访问、RAR 许可 |

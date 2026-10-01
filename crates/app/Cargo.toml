@@ -6,7 +6,7 @@ rust-version = "1.85"
 publish = false
 # 本包只提供 lib（两个应用的逻辑 + Slint UI + build.rs）；进程入口是：
 #   apps/library（bin comic-library）、apps/reader（bin comic-reader）
-description = "Comic Suite 桌面应用共享实现（Slint + Skia：书库 + 阅读器状态机与 UI 编译）"
+description = "KWComic 桌面应用共享实现（Slint + Skia：书库 + 阅读器状态机与 UI 编译）"
 [dependencies]
 # 渲染后端固定走 Skia（macOS 上通过 Metal 层提交，见 docs/11 第 3.5 节）。
 slint = { version = "1.18.1", default-features = false, features = [

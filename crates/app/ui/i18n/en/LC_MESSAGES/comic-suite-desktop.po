@@ -1,4 +1,4 @@
-# Comic Suite 桌面应用的英文文案（docs/07 §7 / docs/12 GAP-P2-4）。
+# KWComic 桌面应用的英文文案（docs/07 §7 / docs/12 GAP-P2-4）。
 #
 # msgid 是 `.slint` 里的中文原文（`@tr("…")` 的实参），msgstr 是英文；
 # 没有列出的 msgid 会原样显示中文（Slint 的默认回退），也就是「还没翻译」。
@@ -12,11 +12,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Comic Suite 漫画库"
-msgstr "Comic Suite Library"
+msgid "KWComic"
+msgstr "KWComic"
 
-msgid "Comic Suite 漫画阅读器"
-msgstr "Comic Suite Reader"
+msgid "KWComicReader"
+msgstr "KWComicReader"
 
 msgid "English"
 msgstr "English"
@@ -24,11 +24,11 @@ msgstr "English"
 msgid "Esc 关闭浮层；没有浮层时按设置 escapeAction 的默认值退出应用。"
 msgstr "Esc closes the top overlay; with no overlay open it follows the escapeAction setting's default and quits the app."
 
-msgid "{} · Comic Suite 漫画阅读器"
-msgstr "{} · Comic Suite Reader"
+msgid "{} · KWComicReader"
+msgstr "{} · KWComicReader"
 
-msgid "{} · Comic Suite 漫画库"
-msgstr "{} · Comic Suite Library"
+msgid "{} · KWComic"
+msgstr "{} · KWComic"
 
 msgid "{} · 共 {} 页"
 msgstr "{} · {} pages in total"
@@ -264,8 +264,8 @@ msgstr "Image adjustments"
 msgid "在访达中显示"
 msgstr "Reveal in Finder"
 
-msgid "备份是可恢复的数据库快照（<库>/.comiclibrarian/backups/）；修复只做无损动作，重建会按磁盘重新扫描并回放用户状态。"
-msgstr "Backups are recoverable database snapshots (<library>/.comiclibrarian/backups/); repair only performs lossless actions, rebuild rescans the disk and replays user state."
+msgid "备份是可恢复的数据库快照（<库>/.kwcomic/backups/）；修复只做无损动作，重建会按磁盘重新扫描并回放用户状态。"
+msgstr "Backups are recoverable database snapshots (<library>/.kwcomic/backups/); repair only performs lossless actions, rebuild rescans the disk and replays user state."
 
 msgid "多选"
 msgstr "Multi"

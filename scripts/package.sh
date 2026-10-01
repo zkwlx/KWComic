@@ -6,7 +6,7 @@
 #                                     # 产物名带 -fast，只用于「先自己试一下」
 #   ./scripts/package.sh --skip-dmg   # 只出 .app
 #
-# 产物：dist/Comic Suite/{ComicSuiteLibrary,ComicSuiteReader}.app 与 dist/ComicSuite-<version>.dmg
+# 产物：dist/KWComic/{KWComic,KWComicReader}.app 与 dist/KWComic-<version>.dmg
 # 未做（需要 Apple Developer 证书）：Developer ID 签名、公证与装订，见 docs/09 的发布流程。
 set -euo pipefail
 
@@ -19,12 +19,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 profile="release"
 dmg_suffix=""
-staging_name="Comic Suite"
+staging_name="KWComic"
 build_args=(--release)
 if [ "${1:-}" = "--fast" ]; then
     profile="release-fast"
     dmg_suffix="-fast"
-    staging_name="Comic Suite (fast)"
+    staging_name="KWComic (fast)"
     build_args=(--profile release-fast)
     shift
     echo "⚠ 使用 release-fast（无 LTO）：仅用于自己试用，正式分发请不带 --fast 重跑"
@@ -126,20 +126,20 @@ echo "→ 组装 .app"
 # 只清掉本次要写的这一份（`dist/` 里可能还留着另一次打包的 release / release-fast 产物）
 rm -rf "$staging"
 mkdir -p "$staging"
-make_app "ComicSuiteLibrary" "comic-library" "dev.kwcomic.library" "Comic Suite 漫画库" "none"
-make_app "ComicSuiteReader" "comic-reader" "dev.kwcomic.reader" "Comic Suite 漫画阅读器" "comics"
+make_app "KWComic" "comic-library" "dev.kwcomic.library" "KWComic" "none"
+make_app "KWComicReader" "comic-reader" "dev.kwcomic.reader" "KWComicReader" "comics"
 ln -s /Applications "$staging/Applications"
 
 if [ "${1:-}" != "--skip-dmg" ]; then
-    dmg="$dist/ComicSuite-$version$dmg_suffix.dmg"
+    dmg="$dist/KWComic-$version$dmg_suffix.dmg"
     echo "→ 生成 DMG"
-    hdiutil create -volname "Comic Suite" -srcfolder "$staging" -ov -format UDZO "$dmg" >/dev/null
+    hdiutil create -volname "KWComic" -srcfolder "$staging" -ov -format UDZO "$dmg" >/dev/null
     hdiutil verify "$dmg" >/dev/null
     echo "→ DMG 已验证：$dmg"
 fi
 
 echo
 echo "完成："
-echo "  .app：$staging/ComicSuiteLibrary.app, $staging/ComicSuiteReader.app"
-[ "${1:-}" != "--skip-dmg" ] && echo "  DMG ：$dist/ComicSuite-$version$dmg_suffix.dmg"
+echo "  .app：$staging/KWComic.app, $staging/KWComicReader.app"
+[ "${1:-}" != "--skip-dmg" ] && echo "  DMG ：$dist/KWComic-$version$dmg_suffix.dmg"
 echo "签名与公证（需要 Developer ID 证书）见 docs/09 的发布流程。"

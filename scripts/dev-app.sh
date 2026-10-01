@@ -66,8 +66,8 @@ PY
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     "$root/scripts/run.sh" build -p comic-library -p comic-reader --bins
 fi
-package library comic-library dev.kwcomic.library.dev "Comic Suite 漫画库（dev）"
-package reader comic-reader dev.kwcomic.reader.dev "Comic Suite 阅读器（dev）"
+package library comic-library dev.kwcomic.library.dev "KWComic（dev）"
+package reader comic-reader dev.kwcomic.reader.dev "KWComicReader（dev）"
 
 case "$app" in
     library)

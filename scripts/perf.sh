@@ -32,7 +32,7 @@ fi
 # 探针跑在沙盒 HOME 里：不动真实设置/状态库；库是演示库的副本
 sandbox="$(mktemp -d /tmp/comic-suite-perf.XXXX)"
 trap 'rm -rf "$sandbox"' EXIT
-mkdir -p "$sandbox/Library/Application Support/ComicSuite"
+mkdir -p "$sandbox/Library/Application Support/KWComic"
 if [ -n "${CS_PERF_LIBRARY:-}" ]; then
     # 真实规模的库（fixtures/make-perf-library.py 生成的 /tmp 夹具）：就地测，不复制
     library_root="$CS_PERF_LIBRARY"

@@ -27,8 +27,8 @@ import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
 export component AppWindow inherits Window {
     // 用 has-library 判断；不要拿翻译后的显示名做比较（切到英文后对不上）
     title: root.has-library
-        ? @tr("{} · Comic Suite 漫画库", root.library-name)
-        : @tr("Comic Suite 漫画库");
+        ? @tr("{} · KWComic", root.library-name)
+        : @tr("KWComic");
     preferred-width: 1440px;
     preferred-height: 900px;
     min-width: 960px;

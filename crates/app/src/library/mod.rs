@@ -24,6 +24,9 @@ use crate::settings::{AppScope, Settings};
 
 /// 启动书库窗口（后端固定 winit + Skia）。
 pub fn run() -> Result<(), slint::PlatformError> {
+    // 改名迁移：`~/Library/{Application Support,Caches}/ComicSuite` → `KWComic`（见 core::paths）。
+    // 必须在读设置之前跑，否则会按新目录开出一份空设置、把用户的库列表/偏好留在旧目录里。
+    comic_core::paths::migrate_legacy_app_dirs();
     crate::common::init_logging();
     crate::common::select_backend()?;
 

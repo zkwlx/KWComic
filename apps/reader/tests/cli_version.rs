@@ -1,4 +1,4 @@
-//! `comic-reader --version`：打印与书库共用的同一个版本号（根 `Cargo.toml` 的 workspace 版本）。
+//! `comic-reader --version`：打印产品名 `KWComicReader` + 与书库共用的同一个版本号。
 
 use std::process::Command;
 
@@ -12,7 +12,7 @@ fn version_flag_prints_shared_version() {
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 输出");
     assert_eq!(
         stdout.trim(),
-        format!("comic-reader {}", env!("CARGO_PKG_VERSION")),
+        format!("KWComicReader {}", env!("CARGO_PKG_VERSION")),
         "版本号应来自 workspace 版本（两个应用共用）"
     );
 }

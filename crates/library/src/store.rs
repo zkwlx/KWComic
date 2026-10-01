@@ -10,7 +10,35 @@ use comic_core::clock::Clock;
 use crate::error::LibraryError;
 
 /// 库根目录下的元数据目录名。
-pub const METADATA_DIR: &str = ".comiclibrarian";
+pub const METADATA_DIR: &str = ".kwcomic";
+
+/// 改名前的库内元数据目录（2026-10-01 从 `.comiclibrarian` 改成 `.kwcomic`）。
+pub const LEGACY_METADATA_DIR: &str = ".comiclibrarian";
+
+/// 把改名前的库内元数据目录一次性搬过来（新目录已存在时什么都不做）。
+///
+/// 库内目录里是库数据库（含封面路径、阅读状态）与封面缓存，直接改名搬家即可继续用；
+/// 失败只记日志，让 `open` / `create` 按新目录走（最坏情况是重新扫描建库）。
+fn migrate_metadata_dir(root: &Path) -> Result<(), LibraryError> {
+    let legacy = root.join(LEGACY_METADATA_DIR);
+    let current = root.join(METADATA_DIR);
+    if legacy.is_dir() && !current.exists() {
+        match std::fs::rename(&legacy, &current) {
+            Ok(()) => tracing::info!(
+                from = %legacy.display(),
+                to = %current.display(),
+                "已把库内元数据目录改名到新名字"
+            ),
+            Err(error) => tracing::warn!(
+                from = %legacy.display(),
+                to = %current.display(),
+                %error,
+                "库内元数据目录改名失败（会按新目录重新建库扫描）"
+            ),
+        }
+    }
+    Ok(())
+}
 
 /// 把文本转成可直接比较的自然序键：数字段左侧补零到 12 位，其它字符原样。
 ///
@@ -68,6 +96,7 @@ impl LibraryStore {
                 root.display()
             )));
         }
+        migrate_metadata_dir(&root)?;
         let meta = root.join(METADATA_DIR);
         std::fs::create_dir_all(meta.join("cache").join("thumbs"))?;
         let store = Self::open_connection(root.clone())?;
@@ -89,6 +118,7 @@ impl LibraryStore {
     /// 打开已有库；没有元数据目录时报 `NotFound`。
     pub fn open(root: impl AsRef<Path>) -> Result<Self, LibraryError> {
         let root = root.as_ref().to_path_buf();
+        migrate_metadata_dir(&root)?;
         if !root.join(METADATA_DIR).join("library.db").exists() {
             return Err(LibraryError::NotFound(root.display().to_string()));
         }
@@ -414,6 +444,34 @@ mod tests {
 
         let reopened = LibraryStore::open(dir.path()).expect("打开失败");
         assert_eq!(reopened.info().expect("库信息").name, "我的漫画");
+    }
+
+    /// 2026-10-01 改名：老库（`.comiclibrarian/`）打开时自动搬到 `.kwcomic/`，数据不丢。
+    #[test]
+    fn legacy_metadata_dir_is_migrated_on_open() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        {
+            let store = LibraryStore::create(dir.path(), "老库").expect("建库失败");
+            store
+                .set_setting("sortKey", "title")
+                .expect("写一条设置（稍后验证没丢）");
+        }
+        // 模拟改名前的库：把元数据目录改回旧名字
+        std::fs::rename(
+            dir.path().join(METADATA_DIR),
+            dir.path().join(LEGACY_METADATA_DIR),
+        )
+        .expect("改回旧目录");
+
+        let reopened = LibraryStore::open(dir.path()).expect("老库应能打开（自动迁移）");
+        assert_eq!(reopened.info().expect("库信息").name, "老库");
+        assert_eq!(
+            reopened.setting("sortKey").expect("读设置").as_deref(),
+            Some("title"),
+            "迁移后库内数据（用户状态/设置）应原样保留"
+        );
+        assert!(dir.path().join(METADATA_DIR).join("library.db").is_file());
+        assert!(!dir.path().join(LEGACY_METADATA_DIR).exists());
     }
 
     #[test]

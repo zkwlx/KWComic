@@ -21,11 +21,11 @@
 
 **交互**
 
-1. 首次启动且无库：空状态页展示两个操作——"创建库"与"添加已有库"，并说明库目录中会生成 `.comiclibrarian/` 隐藏目录。文案中明确"不会移动、不会修改你的漫画文件"。
+1. 首次启动且无库：空状态页展示两个操作——"创建库"与"添加已有库"，并说明库目录中会生成 `.kwcomic/` 隐藏目录。文案中明确"不会移动、不会修改你的漫画文件"。
 2. 创建库：选择目录 → 输入库名称（默认取目录名）→ 二次确认（显示将扫描的路径与"首次扫描可能需要几分钟"）→ 创建并拷贝/校验 `library.json` → 进入首扫流程（LIB-02）。
-3. 添加已有库：选择目录 → 校验是否存在 `.comiclibrarian/library.json`（否则报"该目录不是 Comic Suite 库"）→ 注册到 `libraries.json` → 打开。
+3. 添加已有库：选择目录 → 校验是否存在 `.kwcomic/library.json`（否则报"该目录不是 KWComic 库"）→ 注册到 `libraries.json` → 打开。
 4. 重命名库：只改显示名，不移动目录、不改 `uuid`。
-5. 移除库：从应用移除，可选"同时删除 `.comiclibrarian/` 元数据目录"（默认不删；删除前二次确认并说明漫画文件不受影响）。
+5. 移除库：从应用移除，可选"同时删除 `.kwcomic/` 元数据目录"（默认不删；删除前二次确认并说明漫画文件不受影响）。
 6. 库列表：侧栏顶部下拉切换；显示名称、漫画数、路径、最后更新时间；支持按最近打开排序。
 
 **数据与接口**：`library_*` 命令组；`libraries.json`（`[{uuid, name, rootPath, lastOpenedAt}]`）；库内 `library_info` 表。
@@ -39,7 +39,7 @@
 
 **验收标准**
 
-- 创建库后 `.comiclibrarian/library.db`、`library.json`、`backups/`、`cache/` 全部生成，且漫画文件 mtime 未变。
+- 创建库后 `.kwcomic/library.db`、`library.json`、`backups/`、`cache/` 全部生成，且漫画文件 mtime 未变。
 - 移动整个库目录到新路径后，"重新定位"可恢复，无需重建。
 - 移除库不会删除任何漫画文件（用 fixture 目录校验哈希目录对比）。
 
@@ -738,7 +738,7 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 
 **数据与接口**
 
-- 输出：`.comiclibrarian/cache/thumbs/<hash 前2位>/<hash>-<coverStamp>.webp`，320×480（保持比例，不足填空或按比例裁剪由设置决定，默认 `contain` 留白透明）。
+- 输出：`.kwcomic/cache/thumbs/<hash 前2位>/<hash>-<coverStamp>.webp`，320×480（保持比例，不足填空或按比例裁剪由设置决定，默认 `contain` 留白透明）。
 - 生成策略：每部漫画只解码封面页；并发 `min(4, cores/2)`；解码后立即释放原图。
 - 失效：`coverStamp` 变化（改封面页/换自定义封面/编辑元数据）→ URL 的 `v` 变化 → 重新生成。
 - 清理：设置中"清理缓存"删除 `cache/`；库信息面板显示缓存占用。
@@ -954,15 +954,15 @@ UI：信息面板「第三方阅读器」区块（模板输入 + 占位符提示
 **已实现（2026-09-26，核心 + IPC + UI）**：核心 `maintenance` 模块；
 迁移 0012 建 `backup_history`；`maintenance.lock` 用 `fs4` 独占锁（最多等 10 s，超时提示「请关闭后重试」）。
 - **备份**：`backup_now(kind)` 走 SQLite Online Backup API（不阻塞读写），文件写
-  `.comiclibrarian/backups/<YYYY-MM-DDTHH-MM-SS>.db`，登记 `backup_history` 并按类型保留
+  `.kwcomic/backups/<YYYY-MM-DDTHH-MM-SS>.db`，登记 `backup_history` 并按类型保留
   （自动 5 / 手动 10 / 迁移前 3，超出删文件 + 删记录）；打开库时每日首次自动备份
   （`library_settings.lastAutoBackupDay`）。
 - **恢复**：`restore_backup` 先校验备份（可打开 + `quick_check` + 含 `library_info`），
-  `wal_checkpoint(TRUNCATE)` 有活跃写入时报错，当前库先复制到 `.comiclibrarian/recovery/<时间戳>.db`，
+  `wal_checkpoint(TRUNCATE)` 有活跃写入时报错，当前库先复制到 `.kwcomic/recovery/<时间戳>.db`，
   再用 Online Backup API 覆盖当前连接（连接保持可用），最后补跑迁移。
 - **修复**：`repair(deep)` = `quick_check`（可选 `integrity_check`）+ `REINDEX` + 清理孤立 `comic_info` + `VACUUM`，
   结果含检查原文、动作清单与问题清单；检查不通过时不改动数据，由界面引导恢复或重建。
-- **重建**：`rebuild_index` 先导出 `.comiclibrarian/rebuilt-state.json`（逐哈希的元数据 + 评分/进度/阅读状态 +
+- **重建**：`rebuild_index` 先导出 `.kwcomic/rebuilt-state.json`（逐哈希的元数据 + 评分/进度/阅读状态 +
   封面页/自定义封面 + 标签/列表/收藏名），再清空 `folder` / `comic` 重新扫描，随后按哈希回放状态与归属，
   最后清理孤儿元数据；封面文件按哈希存放因此不受影响。
 - **损坏向导**：`diagnose_library` / `repair_library` / `restore_library` 不经过 `LibraryStore`，

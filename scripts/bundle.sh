@@ -1,6 +1,6 @@
 #!/bin/bash
 # 把 debug 构建打包成两个最小 .app（只为方便双击启动 / 让 macOS 当成正规应用）。
-#   ./scripts/bundle.sh            # 构建 + 打包 → target/{ComicSuiteLibrary,ComicSuiteReader}.app
+#   ./scripts/bundle.sh            # 构建 + 打包 → target/{KWComic,KWComicReader}.app
 #   ./scripts/bundle.sh --release  # 用 release 构建（启动更快，首次编译更久）
 set -euo pipefail
 
@@ -54,8 +54,8 @@ PLIST
     echo "已生成：$app"
 }
 
-make_bundle "ComicSuiteLibrary" "comic-library" "dev.kwcomic.library" "Comic Suite 漫画库"
-make_bundle "ComicSuiteReader" "comic-reader" "dev.kwcomic.reader" "Comic Suite 漫画阅读器"
+make_bundle "KWComic" "comic-library" "dev.kwcomic.library" "KWComic"
+make_bundle "KWComicReader" "comic-reader" "dev.kwcomic.reader" "KWComicReader"
 
-echo "启动书库：open \"$root/target/ComicSuiteLibrary.app\" --args /绝对路径/漫画库"
-echo "启动阅读器：open \"$root/target/ComicSuiteReader.app\" --args /绝对路径/漫画.cbz"
+echo "启动书库：open \"$root/target/KWComic.app\" --args /绝对路径/漫画库"
+echo "启动阅读器：open \"$root/target/KWComicReader.app\" --args /绝对路径/漫画.cbz"

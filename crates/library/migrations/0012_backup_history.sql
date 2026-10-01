@@ -1,4 +1,4 @@
--- 0012：备份历史（LIB-30；备份文件写在 .comiclibrarian/backups/ 下）。
+-- 0012：备份历史（LIB-30；备份文件写在 .kwcomic/backups/ 下）。
 CREATE TABLE IF NOT EXISTS backup_history (
     id         INTEGER PRIMARY KEY,
     file_path  TEXT NOT NULL,

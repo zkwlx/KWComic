@@ -2,6 +2,34 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-10-01 — 改名：书库 `KWComic` / 阅读器 `KWComicReader`（0.1.13）
+
+- **背景**（用户 2026-10-01 要求）：两个应用改成 **`KWComic`**（书库）与 **`KWComicReader`**（阅读器）；
+  数据目录与库内元数据目录一起改；`.app` 文件名跟着改；bundle id 与内部 crate / 二进制名保持不动。
+- **实现**：
+  - 显示名：书库窗口标题 `库名 · KWComic` / `KWComic`、阅读器 `书名 · KWComicReader` /
+    `KWComicReader`、托盘 tooltip、书库「关于」标题、英文翻译（`KWComic` / `KWComicReader`）。
+  - `--version` 现在打印 `KWComic <版本>` / `KWComicReader <版本>`（可执行文件名仍是
+    `comic-library` / `comic-reader`）。
+  - 打包：`scripts/bundle.sh` / `package.sh` / `dev-app.sh` 产出 `KWComic.app` / `KWComicReader.app`
+    （`CFBundleDisplayName` 同步），DMG 与 staging 目录名 `KWComic-<版本>.dmg` / `dist/KWComic/`；
+    书库「找隔壁的阅读器」改按 `KWComicReader.app` 找（`common.rs`）。
+  - **数据目录改名 + 一次性迁移**：`~/Library/Application Support/ComicSuite` → `KWComic`、
+    `~/Library/Caches/ComicSuite` → `KWComic`（`core::paths::migrate_legacy_app_dirs`，两个应用启动时先跑）；
+    库内 `.comiclibrarian/` → **`.kwcomic/`**（`LibraryStore::open/create` 时迁移）。迁移只做同盘 rename：
+    新目录已存在就不动；失败只记日志（最坏是重新扫描建库），不阻塞启动。
+  - **保持不变**：bundle id `dev.kwcomic.library` / `dev.kwcomic.reader`（避免 macOS 权限/LaunchServices
+    记录全部重来）、crate 与二进制名、`CS_*` 环境变量、socket 名；历史文档（`docs/11/12/14/15`）与本文件
+    的旧条目保留旧名。
+- **旧数据**：**不需要重建**——旧数据目录与旧 `.comiclibrarian/` 会被自动搬成新名字。
+- **验证**：新增两个迁移单测（`paths::tests::legacy_data_dir_is_migrated_once`、
+  `store::tests::legacy_metadata_dir_is_migrated_on_open`，后者断言库内设置原样保留）；
+  `--version` CLI 测试改为断言 `KWComic` / `KWComicReader`；真机启动后
+  `~/Library/Application Support/KWComic/` 里是原来的库注册表（库列表没丢）、
+  `/Volumes/SSD1TB/未命名文件夹/.kwcomic/library.db` 就位；截图基线 `library-about` 重生成；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace` / `check-i18n.sh` 全绿。
+  版本号 0.1.12 → 0.1.13（`Cargo.lock` 已同步）。
+
 ## 2026-10-01 — 阅读器铺满窗口修复 + 图标垂直居中（0.1.12）
 
 - **根因**（用户 2026-10-01 反馈「打开后窗口大小和漫画大小都很奇怪」「图标和文字对不齐」）：

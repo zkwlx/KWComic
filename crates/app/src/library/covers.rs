@@ -17,7 +17,7 @@ pub const COVER_WIDTH: u32 = 256;
 pub const COVER_HEIGHT: u32 = 384;
 
 /// 封面缓存与请求的键：漫画 id 只在单个库内唯一（每个库有独立的
-/// `.comiclibrarian/library.db`，`comic.id` 都从 1 开始），跨库复用必须带上库根，
+/// `.kwcomic/library.db`，`comic.id` 都从 1 开始），跨库复用必须带上库根，
 /// 否则切库后同 id 会读到上一个库的封面。
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CoverKey {

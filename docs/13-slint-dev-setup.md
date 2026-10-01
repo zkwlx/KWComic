@@ -118,8 +118,8 @@ KWComic/
 打包成可双击的 `.app`（也让 macOS 把它当正规应用，便于截图与自动化）：
 
 ```bash
-./scripts/bundle.sh                  # → target/ComicSuiteLibrary.app 与 target/ComicSuiteReader.app
-open target/ComicSuiteReader.app --args /绝对路径/漫画.cbz
+./scripts/bundle.sh                  # → target/KWComic.app 与 target/KWComicReader.app
+open target/KWComicReader.app --args /绝对路径/漫画.cbz
 ```
 
 ---
@@ -199,7 +199,7 @@ apps/
    （bundle id `dev.kwcomic.<app>.dev`，可以和正式包同时开），再按参数启动对应的那个；
    想让它带前台激活（窗口一定在最前）用 `open target/dev-library.app --args …`；
    **dev 书库里的「打开漫画」也走同一份构建**：脚本给书库导出 `CS_READER_BIN=target/dev-reader.app/…`，
-   否则 `find_reader_binary` 可能命中 `target/` 里以前 `bundle.sh` 留下的旧 `ComicSuiteReader.app`
+   否则 `find_reader_binary` 可能命中 `target/` 里以前 `bundle.sh` 留下的旧 `KWComicReader.app`
    （实测踩坑：双击漫画拉起的是旧阅读器）。阅读器是单实例：**已经有阅读器在运行时，新进程会把
    路径转发给它后退出**——想验证刚构建的版本，先退出旧实例（脚本会打印这条提醒）；
 3. 不要用 `bundle.sh` 做日常验证：它覆盖 `target/*.app` 那份「正式」包；
@@ -241,10 +241,10 @@ Slint 原型沿用主仓库约定的数据目录（`docs/11` 第 8 节），两�
 
 | 内容 | 路径（macOS） |
 |---|---|
-| 库注册表 | `~/Library/Application Support/ComicSuite/library/libraries.json` |
-| 阅读状态库（进度/书签/模式/滤镜） | `~/Library/Application Support/ComicSuite/reader/reader-state.db` |
-| 库本体与封面缓存 | `<库目录>/.comiclibrarian/{library.db,cache/thumbs/}` |
-| 进度通知 socket | `~/Library/Application Support/ComicSuite/library/progress.sock` |
+| 库注册表 | `~/Library/Application Support/KWComic/library/libraries.json` |
+| 阅读状态库（进度/书签/模式/滤镜） | `~/Library/Application Support/KWComic/reader/reader-state.db` |
+| 库本体与封面缓存 | `<库目录>/.kwcomic/{library.db,cache/thumbs/}` |
+| 进度通知 socket | `~/Library/Application Support/KWComic/library/progress.sock` |
 
 两点注意：
 
@@ -266,7 +266,7 @@ Slint 原型沿用主仓库约定的数据目录（`docs/11` 第 8 节），两�
    ./scripts/run.sh fixtures/demo/comics
    ```
 
-2. **用自己的库**：`./scripts/run.sh /path/to/你的库`（目录里没有 `.comiclibrarian` 时会当新建库并首扫）。
+2. **用自己的库**：`./scripts/run.sh /path/to/你的库`（目录里没有 `.kwcomic` 时会当新建库并首扫）。
 3. **只用阅读器**：`./scripts/run.sh reader /path/to/任意.cbz`，不依赖书库。
 
 ---
@@ -368,7 +368,7 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 | 链接报找不到 `skia` 之类的符号/库 | 预编译包与架构/特性不匹配，或 `target/` 被清了一半 | `./scripts/run.sh clean && ./scripts/run.sh build`；仍失败则删 `target/debug/build/skia-bindings-*` 后重试 |
 | 应用启动即退出、日志停在「渲染后端」之前 | Skia 后端不可用（feature 被裁掉，或 `SLINT_BACKEND` 被改） | 检查 `SLINT_BACKEND`；`./scripts/run.sh tree -p comic-suite-desktop -e features \| grep renderer-skia` |
 | 窗口发黑 / 局部不刷新 | 已知问题：**运行时整窗换主题**在 macOS + Skia 下有局部不重绘（`docs/12` R2） | 主题用启动参数（`--light` / `POC_THEME=light`）；其它渲染路径正常 |
-| `.app` 双击没反应 | `open` 传参要用 `--args`；或路径不是绝对路径 | `open target/ComicSuiteReader.app --args /绝对路径/漫画.cbz` |
+| `.app` 双击没反应 | `open` 传参要用 `--args`；或路径不是绝对路径 | `open target/KWComicReader.app --args /绝对路径/漫画.cbz` |
 | 书库「打开阅读器」提示找不到可执行文件 | 阅读器二进制没构建，或不在候选路径 | `./scripts/run.sh build`；必要时 `CS_READER_BIN=$PWD/target/debug/comic-reader` |
 | 截图失败（`could not create image from window`） | 终端没有「屏幕录制」权限 | 系统设置 → 隐私与安全性 → 屏幕录制 勾选终端；或改用 `-R x,y,w,h` 区域截图 |
 | 中文显示成方框 | 目标机器缺中文字体（极少见） | 安装任一中文字体；界面默认字体是 `PingFang SC`（`ui/theme.slint`） |
@@ -405,7 +405,7 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 | 只清构建产物（保留工具链） | `cd apps && ./scripts/run.sh clean` |
 | 重置工具链与依赖缓存 | `rm -rf .toolchain && ./scripts/setup-toolchain.sh` |
 | 完全回退（不再需要原型） | `rm -rf apps` |
-| 清理演示库在注册表里的记录 | 编辑 `~/Library/Application Support/ComicSuite/library/libraries.json`，删掉对应条目 |
+| 清理演示库在注册表里的记录 | 编辑 `~/Library/Application Support/KWComic/library/libraries.json`，删掉对应条目 |
 
 ---
 

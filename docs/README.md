@@ -1,4 +1,4 @@
-# Comic Suite 开发文档索引
+# KWComic 开发文档索引
 
 > **本目录是唯一权威的需求与设计来源（single source of truth）。**
 > 后续参与开发的 AI 代理（以及人类开发者）必须先读本文件，按其中的阅读顺序加载文档，再开始写代码。
@@ -7,7 +7,7 @@
 
 ## 1. 这个项目是什么
 
-**Comic Suite**（工作名，可随时改）是一套 macOS 优先的漫画管理与阅读应用，用 **Slint + Rust** 实现（单进程本体，无 WebView、无 JS），功能对标开源项目 **YACReader**（C++/Qt，GPL-3.0）。参考源码已克隆在仓库外的兄弟目录：`/Users/zkw/ai/Comic/yacreader`（**只读参考，禁止复制其 GPL 代码进本项目**，见 `10-agent-workflow.md`）。
+**KWComic**（工作名，可随时改）是一套 macOS 优先的漫画管理与阅读应用，用 **Slint + Rust** 实现（单进程本体，无 WebView、无 JS），功能对标开源项目 **YACReader**（C++/Qt，GPL-3.0）。参考源码已克隆在仓库外的兄弟目录：`/Users/zkw/ai/Comic/yacreader`（**只读参考，禁止复制其 GPL 代码进本项目**，见 `10-agent-workflow.md`）。
 
 > **架构现状（2026-09-29）**：Tauri / React / TS 资产**已退役**（清单与执行记录见
 > [`14-tauri-retirement.md`](./14-tauri-retirement.md)），仓库只剩 `crates/*` 共享核心与
@@ -89,7 +89,7 @@
 
 | 术语 | 含义 |
 |---|---|
-| **库 / Library** | 用户指定一个根目录，Comic Suite 在其中建立索引，形成一套漫画集合。库的元数据存在根目录下的 `.comiclibrarian/` 中 |
+| **库 / Library** | 用户指定一个根目录，KWComic 在其中建立索引，形成一套漫画集合。库的元数据存在根目录下的 `.kwcomic/` 中 |
 | **Comic Info** | 一部漫画的元数据记录（可被同一文件的多个副本共享，按内容哈希去重） |
 | **ComicInfo.xml** | ComicRack 提出的漫画元数据标准，嵌入在压缩包内；本项目的权威 schema 为 anansi-project 的 **v2.0**（`ComicInfo.xsd`） |
 | **PageSource** | 抽象"一页数据从哪里来"的 Rust trait，统一压缩包、文件夹、PDF、EPUB |

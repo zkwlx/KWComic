@@ -1,7 +1,7 @@
 //! 库目录文件监听（GAP-P2-5）：notify 递归监听库根 → 1.5s 去抖 → 自动增量扫描。
 //!
 //! 数据来源：文件系统事件（`notify`）；消费方：`auto_scan_async`（app/scan.rs）。
-//! 必须忽略 `.comiclibrarian/` 下的事件——扫描本身就在写库文件，否则会自我触发死循环。
+//! 必须忽略 `.kwcomic/` 下的事件——扫描本身就在写库文件，否则会自我触发死循环。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

@@ -143,7 +143,7 @@ impl App {
         };
         if !new_dir.join(METADATA_DIR).join("library.db").is_file() {
             ui.set_library_manage_status(SharedString::from(crate::tr!(
-                "该目录不是漫画库（缺少 .comiclibrarian/library.db）"
+                "该目录不是漫画库（缺少 .kwcomic/library.db）"
             )));
             return;
         }
@@ -209,7 +209,7 @@ impl App {
         let dialog = rfd::FileDialog::new().set_title(if create {
             crate::tr!("选择要变成漫画库的目录")
         } else {
-            crate::tr!("选择漫画库目录（含 .comiclibrarian）")
+            crate::tr!("选择漫画库目录（含 .kwcomic）")
         });
         if let Some(directory) = dialog.pick_folder() {
             if create {

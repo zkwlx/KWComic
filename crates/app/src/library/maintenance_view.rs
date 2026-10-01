@@ -127,7 +127,7 @@ pub fn diagnosis_report(path: &str, diagnosis: &LibraryDiagnosis) -> String {
 /// 备份列表的汇总文案。
 pub fn backups_summary(entries: &[BackupEntry]) -> String {
     if entries.is_empty() {
-        return crate::tr!("还没有备份；「立即备份」会在 <库>/.comiclibrarian/backups/ 生成快照。")
+        return crate::tr!("还没有备份；「立即备份」会在 <库>/.kwcomic/backups/ 生成快照。")
             .to_string();
     }
     let total: i64 = entries.iter().map(|entry| entry.size_bytes).sum();
@@ -149,7 +149,7 @@ mod tests {
     fn entry(exists: bool) -> BackupEntry {
         BackupEntry {
             id: 3,
-            file_path: "/库/.comiclibrarian/backups/2026.db".to_string(),
+            file_path: "/库/.kwcomic/backups/2026.db".to_string(),
             kind: "auto".to_string(),
             size_bytes: 4096,
             created_at: 1_790_000_000,
@@ -182,7 +182,7 @@ mod tests {
         assert!(text.contains("通过"));
         assert!(text.contains("VACUUM"));
         let rebuild = RebuildReport {
-            exported_state: "/库/.comiclibrarian/rebuilt-state.json".to_string(),
+            exported_state: "/库/.kwcomic/rebuilt-state.json".to_string(),
             comics: 12,
             labels_relinked: 3,
             lists_relinked: 1,

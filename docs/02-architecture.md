@@ -184,7 +184,7 @@ comic-suite/
 |---|---|---|
 | 应用设置 | `tauri-plugin-store` JSON（`app_config_dir/settings.json`） | 持久 |
 | 每库设置 | 库数据库 `library_settings` 表 | 持久 |
-| 库数据 | 库数据库 `.comiclibrarian/library.db` | 持久 |
+| 库数据 | 库数据库 `.kwcomic/library.db` | 持久 |
 | 独立阅读状态（无库） | `app_config_dir/reader-state.db` | 持久 |
 | 缩略图/封面缓存 | `app_cache_dir/thumbnails/`（库内亦有一份，见 `03`） | 可重建 |
 | 解码图像 LRU | 进程内存 | 进程内 |
@@ -340,7 +340,7 @@ comic-reader <path-to-comic> [--page <n>]
 
 ### 6.3 Socket 协议
 
-路径：`~/Library/Application Support/ComicSuite/ipc-<app>.sock`（用户级，权限 0600）。
+路径：`~/Library/Application Support/KWComic/ipc-<app>.sock`（用户级，权限 0600）。
 
 消息为 **单行 JSON**（NDJSON），每条一个命令，响应亦为单行 JSON：
 
@@ -360,7 +360,7 @@ comic-reader <path-to-comic> [--page <n>]
 | 层级 | 内容 | 位置 | 失效策略 |
 |---|---|---|---|
 | L1 内存 | 解码后位图、缩放结果、瓦片 | 进程内 LRU（按字节计） | 预算淘汰 / 漫画关闭 |
-| L2 磁盘（库） | 封面缩略图（默认 320×480 WebP） | `<库根>/.comiclibrarian/cache/thumbs/<hash[0:2]>/<hash>.webp` | 按 `v`；库"清理缓存"命令 |
+| L2 磁盘（库） | 封面缩略图（默认 320×480 WebP） | `<库根>/.kwcomic/cache/thumbs/<hash[0:2]>/<hash>.webp` | 按 `v`；库"清理缓存"命令 |
 | L3 磁盘（应用） | 独立文件的缩略图与页面尺寸索引 | `app_cache_dir/reader/<contentHash>/` | LRU 上限 2 GB |
 | 元数据缓存 | 页名/尺寸/宽页标记 | 库 DB `page_index` 表 | 内容哈希变化时失效 |
 
@@ -403,9 +403,9 @@ pub struct JobContext {
 1. **SQLite 配置**：`journal_mode=WAL`、`synchronous=NORMAL`、`foreign_keys=ON`、`busy_timeout=5000`、`temp_store=MEMORY`。
 2. **单写者**：每个进程内只有一个写连接（DB writer thread）。跨进程（书库 + 阅读器）靠 WAL + busy_timeout 保证正确性；长事务禁止跨用户交互。
 3. **磁盘操作与数据库的一致性**：文件移动/重命名/删除与 DB 更新构成"两步提交"。使用**组织日志（journal）**先写意图，再执行文件操作，再提交 DB；失败时按日志回滚（见 `05` 的 LIB-26/27 详细规格）。
-4. **维护锁**：库根目录下的 `.comiclibrarian/maintenance.lock`（含 pid、时间、操作名）。扫描/备份/修复期间持锁；过期锁（> 2 h 且进程不存在）可提示解除。
-5. **备份策略**：每次库升级前与每日首次打开时自动备份；保留最近 5 份；备份写入 `.comiclibrarian/backups/<timestamp>.db`。
-6. **崩溃恢复**：启动时校验 `PRAGMA integrity_check`（快速子集 `quick_check`）；损坏则进恢复流程：尝试从最近备份恢复，损坏原件另存到 `.comiclibrarian/recovery/`。
+4. **维护锁**：库根目录下的 `.kwcomic/maintenance.lock`（含 pid、时间、操作名）。扫描/备份/修复期间持锁；过期锁（> 2 h 且进程不存在）可提示解除。
+5. **备份策略**：每次库升级前与每日首次打开时自动备份；保留最近 5 份；备份写入 `.kwcomic/backups/<timestamp>.db`。
+6. **崩溃恢复**：启动时校验 `PRAGMA integrity_check`（快速子集 `quick_check`）；损坏则进恢复流程：尝试从最近备份恢复，损坏原件另存到 `.kwcomic/recovery/`。
 
 ---
 

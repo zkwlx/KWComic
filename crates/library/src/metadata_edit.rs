@@ -413,7 +413,7 @@ mod tests {
     fn batch_updates_all_selected_comics() {
         let (_dir, store, ids) = seeded();
         let patch = MetadataPatch {
-            publisher: Some("Comic Suite".to_string()),
+            publisher: Some("测试出版社".to_string()),
             ..MetadataPatch::default()
         };
         let updated = store
@@ -430,7 +430,7 @@ mod tests {
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .expect("查询");
-            assert_eq!(publisher, "Comic Suite");
+            assert_eq!(publisher, "测试出版社");
             assert_eq!(edited, 1);
         }
         assert!(

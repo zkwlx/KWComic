@@ -1,6 +1,6 @@
 //! 封面提取（见 `docs/05` LIB-07）。
 //!
-//! 输出：`<库根>/.comiclibrarian/cache/thumbs/<hash 前 2 位>/<hash>-<coverStamp>.jpg`
+//! 输出：`<库根>/.kwcomic/cache/thumbs/<hash 前 2 位>/<hash>-<coverStamp>.jpg`
 //! （320×480 内适配，JPEG q82；规格要求 WebP，但 `comic-imaging` 目前只支持 JPEG/PNG 输出，
 //! 见 `docs/04` 第 6 节——格式差异登记在 `docs/08`）。
 //!

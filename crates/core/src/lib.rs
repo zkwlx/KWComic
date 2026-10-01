@@ -1,4 +1,4 @@
-//! Comic Suite 共享核心：错误模型、设置存储、文件抽象、路径与日志。
+//! KWComic 共享核心：错误模型、设置存储、文件抽象、路径与日志。
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 

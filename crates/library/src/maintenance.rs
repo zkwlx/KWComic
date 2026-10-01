@@ -1,6 +1,6 @@
 //! 库维护：备份 / 恢复 / 修复 / 重建与维护锁（见 `docs/05` LIB-30、`docs/03` 第 8 节）。
 //!
-//! 数据来源：库根目录下的 `.comiclibrarian/`（library.db、backups/、recovery/、maintenance.lock）。
+//! 数据来源：库根目录下的 `.kwcomic/`（library.db、backups/、recovery/、maintenance.lock）。
 //! 唯一写入方：本模块（`backup_history` 表、备份/隔离文件、`maintenance.lock`、重建时的索引表）。
 //! 消费方：书库应用的「库维护」对话框与启动时的「库受损」向导。
 
@@ -121,7 +121,7 @@ pub struct LibraryDiagnosis {
     pub backups: Vec<BackupEntry>,
 }
 
-/// 维护锁：跨进程独占 `.comiclibrarian/maintenance.lock`。
+/// 维护锁：跨进程独占 `.kwcomic/maintenance.lock`。
 #[derive(Debug)]
 pub struct MaintenanceLock {
     file: File,
@@ -364,7 +364,7 @@ pub fn restore_library(
     })
 }
 
-/// 备份目录（`<库根>/.comiclibrarian/backups`）。
+/// 备份目录（`<库根>/.kwcomic/backups`）。
 pub fn backup_dir(root: &Path) -> PathBuf {
     root.join(METADATA_DIR).join(BACKUP_DIR)
 }
@@ -531,7 +531,7 @@ fn validate_backup(path: &Path) -> Result<(), LibraryError> {
     Ok(())
 }
 
-/// 把当前数据库另存到 `<库根>/.comiclibrarian/recovery/<时间戳>.db`。
+/// 把当前数据库另存到 `<库根>/.kwcomic/recovery/<时间戳>.db`。
 fn quarantine_current_database(
     root: &Path,
     connection: &Connection,
@@ -1028,7 +1028,7 @@ mod tests {
     #[test]
     fn restore_rejects_broken_backups() {
         let (dir, store) = seeded(1);
-        let broken = dir.path().join(".comiclibrarian").join("broken.db");
+        let broken = dir.path().join(".kwcomic").join("broken.db");
         std::fs::write(&broken, b"not a database").expect("写坏文件");
         {
             let connection = store.connection().expect("连接");
@@ -1093,7 +1093,7 @@ mod tests {
         let (dir, store) = seeded(1);
         let root = dir.path().to_path_buf();
         drop(store);
-        let db_path = root.join(".comiclibrarian").join("library.db");
+        let db_path = root.join(".kwcomic").join("library.db");
         std::fs::write(&db_path, b"garbage header").expect("破坏文件");
 
         let diagnosis = diagnose_library(&root).expect("体检");
