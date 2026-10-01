@@ -234,8 +234,6 @@ impl Current {
 #[derive(Default)]
 struct ToolbarWatch {
     visibility: crate::reader::toolbar::ToolbarVisibility,
-    /// 本次全屏是否已经提示过「怎么唤出工具栏」（只提示一次，避免打扰）。
-    hint_shown: bool,
     /// 上一次轮询到的鼠标位置（点，屏幕坐标）；`None` = 还没采到。
     last_mouse: Option<(f64, f64)>,
     /// 本轮空闲是否已经隐藏过鼠标指针（鼠标一动就复位，见 `reader::cursor`）。
@@ -266,23 +264,11 @@ fn apply_toolbar_visibility(
     ui.set_show_toolbar(visibility.is_visible());
 }
 
-/// 记一次「有活动」：重置倒计时；自动隐藏的工具栏被唤回（手动收起的不会）。
-fn note_activity(inner: &Arc<Inner>, ui: &ReaderWindow) {
+/// 记一次「有活动」：只重置空闲倒计时（显隐由状态机与 `⌘⇧T` 决定，见 `reader::toolbar`）。
+fn note_activity(inner: &Arc<Inner>, _ui: &ReaderWindow) {
     inner
         .last_activity_ms
         .store(now_millis(), Ordering::Relaxed);
-    let next = {
-        let Ok(mut slot) = inner.toolbar_watch.lock() else {
-            return;
-        };
-        let next = slot.visibility.on_activity();
-        slot.visibility = next;
-        next
-    };
-    if next.is_visible() && !ui.get_show_toolbar() {
-        tracing::debug!("工具栏因活动唤出");
-    }
-    apply_toolbar_visibility(ui, next);
 }
 
 struct Inner {
@@ -1008,7 +994,8 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_toolbar(move || {
             if let Some(ui) = this.ui.upgrade() {
-                // 手动切换：手动收起后不再被「有活动」自动唤出（docs/06 READ-14）
+                // 手动切换：全屏下这是临时唤出（空闲 2s 后再由看门狗收起）；
+                // 窗口模式下收起后不会再自动弹出（docs/06 READ-14）
                 let next = {
                     let Ok(mut slot) = this.inner.toolbar_watch.lock() else {
                         return;
@@ -1025,10 +1012,6 @@ impl App {
 
         let this = Rc::clone(self);
         ui.on_toggle_fullscreen(move || this.toggle_fullscreen());
-
-        // 全屏自动隐藏后的唤回：指针进入窗口顶部那条热区（reader.slint 的 top_reveal）
-        let this = Rc::clone(self);
-        ui.on_reveal_toolbar(move || this.reveal_toolbar());
 
         let this = Rc::clone(self);
         ui.on_ui_activity(move || this.mark_activity());
@@ -1246,29 +1229,6 @@ impl App {
         }
     }
 
-    /// 指针进入窗口顶部条（工具栏收起后的唤回热区，READ-14）。
-    ///
-    /// 只对「看门狗自动收起」生效：手动收起（`⌘⇧T`）依然要手动切换。
-    fn reveal_toolbar(self: &Rc<Self>) {
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        let next = {
-            let Ok(mut slot) = self.inner.toolbar_watch.lock() else {
-                return;
-            };
-            let next = slot.visibility.on_top_strip_hover();
-            slot.visibility = next;
-            next
-        };
-        if next.is_visible() {
-            apply_toolbar_visibility(&ui, next);
-            // 唤回后重新计时：2s 没有新活动就再收起（鼠标可以继续留在顶部）
-            self.mark_activity();
-            tracing::debug!("指针进入顶部条，唤出工具栏");
-        }
-    }
-
     /// 启动时按设置恢复上次的全屏状态（`display.fullscreenOnStart`，READ-14）。
     ///
     /// **必须在窗口真正映射出来之后请求**：`ui.show()` 只是把「显示」写进窗口属性，
@@ -1329,11 +1289,18 @@ impl App {
             ui.window().set_fullscreen(fullscreen);
         }
         ui.set_fullscreen(fullscreen);
-        // 进全屏时先让工具栏露一下（2s 后由看门狗自动隐藏），退出全屏则保持显示；
-        // 手动收起状态也在这里清掉（docs/06 READ-14：进出全屏都回到「显示」）。
+        // 进全屏：顶部工具栏与底部 bar 一律收掉（用户 2026-10-01 要求，全屏时不要这两个 bar）；
+        // 回窗口模式：恢复显示。要看工具栏时按 ⌘⇧T / 菜单「显示/隐藏工具栏」，
+        // 全屏下唤出的工具栏空闲 2s 后会由看门狗再次收起。
         if let Ok(mut slot) = self.inner.toolbar_watch.lock() {
-            slot.visibility = slot.visibility.on_fullscreen_change();
+            slot.visibility = slot.visibility.on_fullscreen_change(fullscreen);
             apply_toolbar_visibility(&ui, slot.visibility);
+        }
+        if fullscreen {
+            set_status_toast(
+                &self.ui,
+                crate::tr!("全屏下不显示工具栏与底栏：右键打开菜单，⌘⇧T 可临时唤出"),
+            );
         }
         // 全屏状态落盘：下次启动按设置恢复（display.fullscreenOnStart）。
         let _ = self.update_setting(
@@ -1434,19 +1401,14 @@ impl App {
                         }
                         let idle = now_millis()
                             .saturating_sub(inner.last_activity_ms.load(Ordering::Relaxed));
-                        let (previous, next, first_hide) = {
+                        let (previous, next) = {
                             let Ok(mut slot) = inner.toolbar_watch.lock() else {
                                 return;
                             };
                             let previous = slot.visibility;
                             let next = previous.tick(fullscreen, idle);
                             slot.visibility = next;
-                            let first_hide =
-                                previous.is_visible() && !next.is_visible() && !slot.hint_shown;
-                            if first_hide {
-                                slot.hint_shown = true;
-                            }
-                            (previous, next, first_hide)
+                            (previous, next)
                         };
                         // 状态机是唯一真相：可见性只由它推导（Slint 属性重复写同一个值没有副作用）
                         apply_toolbar_visibility(&ui, next);
@@ -1471,15 +1433,6 @@ impl App {
                         if hide_cursor {
                             crate::reader::cursor::hide_until_mouse_moves();
                             tracing::debug!(idle, "全屏空闲：已隐藏鼠标指针");
-                        }
-                        if first_hide {
-                            // 第一次自动隐藏时告诉用户怎么唤回来（每次进全屏只提示一次）
-                            set_status_toast(
-                                &weak,
-                                crate::tr!(
-                                    "全屏下工具栏会自动隐藏：鼠标移到窗口顶部（或按 ⌘⇧T）可以唤出"
-                                ),
-                            );
                         }
                     });
                     if sent.is_err() {

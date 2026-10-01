@@ -1,0 +1,229 @@
+// 阅读器的右键菜单（用户 2026-10-01 要求：把顶部菜单的内容也放进右键弹出菜单）。
+//
+// 内容与 `reader.slint` 里 `MenuBar` 的四个菜单**一一对应**（同一批动作、同一批 enable / check 条件，
+// 顺序也一致），区别只是压平成一份列表 + 分隔线——右键菜单里点开四层子菜单太绕。
+//
+// ⚠️ Slint 的 `MenuBar` 与 `ContextMenuArea` 各自需要声明 `Menu` 树，没法引用同一份定义，
+// 所以这里必然与 `reader.slint` 的菜单有重复——`crates/app/tests/menu_parity.rs` 会比对两边
+// 的标题集合，少一条就会失败（改菜单时两边一起改）。
+//
+// 数据来源 / 消费方：属性与回调由 `reader.slint` 转发到 `AppWindow`（Rust 侧状态机）。
+
+export component ReaderContextMenu inherits Rectangle {
+    in property <bool> has-comic: false;
+    in property <bool> has-prev-comic: false;
+    in property <bool> has-next-comic: false;
+    in property <bool> show-thumbs: false;
+    in property <bool> show-magnifier: false;
+    /// 0 = 单页，1 = 双页，2 = 连续滚动，3 = 平铺（与 AppWindow 的 mode-index 同口径）
+    in property <int> mode-index: 1;
+
+    // ── 文件 ──
+    callback open-file();
+    callback open-folder();
+    callback open-recent();
+    callback open-adjacent(int);
+    callback save-current-page();
+    callback export-all-pages();
+    callback open-export-dialog();
+    callback cancel-export();
+    callback close-window();
+    // ── 浏览 ──
+    callback focus-jump();
+    callback toggle-thumbs();
+    callback toggle-auto-scroll();
+    callback toggle-magnifier();
+    callback magnifier-zoom-step(int);
+    callback toggle-toolbar();
+    callback toggle-fullscreen();
+    callback set-fit(int);
+    callback fit-reset();
+    callback rotate();
+    callback apply-rotation-to-all();
+    // ── 书签 ──
+    callback set-bookmark(int);
+    callback open-bookmarks-dialog();
+    callback goto-bookmark(int);
+    // ── 设置 ──
+    callback toggle-settings();
+    callback toggle-help();
+
+    ContextMenuArea {
+        enabled: root.has-comic;
+        Menu {
+            // ── 文件（对应顶部菜单「文件」） ──
+            MenuItem {
+                title: @tr("打开文件…");
+                activated => { root.open-file(); }
+            }
+            MenuItem {
+                title: @tr("打开文件夹…");
+                activated => { root.open-folder(); }
+            }
+            MenuItem {
+                title: @tr("打开最近一部");
+                activated => { root.open-recent(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("上一部漫画");
+                enabled: root.has-prev-comic;
+                activated => { root.open-adjacent(-1); }
+            }
+            MenuItem {
+                title: @tr("下一部漫画");
+                enabled: root.has-next-comic;
+                activated => { root.open-adjacent(1); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("保存当前页…");
+                enabled: root.has-comic;
+                activated => { root.save-current-page(); }
+            }
+            MenuItem {
+                title: @tr("导出全部页…");
+                enabled: root.has-comic;
+                activated => { root.export-all-pages(); }
+            }
+            MenuItem {
+                title: @tr("导出页码范围…");
+                enabled: root.has-comic;
+                activated => { root.open-export-dialog(); }
+            }
+            MenuItem {
+                title: @tr("取消导出");
+                activated => { root.cancel-export(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("关闭窗口");
+                activated => { root.close-window(); }
+            }
+
+            // ── 浏览（对应顶部菜单「浏览」） ──
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("跳转到页…");
+                enabled: root.has-comic;
+                activated => { root.focus-jump(); }
+            }
+            MenuItem {
+                title: @tr("缩略图流");
+                checkable: true;
+                checked: root.show-thumbs;
+                enabled: root.has-comic;
+                activated => { root.toggle-thumbs(); }
+            }
+            MenuItem {
+                title: @tr("自动滚动（⇧⌘↓）");
+                checkable: true;
+                checked: false;
+                enabled: root.has-comic && root.mode-index == 2;
+                activated => { root.toggle-auto-scroll(); }
+            }
+            MenuItem {
+                title: @tr("放大镜");
+                checkable: true;
+                checked: root.show-magnifier;
+                enabled: root.has-comic && root.mode-index <= 1;
+                activated => { root.toggle-magnifier(); }
+            }
+            MenuItem {
+                title: @tr("放大镜倍数 −");
+                enabled: root.show-magnifier;
+                activated => { root.magnifier-zoom-step(-5); }
+            }
+            MenuItem {
+                title: @tr("放大镜倍数 ＋");
+                enabled: root.show-magnifier;
+                activated => { root.magnifier-zoom-step(5); }
+            }
+            MenuItem {
+                title: @tr("显示/隐藏工具栏");
+                activated => { root.toggle-toolbar(); }
+            }
+            MenuItem {
+                title: @tr("全屏");
+                activated => { root.toggle-fullscreen(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("适配整页");
+                enabled: root.has-comic;
+                activated => { root.set-fit(0); }
+            }
+            MenuItem {
+                title: @tr("适配宽度");
+                enabled: root.has-comic;
+                activated => { root.set-fit(1); }
+            }
+            MenuItem {
+                title: @tr("适配高度");
+                enabled: root.has-comic;
+                activated => { root.set-fit(2); }
+            }
+            MenuItem {
+                title: @tr("原始尺寸");
+                enabled: root.has-comic;
+                activated => { root.set-fit(3); }
+            }
+            MenuItem {
+                title: @tr("重置为适配整页");
+                enabled: root.has-comic;
+                activated => { root.fit-reset(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("旋转本页（R / ⇧R）");
+                enabled: root.has-comic;
+                activated => { root.rotate(); }
+            }
+            MenuItem {
+                title: @tr("把旋转应用到全部页");
+                enabled: root.has-comic;
+                activated => { root.apply-rotation-to-all(); }
+            }
+
+            // ── 书签（对应顶部菜单「书签」） ──
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("设置书签 1");
+                enabled: root.has-comic;
+                activated => { root.set-bookmark(1); }
+            }
+            MenuItem {
+                title: @tr("设置书签 2");
+                enabled: root.has-comic;
+                activated => { root.set-bookmark(2); }
+            }
+            MenuItem {
+                title: @tr("设置书签 3");
+                enabled: root.has-comic;
+                activated => { root.set-bookmark(3); }
+            }
+            MenuItem {
+                title: @tr("书签对话框…");
+                enabled: root.has-comic;
+                activated => { root.open-bookmarks-dialog(); }
+            }
+            MenuItem {
+                title: @tr("跳到书签 1 / 2 / 3（1 · 2 · 3）");
+                enabled: root.has-comic;
+                activated => { root.goto-bookmark(1); }
+            }
+
+            // ── 设置（对应顶部菜单「设置」） ──
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("调整 / 设置面板");
+                enabled: root.has-comic;
+                activated => { root.toggle-settings(); }
+            }
+            MenuItem {
+                title: @tr("快捷键说明…");
+                activated => { root.toggle-help(); }
+            }
+        }
+    }
+}

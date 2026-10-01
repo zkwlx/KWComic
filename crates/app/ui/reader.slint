@@ -11,6 +11,7 @@ import { ReaderTileBoard } from "reader-tile-board.slint";
 import { ReaderAdjustPanel } from "reader-adjust-panel.slint";
 import { ReaderExportDialog } from "reader-export-dialog.slint";
 import { ReaderBookmarksDialog } from "reader-bookmarks-dialog.slint";
+import { ReaderContextMenu } from "reader-context-menu.slint";
 import { ReaderBookmarkItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
@@ -279,8 +280,6 @@ export component ReaderWindow inherits Window {
     callback escape-pressed();
     callback close-window();
     callback toggle-toolbar();
-    /// 指针进入窗口顶部条（工具栏收起后的唤回热区，READ-14）
-    callback reveal-toolbar();
     callback toggle-fullscreen();
     /// 有用户活动（按键 / 指针移动 / 滚动 / 拖拽）——用于自动隐藏倒计时
     callback ui-activity();
@@ -938,6 +937,45 @@ export component ReaderWindow inherits Window {
                     vertical-alignment: center;
                 }
             }
+
+            // 右键菜单（用户 2026-10-01）：内容与顶部菜单一一对应（见 reader-context-menu.slint）。
+            // `ContextMenuArea` 不画东西、只拦右键，正常点击照常落到页面 / 面板上；
+            // 没有漫画时禁用（右键不弹）。
+            ReaderContextMenu {
+                width: 100%;
+                height: 100%;
+                has-comic: root.has-comic;
+                has-prev-comic: root.has-prev-comic;
+                has-next-comic: root.has-next-comic;
+                show-thumbs: root.show-thumbs;
+                show-magnifier: root.show-magnifier;
+                mode-index: root.mode-index;
+                open-file => { root.open-file(); }
+                open-folder => { root.open-folder(); }
+                open-recent => { root.open-recent(); }
+                open-adjacent(direction) => { root.open-adjacent(direction); }
+                save-current-page => { root.save-current-page(); }
+                export-all-pages => { root.export-all-pages(); }
+                open-export-dialog => { root.open-export-dialog(); }
+                cancel-export => { root.cancel-export(); }
+                close-window => { root.close-window(); }
+                focus-jump => { bottom.focus-jump(); }
+                toggle-thumbs => { root.toggle-thumbs(); }
+                toggle-auto-scroll => { root.toggle-auto-scroll(); }
+                toggle-magnifier => { root.toggle-magnifier(); }
+                magnifier-zoom-step(delta) => { root.magnifier-zoom-step(delta); }
+                toggle-toolbar => { root.toggle-toolbar(); }
+                toggle-fullscreen => { root.toggle-fullscreen(); }
+                set-fit(index) => { root.set-fit(index); }
+                fit-reset => { root.fit-reset(); }
+                rotate => { root.rotate(); }
+                apply-rotation-to-all => { root.apply-rotation-to-all(); }
+                set-bookmark(slot) => { root.set-bookmark(slot); }
+                open-bookmarks-dialog => { root.open-bookmarks-dialog(); }
+                goto-bookmark(slot) => { root.goto-bookmark(slot); }
+                toggle-settings => { root.toggle-settings(); }
+                toggle-help => { root.toggle-help(); }
+            }
         }
 
     }
@@ -974,23 +1012,6 @@ export component ReaderWindow inherits Window {
         toggle-settings => { root.toggle-settings(); }
         toggle-problems => { root.toggle-problems(); }
         toggle-fullscreen => { root.toggle-fullscreen(); }
-    }
-
-    // 全屏自动隐藏后的唤回热区（用户 2026-09-30）：**只有指针进入这条顶部区域**（或 ⌘⇧T）
-    // 才重新显示工具栏——按键 / 翻页 / 滚动 / 在别处点鼠标都不再把它弹出来。
-    // 只在工具栏收起时实例化，所以不会挡住工具栏自己的按钮。
-    if (!root.show-toolbar): TouchArea {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.toolbar-height + 4px;
-        mouse-cursor: default;
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.move) {
-                root.reveal-toolbar();
-            }
-        }
-        clicked => { root.reveal-toolbar(); }
     }
 
     // ── 底部进度条（实现在 ui/reader-bottom-bar.slint） ──

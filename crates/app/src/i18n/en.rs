@@ -662,8 +662,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("第 {}–{} 页 · 共 {} 页", "Pages {}–{} of {}"),
     ("自动滚动已暂停", "Auto-scroll paused"),
     (
-        "全屏下工具栏会自动隐藏：鼠标移到窗口顶部（或按 ⌘⇧T）可以唤出",
-        "The toolbar hides itself in full screen: move the pointer to the top of the window (or use ⌘⇧T) to bring it back",
+        "全屏下不显示工具栏与底栏：右键打开菜单，⌘⇧T 可临时唤出",
+        "Full screen hides the toolbar and bottom bar: right-click for the menu, or press ⌘⇧T to summon them",
     ),
     (
         "运行中的阅读器版本是 {}，当前书库是 {}：版本不一致，建议退出阅读器后用同一版本打开",

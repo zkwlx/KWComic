@@ -812,4 +812,34 @@ fn reader_flow_smoke() {
         ui.get_direction_index(),
         ui.get_cover_single()
     );
+
+    // ── 全屏不显示顶部工具栏与底部 bar（用户 2026-10-01）──
+    // 规则：进全屏即隐藏（顶部 + 底部一起），⌘⇧T / 菜单「显示/隐藏工具栏」可临时唤出，
+    // 回窗口模式自动恢复显示；鼠标移到窗口顶部不再弹出（热区已删）。
+    ui.invoke_toggle_fullscreen();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_fullscreen() && !ui.get_show_toolbar()
+        }),
+        "进全屏应把工具栏与底栏一起收掉，实际 fullscreen={} show_toolbar={}",
+        ui.get_fullscreen(),
+        ui.get_show_toolbar()
+    );
+    ui.invoke_toggle_toolbar();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_show_toolbar()),
+        "全屏下 ⌘⇧T 应能临时唤出工具栏与底栏"
+    );
+    ui.invoke_toggle_toolbar();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| !ui.get_show_toolbar()),
+        "再按一次重新收起"
+    );
+    ui.invoke_toggle_fullscreen();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            !ui.get_fullscreen() && ui.get_show_toolbar()
+        }),
+        "回窗口模式应恢复显示这两条 bar"
+    );
 }
