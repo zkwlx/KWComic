@@ -103,7 +103,8 @@ export component AppWindow inherits Window {
     in-out property <[StatsRankRow]> stats-rank-opens;
     in-out property <string> stats-reading-total-text: "";
     in-out property <string> stats-sample-note: "";
-    in-out property <[StatsBucketRow]> stats-rating;
+    /// 评分分布（迷你柱状图：0.5 步长分档，只标整星）
+    in-out property <[StatsBucketRow]> stats-rating-chart;
     in-out property <[StatsBucketRow]> stats-publisher;
     in-out property <[StatsBucketRow]> stats-decade;
     in-out property <[StatsBucketRow]> stats-recent;
@@ -707,7 +708,7 @@ export component AppWindow inherits Window {
             stats-rank-opens <=> root.stats-rank-opens;
             stats-reading-total-text <=> root.stats-reading-total-text;
             stats-sample-note <=> root.stats-sample-note;
-            stats-rating <=> root.stats-rating;
+            stats-rating-chart <=> root.stats-rating-chart;
             stats-publisher <=> root.stats-publisher;
             stats-decade <=> root.stats-decade;
             stats-recent <=> root.stats-recent;

@@ -179,6 +179,8 @@ export struct StatsRankRow {
     rank: string,
     title: string,
     value: string,
+    /// 相对榜首的占比（0–1）：行底衬用它铺一条浅色条
+    share: float,
 }
 
 /// 标签 / 阅读列表的一行（管理对话框与右键勾选菜单共用，LIB-15 / LIB-16，GAP-P1-7）。

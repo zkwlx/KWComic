@@ -393,10 +393,10 @@ fn screenshots_match_baseline() {
         let stats_ui = ui.clone_strong();
         assert!(
             wait_until(Duration::from_secs(20), move || {
-                stats_ui.get_stats_kpis().row_count() == 4
+                stats_ui.get_stats_kpis().row_count() == 5
                     && stats_ui.get_stats_recent().row_count() == 30
             }),
-            "统计模型应就绪（4 张 KPI + 最近 30 天）"
+            "统计模型应就绪（5 张 KPI + 最近 30 天）"
         );
         settle(200);
         let snapshot = ui.window().take_snapshot().expect("统计对话框截图");

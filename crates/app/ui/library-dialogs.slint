@@ -60,7 +60,8 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <[StatsRankRow]> stats-rank-opens;
     in-out property <string> stats-reading-total-text: "";
     in-out property <string> stats-sample-note: "";
-    in-out property <[StatsBucketRow]> stats-rating;
+    /// 评分分布（迷你柱状图，见 `stats_view::rating_chart_rows`）
+    in-out property <[StatsBucketRow]> stats-rating-chart;
     in-out property <[StatsBucketRow]> stats-publisher;
     in-out property <[StatsBucketRow]> stats-decade;
     in-out property <[StatsBucketRow]> stats-recent;
@@ -482,8 +483,8 @@ export component LibraryContentDialogs inherits Rectangle {
         stats-panel := Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(parent.width - 48px, 880px);
-            height: min(parent.height - 40px, 720px);
+            width: min(parent.width - 48px, 960px);
+            height: min(parent.height - 32px, 790px);
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
@@ -552,160 +553,91 @@ export component LibraryContentDialogs inherits Rectangle {
                     vertical-stretch: 1;
                     VerticalLayout {
                         padding: 16px;
-                        spacing: 12px;
+                        spacing: 10px;
 
                         // KPI 卡片
                         HorizontalLayout {
-                            spacing: 12px;
+                            spacing: 10px;
                             for kpi in root.stats-kpis: StatsCard { data: kpi; }
                         }
 
-                        // 阅读进度：一条分段条 + 图例
-                        VerticalLayout {
-                            spacing: 6px;
-                            StatsSection { title: @tr("阅读进度"); }
-                            Rectangle {
-                                height: 10px;
-                                border-radius: 5px;
-                                background: Theme.surface-3;
-                                clip: true;
-                                Rectangle {
-                                    x: 0px;
-                                    width: parent.width * root.stats-read-share;
-                                    height: parent.height;
-                                    background: Theme.success;
-                                }
-                                Rectangle {
-                                    x: parent.width * root.stats-read-share;
-                                    width: parent.width * root.stats-progress-share;
-                                    height: parent.height;
-                                    background: Theme.accent;
-                                }
-                            }
-                            HorizontalLayout {
-                                spacing: 12px;
-                                alignment: start;
-                                for row in root.stats-reading: HorizontalLayout {
-                                    spacing: 4px;
-                                    cross-axis-alignment: center;
-                                    Rectangle {
-                                        width: 8px;
-                                        height: 8px;
-                                        border-radius: 4px;
-                                        background: row.label == @tr("已读")
-                                            ? Theme.success
-                                            : (row.label == @tr("在读") ? Theme.accent : Theme.surface-3);
-                                    }
-                                    Text {
-                                        text: row.value-text;
-                                        font-size: 10px;
-                                        color: Theme.text-2;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
-                            }
-                        }
-
-                        // 阅读排行（TOP 10）：按累计时长 / 按打开次数两栏
-                        VerticalLayout {
-                            spacing: 2px;
-                            StatsSection {
-                                title: @tr("阅读排行（TOP 10）");
-                                hint: root.stats-reading-total-text;
-                                show-divider: false;
-                            }
-                            if (root.stats-rank-time.length == 0 && root.stats-rank-opens.length == 0): Text {
-                                text: @tr("还没有阅读记录——在阅读器里打开过漫画后这里会出现排行。");
-                                font-size: 10px;
-                                color: Theme.text-2;
-                                height: 20px;
-                                vertical-alignment: center;
-                            }
-                            HorizontalLayout {
-                                spacing: 20px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 0px;
-                                    Text {
-                                        text: @tr("按总时长");
-                                        font-size: 10px;
-                                        color: Theme.text-2;
-                                        height: 16px;
-                                        vertical-alignment: center;
-                                    }
-                                    for row in root.stats-rank-time: StatsRankLine { data: row; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 0px;
-                                    Text {
-                                        text: @tr("按打开次数");
-                                        font-size: 10px;
-                                        color: Theme.text-2;
-                                        height: 16px;
-                                        vertical-alignment: center;
-                                    }
-                                    for row in root.stats-rank-opens: StatsRankLine { data: row; }
-                                }
-                            }
-                        }
-
-                        // 评分分布 + 出版社分布（两栏）
-                        HorizontalLayout {
-                            spacing: 20px;
+                        // ── 阅读排行（主视觉：整行卡片，左按总时长 / 右按打开次数）──
+                        Rectangle {
+                            border-radius: Theme.radius;
+                            background: Theme.surface-2;
+                            border-width: 1px;
+                            border-color: Theme.border;
                             VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
-                                StatsSection { title: @tr("评分分布"); }
-                                for bucket in root.stats-rating: StatsBarRow {
-                                    data: bucket;
-                                    label-width: 56px;
-                                    value-width: 96px;
-                                    tint: Theme.warning;
-                                }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
-                                StatsSection { title: @tr("出版社分布（前 10）"); }
-                                for bucket in root.stats-publisher: StatsBarRow {
-                                    data: bucket;
-                                    label-width: 120px;
-                                    value-width: 116px;
-                                }
-                            }
-                        }
-
-                        // 年代分布 + 最近 30 天（两栏柱状图）
-                        HorizontalLayout {
-                            spacing: 20px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
+                                padding: 10px;
+                                padding-left: 12px;
+                                padding-right: 12px;
                                 spacing: 4px;
                                 StatsSection {
-                                    title: @tr("年代分布（按出版年份）");
+                                    title: @tr("阅读排行（TOP 10）");
+                                    hint: root.stats-reading-total-text;
                                     show-divider: false;
                                 }
-                                StatsColumns {
-                                    rows: root.stats-decade;
-                                    chart-height: 72px;
-                                    label-every: 1;
-                                    empty: root.stats-decade.length == 0;
+                                if (root.stats-rank-time.length == 0 && root.stats-rank-opens.length == 0): Text {
+                                    text: @tr("还没有阅读记录——在阅读器里打开过漫画后这里会出现排行。");
+                                    font-size: 10px;
+                                    color: Theme.text-2;
+                                    height: 18px;
+                                    vertical-alignment: center;
+                                }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 0px;
+                                        Text {
+                                            text: @tr("按总时长");
+                                            font-size: 10px;
+                                            color: Theme.text-2;
+                                            height: 15px;
+                                            vertical-alignment: center;
+                                        }
+                                        for row in root.stats-rank-time: StatsRankLine { data: row; }
+                                    }
+                                    Rectangle { width: 1px; background: Theme.border; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 0px;
+                                        Text {
+                                            text: @tr("按打开次数");
+                                            font-size: 10px;
+                                            color: Theme.text-2;
+                                            height: 15px;
+                                            vertical-alignment: center;
+                                        }
+                                        for row in root.stats-rank-opens: StatsRankLine { data: row; }
+                                    }
                                 }
                             }
+                        }
+
+                        // ── 最近 30 天 + 年代分布（柱状图成对，图表高 56px）──
+                        HorizontalLayout {
+                            spacing: 20px;
                             VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 4px;
+                                horizontal-stretch: 3;
+                                spacing: 2px;
                                 StatsSection {
                                     title: @tr("最近 30 天：每天打开过的漫画");
-                                    show-divider: false;
                                 }
                                 StatsColumns {
                                     rows: root.stats-recent;
-                                    chart-height: 72px;
-                                    label-every: 7;
+                                    chart-height: 56px;
                                     empty: root.stats-recent-empty;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 2px;
+                                StatsSection { title: @tr("年代分布（按出版年份）"); }
+                                StatsColumns {
+                                    rows: root.stats-decade;
+                                    chart-height: 56px;
+                                    empty: root.stats-decade.length == 0;
                                 }
                             }
                         }
@@ -715,27 +647,100 @@ export component LibraryContentDialogs inherits Rectangle {
                             color: Theme.text-2;
                         }
 
-                        // 体积最大的 10 部
-                        VerticalLayout {
-                            spacing: 2px;
-                            StatsSection {
-                                title: @tr("体积最大的 10 部");
-                                show-divider: false;
+                        // ── 阅读进度 + 评分分布（两个紧凑块；评分只是迷你柱，让位给阅读数据）──
+                        HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                StatsSection { title: @tr("阅读进度"); }
+                                Rectangle {
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Theme.surface-3;
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0px;
+                                        width: parent.width * root.stats-read-share;
+                                        height: parent.height;
+                                        background: Theme.success;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * root.stats-read-share;
+                                        width: parent.width * root.stats-progress-share;
+                                        height: parent.height;
+                                        background: Theme.accent;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    alignment: start;
+                                    for row in root.stats-reading: HorizontalLayout {
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+                                        Rectangle {
+                                            width: 8px;
+                                            height: 8px;
+                                            border-radius: 4px;
+                                            background: row.label == @tr("已读")
+                                                ? Theme.success
+                                                : (row.label == @tr("在读") ? Theme.accent : Theme.surface-3);
+                                        }
+                                        Text {
+                                            text: row.value-text;
+                                            font-size: 10px;
+                                            color: Theme.text-2;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                                }
                             }
-                            for comic in root.stats-largest: StatsTopRow { data: comic; }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                StatsSection { title: @tr("评分分布"); }
+                                StatsColumns {
+                                    rows: root.stats-rating-chart;
+                                    chart-height: 44px;
+                                    empty: root.stats-rating-chart.length == 0;
+                                }
+                            }
                         }
 
-                        // 库占用
+                        // ── 出版社分布 + 体积最大的 10 部（两个榜单并排）──
+                        HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                StatsSection { title: @tr("出版社分布（前 10）"); }
+                                for bucket in root.stats-publisher: StatsBarRow {
+                                    data: bucket;
+                                    label-width: 104px;
+                                    value-width: 104px;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                StatsSection { title: @tr("体积最大的 10 部"); }
+                                for comic in root.stats-largest: StatsTopRow { data: comic; }
+                            }
+                        }
+
+                        // ── 库占用（一行三列）──
                         VerticalLayout {
                             spacing: 2px;
-                            StatsSection {
-                                title: @tr("库占用");
-                                show-divider: false;
-                            }
-                            for row in root.stats-storage: StatsInfoRow {
-                                icon-name: row.icon-name;
-                                label: row.label;
-                                value: row.value;
+                            StatsSection { title: @tr("库占用"); }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                for row in root.stats-storage: StatsInfoRow {
+                                    horizontal-stretch: 1;
+                                    icon-name: row.icon-name;
+                                    label: row.label;
+                                    value: row.value;
+                                }
                             }
                         }
                     }

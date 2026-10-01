@@ -1,9 +1,10 @@
 // 统计对话框的可视化组件（`docs/05` LIB-19 / LIB-43）。
 //
-// 设计口径（2026-10-01 重做，用户反馈「统计页太丑」）：
-// - 一屏三层：KPI 卡片（一眼看到总量）→ 分布可视化（条形 / 柱形）→ 榜单与库占用；
+// 设计口径（2026-10-01 重做；同日二次调整：用户反馈「控件有点丑、空间浪费、阅读排行权重低」）：
+// - 一屏四层：KPI 卡片（含总阅读时长）→ **阅读排行（主视觉，带占比底衬）** → 分布可视化
+//   （柱形两两成对）→ 榜单与库占用；评分从 11 行条形压成一条迷你柱状图，让位给阅读数据；
 // - 只用主题 token（`Theme.surface-2` 卡片、`Theme.accent` 数据色、`Theme.border` 分隔线），
-//   字号不再小于 10px，数字右对齐、标签左对齐，条形统一高度与圆角；
+//   字号不小于 9px，数字右对齐、标签左对齐，条形 / 柱形统一高度与圆角；
 // - 卡片 / 分组 / 图表都是纯展示组件，数据由 Rust 侧算好（`stats_view.rs`）。
 
 import { Theme } from "theme.slint";
@@ -15,29 +16,34 @@ export component StatsCard inherits Rectangle {
     in property <StatsKpiRow> data;
 
     horizontal-stretch: 1;
-    height: 74px;
+    height: 62px;
     border-radius: Theme.radius;
     background: Theme.surface-2;
     border-width: 1px;
     border-color: Theme.border;
 
     VerticalLayout {
-        padding: 12px;
-        spacing: 2px;
+        padding: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 1px;
         Text {
+            min-width: 0px;
             text: root.data.label;
-            font-size: 11px;
+            font-size: 10px;
             color: Theme.text-2;
             overflow: elide;
         }
         Text {
+            min-width: 0px;
             text: root.data.value;
-            font-size: 22px;
+            font-size: 20px;
             font-weight: 600;
             color: Theme.text;
             overflow: elide;
         }
         Text {
+            min-width: 0px;
             text: root.data.note;
             font-size: 10px;
             color: Theme.text-2;
@@ -65,6 +71,7 @@ export component StatsSection inherits Rectangle {
         height: 100%;
         spacing: 8px;
         Text {
+            min-width: 0px;
             text: root.title;
             font-size: 11px;
             font-weight: 600;
@@ -74,6 +81,7 @@ export component StatsSection inherits Rectangle {
         }
         Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
         Text {
+            min-width: 0px;
             text: root.hint;
             font-size: 10px;
             color: Theme.text-2;
@@ -83,36 +91,53 @@ export component StatsSection inherits Rectangle {
     }
 }
 
-/// 「阅读排行」一行：名次 + 文件名 + 取值（时长 / 次数）。
-export component StatsRankLine inherits HorizontalLayout {
+/// 「阅读排行」一行：名次 + 文件名 + 取值，底色按相对榜首的占比铺一条浅色底衬
+/// （一眼看出差距，比单独加一根细条更省横向空间）。
+export component StatsRankLine inherits Rectangle {
     in property <StatsRankRow> data;
 
-    height: 20px;
-    spacing: 8px;
-    Text {
-        width: 20px;
-        text: root.data.rank;
-        font-size: 10px;
-        color: Theme.text-2;
-        vertical-alignment: center;
-        horizontal-alignment: right;
+    height: 21px;
+    border-radius: 4px;
+    // 底衬条按占比铺：放在 Rectangle 上（不是布局里）才不会触发布局的绑定环
+    Rectangle {
+        width: max(4px, parent.width * root.data.share);
+        height: 100%;
+        border-radius: 4px;
+        background: Theme.accent.transparentize(0.88);
     }
-    Text {
-        horizontal-stretch: 1;
-        text: root.data.title;
-        font-size: 11px;
-        color: Theme.text;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    Text {
-        width: 92px;
-        text: root.data.value;
-        font-size: 10px;
-        color: Theme.text;
-        vertical-alignment: center;
-        horizontal-alignment: right;
-        overflow: elide;
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 8px;
+        Text {
+            width: 16px;
+            text: root.data.rank;
+            font-size: 10px;
+            color: Theme.text-2;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+        Text {
+            min-width: 0px;
+            horizontal-stretch: 1;
+            text: root.data.title;
+            font-size: 11px;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            min-width: 0px;
+            text: root.data.value;
+            font-size: 11px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
     }
 }
 
@@ -126,12 +151,12 @@ export component StatsBarRow inherits HorizontalLayout {
     /// 条形颜色（默认强调色；阅读进度那类会按语义换色）。
     in property <color> tint: Theme.accent;
 
-    height: 20px;
+    height: 18px;
     spacing: 8px;
     Text {
         width: root.label-width;
         text: root.data.label;
-        font-size: 11px;
+        font-size: 10px;
         color: Theme.text-2;
         vertical-alignment: center;
         overflow: elide;
@@ -139,13 +164,13 @@ export component StatsBarRow inherits HorizontalLayout {
     // 条形轨道：占满剩余宽度，数值列因此贴着各自栏的右缘（两栏并排时对齐）
     Rectangle {
         horizontal-stretch: 1;
-        height: 8px;
-        border-radius: 4px;
+        height: 6px;
+        border-radius: 3px;
         background: Theme.surface-3;
         Rectangle {
             width: max(2px, parent.width * root.data.share);
             height: parent.height;
-            border-radius: 4px;
+            border-radius: 3px;
             background: root.tint;
         }
     }
@@ -162,19 +187,45 @@ export component StatsBarRow inherits HorizontalLayout {
 
 /// 柱状图（年代分布 / 最近 30 天）：每根柱子按 `share`（相对最大值）取高。
 ///
-/// `label-every` 控制底部刻度：`0` = 不标；`n` = 每隔 n 根标一个（首尾总是标）。
-export component StatsColumns inherits VerticalLayout {
+/// 刻度行始终占位（`show-label` 由 Rust 侧按稀疏规则置位），底部带一条基线让图表落地。
+///
+/// 为什么用「手动定位 + 裁剪」而不是嵌一层布局：柱子 / 刻度各有 30 个，若交给布局，
+/// 它们的最小宽度会累加进父栏，把并排的兄弟栏挤出面板（2026-10-01 实测：30 天图的
+/// 刻度把「年代分布」压成一条缝）。这里的子元素不参与任何布局，栏位宽度只由本组件决定。
+export component StatsColumns inherits Rectangle {
     in property <[StatsBucketRow]> rows;
     in property <length> chart-height: 96px;
-    in property <int> label-every: 0;
     /// 数据全为 0（例如最近 30 天没有打开记录）：不画空柱子，给一句说明
     in property <bool> empty: false;
+    /// 图表底部的基线（让柱子和刻度看起来是一个整体）。
+    in property <bool> show-baseline: true;
 
-    spacing: 4px;
+    /// 柱间距与刻度行高度。
+    private property <length> gap: 2px;
+    private property <length> label-height: 16px;
+    /// 刻度可以向柱子两侧各溢出多少：30 天图里一列只有 ~15px，容不下「09-02」。
+    /// 溢出按「首尾贴边、中间居中」摆放，所以既不会互相压，也不会被裁掉。
+    private property <length> label-bleed: 8px;
+    /// 柱宽：平分可用宽度但有 32px 上限（桶少时靠左排成一面小旗，桶多时刚好铺满）。
+    private property <length> column-width: min(
+        32px,
+        (self.width - self.gap * (root.rows.length - 1)) / max(1, root.rows.length),
+    );
+
+    height: root.chart-height + (root.empty ? 0px : root.label-height);
+    clip: true;
+
+    // ── 画布 ──
     Rectangle {
-        // 空态也占满画布高度：两栏图表并排时基线一致，不会一高一矮
         height: root.chart-height;
         background: transparent;
+        clip: true;
+        if (!root.empty && root.show-baseline): Rectangle {
+            y: parent.height - 1px;
+            width: 100%;
+            height: 1px;
+            background: Theme.border;
+        }
         if (root.empty): Text {
             text: @tr("暂无数据");
             width: 100%;
@@ -183,42 +234,48 @@ export component StatsColumns inherits VerticalLayout {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
-        if (!root.empty): HorizontalLayout {
-            // 这层布局必须显式占满父级高度：父 Rectangle 只有 height 绑定，
-            // 布局若按内容 preferred 取高，里面 `height: 100%` 的柱子会算成 0 并被裁掉。
+        if (!root.empty): Rectangle {
             width: 100%;
             height: 100%;
-            spacing: 2px;
-            // 柱子平分宽度但有 32px 上限：桶少时靠左排成一面小旗，桶多（30 天）时刚好铺满。
-            // 注意不能写 `alignment: start`——那会让带 `horizontal-stretch` 的柱子按「偏好宽度」
-            // 参与排布，而它们的宽度只来自 stretch，结果为 0，整组柱子会消失。
-            for row in root.rows: Rectangle {
-                horizontal-stretch: 1;
-                max-width: 32px;
+            background: transparent;
+            for row[index] in root.rows: Rectangle {
+                x: index * (root.column-width + root.gap);
+                width: root.column-width;
                 height: 100%;
                 background: transparent;
                 Rectangle {
+                    // 给基线留 1px，柱子才像是「长」在基线上
                     width: 100%;
-                    height: max(3px, parent.height * row.share);
-                    y: parent.height - self.height;
+                    height: max(3px, (parent.height - 1px) * row.share);
+                    y: parent.height - 1px - self.height;
                     border-radius: 3px;
                     background: row.share > 0.001 ? Theme.accent : Theme.surface-3;
                 }
             }
         }
     }
-    if (root.label-every > 0 && !root.empty): HorizontalLayout {
-        height: 12px;
-        spacing: 2px;
-        for row in root.rows: Text {
-            horizontal-stretch: 1;
-            // 与柱子同样的宽度上限，刻度才会和柱子对齐；`if` 会把元素整个拿掉、列宽对不齐，
-            // 所以每根柱子都留一个等宽 Text，只是多数留空（`show-label` 由 Rust 侧算）。
-            max-width: 32px;
+
+    // ── 刻度行 ──
+    if (!root.empty): Rectangle {
+        y: root.chart-height;
+        width: 100%;
+        height: root.label-height;
+        background: transparent;
+        clip: true;
+        for row[index] in root.rows: Text {
+            width: root.column-width + 2 * root.label-bleed;
+            x: index == 0
+                ? 0px
+                : (index == root.rows.length - 1
+                    ? parent.width - self.width
+                    : index * (root.column-width + root.gap) + root.column-width / 2 - self.width / 2);
+            height: 100%;
             text: row.show-label ? row.label : "";
             font-size: 9px;
             color: Theme.text-2;
-            horizontal-alignment: center;
+            horizontal-alignment: index == 0
+                ? left
+                : (index == root.rows.length - 1 ? right : center);
             overflow: elide;
         }
     }
@@ -228,7 +285,7 @@ export component StatsColumns inherits VerticalLayout {
 export component StatsTopRow inherits HorizontalLayout {
     in property <StatsComicRow> data;
 
-    height: 22px;
+    height: 20px;
     spacing: 8px;
     Text {
         width: 22px;
@@ -239,6 +296,7 @@ export component StatsTopRow inherits HorizontalLayout {
         horizontal-alignment: right;
     }
     Text {
+        min-width: 0px;
         text: root.data.title;
         font-size: 11px;
         color: Theme.text;
@@ -293,12 +351,14 @@ export component StatsInfoRow inherits HorizontalLayout {
         tint: Theme.text-2;
     }
     Text {
+        min-width: 0px;
         text: root.label;
         font-size: 10px;
         color: Theme.text-2;
         vertical-alignment: center;
     }
     Text {
+        min-width: 0px;
         text: root.value;
         font-size: 10px;
         color: Theme.text;

@@ -56,7 +56,7 @@ impl App {
             ui.set_stats_updated_text(SharedString::from(crate::tr!("正在统计…")));
             ui.set_stats_kpis(ModelRc::new(VecModel::from(Vec::<StatsKpiRow>::new())));
             ui.set_stats_reading(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
-            ui.set_stats_rating(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
+            ui.set_stats_rating_chart(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
             ui.set_stats_publisher(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
             ui.set_stats_decade(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
             ui.set_stats_recent(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
@@ -101,9 +101,9 @@ impl App {
                 ui.set_stats_reading(ModelRc::new(VecModel::from(stats_view::reading_rows(
                     &stats,
                 ))));
-                ui.set_stats_rating(ModelRc::new(VecModel::from(stats_view::rating_rows(
-                    &stats.by_rating,
-                ))));
+                ui.set_stats_rating_chart(ModelRc::new(VecModel::from(
+                    stats_view::rating_chart_rows(&stats.by_rating),
+                )));
                 ui.set_stats_publisher(ModelRc::new(VecModel::from(stats_view::bucket_rows(
                     &stats.by_publisher,
                 ))));

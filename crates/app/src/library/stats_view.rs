@@ -61,21 +61,11 @@ pub fn column_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
     bucket_rows(buckets)
 }
 
-/// 评分分布：`0` 档叫「未评分」，其余显示成「★ 4.5」（星号在前，扫一眼就知道是评分轴）。
-pub fn rating_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
-    let mut rows = bucket_rows(buckets);
-    for (row, bucket) in rows.iter_mut().zip(buckets) {
-        row.label = if bucket.label == "0.0" {
-            crate::tr!("未评分").into()
-        } else {
-            format!("★ {}", bucket.label).into()
-        };
-    }
-    rows
-}
-
 /// 「最近 30 天」的柱状图行：标签是当天的 UTC epoch 秒（core 的约定），这里换成 `MM-DD`，
-/// 并且只给首 / 每 `label_every` 天 / 尾显示刻度（30 根柱子全标会糊成一片）。
+/// 并且只给首 / 每 `label_every` 天显示刻度。
+///
+/// 不再强行标最后一根：30 天 + 每 7 天时它会和倒数第二个刻度只隔一列，两个日期叠在一起
+/// （2026-10-01 实测「09-30」压在「10-01」上）。
 pub fn recent_day_rows(buckets: &[StatsBucket], label_every: usize) -> Vec<StatsBucketRow> {
     let mut rows = bucket_rows(buckets);
     let last = rows.len().saturating_sub(1);
@@ -84,12 +74,15 @@ pub fn recent_day_rows(buckets: &[StatsBucket], label_every: usize) -> Vec<Stats
             row.label = crate::common::format_day(epoch).into();
         }
         let step = label_every.max(1);
-        row.show_label = index == 0 || index == last || index % step == 0;
+        row.show_label = index == 0 || index % step == 0 || (index == last && last % step >= 3);
     }
     rows
 }
 
-/// KPI 卡片：漫画数 / 总页数 / 总体积 / 已读率。
+/// KPI 卡片：漫画数 / 总页数 / 总体积 / **总阅读时长** / 已读率。
+///
+/// 阅读时长放 KPI 里（2026-10-01 二次调整）：用户要求抬高阅读数据的权重，
+/// 时长和排行一起成为一眼能看到的指标。
 pub fn kpi_rows(stats: &LibraryStats) -> Vec<StatsKpiRow> {
     let comics = stats.comics.max(1);
     let average_pages = stats.pages / i64::from(comics);
@@ -110,6 +103,15 @@ pub fn kpi_rows(stats: &LibraryStats) -> Vec<StatsKpiRow> {
             label: crate::tr!("总体积").into(),
             value: crate::common::format_bytes(stats.size_bytes).into(),
             note: crate::tr!("平均 {} / 部", crate::common::format_bytes(average_size)).into(),
+        },
+        StatsKpiRow {
+            label: crate::tr!("总阅读时长").into(),
+            value: format_duration(stats.total_reading_seconds).into(),
+            note: crate::tr!(
+                "共 {} 次打开",
+                crate::common::format_count(stats.total_open_count)
+            )
+            .into(),
         },
         StatsKpiRow {
             label: crate::tr!("已读率").into(),
@@ -265,21 +267,67 @@ pub enum RankValue {
 
 /// 阅读排行：名次 + 文件名 + 取值（时长或次数）。
 pub fn rank_rows(ranks: &[ReadingRank], value: RankValue) -> Vec<StatsRankRow> {
+    let max = ranks
+        .iter()
+        .map(|rank| rank_value(rank, value))
+        .max()
+        .unwrap_or(0);
     ranks
         .iter()
         .enumerate()
         .map(|(index, rank)| StatsRankRow {
             rank: format!("{}", index + 1).into(),
             title: rank.file_name.clone().into(),
-            value: match value {
-                RankValue::Seconds => format_duration(rank.reading_seconds),
-                RankValue::Opens => {
-                    crate::tr!("{} 次", crate::common::format_count(rank.open_count))
-                }
-            }
-            .into(),
+            value: rank_value_text(rank, value).into(),
+            share: rank_value(rank, value) as f32 / max.max(1) as f32,
         })
         .collect()
+}
+
+/// 榜单一行的原值（时长用秒、次数用次）。
+fn rank_value(rank: &ReadingRank, value: RankValue) -> i64 {
+    match value {
+        RankValue::Seconds => rank.reading_seconds,
+        RankValue::Opens => rank.open_count,
+    }
+}
+
+/// 榜单一行的取值文案（时长或次数）。
+fn rank_value_text(rank: &ReadingRank, value: RankValue) -> String {
+    match value {
+        RankValue::Seconds => format_duration(rank.reading_seconds),
+        RankValue::Opens => crate::tr!("{} 次", crate::common::format_count(rank.open_count)),
+    }
+}
+
+/// 评分分布（迷你柱状图，44px 高）：0.5 步长的分档压成一条柱状图，不再逐行占半屏。
+///
+/// 只给「未评分」与整星刻度标签（半星档留空）；柱高仍按真实桶归一，细节不丢。
+pub fn rating_chart_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
+    let mut rows = bucket_rows(buckets);
+    for (row, bucket) in rows.iter_mut().zip(buckets) {
+        let whole_stars = bucket
+            .label
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.fract() < 0.01)
+            .map(|value| value as i64);
+        match whole_stars {
+            Some(0) => {
+                row.label = crate::tr!("未评分").into();
+                row.show_label = true;
+            }
+            Some(stars) => {
+                row.label = crate::tr!("{}★", stars).into();
+                row.show_label = true;
+            }
+            None => {
+                row.label = "".into();
+                row.show_label = false;
+            }
+        }
+    }
+    rows
 }
 
 /// 排行榜表头右侧的汇总：「全库共 3 小时 12 分 · 128 次」。
@@ -353,6 +401,11 @@ mod tests {
         assert_eq!(by_time[0].rank, "1");
         assert_eq!(by_time[0].title, "a.cbz");
         assert_eq!(by_time[0].value, "2 小时 0 分");
+        assert!((by_time[0].share - 1.0).abs() < 1e-6, "榜首底衬铺满");
+        assert!(
+            (by_time[1].share - 30.0 / 7_200.0).abs() < 1e-6,
+            "底衬按相对榜首的占比"
+        );
         assert_eq!(by_time[1].value, "30 秒");
         let by_opens = rank_rows(&ranks, RankValue::Opens);
         assert_eq!(by_opens[1].value, "1,234 次", "次数带千位分隔");
@@ -364,6 +417,26 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(reading_total_text(&stats), "全库共 2 小时 0 分 · 1,237 次");
+    }
+
+    /// 评分迷你柱：只给「未评分」与整星刻度，半星档留空（高度仍按真实桶归一）。
+    #[test]
+    fn rating_chart_keeps_whole_star_labels_only() {
+        let buckets = vec![
+            bucket("0.0", 3, 0),
+            bucket("4.5", 2, 0),
+            bucket("5.0", 5, 0),
+        ];
+        let rows = rating_chart_rows(&buckets);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].label, "未评分");
+        assert!(rows[0].show_label);
+        assert_eq!(rows[1].label, "", "半星档不标");
+        assert!(!rows[1].show_label);
+        assert_eq!(rows[2].label, "5★");
+        assert!(rows[2].show_label);
+        assert!((rows[2].share - 1.0).abs() < 1e-6, "柱高按最大桶归一");
+        assert!((rows[1].share - 0.4).abs() < 1e-6);
     }
 
     #[test]
@@ -397,7 +470,10 @@ mod tests {
         assert!(rows[0].show_label);
         assert!(!rows[1].show_label);
         assert!(rows[7].show_label, "每 7 天一个刻度");
-        assert!(rows[9].show_label, "最后一根总是标");
+        assert!(
+            !rows[9].show_label,
+            "最后一根离上一个刻度太近就不标（会叠字）"
+        );
         assert_eq!(
             rows[2].value_text, "2 部 · 4%",
             "百分比按该组总数（1..9 之和 45）算"
@@ -424,14 +500,15 @@ mod tests {
             ..Default::default()
         };
         let kpis = kpi_rows(&stats);
-        assert_eq!(kpis.len(), 4);
+        assert_eq!(kpis.len(), 5);
         assert_eq!(kpis[0].value, "4");
         assert_eq!(kpis[0].note, "2 个目录");
         assert_eq!(kpis[1].value, "400");
         assert_eq!(kpis[1].note, "平均 100 页 / 部");
         assert_eq!(kpis[2].value, "4.0 KB");
-        assert_eq!(kpis[3].value, "25%");
-        assert!(kpis[3].note.contains("已读 1"));
+        assert_eq!(kpis[3].label, "总阅读时长");
+        assert_eq!(kpis[4].value, "25%");
+        assert!(kpis[4].note.contains("已读 1"));
         // 阅读进度三条：已读 / 在读 / 未读，百分比按总数算
         let reading = reading_rows(&stats);
         assert_eq!(reading.len(), 3);
