@@ -656,8 +656,8 @@ static ENTRIES: &[(&str, &str)] = &[
         "Not configured (the context menu entry stays hidden)",
     ),
     (
-        "检测到 {} 张宽幅跨页，已单独成屏",
-        "Detected {} wide spreads; each gets its own screen",
+        "检测到 {} 张横向页，已单独成屏",
+        "Detected {} landscape pages; each gets its own screen",
     ),
     ("第 {}–{} 页 · 共 {} 页", "Pages {}–{} of {}"),
     ("自动滚动已暂停", "Auto-scroll paused"),

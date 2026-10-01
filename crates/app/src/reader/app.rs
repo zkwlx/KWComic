@@ -2399,7 +2399,7 @@ impl App {
                 if wide_count > 0 {
                     set_status_toast(
                         &weak,
-                        crate::tr!("检测到 {} 张宽幅跨页，已单独成屏", wide_count),
+                        crate::tr!("检测到 {} 张横向页，已单独成屏", wide_count),
                     );
                 }
                 if is_double {

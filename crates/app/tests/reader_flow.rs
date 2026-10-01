@@ -197,9 +197,9 @@ fn reader_flow_smoke() {
     app.open_external_path(wide_comic.clone());
     assert!(
         wait_until_ui(&ui, Duration::from_secs(30), |ui| {
-            ui.get_page_count() == 6 && ui.get_toast_text().contains("宽幅跨页")
+            ui.get_page_count() == 6 && ui.get_toast_text().contains("横向页")
         }),
-        "打开后应探测到宽幅跨页并提示，实际 toast={}",
+        "打开后应探测到横向页并提示，实际 toast={}",
         ui.get_toast_text()
     );
     // 第 2 页原本会和第 3 页拼成一屏；宽页独占后它自己一屏 → 显示比例回到 2:3 的竖版
@@ -214,6 +214,64 @@ fn reader_flow_smoke() {
     assert!(
         (ratio - 2.0 / 3.0).abs() < 0.05,
         "宽页独占后第 2 页应单独成屏（比例 ≈ 0.67），实际 {ratio:.3}"
+    );
+
+    // ── 双页模式的横向页（用户 2026-10-01 要求）──
+    // 4 页：第 2 页是 280×200 的横向图——宽度不到竖版页（200）的 1.5 倍，旧的「跨页启发式」不会判定；
+    // 现在的规则是「宽 > 高就单独一屏」，并且缩放至少有一条边填满视口（默认适应页面 = contain）。
+    let landscape_comic = temp.path().join("横向 004.cbz");
+    write_cbz_with_sizes(
+        &landscape_comic,
+        &[(200, 300), (280, 200), (200, 300), (200, 300)],
+    );
+    app.open_external_path(landscape_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 4 && ui.get_toast_text().contains("横向页")
+        }),
+        "打开后应提示横向页，实际 toast={}",
+        ui.get_toast_text()
+    );
+    ui.invoke_set_mode(1);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_mode_index() == 1),
+        "切回双页模式"
+    );
+    ui.invoke_goto_page(2);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 2 && !ui.get_page_loading()
+        }),
+        "跳到横向的第 2 页并渲染完成"
+    );
+    let ratio = ui.get_page_display_width() / ui.get_page_display_height().max(1.0);
+    assert!(
+        (ratio - 1.4).abs() < 0.05,
+        "横向页要单独成屏（比例 ≈ 1.4；若和第 3 页拼版会是 1.6），实际 {ratio:.3}"
+    );
+    let scale = f64::from(ui.window().scale_factor()).max(1.0) as f32;
+    let window_width = ui.window().size().width as f32 / scale;
+    let window_height = ui.window().size().height as f32 / scale;
+    let fill = (ui.get_page_display_width() / window_width)
+        .max(ui.get_page_display_height() / window_height);
+    assert!(
+        (fill - 1.0).abs() <= 0.02,
+        "横向页尽量占满屏幕：宽或高至少有一条填满（fill={fill:.3}，宽 {}×{}，视口 {window_width}×{window_height}）",
+        ui.get_page_display_width(),
+        ui.get_page_display_height(),
+    );
+    // 竖版页仍然两页拼版：第 3 页与第 4 页合成一屏，比例 ≈ (2×200)/300
+    ui.invoke_goto_page(3);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 3 && !ui.get_page_loading()
+        }),
+        "跳到第 3 页并渲染完成"
+    );
+    let pair_ratio = ui.get_page_display_width() / ui.get_page_display_height().max(1.0);
+    assert!(
+        pair_ratio > 1.25,
+        "第 3/4 页（竖版）仍应拼成一屏（比例 ≈ 1.33），实际 {pair_ratio:.3}"
     );
 
     // ── 平铺模式（READ-29）：上下两条带、带内从左到右、点一页进单页模式 ──

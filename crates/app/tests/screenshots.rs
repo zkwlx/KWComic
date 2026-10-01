@@ -116,6 +116,25 @@ fn write_cbz_pages(path: &Path, pages: u32) {
     writer.finish().expect("收尾");
 }
 
+/// 写一个逐页指定尺寸的 CBZ（横向页截图用；每页颜色固定，保证基线可复现）。
+fn write_cbz_with_sizes(path: &Path, sizes: &[(u32, u32)]) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    for (index, (width, height)) in sizes.iter().enumerate() {
+        writer
+            .start_file(format!("{:03}.png", index + 1), options)
+            .expect("写条目");
+        let mut png = Vec::new();
+        let red = 40u8.saturating_add((index as u8).saturating_mul(90));
+        image::RgbaImage::from_pixel(*width, *height, image::Rgba([red, 130, 70, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码 PNG");
+        writer.write_all(&png).expect("写图片");
+    }
+    writer.finish().expect("收尾");
+}
+
 /// 写一个棋盘格图案的单页 CBZ（放大镜截图用：镜片里的格子放大后应明显更大）。
 fn write_pattern_cbz(path: &Path) {
     let file = std::fs::File::create(path).expect("创建 CBZ");
@@ -627,6 +646,48 @@ fn screenshots_match_baseline() {
         settle(250);
         let snapshot = ui.window().take_snapshot().expect("平铺模式截图");
         assert_matches_baseline("reader-tile", &snapshot);
+
+        // 场景 3b：双页模式遇到横向页（用户 2026-10-01）——横向页独占一屏、至少一条边填满。
+        // 200×120 的横向页在 1280×860 的页面区里按「适应页面」缩放 → 1280×768（宽度填满）。
+        let landscape_comic = temp.path().join("横向 002.cbz");
+        write_cbz_with_sizes(&landscape_comic, &[(60, 90), (200, 120)]);
+        app.open_external_path(landscape_comic.clone());
+        let landscape = ui.clone_strong();
+        let landscape_wait = ui.clone_strong();
+        let landscape_settled = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                landscape.get_page_count() == 2
+            }),
+            "横向页截图用的 2 页漫画应打开"
+        );
+        ui.invoke_set_mode(1);
+        ui.invoke_goto_page(2);
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                landscape_wait.get_page_index() == 2 && !landscape_wait.get_page_loading()
+            }),
+            "横向页应渲染完成"
+        );
+        ui.invoke_ui_activity();
+        ui.set_show_toolbar(true);
+        ui.set_toast_text("".into());
+        // 先出一帧：`take_snapshot` 本身会触发一次布局，页面区的尺寸回投会再提交一次当前屏渲染。
+        // 等它落定（连续几次轮询都不在加载态）后，第二帧才是稳定画面——否则基线上会挂着
+        // 「正在渲染…」的小胶囊（会随调度时机漂移，实测截图前后 loading 会从 false 变 true）。
+        let _ = ui.window().take_snapshot();
+        let quiet_polls = Rc::new(Cell::new(0usize));
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                let quiet = !landscape_settled.get_page_loading()
+                    && landscape_settled.get_page_display_width() > 100.0;
+                quiet_polls.set(if quiet { quiet_polls.get() + 1 } else { 0 });
+                quiet_polls.get() >= 5
+            }),
+            "横向页应结束加载态"
+        );
+        let snapshot = ui.window().take_snapshot().expect("横向页截图");
+        assert_matches_baseline("reader-landscape", &snapshot);
         ui.invoke_set_mode(0);
     }
 }
