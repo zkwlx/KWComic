@@ -57,5 +57,8 @@ PLIST
 make_bundle "KWComic" "comic-library" "dev.kwcomic.library" "KWComic"
 make_bundle "KWComicReader" "comic-reader" "dev.kwcomic.reader" "KWComicReader"
 
+# 旧名字的包（2026-10-01 改名前的产物）：留在 target/ 里容易双击错，顺手清掉
+rm -rf "$root/target/ComicSuiteLibrary.app" "$root/target/ComicSuiteReader.app"
+
 echo "启动书库：open \"$root/target/KWComic.app\" --args /绝对路径/漫画库"
 echo "启动阅读器：open \"$root/target/KWComicReader.app\" --args /绝对路径/漫画.cbz"
