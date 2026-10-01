@@ -51,6 +51,8 @@ export component LibraryLoading inherits Rectangle {
                 border-radius: 4px;
                 background: Theme.surface-2;
                 Rectangle {
+                    // 没有 `x: 0` 时 Slint 会把填充居中（看着像从中间往两边长）
+                    x: 0px;
                     width: max(4px, parent.width * root.progress);
                     height: 100%;
                     border-radius: 4px;

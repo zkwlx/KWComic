@@ -100,6 +100,10 @@ export component StatsRankLine inherits Rectangle {
     border-radius: 4px;
     // 底衬条按占比铺：放在 Rectangle 上（不是布局里）才不会触发布局的绑定环
     Rectangle {
+        // 必须显式 `x: 0`：Slint 里「只设宽度、没设 x」的子元素会被父容器居中，
+        // 占比条看起来就成了「从中间往两边长」
+        x: 0px;
+        y: 0px;
         width: max(4px, parent.width * root.data.share);
         height: 100%;
         border-radius: 4px;
@@ -168,6 +172,7 @@ export component StatsBarRow inherits HorizontalLayout {
         border-radius: 3px;
         background: Theme.surface-3;
         Rectangle {
+            x: 0px;
             width: max(2px, parent.width * root.data.share);
             height: parent.height;
             border-radius: 3px;
@@ -313,6 +318,7 @@ export component StatsTopRow inherits HorizontalLayout {
         border-radius: 3px;
         background: Theme.surface-3;
         Rectangle {
+            x: 0px;
             width: max(2px, parent.width * root.data.share);
             height: parent.height;
             border-radius: 3px;
