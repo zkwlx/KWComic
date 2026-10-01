@@ -130,8 +130,12 @@ export component ReaderToolbar inherits Rectangle {
 
                 Rectangle { width: 1px; height: 22px; background: Theme.border; }
 
+                // 适配组：与右键菜单同口径（适配整页 / 宽度 / 高度 / 原始尺寸）。
+                // 「整页」= contain（整页塞进窗口）；竖版页通常与「高度」同解、横版页与「宽度」同解，
+                // 所以它看起来「点了没反应」——它其实是自动那一档（2026-10-01 用户反馈）。
+                Text { text: @tr("适配"); font-size: 10px; color: Theme.text-2; vertical-alignment: center; }
                 ToolButton {
-                    text: @tr("页面");
+                    text: @tr("整页");
                     active: root.fit-index == 0;
                     enabled: root.has-comic && root.mode-index != 2 && root.mode-index != 3;
                     clicked => { root.set-fit(0); }

@@ -560,6 +560,16 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("阅读器截图");
         assert_matches_baseline("reader-single", &snapshot);
 
+        // 场景 2a：工具栏（平时会自动隐藏，这里显式唤出留一张基线）
+        // 盯的是分组文案与对齐：模式组（单页/双页/连续/平铺）+ 适配组（整页/宽度/高度/原始）。
+        ui.invoke_ui_activity();
+        ui.set_show_toolbar(true);
+        settle(120);
+        let snapshot = ui.window().take_snapshot().expect("阅读器工具栏截图");
+        assert_matches_baseline("reader-toolbar", &snapshot);
+        ui.set_show_toolbar(false);
+        settle(80);
+
         // 场景 2b：放大镜（READ-20）——指针挪到页面上后，镜片应显示在光标旁并放大页面内容
         // 用棋盘格图案：镜片里的格子应该比镜片外大一倍，肉眼看得出放大
         let pattern_comic = temp.path().join("图案 001.cbz");

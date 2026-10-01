@@ -213,6 +213,12 @@ msgstr "Single-process desktop app: Slint compiles the UI into the binary (no We
 msgid "单页"
 msgstr "Single page"
 
+msgid "适配"
+msgstr "Fit"
+
+msgid "整页"
+msgstr "Whole page"
+
 msgid "卷"
 msgstr "Volume"
 
@@ -854,9 +860,6 @@ msgstr "Reading status"
 
 msgid "页码（1 – 总页数）"
 msgstr "Page number (1 – total)"
-
-msgid "页面"
-msgstr "Page"
 
 msgid "预取屏数（前后各 N 屏）"
 msgstr "Prefetch screens (N before and after)"
