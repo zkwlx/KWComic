@@ -1,7 +1,7 @@
 // 书库应用主窗口（docs/07 第 2 节的布局）：工具栏 + 侧栏 + 网格 + 信息面板 + 状态条。
 // 数据全部由 Rust 侧（comic-library-core）提供，见 src/app.rs。
 
-import { AboutSlint, ComboBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { AboutSlint, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, TaxoItem, TraySettings } from "types.slint";
 import { ComicRow } from "card.slint";
@@ -15,7 +15,7 @@ import { LibraryBatchBar } from "library-batch-bar.slint";
 import { LibraryStatusBar } from "library-status-bar.slint";
 import { LibraryLoading } from "library-loading.slint";
 import { LibraryToast } from "library-toast.slint";
-import { MenuDivider, MenuItem } from "menu.slint";
+import { MenuDivider, MenuItem, MenuPopup } from "menu.slint";
 import { LibraryContentDialogs } from "library-dialogs.slint";
 import { LibraryLifecycleDialogs } from "library-lifecycle-dialogs.slint";
 import { LibraryFolderDialogs } from "folder-dialogs.slint";
@@ -54,6 +54,8 @@ export component AppWindow inherits Window {
     in-out property <string> loading-detail: "";
     /// 工具栏「更多 ▾」溢出菜单（低频动作，窄窗口也能点到）
     in-out property <bool> show-toolbar-menu: false;
+    /// 排序下拉（自绘 MenuPopup；弹层与右键菜单同源）
+    in-out property <bool> show-sort-menu: false;
     /// 工具栏可用的窗口宽度：由 Rust 在 `layout-changed` 里注入（纯值，避免与布局形成绑定循环）
     in-out property <length> toolbar-width: 1280px;
     /// 左栏宽度（可拖拽调整）
@@ -355,7 +357,7 @@ export component AppWindow inherits Window {
 
     init => {
         Theme.dark = root.dark-mode;
-        // std-widgets（LineEdit / ComboBox）跟随主题（docs/07：深色优先）
+        // std-widgets（LineEdit 等）跟随主题（docs/07：深色优先）
         Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
         root.layout-changed(root.width);
     }
@@ -529,10 +531,10 @@ export component AppWindow inherits Window {
             scan-library => { root.scan-library(); }
             search-changed(text) => { root.search-changed(text); }
             open-search-help => { root.show-search-help = true; }
-            sort-changed(index) => { root.sort-changed(index); }
             toggle-sort-direction => { root.toggle-sort-direction(); }
             toggle-multi-select => { root.toggle-multi-select(); }
             open-more-menu => { root.show-toolbar-menu = !root.show-toolbar-menu; }
+            open-sort-menu => { root.show-sort-menu = !root.show-sort-menu; }
         }
 
         // ── 批量条（多选模式，GAP-P1-2） ──
@@ -872,91 +874,92 @@ export component AppWindow inherits Window {
             cancel-delete-folder => { root.cancel-delete-folder(); }
         }
 
-        // ── 工具栏「更多 ▾」溢出菜单：低频动作集中在这里，保证单行工具栏在 960px 下也不裁控件 ──
-        if (root.show-toolbar-menu): Rectangle {
-            width: 100%;
-            height: 100%;
-            background: transparent;
-            TouchArea {
-                mouse-cursor: default;
-                clicked => { root.show-toolbar-menu = false; }
-            }
-            toolbar-menu := Rectangle {
-                x: min(max(root.width - self.width - 12px, 8px), root.width - self.width - 8px);
-                y: Theme.toolbar-height + 6px;
-                width: 232px;
-                height: toolbar-menu-items.preferred-height + 12px;
-                background: Theme.surface;
-                border-radius: Theme.radius;
-                border-width: 1px;
-                border-color: Theme.border;
-                drop-shadow-color: #00000099;
-                drop-shadow-blur: 18px;
-                drop-shadow-offset-y: 6px;
+        // ── 排序下拉（自绘 MenuPopup：与右键菜单 / 更多菜单同一套样式）。原来用 std-widgets 的
+        // ComboBox，弹层样式和别的弹出菜单对不上（用户 2026-10-01：弹出菜单风格要统一） ──
+        MenuPopup {
+            show: root.show-sort-menu;
+            anchor-x: toolbar.sort-menu-x;
+            anchor-y: Theme.toolbar-height + 6px;
+            panel-min-width: 168px;
+            dismissed => { root.show-sort-menu = false; }
 
-                toolbar-menu-items := VerticalLayout {
-                    padding: 6px;
-                    spacing: 1px;
-
-                    // 窄窗口下「侧栏 / 信息」收进这里（宽窗口时它们直接显示在工具栏上）
-                    if (root.toolbar-width < 1180px): MenuItem {
-                        icon: "☰";
-                        text: @tr("侧栏");
-                        checked: root.show-sidebar;
-                        clicked => { root.show-toolbar-menu = false; root.show-sidebar = !root.show-sidebar; }
-                    }
-                    if (root.toolbar-width < 1180px): MenuItem {
-                        icon: "ⓘ";
-                        text: @tr("信息");
-                        checked: root.show-inspector;
-                        clicked => { root.show-toolbar-menu = false; root.show-inspector = !root.show-inspector; }
-                    }
-                    if (root.toolbar-width < 1180px): MenuDivider {}
-
-                    MenuItem {
-                        icon: "◀";
-                        text: @tr("后退");
-                        enabled: root.can-go-back;
-                        clicked => { root.show-toolbar-menu = false; root.go-back(); }
-                    }
-                    MenuItem {
-                        icon: "▶";
-                        text: @tr("前进");
-                        enabled: root.can-go-forward;
-                        clicked => { root.show-toolbar-menu = false; root.go-forward(); }
-                    }
-                    MenuDivider {}
-                    MenuItem {
-                        icon: "📊";
-                        text: @tr("统计");
-                        enabled: root.has-library;
-                        clicked => { root.show-toolbar-menu = false; root.open-stats(); }
-                    }
-                    MenuItem {
-                        icon: "🏷";
-                        text: @tr("标签与阅读列表");
-                        enabled: root.has-library;
-                        clicked => { root.show-toolbar-menu = false; root.open-taxonomy-dialog(); }
-                    }
-                    MenuItem {
-                        icon: "⧉";
-                        text: @tr("查找重复项");
-                        enabled: root.has-library;
-                        clicked => { root.show-toolbar-menu = false; root.open-duplicates(); }
-                    }
-
-                    MenuDivider {}
-                    MenuItem {
-                        icon: "ⓘ";
-                        text: @tr("关于");
-                        clicked => { root.show-toolbar-menu = false; root.show-about = !root.show-about; }
-                    }
-                    MenuItem {
-                        icon: "⚙";
-                        text: @tr("设置");
-                        clicked => { root.show-toolbar-menu = false; root.show-settings = !root.show-settings; }
-                    }
+            for index in Consts.sort-indexes: MenuItem {
+                text: Consts.sort-options[index];
+                checked: index == root.sort-index;
+                enabled: root.has-library;
+                clicked => {
+                    root.show-sort-menu = false;
+                    root.sort-changed(index);
                 }
+            }
+        }
+
+        // ── 工具栏「更多 ▾」溢出菜单：低频动作集中在这里，保证单行工具栏在 960px 下也不裁控件。
+        // 与右键菜单 / 库切换菜单共用 MenuPopup（用户 2026-10-01：弹出菜单风格统一） ──
+        MenuPopup {
+            show: root.show-toolbar-menu;
+            align-right: true;
+            anchor-y: Theme.toolbar-height + 6px;
+            panel-min-width: 232px;
+            dismissed => { root.show-toolbar-menu = false; }
+
+            // 窄窗口下「侧栏 / 信息」收进这里（宽窗口时它们直接显示在工具栏上）
+            if (root.toolbar-width < 1180px): MenuItem {
+                icon: "☰";
+                text: @tr("侧栏");
+                checked: root.show-sidebar;
+                clicked => { root.show-toolbar-menu = false; root.show-sidebar = !root.show-sidebar; }
+            }
+            if (root.toolbar-width < 1180px): MenuItem {
+                icon: "ⓘ";
+                text: @tr("信息");
+                checked: root.show-inspector;
+                clicked => { root.show-toolbar-menu = false; root.show-inspector = !root.show-inspector; }
+            }
+            if (root.toolbar-width < 1180px): MenuDivider {}
+
+            MenuItem {
+                icon: "◀";
+                text: @tr("后退");
+                enabled: root.can-go-back;
+                clicked => { root.show-toolbar-menu = false; root.go-back(); }
+            }
+            MenuItem {
+                icon: "▶";
+                text: @tr("前进");
+                enabled: root.can-go-forward;
+                clicked => { root.show-toolbar-menu = false; root.go-forward(); }
+            }
+            MenuDivider {}
+            MenuItem {
+                icon: "📊";
+                text: @tr("统计");
+                enabled: root.has-library;
+                clicked => { root.show-toolbar-menu = false; root.open-stats(); }
+            }
+            MenuItem {
+                icon: "🏷";
+                text: @tr("标签与阅读列表");
+                enabled: root.has-library;
+                clicked => { root.show-toolbar-menu = false; root.open-taxonomy-dialog(); }
+            }
+            MenuItem {
+                icon: "⧉";
+                text: @tr("查找重复项");
+                enabled: root.has-library;
+                clicked => { root.show-toolbar-menu = false; root.open-duplicates(); }
+            }
+
+            MenuDivider {}
+            MenuItem {
+                icon: "ⓘ";
+                text: @tr("关于");
+                clicked => { root.show-toolbar-menu = false; root.show-about = !root.show-about; }
+            }
+            MenuItem {
+                icon: "⚙";
+                text: @tr("设置");
+                clicked => { root.show-toolbar-menu = false; root.show-settings = !root.show-settings; }
             }
         }
 

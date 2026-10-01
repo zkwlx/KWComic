@@ -309,6 +309,45 @@ fn screenshots_match_baseline() {
         ui.set_show_context_menu(false);
         settle(100);
 
+        // 目录右键菜单 + 库切换菜单：2026-10-01 与卡片右键菜单统一成同一套 MenuPopup
+        //（阴影 / 圆角 / 行高 / 图标槽 / 悬停色），这里各留一张基线肉眼比对。
+        ui.set_folder_menu_id(3);
+        ui.set_folder_menu_x(150.0);
+        ui.set_folder_menu_y(200.0);
+        ui.set_show_folder_menu(true);
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("目录右键菜单截图");
+        assert_matches_baseline("library-folder-menu", &snapshot);
+        ui.set_show_folder_menu(false);
+        settle(80);
+
+        ui.set_library_entries(slint::ModelRc::new(slint::VecModel::from(vec![
+            comic_suite_desktop::LibraryEntryItem {
+                name: SharedString::from("未命名文件夹"),
+                path: SharedString::from("/Volumes/SSD1TB/未命名文件夹"),
+                current: true,
+            },
+            comic_suite_desktop::LibraryEntryItem {
+                name: SharedString::from("花咲家的幸福生活"),
+                path: SharedString::from("/Users/zkw/Downloads/花咲家的幸福生活"),
+                current: false,
+            },
+        ])));
+        ui.set_show_library_menu(true);
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("库切换菜单截图");
+        assert_matches_baseline("library-library-menu", &snapshot);
+        ui.set_show_library_menu(false);
+        settle(80);
+
+        // 排序下拉：2026-10-01 起自绘（原来是 std-widgets 的 ComboBox，弹层跟别的菜单不一样）
+        ui.set_show_sort_menu(true);
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("排序下拉截图");
+        assert_matches_baseline("library-sort-menu", &snapshot);
+        ui.set_show_sort_menu(false);
+        settle(80);
+
         // 大库加载遮罩（LIB-02）：阻塞式加载页排版单独留基线
         ui.set_show_loading(true);
         ui.set_loading_progress(0.42);

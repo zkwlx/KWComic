@@ -5,7 +5,7 @@ import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ComicDetail, Consts, MetadataForm, SearchHelpRow, StatsBucketRow, StatsComicRow, TaxoItem } from "types.slint";
 import { MetaField, StatsBar, ToolButton } from "widgets.slint";
-import { MenuDivider, MenuItem, MenuSectionTitle } from "menu.slint";
+import { MenuDivider, MenuItem, MenuPopup, MenuSectionTitle } from "menu.slint";
 
 export component LibraryContentDialogs inherits Rectangle {
     in-out property <bool> has-library: false;
@@ -305,37 +305,13 @@ export component LibraryContentDialogs inherits Rectangle {
         }
     }
 
-    if (root.show-context-menu): Rectangle {
-        width: 100%;
-        height: 100%;
-        background: transparent;
-        TouchArea {
-            mouse-cursor: default;
-            clicked => { root.show-context-menu = false; }
-        }
-        // 面板：固定宽度、最大高度（超出滚动）、阴影与圆角做出浮层层级；坐标夹在窗口内并留 8px 边距。
-        context-panel := Rectangle {
-            x: min(max(root.context-menu-x, 8px), parent.width - self.width - 8px);
-            y: min(max(root.context-menu-y, 8px), parent.height - self.height - 8px);
-            // 宽度自适应到最宽一项（菜单内容宽 + 面板边框/余量），并夹在窗口内
-            width: min(context-items.preferred-width + 6px, parent.width - 16px);
-            height: min(context-items.preferred-height + 12px, parent.height - 16px);
-            background: Theme.surface;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-color: #00000099;
-            drop-shadow-blur: 18px;
-            drop-shadow-offset-y: 6px;
-
-            ScrollView {
-                width: 100%;
-                height: 100%;
-
-                context-items := VerticalLayout {
-                    padding: 6px;
-                    spacing: 1px;
-
+    // ── 卡片右键菜单（风格与其它弹出菜单统一，见 menu.slint 的 MenuPopup） ──
+    MenuPopup {
+        show: root.show-context-menu;
+        anchor-x: root.context-menu-x;
+        anchor-y: root.context-menu-y;
+        dismissed => { root.show-context-menu = false; }
+        // 下面每一项的缩进保持原样（Slint 不看缩进），改动只到这一层
                     // ── 阅读 ──
                     MenuItem {
                         icon: "📖";
@@ -460,9 +436,6 @@ export component LibraryContentDialogs inherits Rectangle {
                         danger: true;
                         clicked => { root.request-delete-comics(root.context-menu-id); root.show-context-menu = false; }
                     }
-                }
-            }
-        }
     }
 
     // ── 统计与库信息（LIB-19 / LIB-43，GAP-P1-8） ──

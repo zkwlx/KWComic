@@ -45,6 +45,10 @@ impl App {
             ui.set_show_toolbar_menu(false);
             return;
         }
+        if ui.get_show_sort_menu() {
+            ui.set_show_sort_menu(false);
+            return;
+        }
         if ui.get_show_settings() {
             ui.set_show_settings(false);
             return;
@@ -123,6 +127,12 @@ impl App {
             .get(index.max(0) as usize)
             .copied()
             .unwrap_or(SortKey::FileName);
+        // 排序下拉是自绘控件（app.slint 的 MenuPopup）：`sort-index` 的唯一写入方在这里——
+        // 以前由 std-widgets 的 ComboBox 的 `current-index` 双向绑定自己写回，换成自绘后要显式回写，
+        // 否则按钮标签会停在旧值上（2026-10-01 实测）。
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_sort_index(index.max(0));
+        }
         if let Ok(mut query) = self.inner.query.lock() {
             query.sort = key;
         }

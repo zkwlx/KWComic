@@ -5,6 +5,7 @@
 import { LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ToolButton } from "widgets.slint";
+import { MenuDivider, MenuItem, MenuPopup } from "menu.slint";
 
 export component LibraryFolderDialogs inherits Rectangle {
     in-out property <bool> show-folder-menu: false;
@@ -27,56 +28,47 @@ export component LibraryFolderDialogs inherits Rectangle {
     callback confirm-delete-folder();
     callback cancel-delete-folder();
 
-    // ── 目录右键菜单（侧栏触发） ──
-    if (root.show-folder-menu): Rectangle {
-        width: 100%;
-        height: 100%;
-        background: transparent;
-        TouchArea {
-            mouse-cursor: default;
-            clicked => { root.show-folder-menu = false; }
+    // ── 目录右键菜单（侧栏触发）：和卡片右键菜单共用 MenuPopup / MenuItem，风格一致 ──
+    MenuPopup {
+        show: root.show-folder-menu;
+        anchor-x: root.folder-menu-x;
+        anchor-y: root.folder-menu-y;
+        // 宽一点：目录名可能很长（菜单本身仍会按最宽一项自适应）
+        panel-min-width: 190px;
+        dismissed => { root.show-folder-menu = false; }
+
+        MenuItem {
+            icon: "＋";
+            text: root.folder-menu-id > 0 ? @tr("新建子目录…") : @tr("新建目录…");
+            clicked => {
+                root.show-folder-menu = false;
+                root.begin-create-folder(root.folder-menu-id);
+            }
         }
-        folder-panel := Rectangle {
-            x: min(max(root.folder-menu-x, 0px), parent.width - self.width);
-            y: min(max(root.folder-menu-y, 0px), parent.height - self.height);
-            width: 190px;
-            height: folder-items.preferred-height + 8px;
-            background: Theme.surface;
-            border-radius: Theme.radius-s;
-            border-width: 1px;
-            border-color: Theme.border;
-            folder-items := VerticalLayout {
-                padding: 4px;
-                spacing: 2px;
-                ToolButton {
-                    text: root.folder-menu-id > 0 ? @tr("新建子目录…") : @tr("新建目录…");
-                    clicked => {
-                        root.show-folder-menu = false;
-                        root.begin-create-folder(root.folder-menu-id);
-                    }
-                }
-                if (root.folder-menu-id > 0): ToolButton {
-                    text: @tr("重命名…");
-                    clicked => {
-                        root.show-folder-menu = false;
-                        root.begin-rename-folder(root.folder-menu-id);
-                    }
-                }
-                ToolButton {
-                    text: @tr("在访达中显示");
-                    clicked => {
-                        root.show-folder-menu = false;
-                        root.reveal-folder(root.folder-menu-id);
-                    }
-                }
-                if (root.folder-menu-id > 0): Rectangle { height: 1px; background: Theme.border; }
-                if (root.folder-menu-id > 0): ToolButton {
-                    text: @tr("删除目录…");
-                    clicked => {
-                        root.show-folder-menu = false;
-                        root.request-delete-folder(root.folder-menu-id);
-                    }
-                }
+        if (root.folder-menu-id > 0): MenuItem {
+            icon: "✎";
+            text: @tr("重命名…");
+            clicked => {
+                root.show-folder-menu = false;
+                root.begin-rename-folder(root.folder-menu-id);
+            }
+        }
+        MenuItem {
+            icon: "🗂";
+            text: @tr("在访达中显示");
+            clicked => {
+                root.show-folder-menu = false;
+                root.reveal-folder(root.folder-menu-id);
+            }
+        }
+        if (root.folder-menu-id > 0): MenuDivider {}
+        if (root.folder-menu-id > 0): MenuItem {
+            icon: "🗑";
+            text: @tr("删除目录…");
+            danger: true;
+            clicked => {
+                root.show-folder-menu = false;
+                root.request-delete-folder(root.folder-menu-id);
             }
         }
     }

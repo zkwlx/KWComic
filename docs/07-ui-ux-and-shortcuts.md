@@ -133,7 +133,7 @@
 | `ThemeEditor` | 主题编辑器 | token 表、实时预览、导入导出 |
 | `ShortcutEditor` | 快捷键编辑 | 冲突检测、录制、恢复默认 |
 | `Toast` | 轻提示 | 最多同时 3 条，自动消失 4 s |
-| `MenuItem` / `MenuSectionTitle` / `MenuDivider` | 弹出菜单（卡片右键菜单等） | Slint 实现：`crates/app/ui/menu.slint`；左对齐 + 固定图标槽与行高、宽度自适应最宽项、危险项用 danger 色、面板限高可滚动 |
+| `MenuPopup` / `MenuItem` / `MenuSectionTitle` / `MenuDivider` | 弹出菜单（卡片右键菜单 / 目录右键菜单 / 库切换菜单 / 工具栏「更多 ▾」/ 排序下拉） | Slint 实现：`crates/app/ui/menu.slint`；**所有弹出菜单共用同一套面板**（阴影 + `Theme.radius` + 边框 + 6px 内边距 + 1px 行距、宽度自适应最宽项并夹在 8px 边距内、超出 `panel-max-height` 滚动、点空白关闭）；菜单项固定行高与图标槽 → 同列文字左边缘对齐，危险项用 `danger` 色，可选第二行副标题（库切换菜单的路径）。2026-10-01 统一：此前目录右键菜单用 `ToolButton`、库切换菜单是临时行块、排序用 std-widgets `ComboBox`，观感各不相同 |
 
 > **Slint 布局注意**（2026-09-29 实测）：布局**不会**跳过 `visible: false` 的元素，隐藏后仍要占位——
 > 需要"隐藏且不占位"时必须用 `if` 条件实例化（`for` 循环里用高度 0 代替）。控件与文字同排时，

@@ -491,6 +491,24 @@ fn library_flow_smoke() {
     ui.invoke_use_search_example(SharedString::from("rating>=4"));
     assert_eq!(ui.get_search_text(), "rating>=4", "示例应填进搜索框");
 
+    // ── 9b. 排序下拉（2026-10-01 改自绘 MenuPopup）：选一项后按钮标签要跟着变，Esc 关掉弹层 ──
+    ui.set_show_sort_menu(true);
+    assert!(ui.get_show_sort_menu(), "排序下拉应打开");
+    // 下标 10 = 「添加时间」（与 Consts.sort-options / SORT_KEYS 同序）
+    ui.invoke_sort_changed(10);
+    assert_eq!(
+        ui.get_sort_index(),
+        10,
+        "选完排序键后按钮标签要同步（此前自绘控件漏了回写，标签会停在旧值）"
+    );
+    // 弹层由 Slint 侧的菜单项自己关掉（这里直接调回调不会关）：走 Esc 的关层路径验证
+    ui.invoke_escape_pressed();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| !ui.get_show_sort_menu()),
+        "Esc 应关掉排序下拉"
+    );
+    ui.invoke_sort_changed(0);
+
     // ── 10. 导航历史（LIB-38）：范围切换压栈，前进/后退恢复视图 ──
     ui.invoke_search_changed(SharedString::default());
     ui.invoke_select_item(SharedString::from("view:unread"));

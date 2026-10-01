@@ -1,18 +1,28 @@
-// 弹出菜单控件（docs/07 §4 组件清单）：书库卡片右键菜单等浮层复用。
-// 设计约束：固定行高与图标槽（同列文字左边缘对齐）、危险项单独配色、面板由调用方加阴影与最大高度。
+// 弹出菜单控件（docs/07 §4 组件清单）：书库的卡片右键菜单 / 目录右键菜单 / 库切换菜单 /
+// 工具栏「更多 ▾」都复用同一套 —— 行高、图标槽、悬停色、面板阴影与圆角因此完全一致
+//（用户 2026-10-01：这些弹出菜单要统一风格）。
+//
+// - `MenuPopup`：整窗浮层 + 面板（阴影 / 圆角 / 边框 / 自动宽度 / 超长滚动 / 夹在窗口内），
+//   内容直接写在里面（`@children` 落在面板的 `VerticalLayout` 里）。
+// - `MenuItem`：一行菜单项（固定行高与图标槽 → 同列文字左边缘对齐）；支持可勾选、禁用、危险配色、
+//   可选副标题（库切换菜单的第二行路径）。
+// - `MenuSectionTitle` / `MenuDivider`：分组标题与分隔线。
 
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
 export component MenuItem inherits Rectangle {
     in property <string> text: "";
     /// 图标与勾选标记共用同一个固定槽位，保证同列文字起点一致。
     in property <string> icon: "";
+    /// 第二行小字（可选；例如库切换菜单里的库路径）。非空时整行加高。
+    in property <string> subtitle: "";
     in property <bool> checked: false;
     in property <bool> enabled: true;
     in property <bool> danger: false;
     callback clicked;
 
-    height: Theme.menu-item-height;
+    height: root.subtitle == "" ? Theme.menu-item-height : Theme.menu-item-height + 14px;
     border-radius: Theme.radius-s;
     background: touch.has-hover && enabled ? Theme.surface-2 : transparent;
     opacity: enabled ? 1.0 : 0.45;
@@ -32,13 +42,24 @@ export component MenuItem inherits Rectangle {
             vertical-alignment: center;
             color: root.checked ? Theme.accent : (root.danger ? Theme.danger : Theme.text-2);
         }
-        Text {
-            text: root.text;
-            font-size: 12px;
-            color: root.danger ? Theme.danger : Theme.text;
-            vertical-alignment: center;
+        VerticalLayout {
             horizontal-stretch: 1;
-            overflow: elide;
+            alignment: center;
+            spacing: 0px;
+            Text {
+                text: root.text;
+                font-size: 12px;
+                color: root.danger ? Theme.danger : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if (root.subtitle != ""): Text {
+                text: root.subtitle;
+                font-size: 9px;
+                color: Theme.text-2;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
     }
 
@@ -76,4 +97,64 @@ export component MenuSectionTitle inherits Rectangle {
 export component MenuDivider inherits Rectangle {
     height: 1px;
     background: Theme.border;
+}
+
+/// 弹出菜单的整窗浮层 + 面板：点空白关闭，面板带阴影 / 圆角 / 边框，
+/// 宽度自适应到最宽一项（夹在 `min-width`–`max-width`），高度超出 `max-height` 时滚动。
+///
+/// 用法：把 `MenuItem` / `MenuSectionTitle` / `MenuDivider` 直接写在里面。
+export component MenuPopup inherits Rectangle {
+    in property <bool> show: false;
+    /// 期望的面板左上角（会被夹进窗口并留 8px 边距）。
+    in property <length> anchor-x: 8px;
+    in property <length> anchor-y: 8px;
+    /// 右对齐模式：面板右边缘贴窗口右边 12px（工具栏「更多 ▾」这类从右往左展开的菜单）。
+    in property <bool> align-right: false;
+    in property <length> panel-min-width: 180px;
+    in property <length> panel-max-width: 420px;
+    in property <length> panel-max-height: 560px;
+    callback dismissed();
+
+    visible: root.show;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    TouchArea {
+        mouse-cursor: default;
+        clicked => { root.dismissed(); }
+    }
+
+    panel := Rectangle {
+        x: root.align-right
+            ? max(8px, parent.width - self.width - 12px)
+            : min(max(root.anchor-x, 8px), max(8px, parent.width - self.width - 8px));
+        y: min(max(root.anchor-y, 8px), max(8px, parent.height - self.height - 8px));
+        width: min(
+            max(items.preferred-width + 12px, root.panel-min-width),
+            min(root.panel-max-width, max(120px, parent.width - 16px)),
+        );
+        height: min(
+            items.preferred-height + 12px,
+            min(root.panel-max-height, max(80px, parent.height - 16px)),
+        );
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-color: #00000099;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        clip: true;
+
+        ScrollView {
+            width: 100%;
+            height: 100%;
+            items := VerticalLayout {
+                padding: 6px;
+                spacing: 1px;
+                @children
+            }
+        }
+    }
 }

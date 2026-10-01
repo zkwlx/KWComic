@@ -203,6 +203,8 @@ export struct CrumbItem {
 export global Consts {
     /// 网格行的最大列数（每行用固定槽位 + visible 折叠多余槽位）。
     out property <[int]> slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    /// 排序下拉的下标（与 `sort-options` 一一对应：Slint 的 `for` 不提供下标）。
+    out property <[int]> sort-indexes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     /// 目录树缩进参考线的层数（超过这个深度的层级不画线，缩进仍然有效）。
     out property <[int]> tree-guides: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     out property <[int]> stars: [1, 2, 3, 4, 5];
