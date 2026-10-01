@@ -192,6 +192,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     tracing::info!("阅读器窗口已创建，进入事件循环");
     ui.run()?;
+    // 红色关闭按钮 / ⌘Q 不经过 `App::close_window`：事件循环退出后再收一次尾，
+    // 把没落库的阅读时长写掉（⌘W 已经冲刷过，这里是幂等的空操作）。
+    application.shutdown();
     Ok(())
 }
 

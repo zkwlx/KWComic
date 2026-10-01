@@ -1121,3 +1121,15 @@ msgstr "Library footprint"
 
 msgid "暂无数据"
 msgstr "No data yet"
+
+msgid "阅读排行（TOP 10）"
+msgstr "Reading ranking (top 10)"
+
+msgid "按总时长"
+msgstr "By total time"
+
+msgid "按打开次数"
+msgstr "By opens"
+
+msgid "还没有阅读记录——在阅读器里打开过漫画后这里会出现排行。"
+msgstr "No reading records yet — open a comic in the reader and the ranking appears here."

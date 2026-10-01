@@ -30,7 +30,7 @@ use super::taxonomy::*;
 use super::view::*;
 use super::*;
 
-use crate::{StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow};
+use crate::{StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow};
 
 impl App {
     /// 打开「统计与库信息」（GAP-P1-8）：SQL 聚合 + 目录体积在后台算，UI 线程填模型。
@@ -62,6 +62,9 @@ impl App {
             ui.set_stats_recent(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
             ui.set_stats_largest(ModelRc::new(VecModel::from(Vec::<StatsComicRow>::new())));
             ui.set_stats_storage(ModelRc::new(VecModel::from(Vec::<StatsInfoRowData>::new())));
+            ui.set_stats_rank_time(ModelRc::new(VecModel::from(Vec::<StatsRankRow>::new())));
+            ui.set_stats_rank_opens(ModelRc::new(VecModel::from(Vec::<StatsRankRow>::new())));
+            ui.set_stats_reading_total_text(SharedString::default());
             ui.set_stats_sample_note(SharedString::default());
             ui.set_stats_read_share(0.0);
             ui.set_stats_progress_share(0.0);
@@ -118,6 +121,17 @@ impl App {
                     db_bytes,
                     cache_bytes,
                 ))));
+                ui.set_stats_rank_time(ModelRc::new(VecModel::from(stats_view::rank_rows(
+                    &stats.top_by_reading_time,
+                    stats_view::RankValue::Seconds,
+                ))));
+                ui.set_stats_rank_opens(ModelRc::new(VecModel::from(stats_view::rank_rows(
+                    &stats.top_by_open_count,
+                    stats_view::RankValue::Opens,
+                ))));
+                ui.set_stats_reading_total_text(SharedString::from(
+                    stats_view::reading_total_text(&stats),
+                ));
                 ui.set_stats_sample_note(SharedString::from(if stats.sampled {
                     crate::tr!(
                         "近似统计：分布类数据按 1/{} 采样，总数与体积仍是精确值",

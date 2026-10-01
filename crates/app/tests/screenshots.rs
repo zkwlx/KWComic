@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use comic_core::clock::Clock;
 use comic_library_core::{LibraryStore, ScanOptions, scan_library};
+use comic_reader_core::{PersistedState, ReaderStateStore};
 use comic_suite_desktop::settings::{AppScope, SettingKey, SettingValue, Settings};
 use comic_suite_desktop::{
     AppWindow, ReaderWindow, library::app::App as LibraryApp, reader::app::App as ReaderApp,
@@ -167,6 +169,38 @@ fn write_pattern_cbz(path: &Path) {
     writer.start_file("001.png", options).expect("写条目");
     writer.write_all(&png).expect("写图片");
     writer.finish().expect("收尾");
+}
+
+/// 给统计屏造阅读账本：写一份真实的「阅读器状态库」，再让库按 hash 对账合并。
+///
+/// 走的是生产链路的两个公开接口（`ReaderStateStore` → `sync_from_reader_state`），
+/// 而不是往库里塞测试专用的写口；`plan` 是 `(阅读秒数, 打开次数, 几天前打开)`。
+fn seed_reading_ledger(library_root: &Path, data_root: &Path, plan: &[(i64, i64, i64)]) {
+    let reader_db = comic_core::paths::reader_state_db_path(data_root);
+    let reader = ReaderStateStore::open(&reader_db).expect("阅读状态库");
+    let store = LibraryStore::open(library_root).expect("打开库");
+    let comics = store.list_comics(100).expect("列表");
+    let now = comic_core::clock::SystemClock.now_unix();
+    for (row, (seconds, opens, days_ago)) in comics.iter().zip(plan) {
+        // 库里存的是相对库根的路径（见 `ingest`），阅读器状态库按绝对路径记录
+        let path = library_root.join(&row.path);
+        let hash = comic_archive::content_hash(&path).expect("内容哈希");
+        reader
+            .save(
+                &hash,
+                &path,
+                &row.file_name,
+                row.page_count,
+                &PersistedState::default(),
+                now - days_ago * 86_400,
+            )
+            .expect("写阅读器状态");
+        for _ in 0..*opens {
+            reader.note_opened(&hash).expect("记打开次数");
+        }
+        reader.add_reading_seconds(&hash, *seconds).expect("记时长");
+    }
+    store.sync_from_reader_state(&reader_db).expect("账本对账");
 }
 
 /// 把实际截图与基线比对；`UPDATE_SCREENSHOTS=1` 时只写基线。
@@ -349,6 +383,12 @@ fn screenshots_match_baseline() {
         settle(80);
 
         // 统计对话框（2026-10-01 重做视觉）：KPI 卡片 + 阅读进度分段条 + 分布 / 趋势 / 榜单
+        // 阅读排行需要真账本：先按生产链路（阅读器状态库 → 对账）造几笔阅读记录
+        seed_reading_ledger(
+            &library_root,
+            &temp.path().join("reader-data"),
+            &[(5_400, 3, 0), (1_800, 1, 1), (660, 9, 3), (120, 2, 6)],
+        );
         ui.invoke_open_stats();
         let stats_ui = ui.clone_strong();
         assert!(

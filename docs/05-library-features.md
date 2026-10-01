@@ -1144,6 +1144,13 @@ IPC `library_stats`；UI 工具栏「统计」打开面板（总量与阅读状�
 作者 / 系列 / 标签 Top N、入库时间线（按 `comic.added` 分月）、数据健康度（缺失文件 / 重复组 /
 未提取封面数）、真正的阅读历史（当前只有「最后一次打开时间」，见 R16 说明）。
 
+**阅读排行（2026-10-01，用户要求）**：阅读器为每部漫画记「累计打开次数 + 累计阅读秒数」
+（账本落在阅读器状态库，见 `docs/03` 第 6 节；语义是「有活动的时长」，闲置 5 分钟以上不计），
+书库打开库 / 收到进度通知时按 hash 对账合并进 `comic_info`。统计面板在「阅读进度」下方新增
+**阅读排行（TOP 10）**：左栏按总时长、右栏按打开次数，标题右侧给出「全库共 X · Y 次」，
+一条记录都没有时给一句说明。查询见 `crates/library/src/stats.rs` 的 `reading_rank`，
+展示换算见 `crates/app/src/library/stats_view.rs` 的 `format_duration` / `rank_rows`。
+
 **验收数据（2026-09-27）**：`cargo test -p comic-library-core --lib -- --ignored --nocapture stats_on_20k`
 构造 20,000 条记录后统计耗时 **22.7 ms**（门槛 500 ms）；`cargo test -p comic-library-core stats` 3 条
 （总量与直接 SQL 一致、未知分桶保留行、阅读状态与最近 30 天窗口）。

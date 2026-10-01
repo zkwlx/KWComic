@@ -299,6 +299,9 @@ impl SessionManager {
             },
             now,
         )?;
+        // 阅读账本：每次真正打开（含队列里翻到下一部）记一次「打开次数」；
+        // 阅读秒数由界面层按活动节奏累加（见 `crates/app` 的 ReadingClock）。
+        self.store.note_opened(&session.hash)?;
 
         let mut sessions = self
             .sessions
@@ -549,6 +552,11 @@ impl SessionManager {
 
     pub fn recent(&self, limit: usize) -> Result<Vec<RecentEntry>, ReaderError> {
         self.store.recent(limit)
+    }
+
+    /// 累加某部漫画的阅读时长（秒；阅读器界面层的账本按 hash 记账）。
+    pub fn add_reading_seconds(&self, hash: &str, seconds: i64) -> Result<(), ReaderError> {
+        self.store.add_reading_seconds(hash, seconds)
     }
 
     pub fn clear_recent(&self) -> Result<(), ReaderError> {

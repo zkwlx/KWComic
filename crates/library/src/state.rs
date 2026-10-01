@@ -142,15 +142,35 @@ impl LibraryStore {
             .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
     }
 
-    /// 把阅读器独立状态库里的进度合并进库（按内容哈希匹配，取更靠后的页码）。
+    /// 把阅读器独立状态库里的进度与阅读账本合并进库（按内容哈希匹配）。
+    ///
+    /// 进度取更靠后的页码、已读取或；账本（打开次数 / 阅读秒数）取最大值——阅读器是
+    /// 账本的唯一累加方，库这边只做单调合并，避免旧状态库把新值冲小。
     pub fn sync_from_reader_state(&self, reader_state_db: &Path) -> Result<u32, LibraryError> {
         if !reader_state_db.exists() {
             return Ok(0);
         }
         let reader = rusqlite::Connection::open(reader_state_db)
             .map_err(|err| LibraryError::Database(err.to_string()))?;
+        // 账本列是 0.1.15 才加的：旧状态库还没有这两列，检测到就用 0 占位（不写对方的库）。
+        let has_ledger: bool = reader
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('reader_state')
+                 WHERE name IN ('open_count', 'reading_seconds')",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count == 2)
+            .unwrap_or(false);
+        let ledger_columns = if has_ledger {
+            "open_count, reading_seconds"
+        } else {
+            "0, 0"
+        };
         let mut statement = reader
-            .prepare("SELECT hash, current_page, read, last_time_opened FROM reader_state")
+            .prepare(&format!(
+                "SELECT hash, current_page, read, last_time_opened, {ledger_columns} FROM reader_state"
+            ))
             .map_err(|err| LibraryError::Database(err.to_string()))?;
         let rows = statement
             .query_map([], |row| {
@@ -159,6 +179,8 @@ impl LibraryStore {
                     row.get::<_, i64>(1)?,
                     row.get::<_, i64>(2)?,
                     row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)?,
                 ))
             })
             .map_err(|err| LibraryError::Database(err.to_string()))?;
@@ -166,16 +188,18 @@ impl LibraryStore {
         let mut updated = 0u32;
         let connection = self.connection()?;
         for row in rows {
-            let (hash, page, read, opened_at) =
+            let (hash, page, read, opened_at, open_count, reading_seconds) =
                 row.map_err(|err| LibraryError::Database(err.to_string()))?;
             let changed = connection.execute(
                 "UPDATE comic_info
                  SET current_page = MAX(current_page, ?1),
                      read = MAX(read, ?2),
                      has_been_opened = 1,
-                     last_time_opened = COALESCE(?3, last_time_opened)
+                     last_time_opened = COALESCE(?3, last_time_opened),
+                     open_count = MAX(open_count, ?5),
+                     reading_seconds = MAX(reading_seconds, ?6)
                  WHERE hash = ?4",
-                rusqlite::params![page, read, opened_at, hash],
+                rusqlite::params![page, read, opened_at, hash, open_count, reading_seconds],
             )?;
             updated += changed as u32;
         }
@@ -351,5 +375,67 @@ mod tests {
         assert_eq!(updated, 1, "应更新一条");
         let state = store.reading_state(comic).expect("状态");
         assert_eq!(state.current_page, 7, "应取阅读器里的进度");
+
+        // 旧状态库没有账本列：同步照常进行，账本保持默认 0
+        let ledger: (i64, i64) = {
+            let connection = store.connection().expect("连接");
+            connection
+                .query_row(
+                    "SELECT ci.open_count, ci.reading_seconds FROM comic c
+                     JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                    [comic],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .expect("账本")
+        };
+        assert_eq!(ledger, (0, 0), "没有账本列时按 0 处理");
+
+        // 补上账本列再同步：打开次数与阅读秒数按 hash 对账
+        reader
+            .execute_batch(
+                "ALTER TABLE reader_state ADD COLUMN open_count INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE reader_state ADD COLUMN reading_seconds INTEGER NOT NULL DEFAULT 0;",
+            )
+            .expect("补列");
+        reader
+            .execute(
+                "UPDATE reader_state SET open_count = 4, reading_seconds = 900 WHERE hash = ?1",
+                [&hash],
+            )
+            .expect("写账本");
+        store.sync_from_reader_state(&reader_db).expect("再同步");
+        let ledger: (i64, i64) = {
+            let connection = store.connection().expect("连接");
+            connection
+                .query_row(
+                    "SELECT ci.open_count, ci.reading_seconds FROM comic c
+                     JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                    [comic],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .expect("账本")
+        };
+        assert_eq!(ledger, (4, 900));
+
+        // 账本取最大值：旧状态库（数值更小）不能把库里的值冲小
+        reader
+            .execute(
+                "UPDATE reader_state SET open_count = 1, reading_seconds = 60 WHERE hash = ?1",
+                [&hash],
+            )
+            .expect("回退账本");
+        store.sync_from_reader_state(&reader_db).expect("三同步");
+        let ledger: (i64, i64) = {
+            let connection = store.connection().expect("连接");
+            connection
+                .query_row(
+                    "SELECT ci.open_count, ci.reading_seconds FROM comic c
+                     JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                    [comic],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .expect("账本")
+        };
+        assert_eq!(ledger, (4, 900), "单调合并");
     }
 }

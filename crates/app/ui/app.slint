@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, TaxoItem, TraySettings } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, TraySettings } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -98,6 +98,10 @@ export component AppWindow inherits Window {
     in-out property <float> stats-progress-share: 0;
     in-out property <[StatsBucketRow]> stats-reading;
     in-out property <[StatsInfoRowData]> stats-storage;
+    /// 阅读排行（TOP 10）：累计时长 / 打开次数两栏
+    in-out property <[StatsRankRow]> stats-rank-time;
+    in-out property <[StatsRankRow]> stats-rank-opens;
+    in-out property <string> stats-reading-total-text: "";
     in-out property <string> stats-sample-note: "";
     in-out property <[StatsBucketRow]> stats-rating;
     in-out property <[StatsBucketRow]> stats-publisher;
@@ -699,6 +703,9 @@ export component AppWindow inherits Window {
             stats-progress-share <=> root.stats-progress-share;
             stats-reading <=> root.stats-reading;
             stats-storage <=> root.stats-storage;
+            stats-rank-time <=> root.stats-rank-time;
+            stats-rank-opens <=> root.stats-rank-opens;
+            stats-reading-total-text <=> root.stats-reading-total-text;
             stats-sample-note <=> root.stats-sample-note;
             stats-rating <=> root.stats-rating;
             stats-publisher <=> root.stats-publisher;

@@ -3,7 +3,7 @@
 
 import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ComicDetail, Consts, MetadataForm, SearchHelpRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, TaxoItem } from "types.slint";
+import { ComicDetail, Consts, MetadataForm, SearchHelpRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
 import { MetaField, ToolButton } from "widgets.slint";
 import { Icon, Icons } from "icons.slint";
 import {
@@ -11,6 +11,7 @@ import {
     StatsCard,
     StatsColumns,
     StatsInfoRow,
+    StatsRankLine,
     StatsSection,
     StatsTopRow,
 } from "stats-view.slint";
@@ -54,6 +55,10 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <[StatsBucketRow]> stats-reading;
     /// 库占用（库目录 / 数据库 / 封面缓存）
     in-out property <[StatsInfoRowData]> stats-storage;
+    /// 阅读排行（TOP 10）：按累计时长 / 按打开次数两栏。
+    in-out property <[StatsRankRow]> stats-rank-time;
+    in-out property <[StatsRankRow]> stats-rank-opens;
+    in-out property <string> stats-reading-total-text: "";
     in-out property <string> stats-sample-note: "";
     in-out property <[StatsBucketRow]> stats-rating;
     in-out property <[StatsBucketRow]> stats-publisher;
@@ -599,6 +604,50 @@ export component LibraryContentDialogs inherits Rectangle {
                                     }
                                 }
                                 Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                            }
+                        }
+
+                        // 阅读排行（TOP 10）：按累计时长 / 按打开次数两栏
+                        VerticalLayout {
+                            spacing: 2px;
+                            StatsSection {
+                                title: @tr("阅读排行（TOP 10）");
+                                hint: root.stats-reading-total-text;
+                                show-divider: false;
+                            }
+                            if (root.stats-rank-time.length == 0 && root.stats-rank-opens.length == 0): Text {
+                                text: @tr("还没有阅读记录——在阅读器里打开过漫画后这里会出现排行。");
+                                font-size: 10px;
+                                color: Theme.text-2;
+                                height: 20px;
+                                vertical-alignment: center;
+                            }
+                            HorizontalLayout {
+                                spacing: 20px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 0px;
+                                    Text {
+                                        text: @tr("按总时长");
+                                        font-size: 10px;
+                                        color: Theme.text-2;
+                                        height: 16px;
+                                        vertical-alignment: center;
+                                    }
+                                    for row in root.stats-rank-time: StatsRankLine { data: row; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 0px;
+                                    Text {
+                                        text: @tr("按打开次数");
+                                        font-size: 10px;
+                                        color: Theme.text-2;
+                                        height: 16px;
+                                        vertical-alignment: center;
+                                    }
+                                    for row in root.stats-rank-opens: StatsRankLine { data: row; }
+                                }
                             }
                         }
 

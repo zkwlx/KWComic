@@ -173,6 +173,14 @@ export struct StatsInfoRowData {
     value: string,
 }
 
+/// 统计面板「阅读排行」一行（名次 / 文件名 / 取值：时长或次数）。
+export struct StatsRankRow {
+    /// 名次（「1」「2」…）
+    rank: string,
+    title: string,
+    value: string,
+}
+
 /// 标签 / 阅读列表的一行（管理对话框与右键勾选菜单共用，LIB-15 / LIB-16，GAP-P1-7）。
 export struct TaxoItem {
     /// 0 = 标签，1 = 阅读列表

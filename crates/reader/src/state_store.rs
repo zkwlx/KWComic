@@ -151,6 +151,9 @@ impl ReaderStateStore {
                  image_filters     TEXT NOT NULL DEFAULT '',
                  rotation          INTEGER NOT NULL DEFAULT 0,
                  page_rotation     TEXT NOT NULL DEFAULT '{}',
+                 -- 阅读账本（2026-10-01）：累计打开次数与阅读秒数，书库按 hash 对账
+                 open_count        INTEGER NOT NULL DEFAULT 0,
+                 reading_seconds   INTEGER NOT NULL DEFAULT 0,
                  last_time_opened  INTEGER
              );
              CREATE TABLE IF NOT EXISTS recent_file (
@@ -173,6 +176,14 @@ impl ReaderStateStore {
         );
         let _ = connection.execute(
             "ALTER TABLE reader_state ADD COLUMN page_rotation TEXT NOT NULL DEFAULT '{}'",
+            [],
+        );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN open_count INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN reading_seconds INTEGER NOT NULL DEFAULT 0",
             [],
         );
         Ok(())
@@ -307,6 +318,42 @@ impl ReaderStateStore {
         Ok(entries)
     }
 
+    /// 记一次打开（次数 +1）。行由 [`ReaderStateStore::save`] 在同一会话启动时建好，
+    /// `save` 的列清单不含账本字段，所以这里与随后的状态保存互不覆盖。
+    pub fn note_opened(&self, hash: &str) -> Result<(), ReaderError> {
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE reader_state SET open_count = open_count + 1 WHERE hash = ?1",
+            [hash],
+        )?;
+        Ok(())
+    }
+
+    /// 累加阅读时长（秒，只接受正值；负值直接忽略）。
+    pub fn add_reading_seconds(&self, hash: &str, seconds: i64) -> Result<(), ReaderError> {
+        if seconds <= 0 {
+            return Ok(());
+        }
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE reader_state SET reading_seconds = reading_seconds + ?2 WHERE hash = ?1",
+            rusqlite::params![hash, seconds],
+        )?;
+        Ok(())
+    }
+
+    /// 账本（累计秒数, 打开次数）；没有这条记录时返回 `None`。
+    pub fn reading_totals(&self, hash: &str) -> Result<Option<(i64, i64)>, ReaderError> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare("SELECT reading_seconds, open_count FROM reader_state WHERE hash = ?1")?;
+        let mut rows = statement.query([hash])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        Ok(Some((row.get(0)?, row.get(1)?)))
+    }
+
     pub fn clear_recent(&self) -> Result<(), ReaderError> {
         let connection = self.connection()?;
         connection.execute("DELETE FROM recent_file", [])?;
@@ -421,6 +468,33 @@ mod tests {
         assert_eq!(
             store.load("a").expect("读取").expect("存在").current_page,
             7
+        );
+    }
+
+    #[test]
+    fn reading_ledger_accumulates_and_survives_state_saves() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        assert_eq!(store.reading_totals("a").expect("读账本"), None);
+        store.note_opened("a").expect("无记录时静默跳过");
+        assert_eq!(store.reading_totals("a").expect("读账本"), None);
+
+        store
+            .save("a", Path::new("/comics/a.cbz"), "a.cbz", 10, &state(), 1)
+            .expect("保存");
+        store.note_opened("a").expect("记打开");
+        store.note_opened("a").expect("再记一次");
+        store.add_reading_seconds("a", 30).expect("记时长");
+        store.add_reading_seconds("a", -5).expect("负值忽略");
+        // 再存一次状态：账本字段不在 `save` 的列清单里，不能被冲掉
+        store
+            .save("a", Path::new("/comics/a.cbz"), "a.cbz", 10, &state(), 2)
+            .expect("再保存");
+        assert_eq!(store.reading_totals("a").expect("读账本"), Some((30, 2)));
+        store.clear_recent().expect("清空最近");
+        assert_eq!(
+            store.reading_totals("a").expect("读账本"),
+            Some((30, 2)),
+            "清空最近列表不动账本"
         );
     }
 }

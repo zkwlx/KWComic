@@ -330,6 +330,16 @@ impl App {
             });
 
             tracing::info!(path = %store.root().display(), "库已打开");
+            // 打开库时先把阅读器的进度与阅读账本对进来（docs/03 第 6 节）：阅读器运行时
+            // 书库可能没开着，通知会丢；这里补一次对账，统计面板的阅读排行才有数据。
+            let reader_state_db = comic_core::paths::reader_state_db_path(&inner.data_root);
+            match store.sync_from_reader_state(&reader_state_db) {
+                Ok(updated) if updated > 0 => {
+                    tracing::info!(updated, "已合并阅读器的进度与阅读账本");
+                }
+                Ok(_) => {}
+                Err(error) => tracing::warn!(%error, "合并阅读器状态失败"),
+            }
             // 文件监听（GAP-P2-5）：拖进来的漫画 2s 内自动入库
             start_watching(Arc::clone(&inner), weak.clone(), store.root().to_path_buf());
             refresh_all_async(Arc::clone(&inner), weak.clone());

@@ -8,7 +8,7 @@
 
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
-import { StatsBucketRow, StatsComicRow, StatsKpiRow } from "types.slint";
+import { StatsBucketRow, StatsComicRow, StatsKpiRow, StatsRankRow } from "types.slint";
 
 /// KPI 卡片：大数字 + 标签 + 一行注释（宽度由父布局平分）。
 export component StatsCard inherits Rectangle {
@@ -49,6 +49,8 @@ export component StatsCard inherits Rectangle {
 /// 分组标题（比正文略重，带一条底线把分组和内容分开）。
 export component StatsSection inherits Rectangle {
     in property <string> title: "";
+    /// 标题右侧的补充说明（例如「全库共 3 小时 12 分 · 128 次」）。
+    in property <string> hint: "";
     in property <bool> show-divider: true;
 
     height: 22px;
@@ -58,12 +60,59 @@ export component StatsSection inherits Rectangle {
         height: 1px;
         background: root.show-divider ? Theme.border : transparent;
     }
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            font-size: 11px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+        Text {
+            text: root.hint;
+            font-size: 10px;
+            color: Theme.text-2;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+/// 「阅读排行」一行：名次 + 文件名 + 取值（时长 / 次数）。
+export component StatsRankLine inherits HorizontalLayout {
+    in property <StatsRankRow> data;
+
+    height: 20px;
+    spacing: 8px;
     Text {
-        text: root.title;
+        width: 20px;
+        text: root.data.rank;
+        font-size: 10px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.data.title;
         font-size: 11px;
-        font-weight: 600;
         color: Theme.text;
         vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        width: 92px;
+        text: root.data.value;
+        font-size: 10px;
+        color: Theme.text;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        overflow: elide;
     }
 }
 

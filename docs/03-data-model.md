@@ -188,6 +188,8 @@ CREATE TABLE comic_info (
     image_filters     TEXT,                        -- JSON：{"brightness":0,"contrast":0,"gamma":0,"rotation":0}
     last_time_opened  INTEGER,
     last_time_read    INTEGER,
+    open_count        INTEGER NOT NULL DEFAULT 0,  -- 阅读账本：累计打开次数
+    reading_seconds   INTEGER NOT NULL DEFAULT 0,  -- 阅读账本：累计阅读秒数
 
     -- ── 封面（见第 5 节） ──────────────────────────────────────
     cover_size_ratio      REAL,    -- 宽/高
@@ -472,7 +474,9 @@ CREATE TABLE reader_state (
     bookmark3        INTEGER NOT NULL DEFAULT -1,
     image_filters    TEXT,
     last_time_opened INTEGER,
-    last_time_read   INTEGER
+    last_time_read   INTEGER,
+    open_count       INTEGER NOT NULL DEFAULT 0,  -- 阅读账本：累计打开次数（每次打开 +1）
+    reading_seconds  INTEGER NOT NULL DEFAULT 0   -- 阅读账本：累计阅读秒数（按活动累加，闲置不计）
 );
 
 CREATE TABLE recent_file (
@@ -485,6 +489,13 @@ CREATE TABLE recent_file (
 ```
 
 **查表顺序**：库记录（若文件位于已注册库内）→ 独立状态库（按哈希）→ 新建记录。
+
+**阅读账本（2026-10-01，用户要求「记录每本漫画的总浏览时长、次数」）**：`open_count` 在每次
+真正打开（含队列里翻到下一部）时 +1；`reading_seconds` 由阅读器界面层的心跳（15s）累加，
+**只有「最近 5 分钟内有活动」（键鼠 / 翻页）的那段间隔**才算阅读，离开或睡着不会把整夜算进去，
+退出前（⌘W / 关闭按钮 / ⌘Q）把没落库的秒数同步写掉。书库侧由
+`LibraryStore::sync_from_reader_state` 按 hash 取 `MAX` 合并（打开库时对账一次，阅读器每次
+记账后也会发进度通知触发对账），统计面板的「阅读排行」消费这两个字段。
 
 ---
 

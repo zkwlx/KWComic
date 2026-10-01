@@ -53,6 +53,61 @@ const CONTINUOUS_MAX_SCALE: f32 = 1.5;
 const FULLSCREEN_RESTORE_TIMEOUT_MS: u32 = 1200;
 /// 平铺模式相邻屏预取的总页数上限（约 4 屏；格子小，代价可控）。
 const TILE_PREFETCH_MAX_PAGES: usize = 48;
+/// 阅读账本：结算心跳（秒）。
+const READING_CLOCK_TICK: Duration = Duration::from_secs(15);
+/// 阅读账本：这么长时间没有任何活动（翻页 / 键鼠）就不再把间隔算成阅读。
+const READING_IDLE_CUTOFF_MS: u64 = 5 * 60 * 1000;
+/// 阅读账本：攒够这么多秒就落库一次（崩掉最多丢这么多）。
+const READING_FLUSH_SECONDS: i64 = 60;
+
+/// 阅读时长账本（`docs/03` 第 6 节）：谁在计、攒了多少、上次结算在什么时候。
+///
+/// 语义（2026-10-01 用户要求「记录每本漫画的总浏览时长、次数」）：打开一部漫画就从它
+/// 开始计时，每 [`READING_CLOCK_TICK`] 结算一次，**只有「最近有活动」的那段间隔**算进
+/// 阅读时长——离开电脑或睡着时不会把一整夜算成阅读。次数由会话层在打开时 +1。
+struct ReadingClock {
+    /// 正在记账的漫画内容哈希；`None` = 当前没有打开的漫画。
+    hash: Option<String>,
+    /// 已结算但还没落库的秒数。
+    pending_seconds: i64,
+    /// 上次结算的 Unix 毫秒。
+    last_tick_ms: u64,
+}
+
+impl ReadingClock {
+    fn new(now_ms: u64) -> Self {
+        Self {
+            hash: None,
+            pending_seconds: 0,
+            last_tick_ms: now_ms,
+        }
+    }
+
+    /// 结算到 `now_ms`：攒够一批时返回 `(hash, 秒数)` 交调用方落库。
+    fn tick(&mut self, now_ms: u64, idle_ms: u64) -> Option<(String, i64)> {
+        let elapsed_ms = now_ms.saturating_sub(self.last_tick_ms);
+        self.last_tick_ms = now_ms;
+        let hash = self.hash.clone()?;
+        if elapsed_ms > 0 && idle_ms <= READING_IDLE_CUTOFF_MS {
+            self.pending_seconds += (elapsed_ms / 1000) as i64;
+        }
+        if self.pending_seconds < READING_FLUSH_SECONDS {
+            return None;
+        }
+        Some((hash, std::mem::take(&mut self.pending_seconds)))
+    }
+
+    /// 换一部漫画（`None` = 关掉漫画 / 退出）：把欠账交出来落库。
+    fn switch_to(&mut self, hash: Option<String>, now_ms: u64) -> Option<(String, i64)> {
+        self.last_tick_ms = now_ms;
+        let flushed = match (self.hash.take(), std::mem::take(&mut self.pending_seconds)) {
+            (Some(previous), seconds) if seconds > 0 => Some((previous, seconds)),
+            _ => None,
+        };
+        self.hash = hash;
+        flushed
+    }
+}
 
 thread_local! {
     /// 渲染好的页面：按字节预算淘汰（预算 = 设置里的 `memoryBudgetMb`）。
@@ -284,6 +339,8 @@ struct Inner {
     disk_cache: Option<Arc<DiskPageCache>>,
     /// 最近一次用户活动（Unix 毫秒）：工具栏自动隐藏的倒计时基准（GAP-P0-3）。
     last_activity_ms: AtomicU64,
+    /// 阅读时长账本（唯一写入方是心跳定时器与打开 / 退出路径）。
+    reading_clock: Mutex<ReadingClock>,
     /// 工具栏显隐状态机（READ-14）：唯一写入方是看门狗与 `⌘⇧T` / `⌃⌘F` 处理函数。
     toolbar_watch: Mutex<ToolbarWatch>,
     /// 正在进行的导出（READ-22）：取消标记；`None` = 没有导出在跑。
@@ -309,6 +366,8 @@ pub struct App {
     _window_state_watch: slint::Timer,
     /// 启动恢复全屏的分步看门狗：等原生窗口真正映射出来再请求（见 `restore_fullscreen_on_start`）。
     _fullscreen_restore_watch: slint::Timer,
+    /// 阅读账本心跳：每 [`READING_CLOCK_TICK`] 结算一次当前漫画的阅读时长。
+    _reading_clock_watch: slint::Timer,
     /// `show()` 之前的窗口逻辑尺寸：恢复全屏时用它判断原生窗口是否已经映射出来。
     window_initial_size: Cell<(f32, f32)>,
     /// 自动滚动（READ-21）：是否在跑、速度（倍率）、以及「这次 content-y 变化是自己造成的」标记。
@@ -381,6 +440,7 @@ impl App {
             pages,
             disk_cache,
             last_activity_ms: AtomicU64::new(now_millis()),
+            reading_clock: Mutex::new(ReadingClock::new(now_millis())),
             toolbar_watch: Mutex::new(ToolbarWatch::default()),
             export_cancel: Mutex::new(None),
             tile_start: Mutex::new(1),
@@ -396,6 +456,7 @@ impl App {
             _tile_size_watch: slint::Timer::default(),
             _window_state_watch: slint::Timer::default(),
             _fullscreen_restore_watch: slint::Timer::default(),
+            _reading_clock_watch: slint::Timer::default(),
             window_initial_size: Cell::new(logical_window_size(ui)),
             auto_scroll: Cell::new(false),
             auto_scroll_speed: Cell::new(DEFAULT_AUTO_SCROLL_SPEED),
@@ -408,6 +469,7 @@ impl App {
         app.start_toolbar_watchdog();
         app.start_tile_size_watch();
         app.start_window_state_watch();
+        app.start_reading_clock();
         app.start_auto_scroll_timer();
         app
     }
@@ -1651,6 +1713,9 @@ impl App {
             let rotation = rotation_from_degrees(opened.rotation);
             let hash =
                 comic_reader_core::hash_from_key(&opened.key).unwrap_or_else(|| opened.key.clone());
+            // 账本在 UI 线程切换：打开结果回投后由 `switch_reading_session` 结清上一部、
+            // 开始计这一部（心跳定时器与它是仅有的两个写入方）。
+            let session_hash = hash.clone();
 
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else { return };
@@ -1741,6 +1806,8 @@ impl App {
                 // 宽幅跨页（READ-05 / docs/12 R11 第①步）：单页/双页打开时逐页尺寸还没探测，
                 // 后台补齐后按新的屏划分重排（探测只读文件头，命中缓存时几乎瞬时）
                 Self::ensure_wide_pages_async(Arc::clone(&inner), weak.clone());
+                // 阅读账本：这部漫画开始计时；上一部没落库的时间在这里结清并通知书库。
+                switch_reading_session(&inner, session_hash);
             });
         });
     }
@@ -2302,6 +2369,28 @@ impl App {
         );
     }
 
+    /// 阅读账本心跳（15s）：把这一段时间算进当前漫画，攒够一批交给后台线程落库。
+    fn start_reading_clock(self: &Rc<Self>) {
+        let inner = Arc::clone(&self.inner);
+        self._reading_clock_watch.start(
+            slint::TimerMode::Repeated,
+            READING_CLOCK_TICK,
+            move || {
+                let now = now_millis();
+                let idle = now.saturating_sub(inner.last_activity_ms.load(Ordering::Relaxed));
+                let batch = {
+                    let Ok(mut clock) = inner.reading_clock.lock() else {
+                        return;
+                    };
+                    clock.tick(now, idle)
+                };
+                if let Some((hash, seconds)) = batch {
+                    flush_reading_seconds(Arc::clone(&inner), hash, seconds);
+                }
+            },
+        );
+    }
+
     /// 后台补齐逐页尺寸并判定宽幅跨页（READ-05 / `docs/12` R11 第①步）。
     ///
     /// 单页/双页打开时逐页尺寸还没探测过；拿到后重排当前屏（页码不变，只是「屏」的划分变了）。
@@ -2521,7 +2610,7 @@ impl App {
         ui.set_rotation(i32::from(degrees));
         clear_image_cache();
         persist_rotation(Arc::clone(&self.inner), current.id.clone(), None, degrees);
-        set_status_toast(&self.ui, crate::tr!("已把旋转应用到全部页（{}°）", degrees));
+        set_status_toast(&self.ui, rotation_applied_toast(degrees));
         self.rerender();
     }
 
@@ -2621,9 +2710,36 @@ impl App {
 
     /// ⌘W：关闭窗口（退出前把进度立刻落库，避免丢掉 350ms 防抖窗口里的最后一次翻页）。
     fn close_window(self: &Rc<Self>) {
-        self.flush_progress();
+        self.shutdown();
         if let Err(error) = slint::quit_event_loop() {
             tracing::warn!(%error, "退出事件循环失败");
+        }
+    }
+
+    /// 退出前的收尾（⌘W、红色关闭按钮、⌘Q 都走这里）：进度 + 阅读账本一起落库。
+    pub fn shutdown(self: &Rc<Self>) {
+        self.flush_progress();
+        self.flush_reading_clock();
+    }
+
+    /// 把没落库的阅读时长同步写掉：进程马上结束，不能再交给后台线程。
+    fn flush_reading_clock(self: &Rc<Self>) {
+        let pending = {
+            let Ok(mut clock) = self.inner.reading_clock.lock() else {
+                return;
+            };
+            clock.switch_to(None, now_millis())
+        };
+        let Some((hash, seconds)) = pending else {
+            return;
+        };
+        if let Err(error) = self.inner.manager.add_reading_seconds(&hash, seconds) {
+            tracing::warn!(%error, "退出前写入阅读时长失败");
+            return;
+        }
+        let socket = comic_core::open_channel::library_progress_socket_path(&self.inner.data_root);
+        if let Err(error) = comic_core::open_channel::send_progress_notice(&socket, &hash) {
+            tracing::debug!(%error, "书库没在监听进度通知（正常）");
         }
     }
 
@@ -3780,8 +3896,16 @@ fn push_tile_screen(ui: &ReaderWindow, inner: &Arc<Inner>) {
         return;
     };
     set_tile_start(inner, first);
-    ui.set_page_index(first as i32);
-    ui.set_page_slider(first as f32);
+    // 重排（窗口尺寸变化 / 换模式进平铺）不能把用户选中的格子打回屏首：目标页还在这一屏里
+    // 就保留它，只有翻到别的屏时才回落到屏首。否则「点了第 6 格 → 窗口一动选择跳回第 1 格」。
+    let selected = ui.get_page_index().clamp(1, current.page_count as i32) as u32;
+    let selected = if (first..=last).contains(&selected) {
+        selected
+    } else {
+        first
+    };
+    ui.set_page_index(selected as i32);
+    ui.set_page_slider(selected as f32);
     ui.set_at_end(last >= current.page_count);
     ui.set_page_hint(SharedString::from(crate::tr!(
         "第 {}–{} 页 · 共 {} 页",
@@ -4075,6 +4199,46 @@ fn persist_progress_async(inner: Arc<Inner>, id: String, hash: String, page: u32
     });
 }
 
+/// 「已把旋转应用到全部页」的提示文案。
+///
+/// 单独抽出来是为了让文案能被单测盯住：浮层 3 秒自动消失，整机高负载时集成测试
+/// 可能一次事件循环就跨过这 3 秒（投递与过期撞在同一帧），不该让界面时序决定文案对错。
+fn rotation_applied_toast(degrees: u16) -> String {
+    crate::tr!("已把旋转应用到全部页（{}°）", degrees)
+}
+
+/// 阅读账本落库（后台线程）：写进阅读状态库后顺带通知书库同步一次，
+/// 这样书库开着时统计面板很快就能看到新的时长 / 次数。
+fn flush_reading_seconds(inner: Arc<Inner>, hash: String, seconds: i64) {
+    if seconds <= 0 {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Err(error) = inner.manager.add_reading_seconds(&hash, seconds) {
+            tracing::warn!(%error, hash, seconds, "阅读时长写入失败");
+            return;
+        }
+        tracing::debug!(hash, seconds, "阅读时长已记账");
+        let socket = comic_core::open_channel::library_progress_socket_path(&inner.data_root);
+        if let Err(error) = comic_core::open_channel::send_progress_notice(&socket, &hash) {
+            tracing::debug!(%error, "书库没在监听进度通知（正常）");
+        }
+    });
+}
+
+/// 打开新漫画时切换账本对象：先把上一部没落库的时间交出去，再从新的这部开始计时。
+fn switch_reading_session(inner: &Arc<Inner>, hash: String) {
+    let pending = {
+        let Ok(mut clock) = inner.reading_clock.lock() else {
+            return;
+        };
+        clock.switch_to(Some(hash), now_millis())
+    };
+    if let Some((previous, seconds)) = pending {
+        flush_reading_seconds(Arc::clone(inner), previous, seconds);
+    }
+}
+
 /// 逐页旋转落库（READ-10）：`page = Some` 只写这一页的覆盖，`None` 应用到全部页并清空覆盖。
 fn persist_rotation(inner: Arc<Inner>, id: String, page: Option<u32>, degrees: u16) {
     std::thread::spawn(move || {
@@ -4194,5 +4358,66 @@ fn rotation_from_degrees(degrees: u16) -> Rotation {
         180 => Rotation::Cw180,
         270 => Rotation::Cw270,
         _ => Rotation::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::{READING_FLUSH_SECONDS, READING_IDLE_CUTOFF_MS, ReadingClock};
+
+    /// 应用全部页的提示文案（界面时序不稳时，这条单测保证文案本身是对的）。
+    #[test]
+    fn rotation_toast_names_the_action_and_angle() {
+        let toast = super::rotation_applied_toast(90);
+        assert!(toast.contains("应用到全部页"), "{toast}");
+        assert!(toast.contains("90"), "{toast}");
+    }
+
+    /// 有活动的间隔按秒累加，攒够一批才吐出来（中途不落库）。
+    #[test]
+    fn reading_clock_accumulates_only_active_time() {
+        let mut clock = ReadingClock::new(0);
+        assert_eq!(clock.tick(15_000, 0), None, "没有打开的漫画时不记账");
+
+        clock.switch_to(Some("hash-a".to_string()), 0);
+        // 15s 一跳：第一跳 15s 不够落库门槛，第二跳再 +60s 才吐出一批 75s
+        assert_eq!(clock.tick(15_000, 0), None, "15s：还没到落库阈值");
+        let flush_at = 15_000 + READING_FLUSH_SECONDS as u64 * 1_000;
+        let (hash, seconds) = clock.tick(flush_at, 0).expect("攒够一批");
+        assert_eq!(hash, "hash-a");
+        assert_eq!(seconds, 15 + READING_FLUSH_SECONDS);
+        assert_eq!(clock.tick(flush_at, 0), None, "同一时刻不会重复吐数");
+
+        // 闲置超过上限：这段间隔不算阅读
+        assert_eq!(
+            clock.tick(120_000, READING_IDLE_CUTOFF_MS + 1),
+            None,
+            "闲置期间不累加"
+        );
+    }
+
+    /// 换一部漫画 / 退出时把上一部没落库的时间交出来。
+    #[test]
+    fn reading_clock_flushes_on_switch_and_exit() {
+        let mut clock = ReadingClock::new(0);
+        clock.switch_to(Some("hash-a".to_string()), 0);
+        assert_eq!(clock.tick(15_000, 0), None);
+        let (hash, seconds) = clock
+            .switch_to(Some("hash-b".to_string()), 15_000)
+            .expect("换书结账");
+        assert_eq!((hash.as_str(), seconds), ("hash-a", 15));
+        assert!(clock.switch_to(None, 15_000).is_none(), "新书还没攒够时间");
+
+        clock.switch_to(Some("hash-b".to_string()), 15_000);
+        assert_eq!(clock.tick(30_000, 0), None);
+        let (hash, seconds) = clock.switch_to(None, 30_000).expect("退出结账");
+        assert_eq!((hash.as_str(), seconds), ("hash-b", 15));
+        assert!(
+            clock.switch_to(None, 30_000).is_none(),
+            "结完账再退出不能重复吐数"
+        );
     }
 }

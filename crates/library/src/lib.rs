@@ -65,7 +65,7 @@ pub use search::{
     FIELDS as SEARCH_FIELDS, FieldKind as SearchFieldKind, FieldSpec as SearchFieldSpec,
 };
 pub use state::ReadingState;
-pub use stats::{LargestComic, LibraryStats, StatsBucket};
+pub use stats::{LargestComic, LibraryStats, ReadingRank, StatsBucket};
 pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};
 pub use taxonomy::{ComicTaxonomy, LABEL_COLORS, Label, ReadingList};
 pub use third_party::{

@@ -9,11 +9,11 @@
 
 use std::path::Path;
 
-use comic_library_core::{LibraryStats, StatsBucket};
+use comic_library_core::{LibraryStats, ReadingRank, StatsBucket};
 
 use slint::SharedString;
 
-use crate::{StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow};
+use crate::{StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow};
 
 /// 百分比文案（总数 0 时给 0%）。
 fn percent(count: u32, total: u32) -> u32 {
@@ -233,6 +233,64 @@ pub fn dir_size_bytes(path: &Path) -> u64 {
 pub fn file_size(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
+
+/// 时长文案：`45 秒` / `12 分` / `3 小时 12 分` / `2 天 5 小时`。
+///
+/// 秒级只在 1 分钟内出现（阅读时长按 15s 心跳累加，报到秒反而不准）。
+pub fn format_duration(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    let minutes = seconds / 60;
+    let hours = minutes / 60;
+    let days = hours / 24;
+    if days > 0 {
+        return crate::tr!("{} 天 {} 小时", days, hours % 24);
+    }
+    if hours > 0 {
+        return crate::tr!("{} 小时 {} 分", hours, minutes % 60);
+    }
+    if minutes > 0 {
+        return crate::tr!("{} 分", minutes);
+    }
+    crate::tr!("{} 秒", seconds)
+}
+
+/// 排行榜展示哪一列（两个榜单共用同一套行渲染，只有取值不同）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RankValue {
+    /// 累计阅读时长（`3 小时 12 分`）。
+    Seconds,
+    /// 累计打开次数（`12 次`）。
+    Opens,
+}
+
+/// 阅读排行：名次 + 文件名 + 取值（时长或次数）。
+pub fn rank_rows(ranks: &[ReadingRank], value: RankValue) -> Vec<StatsRankRow> {
+    ranks
+        .iter()
+        .enumerate()
+        .map(|(index, rank)| StatsRankRow {
+            rank: format!("{}", index + 1).into(),
+            title: rank.file_name.clone().into(),
+            value: match value {
+                RankValue::Seconds => format_duration(rank.reading_seconds),
+                RankValue::Opens => {
+                    crate::tr!("{} 次", crate::common::format_count(rank.open_count))
+                }
+            }
+            .into(),
+        })
+        .collect()
+}
+
+/// 排行榜表头右侧的汇总：「全库共 3 小时 12 分 · 128 次」。
+pub fn reading_total_text(stats: &LibraryStats) -> String {
+    crate::tr!(
+        "全库共 {} · {} 次",
+        format_duration(stats.total_reading_seconds),
+        crate::common::format_count(stats.total_open_count),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
@@ -265,6 +323,47 @@ mod tests {
         let rows = bucket_rows(&[bucket("empty", 0, 0)]);
         assert_eq!(rows[0].share, 0.0);
         assert_eq!(rows[0].value_text, "0 部 · 0%");
+    }
+
+    #[test]
+    fn durations_read_naturally_and_ranks_keep_order() {
+        assert_eq!(format_duration(0), "0 秒");
+        assert_eq!(format_duration(45), "45 秒");
+        assert_eq!(format_duration(60), "1 分");
+        assert_eq!(format_duration(12 * 60 + 59), "12 分");
+        assert_eq!(format_duration(3 * 3600 + 12 * 60), "3 小时 12 分");
+        assert_eq!(format_duration(2 * 86_400 + 5 * 3600), "2 天 5 小时");
+        assert_eq!(format_duration(-10), "0 秒", "负数按 0（时钟回拨的兜底）");
+
+        let ranks = vec![
+            ReadingRank {
+                comic_id: 1,
+                file_name: "a.cbz".to_string(),
+                reading_seconds: 7_200,
+                open_count: 3,
+            },
+            ReadingRank {
+                comic_id: 2,
+                file_name: "b.cbz".to_string(),
+                reading_seconds: 30,
+                open_count: 1_234,
+            },
+        ];
+        let by_time = rank_rows(&ranks, RankValue::Seconds);
+        assert_eq!(by_time[0].rank, "1");
+        assert_eq!(by_time[0].title, "a.cbz");
+        assert_eq!(by_time[0].value, "2 小时 0 分");
+        assert_eq!(by_time[1].value, "30 秒");
+        let by_opens = rank_rows(&ranks, RankValue::Opens);
+        assert_eq!(by_opens[1].value, "1,234 次", "次数带千位分隔");
+        assert!(rank_rows(&[], RankValue::Opens).is_empty());
+
+        let stats = LibraryStats {
+            total_reading_seconds: 7_230,
+            total_open_count: 1_237,
+            ..Default::default()
+        };
+        assert_eq!(reading_total_text(&stats), "全库共 2 小时 0 分 · 1,237 次");
     }
 
     #[test]

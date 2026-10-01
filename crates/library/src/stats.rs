@@ -18,6 +18,8 @@ pub const SAMPLE_THRESHOLD: i64 = 50_000;
 pub const RECENT_DAYS: i64 = 30;
 /// 出版社分布最多列几个（其余归入「其它」）。
 pub const PUBLISHER_LIMIT: usize = 10;
+/// 阅读排行（时长 / 次数）各列几名。
+pub const READING_TOP_LIMIT: usize = 10;
 const DAY_SECONDS: i64 = 86_400;
 
 /// 一个分桶：名称 + 数量（+ 体积，仅部分维度用）。
@@ -35,6 +37,18 @@ pub struct LargestComic {
     pub file_name: String,
     pub size_bytes: i64,
     pub page_count: Option<u32>,
+}
+
+/// 阅读排行的一项（`docs/05` LIB-43）：总时长与打开次数一起给出，
+/// 两个榜单只是排序键不同，所以行数据是同一个结构。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadingRank {
+    pub comic_id: i64,
+    pub file_name: String,
+    /// 累计阅读秒数（阅读器按活动节奏累加，见 `comic_reader_core::ReaderStateStore`）。
+    pub reading_seconds: i64,
+    /// 累计打开次数。
+    pub open_count: i64,
 }
 
 /// 统计结果。
@@ -56,6 +70,13 @@ pub struct LibraryStats {
     /// 最近 30 天每天的阅读量（按 `last_time_opened` 归日；只含有点击记录的漫画）。
     pub recent_days: Vec<StatsBucket>,
     pub largest: Vec<LargestComic>,
+    /// 全库累计阅读秒数与打开次数（精确值，来自账本列的求和）。
+    pub total_reading_seconds: i64,
+    pub total_open_count: i64,
+    /// 阅读时长排行榜（TOP N，只含有阅读记录的）。
+    pub top_by_reading_time: Vec<ReadingRank>,
+    /// 打开次数排行榜（TOP N）。
+    pub top_by_open_count: Vec<ReadingRank>,
     /// 分布类数据是否来自采样。
     pub sampled: bool,
     /// 采样步长（1 = 全量）。
@@ -128,6 +149,18 @@ impl LibraryStore {
         stats.by_decade = decade_distribution(&connection, &sample_clause)?;
         stats.recent_days = recent_reads(&connection, now)?;
         stats.largest = largest_comics(&connection)?;
+        stats.total_reading_seconds = connection.query_row(
+            "SELECT COALESCE(SUM(reading_seconds), 0) FROM comic_info",
+            [],
+            |row| row.get(0),
+        )?;
+        stats.total_open_count = connection.query_row(
+            "SELECT COALESCE(SUM(open_count), 0) FROM comic_info",
+            [],
+            |row| row.get(0),
+        )?;
+        stats.top_by_reading_time = reading_rank(&connection, ReadingRankKey::Seconds)?;
+        stats.top_by_open_count = reading_rank(&connection, ReadingRankKey::Opens)?;
         Ok(stats)
     }
 }
@@ -323,6 +356,59 @@ fn largest_comics(connection: &rusqlite::Connection) -> Result<Vec<LargestComic>
     Ok(largest)
 }
 
+/// 阅读排行的排序键（列名只在本模块的枚举里出现，查询不接受外部字符串）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadingRankKey {
+    Seconds,
+    Opens,
+}
+
+impl ReadingRankKey {
+    fn column(self) -> &'static str {
+        match self {
+            Self::Seconds => "reading_seconds",
+            Self::Opens => "open_count",
+        }
+    }
+
+    fn where_clause(self) -> &'static str {
+        match self {
+            Self::Seconds => "info.reading_seconds > 0",
+            // 「打开过 0 次」等于没有记录，不该占榜单名额
+            Self::Opens => "info.open_count > 0",
+        }
+    }
+}
+
+/// 阅读排行：按累计时长 / 打开次数取前 `READING_TOP_LIMIT` 名。
+fn reading_rank(
+    connection: &rusqlite::Connection,
+    key: ReadingRankKey,
+) -> Result<Vec<ReadingRank>, LibraryError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT c.id, c.file_name, info.reading_seconds, info.open_count
+         FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+         WHERE {}
+         ORDER BY info.{} DESC, c.file_name, c.path
+         LIMIT {READING_TOP_LIMIT}",
+        key.where_clause(),
+        key.column(),
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok(ReadingRank {
+            comic_id: row.get(0)?,
+            file_name: row.get(1)?,
+            reading_seconds: row.get(2)?,
+            open_count: row.get(3)?,
+        })
+    })?;
+    let mut ranks = Vec::new();
+    for row in rows {
+        ranks.push(row?);
+    }
+    Ok(ranks)
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -430,6 +516,55 @@ mod tests {
             .collect();
         assert!(decades.contains(&"1990"));
         assert!(decades.contains(&"2000"));
+    }
+
+    #[test]
+    fn reading_rank_orders_by_time_and_opens_with_stable_ties() {
+        let (_dir, store) = seeded();
+        let a = comic_id(&store, "a.cbz");
+        let b = comic_id(&store, "b.cbz");
+        let c = comic_id(&store, "c.cbz");
+        // 连接是互斥的：写完账本必须放锁，`stats()` 才能再取一次（不然自锁）
+        {
+            let connection = store.connection().expect("连接");
+            // a：时间最长但只开过 1 次；b：时间最短但开过 5 次；c：没读过（不该进榜）
+            for (comic_id, seconds, opens) in [(a, 3_600, 1), (b, 600, 5), (c, 0, 0)] {
+                connection
+                    .execute(
+                        "UPDATE comic_info SET reading_seconds = ?1, open_count = ?2
+                         WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?3)",
+                        rusqlite::params![seconds, opens, comic_id],
+                    )
+                    .expect("写账本");
+            }
+        }
+
+        let stats = store.stats(1_700_000_000).expect("统计");
+        assert_eq!(stats.total_reading_seconds, 4_200);
+        assert_eq!(stats.total_open_count, 6);
+        let by_time: Vec<&str> = stats
+            .top_by_reading_time
+            .iter()
+            .map(|rank| rank.file_name.as_str())
+            .collect();
+        assert_eq!(by_time, vec!["a.cbz", "b.cbz"], "没读过的不进榜单");
+        assert_eq!(stats.top_by_reading_time[0].reading_seconds, 3_600);
+        let by_opens: Vec<&str> = stats
+            .top_by_open_count
+            .iter()
+            .map(|rank| rank.file_name.as_str())
+            .collect();
+        assert_eq!(by_opens, vec!["b.cbz", "a.cbz"]);
+        assert_eq!(stats.top_by_open_count[0].open_count, 5);
+        assert_eq!(
+            stats
+                .top_by_open_count
+                .iter()
+                .map(|rank| rank.comic_id)
+                .collect::<Vec<_>>(),
+            vec![b, a],
+            "名次对应的就是库里那两本"
+        );
     }
 
     #[test]
