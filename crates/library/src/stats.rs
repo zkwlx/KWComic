@@ -85,7 +85,11 @@ pub struct LibraryStats {
 
 impl LibraryStore {
     /// 汇总统计（`now` 用于「最近 30 天」窗口，来自调用方的 IO 边界时间）。
-    pub fn stats(&self, now: i64) -> Result<LibraryStats, LibraryError> {
+    ///
+    /// `utc_offset_seconds` 是调用方的**本地时区偏移**（东八区 = 28800）：阅读量按**本地日**
+    /// 归日（2026-10-02 修正——此前按 UTC 归日，东八区 00:00–08:00 打开的漫画会被算到前一天）。
+    /// 领域层不自己去问系统时区，偏移由上层注入（`AGENTS.md` §4「依赖注入而非全局查找」）。
+    pub fn stats(&self, now: i64, utc_offset_seconds: i32) -> Result<LibraryStats, LibraryError> {
         let connection = self.connection()?;
         let mut stats = LibraryStats::default();
 
@@ -147,7 +151,7 @@ impl LibraryStore {
         )?;
         stats.by_publisher = publisher_distribution(&connection, &sample_clause)?;
         stats.by_decade = decade_distribution(&connection, &sample_clause)?;
-        stats.recent_days = recent_reads(&connection, now)?;
+        stats.recent_days = recent_reads(&connection, now, utc_offset_seconds)?;
         stats.largest = largest_comics(&connection)?;
         stats.total_reading_seconds = connection.query_row(
             "SELECT COALESCE(SUM(reading_seconds), 0) FROM comic_info",
@@ -301,20 +305,25 @@ fn decade_distribution(
     Ok(buckets)
 }
 
-/// 最近 30 天每天被打开过的漫画数（`last_time_opened` 归到 UTC 日）。
+/// 最近 30 天每天被打开过的漫画数（`last_time_opened` 归到**本地日**）。
+///
+/// 桶号 = `(t + offset) / 86400`；桶标签仍给「本地零点对应的 epoch 秒」
+/// （`day * 86400 - offset`），这样 UI 侧沿用同一套 `format_day` 就能显示本地日期。
 fn recent_reads(
     connection: &rusqlite::Connection,
     now: i64,
+    utc_offset_seconds: i32,
 ) -> Result<Vec<StatsBucket>, LibraryError> {
-    let today = now.div_euclid(DAY_SECONDS);
+    let offset = i64::from(utc_offset_seconds);
+    let today = (now + offset).div_euclid(DAY_SECONDS);
     let first_day = today - (RECENT_DAYS - 1);
     let mut statement = connection.prepare(
-        "SELECT (info.last_time_opened / 86400) AS day, COUNT(*)
+        "SELECT (info.last_time_opened + ?2) / 86400 AS day, COUNT(*)
          FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
-         WHERE info.last_time_opened IS NOT NULL AND info.last_time_opened / 86400 >= ?1
+         WHERE info.last_time_opened IS NOT NULL AND (info.last_time_opened + ?2) / 86400 >= ?1
          GROUP BY day",
     )?;
-    let rows = statement.query_map([first_day], |row| {
+    let rows = statement.query_map(rusqlite::params![first_day, offset], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? as u32))
     })?;
     let mut by_day: BTreeMap<i64, u32> = BTreeMap::new();
@@ -325,7 +334,7 @@ fn recent_reads(
     // 补齐没有阅读记录的日期，图表不用自己补洞
     Ok((first_day..=today)
         .map(|day| StatsBucket {
-            label: (day * DAY_SECONDS).to_string(),
+            label: (day * DAY_SECONDS - offset).to_string(),
             count: by_day.get(&day).copied().unwrap_or(0),
             size_bytes: 0,
         })
@@ -469,7 +478,7 @@ mod tests {
     #[test]
     fn totals_and_distributions_match_direct_sql() {
         let (_dir, store) = seeded();
-        let stats = store.stats(1_700_000_000).expect("统计");
+        let stats = store.stats(1_700_000_000, 0).expect("统计");
         assert_eq!(stats.comics, 3);
         assert!(!stats.sampled);
         assert_eq!(stats.sample_step, 1);
@@ -495,7 +504,7 @@ mod tests {
     #[test]
     fn unknown_buckets_keep_rows_instead_of_dropping_them() {
         let (_dir, store) = seeded();
-        let stats = store.stats(1_700_000_000).expect("统计");
+        let stats = store.stats(1_700_000_000, 0).expect("统计");
         let publisher_unknown = stats
             .by_publisher
             .iter()
@@ -539,7 +548,7 @@ mod tests {
             }
         }
 
-        let stats = store.stats(1_700_000_000).expect("统计");
+        let stats = store.stats(1_700_000_000, 0).expect("统计");
         assert_eq!(stats.total_reading_seconds, 4_200);
         assert_eq!(stats.total_open_count, 6);
         let by_time: Vec<&str> = stats
@@ -595,7 +604,7 @@ mod tests {
             )
             .expect("b 设为在读");
 
-        let stats = store.stats(now).expect("统计");
+        let stats = store.stats(now, 0).expect("统计");
         assert_eq!(stats.read, 1, "stats={stats:?}");
         assert_eq!(stats.in_progress, 1, "stats={stats:?}");
         assert_eq!(stats.unread, 1, "stats={stats:?}");
@@ -618,6 +627,54 @@ mod tests {
         assert_eq!(
             oldest_label.parse::<i64>().expect("时间戳"),
             (now.div_euclid(DAY_SECONDS) - (RECENT_DAYS - 1)) * DAY_SECONDS
+        );
+    }
+
+    /// 本地时区归日（2026-10-02 修正）：东八区凌晨打开的漫画算「今天」，
+    /// 桶标签仍是「本地零点对应的 epoch 秒」（UI 侧 format_day 直接可用）。
+    #[test]
+    fn recent_days_use_the_callers_local_timezone() {
+        let (_dir, store) = seeded();
+        let offset = 8 * 3_600_i64; // 东八区
+        // 任意一个本地日的 00:30（epoch 秒）：本地日号 day → 本地零点 = day*86400 - offset
+        let local_day = 20_700_i64;
+        let local_0030 = local_day * DAY_SECONDS - offset + 1_800;
+        let comic = comic_id(&store, "a.cbz");
+        store
+            .connection()
+            .expect("连接")
+            .execute(
+                "UPDATE comic_info SET has_been_opened = 1, last_time_opened = ?1
+                 WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?2)",
+                rusqlite::params![local_0030, comic],
+            )
+            .expect("写打开时间");
+
+        // 用「同一时刻」当 now：该漫画必须落在最后一格（今天）
+        let stats = store
+            .stats(local_0030, offset as i32)
+            .expect("按本地时区统计");
+        let last = stats.recent_days.last().expect("最后一格");
+        assert_eq!(last.count, 1, "本地凌晨打开要算今天");
+        assert_eq!(
+            last.label.parse::<i64>().expect("时间戳") % DAY_SECONDS,
+            (DAY_SECONDS - offset).rem_euclid(DAY_SECONDS),
+            "标签应是本地零点（UTC 前一天 16:00）"
+        );
+
+        // 同一时刻按 UTC 归日：漫画仍在「最后一格」，但那一格的日期边界是 UTC 零点，
+        // 本地显示出来就是「昨天」——这正是修复前用户看到的问题
+        let utc = store.stats(local_0030, 0).expect("按 UTC 统计");
+        let utc_last = utc.recent_days.last().expect("最后一格");
+        assert_eq!(utc_last.count, 1, "UTC 口径下也会落在同一格");
+        assert_eq!(
+            utc_last.label.parse::<i64>().expect("时间戳") % DAY_SECONDS,
+            0,
+            "UTC 桶的边界是 UTC 零点"
+        );
+        assert_ne!(
+            utc_last.label, last.label,
+            "两种口径给出的日期标签不同（本地日 vs UTC 日）"
         );
     }
 
@@ -682,7 +739,7 @@ mod tests {
         }
 
         let started = std::time::Instant::now();
-        let stats = store.stats(1_700_000_000).expect("统计");
+        let stats = store.stats(1_700_000_000, 0).expect("统计");
         let elapsed = started.elapsed();
         assert_eq!(stats.comics, 20_000);
         assert!(!stats.sampled, "2 万条仍走精确统计");

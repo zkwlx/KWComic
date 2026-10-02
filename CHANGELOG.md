@@ -2,6 +2,23 @@
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。
 
+## 2026-10-02 — 统计按本地时区归日（0.1.23）
+
+- **根因**（2026-10-02 源码复查 P2-4）：「最近 30 天」用 `last_time_opened / 86400` 归 **UTC 日**，
+  「更新于」也用 UTC 日期。东八区用户在本地 00:00–08:00 打开的漫画会被算到前一天，
+  与本机时间对不上。
+- **实现**：
+  - `LibraryStore::stats(now, utc_offset_seconds)`：偏移由**上层注入**（领域层不自己去问系统时区）；
+    桶号 = `(t + offset) / 86400`，桶标签仍给「本地零点对应的 epoch 秒」，UI 侧格式化逻辑不变。
+  - `crates/app/src/common.rs` 新增 `local_utc_offset_seconds()`（macOS 走
+    `NSTimeZone.localTimeZone().secondsFromGMT`，其它平台先回退 UTC；`objc2-foundation`
+    只加了 `NSTimeZone` 特性，未新增依赖）。
+  - 「更新于」文案同样改成按本地日期（`stats_view::updated_text(now, offset)`）。
+- **旧数据**：无变化（只是展示与归日的口径）。
+- **验证**：新增单测 `recent_days_use_the_callers_local_timezone`（东八区本地 00:30 打开算「今天」，
+  UTC 口径下同一时刻的桶边界落在 UTC 零点 = 本地前一天）、`updated_text_uses_the_given_local_offset`；
+  截图基线 `library-stats`（含「更新于」）继续通过。版本号 0.1.22 → 0.1.23（`Cargo.lock` 已同步）。
+
 ## 2026-10-02 — 逐页尺寸探测移出会话锁（0.1.22）
 
 - **根因**（2026-10-02 源码复查 P1-3）：`SessionManager::page_sizes` 在**持有会话锁**时逐页

@@ -207,9 +207,12 @@ pub fn storage_rows(root_path: &str, db_bytes: u64, cache_bytes: u64) -> Vec<Sta
     ]
 }
 
-/// 「更新于 …」文案（当天 `MM-DD`）。
-pub fn updated_text(now: i64) -> String {
-    crate::tr!("更新于 {}", crate::common::format_day(now))
+/// 「更新于 …」文案（当天 `MM-DD`，按调用方给的时区偏移换算成本地日期）。
+pub fn updated_text(now: i64, utc_offset_seconds: i32) -> String {
+    crate::tr!(
+        "更新于 {}",
+        crate::common::format_day(now + i64::from(utc_offset_seconds))
+    )
 }
 
 /// 目录（含子目录）总字节数；读不到的条目按 0 计（统计用途，不报错）。
@@ -437,6 +440,15 @@ mod tests {
         assert!(rows[2].show_label);
         assert!((rows[2].share - 1.0).abs() < 1e-6, "柱高按最大桶归一");
         assert!((rows[1].share - 0.4).abs() < 1e-6);
+    }
+
+    /// 「更新于」按调用方给的时区偏移换算本地日期（2026-10-02）。
+    #[test]
+    fn updated_text_uses_the_given_local_offset() {
+        // 2026-10-01 16:30 UTC = 东八区 2026-10-02 00:30
+        let utc = 1_790_872_200;
+        assert_eq!(updated_text(utc, 0), "更新于 10-01");
+        assert_eq!(updated_text(utc, 8 * 3_600), "更新于 10-02");
     }
 
     #[test]

@@ -71,7 +71,9 @@ impl App {
         }
         std::thread::spawn(move || {
             let now = util::now_unix();
-            let stats = store.stats(now);
+            // 阅读量 / 更新日期按用户的本地时区归日（2026-10-02：此前按 UTC，东八区会错一天）
+            let utc_offset_seconds = util::local_utc_offset_seconds();
+            let stats = store.stats(now, utc_offset_seconds);
             let metadata_dir = std::path::Path::new(&root_path).join(METADATA_DIR);
             // 数据库（含 WAL）与封面缓存的占用
             let db_bytes = stats_view::file_size(&metadata_dir.join("library.db"))
@@ -86,7 +88,10 @@ impl App {
                     return;
                 };
                 let total = stats.comics;
-                ui.set_stats_updated_text(SharedString::from(stats_view::updated_text(now)));
+                ui.set_stats_updated_text(SharedString::from(stats_view::updated_text(
+                    now,
+                    utc_offset_seconds,
+                )));
                 ui.set_stats_kpis(ModelRc::new(VecModel::from(stats_view::kpi_rows(&stats))));
                 ui.set_stats_read_share(if total == 0 {
                     0.0

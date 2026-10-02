@@ -171,6 +171,22 @@ pub fn data_root() -> PathBuf {
     comic_core::paths::default_app_data_root().unwrap_or_else(|| PathBuf::from(".comic-suite"))
 }
 
+/// 本机当前时区相对 UTC 的偏移（秒；东八区 = 28800）。
+///
+/// 用途：统计面板把「阅读量 / 更新日期」归到**本地日**（`docs/05` LIB-43）。跨夏令时的历史
+/// 日期会有一小时量级的偏差，对「每天读了几本」这种统计可以接受（比整日错位好得多）。
+/// 时区是平台细节，所以留在这里由上层注入给领域层（`AGENTS.md` §4）。
+#[cfg(target_os = "macos")]
+pub fn local_utc_offset_seconds() -> i32 {
+    objc2_foundation::NSTimeZone::localTimeZone().secondsFromGMT() as i32
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn local_utc_offset_seconds() -> i32 {
+    // 两个应用目前只发布 macOS；其它平台先按 UTC 处理
+    0
+}
+
 /// 极简 LRU（书库的封面缓存与阅读器的页面缓存共用）。
 pub struct LruCache<K, V> {
     capacity: usize,
