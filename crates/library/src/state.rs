@@ -146,7 +146,16 @@ impl LibraryStore {
     ///
     /// 进度取更靠后的页码、已读取或；账本（打开次数 / 阅读秒数）取最大值——阅读器是
     /// 账本的唯一累加方，库这边只做单调合并，避免旧状态库把新值冲小。
-    pub fn sync_from_reader_state(&self, reader_state_db: &Path) -> Result<u32, LibraryError> {
+    ///
+    /// `only_hash`：只对账这一本（阅读器每次发进度通知时带的就是它）；`None` = 全量对账
+    /// （打开库时补一次）。两个性能要点（2026-10-02）：
+    /// - 单条 `UPDATE` 自带「只在真的变大时才写」的条件，重复对账不会重写整表；
+    /// - 循环包在一个事务里，避免「一行一个隐式事务 + WAL 帧」的写放大。
+    pub fn sync_from_reader_state(
+        &self,
+        reader_state_db: &Path,
+        only_hash: Option<&str>,
+    ) -> Result<u32, LibraryError> {
         if !reader_state_db.exists() {
             return Ok(0);
         }
@@ -169,11 +178,13 @@ impl LibraryStore {
         };
         let mut statement = reader
             .prepare(&format!(
-                "SELECT hash, current_page, read, last_time_opened, {ledger_columns} FROM reader_state"
+                "SELECT hash, current_page, read, last_time_opened, {ledger_columns}
+                 FROM reader_state
+                 WHERE (?1 IS NULL OR hash = ?1)"
             ))
             .map_err(|err| LibraryError::Database(err.to_string()))?;
         let rows = statement
-            .query_map([], |row| {
+            .query_map([only_hash], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, i64>(1)?,
@@ -187,10 +198,15 @@ impl LibraryStore {
 
         let mut updated = 0u32;
         let connection = self.connection()?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(|err| LibraryError::Database(err.to_string()))?;
         for row in rows {
             let (hash, page, read, opened_at, open_count, reading_seconds) =
                 row.map_err(|err| LibraryError::Database(err.to_string()))?;
-            let changed = connection.execute(
+            // 「只在真的变大时才写」：全量对账时绝大多数行都没变，条件命中就整行跳过，
+            // 不再产生无意义的 WAL 写入。
+            let changed = transaction.execute(
                 "UPDATE comic_info
                  SET current_page = MAX(current_page, ?1),
                      read = MAX(read, ?2),
@@ -198,11 +214,20 @@ impl LibraryStore {
                      last_time_opened = COALESCE(?3, last_time_opened),
                      open_count = MAX(open_count, ?5),
                      reading_seconds = MAX(reading_seconds, ?6)
-                 WHERE hash = ?4",
+                 WHERE hash = ?4
+                   AND (current_page < ?1
+                        OR read < ?2
+                        OR has_been_opened = 0
+                        OR (last_time_opened IS NULL AND ?3 IS NOT NULL)
+                        OR open_count < ?5
+                        OR reading_seconds < ?6)",
                 rusqlite::params![page, read, opened_at, hash, open_count, reading_seconds],
             )?;
             updated += changed as u32;
         }
+        transaction
+            .commit()
+            .map_err(|err| LibraryError::Database(err.to_string()))?;
         Ok(updated)
     }
 }
@@ -371,7 +396,9 @@ mod tests {
             )
             .expect("写入");
 
-        let updated = store.sync_from_reader_state(&reader_db).expect("同步");
+        let updated = store
+            .sync_from_reader_state(&reader_db, None)
+            .expect("同步");
         assert_eq!(updated, 1, "应更新一条");
         let state = store.reading_state(comic).expect("状态");
         assert_eq!(state.current_page, 7, "应取阅读器里的进度");
@@ -403,7 +430,9 @@ mod tests {
                 [&hash],
             )
             .expect("写账本");
-        store.sync_from_reader_state(&reader_db).expect("再同步");
+        store
+            .sync_from_reader_state(&reader_db, None)
+            .expect("再同步");
         let ledger: (i64, i64) = {
             let connection = store.connection().expect("连接");
             connection
@@ -424,7 +453,9 @@ mod tests {
                 [&hash],
             )
             .expect("回退账本");
-        store.sync_from_reader_state(&reader_db).expect("三同步");
+        store
+            .sync_from_reader_state(&reader_db, None)
+            .expect("三同步");
         let ledger: (i64, i64) = {
             let connection = store.connection().expect("连接");
             connection
@@ -437,5 +468,82 @@ mod tests {
                 .expect("账本")
         };
         assert_eq!(ledger, (4, 900), "单调合并");
+    }
+
+    /// 定向对账只碰这一本；没有变化的行不重写（2026-10-02 的写放大修复）。
+    #[test]
+    fn targeted_sync_touches_one_row_and_skips_unchanged_ones() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "a.cbz", 10);
+        // 页数不同 → 文件内容不同 → 哈希不同（同内容的两个文件会撞哈希）
+        write_cbz(dir.path(), "b.cbz", 8);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comics = store.list_comics(10).expect("列表");
+        let id_of = |name: &str| {
+            comics
+                .iter()
+                .find(|row| row.file_name == name)
+                .expect("存在")
+                .id
+        };
+        let hash_of = |comic_id: i64| -> String {
+            let connection = store.connection().expect("连接");
+            connection
+                .query_row(
+                    "SELECT ci.hash FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                    [comic_id],
+                    |row| row.get(0),
+                )
+                .expect("哈希")
+        };
+        let (comic_a, comic_b) = (id_of("a.cbz"), id_of("b.cbz"));
+        let (hash_a, hash_b) = (hash_of(comic_a), hash_of(comic_b));
+
+        let reader_db = dir.path().join("reader-state.db");
+        let reader = rusqlite::Connection::open(&reader_db).expect("打开阅读器库");
+        reader
+            .execute_batch(
+                "CREATE TABLE reader_state (hash TEXT PRIMARY KEY, current_page INTEGER, read INTEGER,
+                                            last_time_opened INTEGER, open_count INTEGER, reading_seconds INTEGER);",
+            )
+            .expect("建表");
+        for (hash, page) in [(&hash_a, 7), (&hash_b, 9)] {
+            reader
+                .execute(
+                    "INSERT INTO reader_state (hash, current_page, read, last_time_opened, open_count, reading_seconds)
+                     VALUES (?1, ?2, 0, 1234, 1, 60)",
+                    rusqlite::params![hash, page],
+                )
+                .expect("写入");
+        }
+
+        // 定向：只更新 a，b 一点没动
+        let updated = store
+            .sync_from_reader_state(&reader_db, Some(&hash_a))
+            .expect("定向同步");
+        assert_eq!(updated, 1, "只应更新 a");
+        assert_eq!(
+            store.reading_state(comic_a).expect("a").current_page,
+            7,
+            "a 取阅读器进度"
+        );
+        assert_eq!(
+            store.reading_state(comic_b).expect("b").current_page,
+            1,
+            "b 不该被碰"
+        );
+
+        // 再同步一次：值没变，一行都不该写
+        let updated = store
+            .sync_from_reader_state(&reader_db, Some(&hash_a))
+            .expect("重复同步");
+        assert_eq!(updated, 0, "没有变化的行不重写（写放大）");
+
+        // 全量：只剩 b 需要更新
+        let updated = store
+            .sync_from_reader_state(&reader_db, None)
+            .expect("全量对账");
+        assert_eq!(updated, 1, "全量对账只写变化的那一行");
+        assert_eq!(store.reading_state(comic_b).expect("b").current_page, 9);
     }
 }

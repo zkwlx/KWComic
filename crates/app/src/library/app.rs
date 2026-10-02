@@ -560,7 +560,8 @@ impl App {
                 };
                 let Some(store) = inner.store() else { continue };
                 let state_db = comic_core::paths::reader_state_db_path(&data_root);
-                match store.sync_from_reader_state(&state_db) {
+                // 通知里带着哈希：只对账这一本，不再整表扫一遍（2026-10-02）
+                match store.sync_from_reader_state(&state_db, Some(&hash)) {
                     Ok(count) => tracing::info!(hash, count, "已同步阅读器进度"),
                     Err(error) => tracing::warn!(%error, "同步阅读器进度失败"),
                 }

@@ -200,7 +200,9 @@ fn seed_reading_ledger(library_root: &Path, data_root: &Path, plan: &[(i64, i64,
         }
         reader.add_reading_seconds(&hash, *seconds).expect("记时长");
     }
-    store.sync_from_reader_state(&reader_db).expect("账本对账");
+    store
+        .sync_from_reader_state(&reader_db, None)
+        .expect("账本对账");
 }
 
 /// 把实际截图与基线比对；`UPDATE_SCREENSHOTS=1` 时只写基线。

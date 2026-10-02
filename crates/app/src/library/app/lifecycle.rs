@@ -333,7 +333,8 @@ impl App {
             // 打开库时先把阅读器的进度与阅读账本对进来（docs/03 第 6 节）：阅读器运行时
             // 书库可能没开着，通知会丢；这里补一次对账，统计面板的阅读排行才有数据。
             let reader_state_db = comic_core::paths::reader_state_db_path(&inner.data_root);
-            match store.sync_from_reader_state(&reader_state_db) {
+            // 全量对账（None）：阅读器关着的时候攒下的进度与账本在这里一次补齐
+            match store.sync_from_reader_state(&reader_state_db, None) {
                 Ok(updated) if updated > 0 => {
                     tracing::info!(updated, "已合并阅读器的进度与阅读账本");
                 }
