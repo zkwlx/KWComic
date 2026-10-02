@@ -41,7 +41,13 @@ fn wait_until_ui(
             },
         );
     }
-    slint::run_event_loop().expect("事件循环");
+    // 事件循环可能被**别处残留的 `quit_event_loop()`**（上一段等待的定时器、应用自己的
+    // 异步回调）提前结束：那时 `satisfied` 还是 false，条件却可能已经成立。这里反复重进
+    // 事件循环直到条件成立或超时——否则会出现「实际值就是期望值、断言却说没等到」的假失败
+    // （2026-10-02 实测：同一用例三次失败分别落在不同断言上，其中一次的报错信息自相矛盾）。
+    while !satisfied.get() && Instant::now() < deadline {
+        slint::run_event_loop().expect("事件循环");
+    }
     timer.stop();
     satisfied.get()
 }
