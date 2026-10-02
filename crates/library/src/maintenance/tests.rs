@@ -3,6 +3,7 @@
 use std::io::Write;
 
 use super::*;
+use std::path::PathBuf;
 
 fn write_book(dir: &Path, file_name: &str, tag: u8) {
     let file = std::fs::File::create(dir.join(file_name)).expect("创建");

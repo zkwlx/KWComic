@@ -4,6 +4,7 @@
 //! 消费方：书库应用的「库维护」对话框与启动时的「库受损」向导。
 //! 备份的创建 / 清理 / 列表留在父模块，这里只负责「检查与修复」。
 
+use super::backup::backup_path_by_id;
 use super::*;
 
 pub fn diagnose_library(root: &Path) -> Result<LibraryDiagnosis, LibraryError> {
