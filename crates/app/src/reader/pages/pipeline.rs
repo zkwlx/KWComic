@@ -1,0 +1,207 @@
+//! 像素管线（`crates/app/src/reader/pages.rs` 的子模块）：读取页字节 → 解码 → 双页合成 →
+//! 滤镜 / 旋转 → 缩放 → RGBA 交付，以及像素预算钳制。
+//!
+//! 由渲染工作线程调用；调度与去重（谁在跑、要不要跑）在父模块 `PageService` / `Inflight`。
+//! 这里不做缓存决策，只按 `Job` 给出的参数产出像素。
+
+use super::*;
+
+pub(super) fn render(
+    job: &Job,
+    decode_cache: &SharedDecodeCache,
+    stats: Option<&RenderStats>,
+) -> Result<(RgbaImage, (f32, f32)), RenderFailure> {
+    let started = Instant::now();
+    let (mut read_ms, mut decode_ms) = (0.0_f64, 0.0_f64);
+    let mut source_pixels = 0_u64;
+    let (session_id, page_count, direction, source) = {
+        let guard = job
+            .session
+            .lock()
+            .map_err(|_| RenderFailure::Aborted("会话锁失效".to_string()))?;
+        if guard.id != job.key.session_id {
+            return Err(RenderFailure::Aborted("会话已切换".to_string()));
+        }
+        (
+            guard.id.clone(),
+            guard.page_count,
+            guard.state.layout.direction,
+            Arc::clone(&guard.source),
+        )
+    };
+
+    // 1. 解码（带缓存）
+    let mut images: Vec<Arc<RgbaImage>> = Vec::with_capacity(job.pages.len());
+    for page in &job.pages {
+        if *page == 0 || *page > page_count {
+            return Err(RenderFailure::Aborted(crate::tr!(
+                "第 {} 页不存在（共 {} 页）",
+                page,
+                page_count,
+            )));
+        }
+        let cached = decode_cache
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&(session_id.clone(), *page)).cloned());
+        if let Some(image) = cached {
+            source_pixels += u64::from(image.width()) * u64::from(image.height());
+            images.push(image);
+            continue;
+        }
+        let read_started = Instant::now();
+        let bytes =
+            source
+                .read_page((*page - 1) as usize)
+                .map_err(|error| RenderFailure::Page {
+                    page: *page,
+                    message: crate::tr!("读取第 {} 页失败：{}", page, error),
+                })?;
+        read_ms += read_started.elapsed().as_secs_f64() * 1000.0;
+        let decode_started = Instant::now();
+        let decoded = decode_page_bytes(&bytes).map_err(|error| RenderFailure::Page {
+            page: *page,
+            message: crate::tr!("解码第 {} 页失败：{}", page, error),
+        })?;
+        decode_ms += decode_started.elapsed().as_secs_f64() * 1000.0;
+        source_pixels += u64::from(decoded.width()) * u64::from(decoded.height());
+        let image = Arc::new(decoded);
+        if u64::from(image.width()) * u64::from(image.height()) <= DECODE_CACHE_MAX_PIXELS
+            && let Ok(mut cache) = decode_cache.lock()
+        {
+            cache.insert((session_id.clone(), *page), Arc::clone(&image));
+        }
+        images.push(image);
+    }
+
+    let transform_started = Instant::now();
+    // 2. 逐页旋转（READ-10）：每页可以有自己的角度，必须在拼接前应用
+    for (index, image) in images.iter_mut().enumerate() {
+        let rotation = job.spec.rotations.get(index).copied().unwrap_or_default();
+        if rotation != Rotation::None {
+            *image = Arc::new(apply_rotation(image.as_ref(), rotation));
+        }
+    }
+
+    // 3. 双页合成（RTL 时第一页在右）
+    let mut images = images.into_iter();
+    let composed: RgbaImage = match (images.next(), images.next()) {
+        // 单页：解码缓存里只有这一份引用时直接拿走，省掉整页拷贝（4000×6000 一页 ≈ 4ms / 96 MB）
+        (Some(only), None) => match Arc::try_unwrap(only) {
+            Ok(image) => image,
+            Err(shared) => (*shared).clone(),
+        },
+        (Some(first), Some(second)) => {
+            let gap = (job.spec.scale_limited() * 8.0).round().max(1.0) as u32;
+            match direction {
+                ReadingDirection::LeftToRight => {
+                    compose_horizontal(&first, Some(&second), gap, [0, 0, 0])
+                }
+                ReadingDirection::RightToLeft => {
+                    compose_horizontal(&second, Some(&first), gap, [0, 0, 0])
+                }
+            }
+        }
+        _ => {
+            return Err(RenderFailure::Aborted("一次最多渲染两页".to_string()));
+        }
+    };
+
+    // 4. 滤镜（合成后统一做：旋转已经逐页处理过了）
+    let mut image = composed;
+    if !job.spec.filters.is_none() {
+        apply_filters(&mut image, &job.spec.filters);
+    }
+    let transform_ms = transform_started.elapsed().as_secs_f64() * 1000.0;
+
+    // 5. 目标尺寸（逻辑尺寸 × 设备像素比，再做像素预算裁剪）
+    let viewport = (job.spec.viewport.0.max(32.0), job.spec.viewport.1.max(32.0));
+    let zoom = job.spec.zoom.clamp(0.25, 8.0);
+    let display = if job.continuous {
+        // 连续滚动：按宽度适配，高度按原图比例
+        let width = viewport.0;
+        let height = width * (image.height() as f32 / image.width().max(1) as f32);
+        (width, height)
+    } else if job.spec.original {
+        (image.width() as f32, image.height() as f32)
+    } else {
+        let target = (viewport.0 * zoom, viewport.1 * zoom);
+        let fitted = fit_size(
+            (image.width(), image.height()),
+            (
+                target.0.round().max(1.0) as u32,
+                target.1.round().max(1.0) as u32,
+            ),
+            job.spec.fit,
+            true,
+        );
+        (fitted.0 as f32, fitted.1 as f32)
+    };
+
+    let scale = job.spec.scale_limited();
+    let mut width = (display.0 * scale).round().max(1.0) as u32;
+    let mut height = (display.1 * scale).round().max(1.0) as u32;
+    let budget = job.spec.budget_factor();
+    (width, height) = if job.continuous {
+        clamp_pixels_with(
+            width,
+            height,
+            (MAX_DIMENSION_CONTINUOUS as f32 * budget).round() as u32,
+            (MAX_PIXELS_CONTINUOUS as f64 * f64::from(budget)) as u64,
+        )
+    } else {
+        clamp_pixels_with(
+            width,
+            height,
+            (MAX_DIMENSION as f32 * budget).round() as u32,
+            (MAX_PIXELS as f64 * f64::from(budget)) as u64,
+        )
+    };
+    let resize_started = Instant::now();
+    let image = resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
+        RenderFailure::Page {
+            page: job.pages.first().copied().unwrap_or(1),
+            message: crate::tr!("缩放失败：{}", error),
+        }
+    })?;
+    let resize_ms = resize_started.elapsed().as_secs_f64() * 1000.0;
+    if let Some(stats) = stats {
+        stats.push(RenderSample {
+            pages: job.pages.len() as u32,
+            disk_hit: false,
+            read_ms,
+            decode_ms,
+            transform_ms,
+            resize_ms,
+            total_ms: started.elapsed().as_secs_f64() * 1000.0,
+            source_pixels,
+            deliver_pixels: u64::from(image.width()) * u64::from(image.height()),
+        });
+    }
+    // 实际像素可能被 clamp 改小，回算逻辑尺寸，保证 Slint 侧等比
+    let display = (image.width() as f32 / scale, image.height() as f32 / scale);
+    Ok((image, display))
+}
+
+/// 把渲染尺寸压进像素预算（长条页尤其重要）。
+pub(super) fn clamp_pixels_with(
+    width: u32,
+    height: u32,
+    max_dimension: u32,
+    max_pixels: u64,
+) -> (u32, u32) {
+    let mut width = width.max(1);
+    let mut height = height.max(1);
+    if width > max_dimension || height > max_dimension {
+        let ratio = (max_dimension as f32 / width as f32).min(max_dimension as f32 / height as f32);
+        width = ((width as f32 * ratio).round() as u32).max(1);
+        height = ((height as f32 * ratio).round() as u32).max(1);
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > max_pixels {
+        let ratio = (max_pixels as f64 / pixels as f64).sqrt();
+        width = ((width as f64 * ratio).round() as u32).max(1);
+        height = ((height as f64 * ratio).round() as u32).max(1);
+    }
+    (width, height)
+}
