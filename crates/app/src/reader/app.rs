@@ -48,16 +48,19 @@ const CONTINUOUS_MAX_SCALE: f32 = 1.5;
 /// 启动恢复全屏的最长等待（毫秒）：等原生窗口映射出来（尺寸从 preferred 变成工作区）。
 /// 超时就按当前状态请求一次，避免慢机器上永远不恢复。
 const FULLSCREEN_RESTORE_TIMEOUT_MS: u32 = 1200;
+mod auto_scroll;
 mod cli;
 mod clock;
 mod export_ui;
 mod magnifier;
 mod persist;
 mod render;
+mod settings_ui;
 mod tile;
 mod toast;
 mod wire;
 
+use auto_scroll::DEFAULT_AUTO_SCROLL_SPEED;
 pub use cli::cli_path;
 use cli::parse_arguments;
 use clock::{
@@ -1372,117 +1375,6 @@ impl App {
     ///
     /// 只在**连续滚动**模式下有意义（单页/双页/平铺没有可滚的轴，切换模式会自动停）。
     /// 低性能模式下按规格禁用并提示（`docs/06` R5 的 `isAutoScrollAllowed`）。
-    fn toggle_auto_scroll(self: &Rc<Self>) {
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        if self.auto_scroll.get() {
-            self.auto_scroll.set(false);
-            tracing::info!("自动滚动已暂停");
-            set_status_toast(&self.ui, crate::tr!("自动滚动已暂停"));
-            return;
-        }
-        let Some(current) = self.current() else {
-            return;
-        };
-        if current.layout.mode != ViewMode::Continuous {
-            set_status_toast(
-                &self.ui,
-                crate::tr!("自动滚动只在连续滚动模式下可用（按 C 切换）"),
-            );
-            return;
-        }
-        if self.settings.borrow().value().low_performance_mode {
-            set_status_toast(
-                &self.ui,
-                crate::tr!("自动滚动在低性能模式下被禁用（可在设置里关掉低性能模式）"),
-            );
-            return;
-        }
-        if self.auto_scroll_content_height(&ui) <= ui.window().size().height as f32 {
-            set_status_toast(&self.ui, crate::tr!("这一屏没有可滚动的内容"));
-            return;
-        }
-        self.auto_scroll.set(true);
-        self.inner
-            .last_activity_ms
-            .store(now_millis(), Ordering::Relaxed);
-        tracing::info!(speed = self.auto_scroll_speed.get(), "自动滚动已启动");
-        set_status_toast(&self.ui, crate::tr!("自动滚动中（滚轮或按键暂停）"));
-    }
-
-    /// 调整自动滚动速度（0.5×–8×，设置面板/快捷键都走这里）。
-    fn set_auto_scroll_speed(self: &Rc<Self>, speed: f32) {
-        let speed = speed.clamp(AUTO_SCROLL_MIN_SPEED, AUTO_SCROLL_MAX_SPEED);
-        self.auto_scroll_speed.set(speed);
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_auto_scroll_speed((speed * 10.0).round() as i32);
-        }
-        set_status_toast(
-            &self.ui,
-            crate::tr!("自动滚动速度：{}×", format!("{speed:.1}")),
-        );
-    }
-
-    /// 连续模式的内容总高（逻辑像素）：`Σ(页宽/比例 + 间距)`——用于判断「到末尾」。
-    fn auto_scroll_content_height(self: &Rc<Self>, ui: &ReaderWindow) -> f32 {
-        let spec = self.spec_state();
-        let width = page_width(spec);
-        let gap = self.continuous_gap();
-        let model = ui.get_pages();
-        let mut total = 0.0f32;
-        for index in 0..model.row_count() {
-            let Some(item) = model.row_data(index) else {
-                break;
-            };
-            let ratio = if item.ratio > 0.01 { item.ratio } else { 1.4 };
-            let row = if item.status == 2 {
-                120.0
-            } else {
-                width / ratio + gap
-            };
-            total += row;
-        }
-        total
-    }
-
-    /// 自动滚动的定时器：每 ≈16ms 推进 `content-y`；到末尾自动停止并提示。
-    fn start_auto_scroll_timer(self: &Rc<Self>) {
-        let weak = self.ui.clone();
-        let app = Rc::clone(self);
-        self._auto_scroll_timer
-            .start(slint::TimerMode::Repeated, AUTO_SCROLL_TICK, move || {
-                if !app.auto_scroll.get() {
-                    return;
-                }
-                let Some(ui) = weak.upgrade() else { return };
-                // 切走模式 / 换书：自动停止
-                if ui.get_mode_index() != 2 || !ui.get_has_comic() {
-                    app.auto_scroll.set(false);
-                    return;
-                }
-                let step = app.auto_scroll_speed.get()
-                    * AUTO_SCROLL_BASE_PX_PER_SEC
-                    * (AUTO_SCROLL_TICK.as_secs_f32());
-                let current = ui.get_continuous_scroll_y();
-                let next = current - step;
-                let limit =
-                    -(app.auto_scroll_content_height(&ui) - ui.window().size().height as f32);
-                if next <= limit {
-                    // 到末尾：停在末尾并提示
-                    app.auto_scroll_step.set(true);
-                    ui.set_continuous_scroll_y(limit.max(current));
-                    app.auto_scroll_step.set(false);
-                    app.auto_scroll.set(false);
-                    set_status_toast(&app.ui, crate::tr!("自动滚动：已到末尾"));
-                    return;
-                }
-                app.auto_scroll_step.set(true);
-                ui.set_continuous_scroll_y(next);
-                app.auto_scroll_step.set(false);
-            });
-    }
-
     /// 平铺模式（READ-29）的窗口尺寸看门狗：每 250ms 比一次窗口逻辑尺寸，变了就重排。
     ///
     /// 为什么不用控件回调：平铺模式下没有 Flickable 去上报视口，而 `changed width/height`
@@ -1918,179 +1810,6 @@ impl App {
         }
     }
 
-    fn apply_filters(self: &Rc<Self>) {
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        let filters = Filters {
-            brightness: ui.get_brightness().round() as i16,
-            contrast: ui.get_contrast().round() as i16,
-            gamma: ui.get_gamma().round() as i16,
-        };
-        let Some(current) = self.current() else {
-            return;
-        };
-        if let Ok(mut slot) = self.inner.state.lock()
-            && let Some(stored) = slot.as_mut()
-        {
-            stored.filters = filters;
-        }
-        clear_image_cache();
-        save_image_options(
-            Arc::clone(&self.inner),
-            current.id.clone(),
-            filters,
-            current.rotation,
-        );
-        self.rerender();
-    }
-
-    fn reset_filters(self: &Rc<Self>) {
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        ui.set_brightness(0.0);
-        ui.set_contrast(0.0);
-        ui.set_gamma(0.0);
-        self.apply_filters();
-    }
-
-    /// 阅读背景（设置 `background.color`）：三档预设，写入设置后即时生效。
-    fn set_background(self: &Rc<Self>, index: i32) {
-        let hex = match index {
-            1 => "#000000",
-            2 => "#f2f0eb",
-            _ => "#202020",
-        };
-        if self.update_setting(SettingKey::BackgroundColor, SettingValue::Text(hex.into())) {
-            self.rerender();
-        }
-    }
-
-    /// 缩放算法（设置 `image.scaling`）：0 = 最近邻，1 = 双线性，2 = Lanczos3。
-    fn set_scaling(self: &Rc<Self>, index: i32) {
-        let name = match index {
-            0 => "nearest",
-            1 => "bilinear",
-            _ => "lanczos3",
-        };
-        if self.update_setting(SettingKey::ImageScaling, SettingValue::Text(name.into())) {
-            self.rerender();
-        }
-    }
-
-    /// 预取页数（设置 `prefetchPages`，前后各取 N 屏）。
-    fn set_prefetch(self: &Rc<Self>, pages: i32) {
-        let pages = pages.clamp(0, 8);
-        if self.update_setting(
-            SettingKey::PrefetchPages,
-            SettingValue::Number(f64::from(pages)),
-        ) {
-            self.rerender();
-        }
-    }
-
-    /// 图像内存预算（设置 `memoryBudgetMb`）：立即按新预算裁剪页面缓存。
-    fn set_memory_budget(self: &Rc<Self>, megabytes: i32) {
-        let megabytes = megabytes.clamp(128, 8192);
-        self.update_setting(
-            SettingKey::MemoryBudgetMb,
-            SettingValue::Number(f64::from(megabytes)),
-        );
-    }
-
-    /// 低性能模式（设置 `lowPerformanceMode`）：交付分辨率 -30%、不做 Retina 超采样。
-    fn toggle_low_performance(self: &Rc<Self>) {
-        let next = !self.settings.borrow().value().low_performance_mode;
-        if self.update_setting(SettingKey::LowPerformanceMode, SettingValue::Flag(next)) {
-            self.rerender();
-        }
-    }
-
-    /// 连续滚动呈现方式：0 = 普通（页间距 8px），1 = 条漫（无间距，READ-28）。
-    fn set_continuous_mode(self: &Rc<Self>, index: i32) {
-        let name = if index == 1 { "webtoon" } else { "normal" };
-        if self.update_setting(SettingKey::ContinuousMode, SettingValue::Text(name.into())) {
-            self.rerender();
-        }
-    }
-
-    /// 缩略图流预设：0 = stripe（默认），1 = overlapped（更大、带重叠）。
-    fn set_thumb_preset(self: &Rc<Self>, index: i32) {
-        let name = if index == 1 { "overlapped" } else { "stripe" };
-        if self.update_setting(
-            SettingKey::ThumbnailFlowPreset,
-            SettingValue::Text(name.into()),
-        ) {
-            clear_thumb_cache();
-            if let Some(ui) = self.ui.upgrade() {
-                push_thumbs_for(&ui, &self.inner);
-            }
-        }
-    }
-
-    /// 缩略图软件渲染开关（READ-13 的降级开关）：关掉 Retina 超采样。
-    fn toggle_thumb_software(self: &Rc<Self>) {
-        let next = !self.settings.borrow().value().thumbnail_flow_software;
-        if self.update_setting(SettingKey::ThumbnailFlowSoftware, SettingValue::Flag(next)) {
-            clear_thumb_cache();
-            if let Some(ui) = self.ui.upgrade() {
-                push_thumbs_for(&ui, &self.inner);
-            }
-        }
-    }
-
-    /// 外部 7z / unrar 后备（设置 `externalArchiveFallback`）：内置解压失败时调用系统工具。
-    fn toggle_external_archive_fallback(self: &Rc<Self>) {
-        let next = !self.settings.borrow().value().external_archive_fallback;
-        self.update_setting(
-            SettingKey::ExternalArchiveFallback,
-            SettingValue::Flag(next),
-        );
-    }
-
-    /// 磁盘交付缓存预算（设置 `pageCacheMb`；0 = 关闭并清空，docs/04 第 7.4 节）。
-    fn set_page_cache(self: &Rc<Self>, megabytes: i32) {
-        let megabytes = megabytes.clamp(0, 8192);
-        if self.update_setting(
-            SettingKey::PageCacheMb,
-            SettingValue::Number(f64::from(megabytes)),
-        ) {
-            self.refresh_cache_stats();
-        }
-    }
-
-    fn clear_page_cache(self: &Rc<Self>) {
-        if let Some(cache) = self.inner.disk_cache.as_ref() {
-            cache.clear();
-            tracing::info!("磁盘交付缓存已清空");
-        }
-        self.refresh_cache_stats();
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_toast_text(SharedString::from(crate::tr!("磁盘缓存已清空")));
-        }
-    }
-
-    /// 把磁盘缓存的「已用 / 上限 / 条数」刷到设置面板。
-    fn refresh_cache_stats(self: &Rc<Self>) {
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        let Some(cache) = self.inner.disk_cache.as_ref() else {
-            ui.set_cache_stats(SharedString::from(crate::tr!(
-                "磁盘缓存不可用（降级为只用内存）"
-            )));
-            return;
-        };
-        let stats = cache.stats();
-        ui.set_cache_stats(SharedString::from(crate::tr!(
-            "已用 {} / 上限 {} · {} 条",
-            util::format_bytes(stats.bytes as i64),
-            util::format_bytes(stats.capacity_bytes as i64),
-            stats.entries,
-        )));
-    }
-
     /// 把会话的问题清单刷到「文件问题」面板（READ-30）。
     fn refresh_problems(self: &Rc<Self>) {
         if let Some(ui) = self.ui.upgrade() {
@@ -2360,13 +2079,6 @@ impl App {
         }
     }
 }
-
-/// 自动滚动（`docs/06` READ-21）：默认速度倍率、每帧节拍（≈60fps）与基准速度（逻辑像素/秒）。
-const DEFAULT_AUTO_SCROLL_SPEED: f32 = 1.0;
-const AUTO_SCROLL_TICK: std::time::Duration = std::time::Duration::from_millis(16);
-const AUTO_SCROLL_BASE_PX_PER_SEC: f32 = 90.0;
-const AUTO_SCROLL_MIN_SPEED: f32 = 0.5;
-const AUTO_SCROLL_MAX_SPEED: f32 = 8.0;
 
 /// 逐页「高 / 宽」；尺寸缺失时按 1.4 兜底（与连续模式的占位比例一致）。
 fn page_ratio(page_sizes: &[Option<(u32, u32)>], page: u32) -> f32 {
