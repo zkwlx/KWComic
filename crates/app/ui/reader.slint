@@ -714,7 +714,8 @@ export component ReaderWindow inherits Window {
                 }
                     init => { root.continuous-viewport-changed(self.width, self.height); }
                     changed width => { root.continuous-viewport-changed(self.width, self.height); }
-                    // 连续滚动时隐藏工具栏、停手后恢复（GAP-P0-3）
+                    // 滚动算「有活动」：全屏下 ⌘⇧T 唤出的工具栏会在停手 2s 后重新收起
+                    //（显隐规则见 reader/toolbar.rs；窗口模式一直显示）
                     changed content-y => { root.ui-activity(); }
                 }
 

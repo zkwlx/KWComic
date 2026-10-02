@@ -75,6 +75,9 @@ pub struct ScanSummary {
     pub failed: u32,
     /// 本次扫描中发现磁盘上已不存在的漫画数量（标记 missing）。
     pub missing: u32,
+    /// 本次扫描跳过的 PDF 数量（`docs/04` 第 10 节：PDF 需要 pdfium 渲染，暂不入库）。
+    /// 单独计数是为了在扫描完成的提示里说清楚「为什么文件没进来」。
+    pub skipped_pdf: u32,
     /// 是否因为取消而提前结束（已处理部分仍然生效，重新扫描可续做）。
     pub cancelled: bool,
 }
@@ -198,6 +201,7 @@ pub fn scan_library(
             "跳过暂不支持的 PDF（需要 pdfium 渲染）"
         );
     }
+    summary.skipped_pdf = unsupported_pdf;
 
     // 第二阶段：逐本入库（可取消、可观察进度；封面提取在工作线程里并行，见 INGEST_WORKERS_MAX）
     let total = candidates.len() as u32;
@@ -413,6 +417,10 @@ mod tests {
 
         assert_eq!(summary.added, 1, "只应入库正片");
         assert_eq!(summary.failed, 0, "跳过项不应计失败");
+        assert_eq!(
+            summary.skipped_pdf, 1,
+            "PDF 数量要报给界面（别让用户以为文件丢了）"
+        );
         assert_eq!(store.counts().expect("计数").comics, 1);
         let seen = seen.lock().expect("锁");
         assert_eq!(seen.len(), 1);

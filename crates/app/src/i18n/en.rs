@@ -458,8 +458,12 @@ static ENTRIES: &[(&str, &str)] = &[
     ("打开 PDF 失败：{}", "Failed to open the PDF: {}"),
     ("扫描失败：{}", "Scan failed: {}"),
     (
-        "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}",
-        "Scan finished: added {} · updated {} · skipped {} · failed {} · missing {}{}",
+        "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}{}",
+        "Scan finished: added {} · updated {} · skipped {} · failed {} · missing {}{}{}",
+    ),
+    (
+        " · 跳过 {} 个 PDF（暂不支持）",
+        " · skipped {} PDFs (not supported yet)",
     ),
     ("扫描已经在进行中", "A scan is already running"),
     (

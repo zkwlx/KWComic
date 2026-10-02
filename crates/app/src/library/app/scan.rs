@@ -175,12 +175,18 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         let (message, changed) = match summary {
             Ok(summary) => (
                 crate::tr!(
-                    "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}",
+                    "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}{}",
                     summary.added,
                     summary.updated,
                     summary.skipped,
                     summary.failed,
                     summary.missing,
+                    // PDF 暂不入库（docs/04 第 10 节）：说清楚，别让用户以为文件丢了
+                    if summary.skipped_pdf > 0 {
+                        crate::tr!(" · 跳过 {} 个 PDF（暂不支持）", summary.skipped_pdf)
+                    } else {
+                        String::new()
+                    },
                     if summary.cancelled {
                         "（已取消）"
                     } else {
