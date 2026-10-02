@@ -48,11 +48,16 @@ const CONTINUOUS_MAX_SCALE: f32 = 1.5;
 /// 启动恢复全屏的最长等待（毫秒）：等原生窗口映射出来（尺寸从 preferred 变成工作区）。
 /// 超时就按当前状态请求一次，避免慢机器上永远不恢复。
 const FULLSCREEN_RESTORE_TIMEOUT_MS: u32 = 1200;
+mod cli;
 mod clock;
 mod magnifier;
+mod persist;
 mod render;
 mod tile;
+mod toast;
 
+pub use cli::cli_path;
+use cli::parse_arguments;
 use clock::{
     READING_CLOCK_TICK, ReadingClock, flush_reading_seconds, load_recents_async,
     switch_reading_session,
@@ -62,6 +67,9 @@ use magnifier::{
     MAGNIFIER_MIN_ZOOM, MAGNIFIER_SIZE_STEP, MAGNIFIER_ZOOM_STEP, MagnifierSpec, push_magnifier_ui,
     request_magnifier_render,
 };
+use persist::{
+    persist_progress_async, persist_rotation, rotation_applied_toast, save_image_options,
+};
 use render::{
     apply_render, mark_active_thumb, push_bookmarks_for, push_pages_if_continuous, push_problems,
     push_thumbs_for, render_current, request_continuous_page,
@@ -69,6 +77,7 @@ use render::{
 use tile::{
     push_tile_screen, set_tile_start, tile_previous_screen_start, tile_screen, tile_screen_start,
 };
+use toast::{device_scale, now_millis, set_status_toast, toast_async};
 
 thread_local! {
     /// 渲染好的页面：按字节预算淘汰（预算 = 设置里的 `memoryBudgetMb`）。
@@ -3146,36 +3155,6 @@ impl App {
     }
 }
 
-/// 命令行参数：`<path> [--page N] [--mode single|double|continuous]`。
-fn parse_arguments() -> (Option<PathBuf>, Option<u32>, Option<ViewMode>) {
-    let mut path = None;
-    let mut page = None;
-    let mut mode = None;
-    let mut arguments = std::env::args().skip(1);
-    while let Some(argument) = arguments.next() {
-        match argument.as_str() {
-            "--page" => page = arguments.next().and_then(|value| value.parse().ok()),
-            "--mode" => {
-                mode = match arguments.next().as_deref() {
-                    Some("single") => Some(ViewMode::Single),
-                    Some("continuous") => Some(ViewMode::Continuous),
-                    Some("double") => Some(ViewMode::Double),
-                    Some("tile") => Some(ViewMode::Tile),
-                    _ => None,
-                }
-            }
-            other if !other.starts_with('-') => path = Some(PathBuf::from(other)),
-            _ => {}
-        }
-    }
-    (path, page, mode)
-}
-
-/// 命令行里的漫画路径（启动早期判断「要不要把请求转发给已有实例」时用）。
-pub fn cli_path() -> Option<PathBuf> {
-    parse_arguments().0
-}
-
 /// 自动滚动（`docs/06` READ-21）：默认速度倍率、每帧节拍（≈60fps）与基准速度（逻辑像素/秒）。
 const DEFAULT_AUTO_SCROLL_SPEED: f32 = 1.0;
 const AUTO_SCROLL_TICK: std::time::Duration = std::time::Duration::from_millis(16);
@@ -3242,80 +3221,6 @@ fn scroll_offset(ui: &ReaderWindow, page: u32, width: f32, gap: f32) -> f32 {
         offset += width / ratio + gap;
     }
     offset
-}
-
-fn persist_progress_async(inner: Arc<Inner>, id: String, hash: String, page: u32) {
-    let generation = inner.progress_generation.fetch_add(1, Ordering::SeqCst) + 1;
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(350));
-        if inner.progress_generation.load(Ordering::SeqCst) != generation {
-            return;
-        }
-        match inner.manager.set_progress(&id, page, false) {
-            Ok(_) => {
-                let socket =
-                    comic_core::open_channel::library_progress_socket_path(&inner.data_root);
-                if let Err(error) = comic_core::open_channel::send_progress_notice(&socket, &hash) {
-                    tracing::debug!(%error, "书库没在监听进度通知（正常）");
-                }
-            }
-            Err(error) => tracing::warn!(%error, "进度写入失败"),
-        }
-    });
-}
-
-/// 「已把旋转应用到全部页」的提示文案。
-///
-/// 单独抽出来是为了让文案能被单测盯住：浮层 3 秒自动消失，整机高负载时集成测试
-/// 可能一次事件循环就跨过这 3 秒（投递与过期撞在同一帧），不该让界面时序决定文案对错。
-fn rotation_applied_toast(degrees: u16) -> String {
-    crate::tr!("已把旋转应用到全部页（{}°）", degrees)
-}
-
-/// 逐页旋转落库（READ-10）：`page = Some` 只写这一页的覆盖，`None` 应用到全部页并清空覆盖。
-fn persist_rotation(inner: Arc<Inner>, id: String, page: Option<u32>, degrees: u16) {
-    std::thread::spawn(move || {
-        if let Err(error) = inner.manager.set_rotation(&id, page, degrees) {
-            tracing::warn!(%error, "旋转写入失败");
-        }
-    });
-}
-
-fn save_image_options(inner: Arc<Inner>, id: String, filters: Filters, rotation: Rotation) {
-    std::thread::spawn(move || {
-        if let Err(error) = inner.manager.set_image_options(&id, filters, rotation) {
-            tracing::warn!(%error, "图像调整写入失败");
-        }
-    });
-}
-
-fn set_status_toast(weak: &slint::Weak<ReaderWindow>, message: String) {
-    let weak = weak.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = weak.upgrade() {
-            ui.set_toast_text(SharedString::from(message));
-        }
-    });
-}
-
-/// 窗口的设备像素比（Retina = 2.0）；窗口已销毁时按 1.0。
-fn device_scale(ui: &slint::Weak<ReaderWindow>) -> f32 {
-    ui.upgrade()
-        .map(|ui| ui.window().scale_factor())
-        .unwrap_or(1.0)
-}
-
-/// 当前 Unix 毫秒（只用于"多久没动"的差值，不参与持久化）。
-fn now_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-fn toast_async(weak: &slint::Weak<ReaderWindow>, message: String) {
-    tracing::warn!("{message}");
-    set_status_toast(weak, message);
 }
 
 fn mode_index(mode: ViewMode) -> i32 {
