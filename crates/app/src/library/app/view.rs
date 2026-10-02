@@ -107,19 +107,13 @@ impl App {
         if let Ok(mut query) = self.inner.query.lock() {
             query.keyword = text.clone();
         }
-        let generation = self.inner.search_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let inner = Arc::clone(&self.inner);
-        let weak = self.ui.clone();
-        std::thread::spawn(move || {
-            // 输入防抖：220ms 内又敲了键就放弃这次
-            if !text.is_empty() {
-                std::thread::sleep(std::time::Duration::from_millis(220));
-                if inner.search_generation.load(Ordering::SeqCst) != generation {
-                    return;
-                }
+        // 交给常驻的防抖 worker（安静 220ms 后刷新一次）；装不上就退回「立刻刷新」
+        match ensure_search_debounce(&self.inner, self.ui.clone()) {
+            Some(sender) => {
+                let _ = sender.send(text);
             }
-            refresh_rows_async(inner, weak);
-        });
+            None => refresh_rows_async(Arc::clone(&self.inner), self.ui.clone()),
+        }
     }
 
     pub(super) fn sort_changed(self: &Rc<Self>, index: i32) {
@@ -412,4 +406,45 @@ impl App {
             ui.set_can_go_forward(forward);
         }
     }
+}
+
+/// 搜索输入防抖 worker（懒启动；装不上返回 `None`，调用方退回「立刻刷新」）。
+///
+/// 关键词本身写在 `Inner.query` 里，worker 只负责「等用户停下来」再刷新一次列表：
+/// 每次击键不再 spawn 一个各睡 220ms 的线程（2026-10-02 源码复查 P3）。
+pub(super) fn ensure_search_debounce(
+    inner: &Arc<Inner>,
+    weak: slint::Weak<AppWindow>,
+) -> Option<std::sync::mpsc::Sender<String>> {
+    /// 输入安静多久后触发一次查询。
+    const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(220);
+
+    let mut slot = inner.search_debounce.lock().ok()?;
+    if let Some(sender) = slot.as_ref() {
+        return Some(sender.clone());
+    }
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    *slot = Some(sender.clone());
+    drop(slot);
+    let inner_for_worker = Arc::clone(inner);
+    let spawn = std::thread::Builder::new()
+        .name("library-search-debounce".to_string())
+        .spawn(move || {
+            while let Ok(text) = receiver.recv() {
+                if !text.is_empty() {
+                    // 等待安静期：期间又敲了键就继续等（只保留最新关键词）
+                    while receiver.recv_timeout(SEARCH_DEBOUNCE).is_ok() {}
+                }
+                // 关键词已在 `Inner.query` 里，刷新按最新状态查询
+                refresh_rows_async(Arc::clone(&inner_for_worker), weak.clone());
+            }
+        });
+    if let Err(error) = spawn {
+        tracing::warn!(%error, "搜索防抖线程启动失败");
+        if let Ok(mut slot) = inner.search_debounce.lock() {
+            *slot = None;
+        }
+        return None;
+    }
+    Some(sender)
 }

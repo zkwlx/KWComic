@@ -221,7 +221,8 @@ struct Inner {
     scan_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// 库目录文件监听的停止标记（GAP-P2-5；换库时停掉上一个）
     watch_cancel: Mutex<Option<Arc<AtomicBool>>>,
-    search_generation: AtomicU64,
+    /// 搜索输入防抖 worker 的投递端（懒启动，见 `view::ensure_search_debounce`）。
+    search_debounce: Mutex<Option<std::sync::mpsc::Sender<String>>>,
     selected: AtomicI64,
     /// 元数据编辑器打开时的基准（id + 详情）：用于「只写改过的字段」与乐观锁；
     /// 放这里是因为后台线程读完详情后要把它带回 UI 线程保存（`App` 是 `Rc`，不能跨线程）。
@@ -330,7 +331,7 @@ impl App {
             covers,
             scan_cancel: Mutex::new(None),
             watch_cancel: Mutex::new(None),
-            search_generation: AtomicU64::new(0),
+            search_debounce: Mutex::new(None),
             selected: AtomicI64::new(-1),
             meta_base: Mutex::new(None),
             meta_batch: Mutex::new(Vec::new()),
