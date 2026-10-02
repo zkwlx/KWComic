@@ -569,24 +569,41 @@ impl SessionManager {
     }
 
     /// 逐页尺寸（首次调用时探测并缓存，失败页为 `None`）。
+    ///
+    /// 探测要逐个读文件头，**不能在持锁时做**（2026-10-02 源码复查 P1-3）：锁内只取走
+    /// `Arc<PageSource>` 与页数，锁外探测，最后回锁写缓存。否则 UI 线程任何取同一把锁的
+    /// 调用（`set_progress` / `set_layout` / `session()`）会在这几百毫秒里被挡住。
+    /// 并发探测同一个会话时后到的结果覆盖先到的——同一份 `PageSource`、同一页数，结果一致。
     pub fn page_sizes(&self, id: &str) -> Result<Vec<Option<(u32, u32)>>, ReaderError> {
         let session = self.session(id)?;
-        let mut guard = session
-            .lock()
-            .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
-        if guard.page_sizes.len() != guard.page_count as usize {
-            let mut sizes = Vec::with_capacity(guard.page_count as usize);
-            for index in 0..guard.page_count as usize {
-                let size = guard
-                    .source
-                    .read_page(index)
-                    .ok()
-                    .and_then(|bytes| comic_imaging::probe_dimensions(&bytes));
-                sizes.push(size);
-            }
-            guard.page_sizes = sizes;
+        let (page_count, source, cached) = {
+            let guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            (
+                guard.page_count,
+                Arc::clone(&guard.source),
+                guard.page_sizes.clone(),
+            )
+        };
+        if cached.len() == page_count as usize {
+            return Ok(cached);
         }
-        Ok(guard.page_sizes.clone())
+        let mut sizes = Vec::with_capacity(page_count as usize);
+        for index in 0..page_count as usize {
+            let size = source
+                .read_page(index)
+                .ok()
+                .and_then(|bytes| comic_imaging::probe_dimensions(&bytes));
+            sizes.push(size);
+        }
+        if let Ok(mut guard) = session.lock() {
+            // 只在缓存还没写满时落库：并发探测的值一致，先写进去的那份就是答案
+            if guard.page_sizes.len() != page_count as usize {
+                guard.page_sizes = sizes.clone();
+            }
+        }
+        Ok(sizes)
     }
 }
 
@@ -1133,6 +1150,35 @@ mod tests {
                 Err(ReaderError::SessionNotFound(_))
             ),
             "上一个会话应已回收（句柄 / 临时目录不再挂着）"
+        );
+    }
+
+    /// 尺寸探测不持锁（2026-10-02 P1-3）：并发探测 + 同时写进度不应互相卡住，
+    /// 且缓存写回后两次探测结果一致。
+    #[test]
+    fn page_sizes_probes_without_holding_the_session_lock() {
+        let fixture = fixture(6);
+        let id = fixture.opened.session_id.clone();
+        let manager = Arc::new(fixture.manager);
+        let mut handles = Vec::new();
+        for _ in 0..3 {
+            let manager = Arc::clone(&manager);
+            let id = id.clone();
+            handles.push(std::thread::spawn(move || {
+                manager.page_sizes(&id).expect("探测尺寸")
+            }));
+        }
+        // 探测在跑的同时写进度：拿得到锁就说明探测没把锁攥在自己手里
+        manager.set_progress(&id, 3, false).expect("写进度");
+        let probed = handles.pop().expect("句柄").join().expect("线程");
+        for handle in handles {
+            handle.join().expect("线程");
+        }
+        assert_eq!(probed.len(), 6, "六页都要有探测结果");
+        assert_eq!(
+            manager.page_sizes(&id).expect("再探测"),
+            probed,
+            "命中缓存后结果一致"
         );
     }
 }
