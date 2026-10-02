@@ -411,7 +411,8 @@ export component AppWindow inherits Window {
             MenuSeparator {}
             MenuItem {
                 title: @tr("打开选中的漫画");
-                enabled: root.has-selection;
+                // 扫描遮罩只挡鼠标，菜单加速键要自己挡住（2026-10-02）
+                enabled: root.has-selection && !root.scanning;
                 activated => { root.open-comic(root.selected-id); }
             }
             MenuSeparator {}
@@ -465,20 +466,20 @@ export component AppWindow inherits Window {
             MenuItem {
                 title: @tr("编辑信息…");
                 shortcut: @keys(Control + E);
-                enabled: root.has-selection;
+                enabled: root.has-selection && !root.scanning;
                 activated => { root.edit-metadata(root.selected-id); }
             }
             MenuSeparator {}
             MenuItem {
                 title: @tr("收藏（切换）");
                 shortcut: @keys(Control + D);
-                enabled: root.has-selection;
+                enabled: root.has-selection && !root.scanning;
                 activated => { root.toggle-favorite(root.selected-id); }
             }
             MenuItem {
                 title: @tr("设为已读");
                 shortcut: @keys(Control + Shift + U);
-                enabled: root.has-selection;
+                enabled: root.has-selection && !root.scanning;
                 activated => { root.toggle-read(root.selected-id); }
             }
         }
@@ -518,7 +519,8 @@ export component AppWindow inherits Window {
         }
         KeyBinding {
             keys: @keys(Return);
-            enabled: root.has-selection && !toolbar.search-focused;
+            // 扫描期间遮罩已挡住鼠标，裸键也要挡住（2026-10-02）
+            enabled: root.has-selection && !root.scanning && !toolbar.search-focused;
             activated => { root.open-comic(root.selected-id); }
         }
         VerticalLayout {
