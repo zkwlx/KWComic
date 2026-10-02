@@ -56,7 +56,11 @@ const TILE_PREFETCH_MAX_PAGES: usize = 48;
 /// 阅读账本：结算心跳（秒）。
 const READING_CLOCK_TICK: Duration = Duration::from_secs(15);
 /// 阅读账本：这么长时间没有任何活动（翻页 / 键鼠）就不再把间隔算成阅读。
-const READING_IDLE_CUTOFF_MS: u64 = 5 * 60 * 1000;
+///
+/// 15 分钟（2026-10-02 调整，原 5 分钟）：慢读一页文字量大的页面常常超过 5 分钟，
+/// 原来的窗口会把这段真实阅读截掉；放宽到 15 分钟后「挂着去干别的」最多多算 15 分钟，
+/// 两次误判的代价不对等。要再调就改这一个常量。
+const READING_IDLE_CUTOFF_MS: u64 = 15 * 60 * 1000;
 /// 阅读账本：攒够这么多秒就落库一次（崩掉最多丢这么多）。
 const READING_FLUSH_SECONDS: i64 = 60;
 
