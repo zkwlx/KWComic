@@ -136,3 +136,127 @@ pub(super) fn request_magnifier_render(ui: &ReaderWindow, inner: &Arc<Inner>) {
         request_id: 0,
     });
 }
+
+/// 放大镜的开关、尺寸、倍数、形状与边缘缓动（`App` 的方法：只改规格 / 属性并请求专属渲染）。
+impl App {
+    pub(super) fn toggle_magnifier(self: &Rc<Self>) {
+        let Some(spec) = self.update_magnifier(|spec| spec.on = !spec.on) else {
+            return;
+        };
+        if !spec.on {
+            tracing::info!("放大镜已关闭");
+            set_status_toast(&self.ui, crate::tr!("放大镜已关闭"));
+            return;
+        }
+        let Some(current) = self.current() else {
+            self.update_magnifier(|spec| spec.on = false);
+            return;
+        };
+        if !matches!(current.layout.mode, ViewMode::Single | ViewMode::Double) {
+            self.update_magnifier(|spec| spec.on = false);
+            set_status_toast(&self.ui, crate::tr!("放大镜只在单页 / 双页模式下可用"));
+            return;
+        }
+        if self.settings.borrow().value().low_performance_mode
+            && spec.width > MAGNIFIER_LOW_PERF_MAX_WIDTH
+        {
+            self.update_magnifier(|spec| spec.width = MAGNIFIER_LOW_PERF_MAX_WIDTH);
+            if !self.magnifier_low_perf_noted.replace(true) {
+                set_status_toast(&self.ui, crate::tr!("低性能模式：放大镜已自动缩小"));
+            }
+        }
+        tracing::info!(
+            width = spec.width,
+            zoom = spec.zoom,
+            shape = spec.shape,
+            "放大镜已开启"
+        );
+        set_status_toast(&self.ui, crate::tr!("放大镜已开启（移动鼠标查看细节）"));
+        if let Some(ui) = self.ui.upgrade() {
+            request_magnifier_render(&ui, &self.inner);
+        }
+    }
+
+    /// 写放大镜规格（唯一写入方）：改完立刻同步 UI 属性。
+    pub(super) fn update_magnifier(
+        self: &Rc<Self>,
+        update: impl FnOnce(&mut MagnifierSpec),
+    ) -> Option<MagnifierSpec> {
+        let spec = {
+            let mut guard = self.inner.magnifier.lock().ok()?;
+            update(&mut guard);
+            *guard
+        };
+        if let Some(ui) = self.ui.upgrade() {
+            push_magnifier_ui(&ui, &spec);
+        }
+        Some(spec)
+    }
+
+    /// 放大镜尺寸进一档（`[` / `]`，±40px，保持高宽比）。尺寸只换镜片大小，不用重渲染。
+    pub(super) fn magnifier_size(self: &Rc<Self>, delta: f32) {
+        let Some(spec) = self.update_magnifier(|spec| {
+            // 只按「方向」走一档：具体步进由常量说了算，UI 传什么数都不会越档
+            let step = match delta.partial_cmp(&0.0) {
+                Some(std::cmp::Ordering::Less) => -MAGNIFIER_SIZE_STEP,
+                Some(std::cmp::Ordering::Greater) => MAGNIFIER_SIZE_STEP,
+                _ => 0.0,
+            };
+            spec.width = (spec.width + step).clamp(MAGNIFIER_MIN_SIZE, MAGNIFIER_MAX_SIZE);
+        }) else {
+            return;
+        };
+        if !spec.on {
+            return;
+        }
+        set_status_toast(
+            &self.ui,
+            crate::tr!(
+                "放大镜尺寸：{}×{}",
+                spec.width.round() as i32,
+                spec.height() as i32
+            ),
+        );
+    }
+
+    /// 放大镜倍数进一档（⌥[ / ⌥]，±0.5×）。倍数变了要重取专属交付图。
+    pub(super) fn magnifier_zoom_step(self: &Rc<Self>, delta: f32) {
+        let Some(spec) = self.update_magnifier(|spec| {
+            let steps = (spec.zoom / MAGNIFIER_ZOOM_STEP).round();
+            let stepped = (steps + delta / MAGNIFIER_ZOOM_STEP).round() * MAGNIFIER_ZOOM_STEP;
+            spec.zoom = stepped.clamp(MAGNIFIER_MIN_ZOOM, MAGNIFIER_MAX_ZOOM);
+        }) else {
+            return;
+        };
+        if !spec.on {
+            return;
+        }
+        set_status_toast(
+            &self.ui,
+            crate::tr!("放大镜倍数：{}×", format!("{:.1}", spec.zoom)),
+        );
+        if let Some(ui) = self.ui.upgrade() {
+            request_magnifier_render(&ui, &self.inner);
+        }
+    }
+
+    /// 放大镜形状（0 = 矩形 / 1 = 圆形 / 2 = 圆环），设置面板用。
+    pub(super) fn set_magnifier_shape(self: &Rc<Self>, shape: i32) {
+        self.update_magnifier(|spec| spec.shape = shape.clamp(0, 2));
+    }
+
+    /// 放大镜边缘缓动开关（设置面板用）。
+    pub(super) fn toggle_magnifier_edge_ease(self: &Rc<Self>) {
+        let Some(spec) = self.update_magnifier(|spec| spec.edge_ease = !spec.edge_ease) else {
+            return;
+        };
+        set_status_toast(
+            &self.ui,
+            if spec.edge_ease {
+                crate::tr!("放大镜边缘缓动：开")
+            } else {
+                crate::tr!("放大镜边缘缓动：关")
+            },
+        );
+    }
+}

@@ -8,6 +8,7 @@
 //! 缩放 / 滤镜在 `reader/pages.rs` 的工作池里，回投由 `App::wire` 接进来。
 //! 内存缓存（`IMAGE_CACHE` / `THUMB_CACHE`）留在父模块，这里通过 `use super::*` 使用。
 
+use super::magnifier::request_magnifier_render;
 use super::tile::update_tile_item;
 use super::*;
 
