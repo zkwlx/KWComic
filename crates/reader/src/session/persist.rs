@@ -1,0 +1,196 @@
+//! 会话状态的落盘映射（`crates/reader/src/session.rs` 的子模块）。
+//!
+//! 只做「内存会话状态 ↔ 持久化结构」的换算与几个键/路径小工具，不碰数据库：
+//! 真正写库由父模块 `SessionManager` 调用 `ReaderStateStore` 完成。
+
+use std::path::{Path, PathBuf};
+
+use super::*;
+
+/// 落盘时需要的会话标识信息（在锁内取出，锁外写库）。
+pub(crate) struct PersistTarget {
+    pub hash: String,
+    pub path: PathBuf,
+    pub title: String,
+    pub page_count: u32,
+}
+
+impl PersistTarget {
+    pub fn of(session: &ReaderSession) -> Self {
+        Self {
+            hash: session.hash.clone(),
+            path: session.path.clone(),
+            title: session.title.clone(),
+            page_count: session.page_count,
+        }
+    }
+}
+
+/// 把会话状态转成持久化结构。
+pub(crate) fn persisted_from(session: &ReaderSession) -> PersistedState {
+    PersistedState {
+        image_filters: session.state.image_filters.clone(),
+        rotation: rotation_degrees(session.state.rotation),
+        page_rotation: serde_json::to_string(&session.state.page_rotation)
+            .unwrap_or_else(|_| "{}".to_string()),
+        current_page: session.state.current_page,
+        read: session.state.read,
+        bookmark1: session.state.bookmarks[0],
+        bookmark2: session.state.bookmarks[1],
+        bookmark3: session.state.bookmarks[2],
+        view_mode: view_mode_key(session.state.layout.mode).to_string(),
+        reading_direction: direction_key(session.state.layout.direction).to_string(),
+        cover_single: session.state.layout.cover_single,
+        offset: session.state.layout.offset,
+    }
+}
+
+/// `Rotation` → 角度。
+pub(crate) fn rotation_degrees(rotation: Rotation) -> u16 {
+    match rotation {
+        Rotation::None => 0,
+        Rotation::Cw90 => 90,
+        Rotation::Cw180 => 180,
+        Rotation::Cw270 => 270,
+    }
+}
+
+/// 角度 → `Rotation`。
+pub(crate) fn rotation_from_degrees(degrees: u16) -> Rotation {
+    match degrees % 360 {
+        90 => Rotation::Cw90,
+        180 => Rotation::Cw180,
+        270 => Rotation::Cw270,
+        _ => Rotation::None,
+    }
+}
+
+pub(crate) fn view_mode_key(mode: ViewMode) -> &'static str {
+    match mode {
+        ViewMode::Single => "single",
+        ViewMode::Double => "double",
+        ViewMode::Continuous => "continuous",
+        ViewMode::Tile => "tile",
+    }
+}
+
+pub(crate) fn view_mode_from_key(key: &str) -> ViewMode {
+    match key {
+        "single" => ViewMode::Single,
+        "continuous" => ViewMode::Continuous,
+        "tile" => ViewMode::Tile,
+        _ => ViewMode::Double,
+    }
+}
+
+pub(crate) fn direction_key(direction: ReadingDirection) -> &'static str {
+    match direction {
+        ReadingDirection::LeftToRight => "leftToRight",
+        ReadingDirection::RightToLeft => "rightToLeft",
+    }
+}
+
+pub(crate) fn direction_from_key(key: &str) -> ReadingDirection {
+    match key {
+        "rightToLeft" => ReadingDirection::RightToLeft,
+        _ => ReadingDirection::LeftToRight,
+    }
+}
+
+/// 从持久化状态还原会话状态。
+pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionState {
+    SessionState {
+        current_page: state.current_page.max(1),
+        read: state.read,
+        bookmarks: [state.bookmark1, state.bookmark2, state.bookmark3],
+        image_filters: state.image_filters.clone(),
+        page_rotation: serde_json::from_str(&state.page_rotation).unwrap_or_default(),
+        filters: Filters::NONE,
+        rotation: rotation_from_degrees(state.rotation),
+        layout: LayoutOptions {
+            mode: view_mode_from_key(&state.view_mode),
+            direction: direction_from_key(&state.reading_direction),
+            cover_single: state.cover_single,
+            offset: state.offset,
+        },
+    }
+}
+
+pub(crate) fn state_to_summary(session: &ReaderSession) -> SessionSummary {
+    SessionSummary {
+        rotation: rotation_degrees(session.state.rotation),
+        page_rotation: session.state.page_rotation.clone(),
+        image_filters: session.state.image_filters.clone(),
+        session_id: session.id.clone(),
+        key: session_key(&session.hash),
+        title: session.title.clone(),
+        page_count: session.page_count,
+        current_page: session.state.current_page,
+        read: session.state.read,
+        bookmarks: session.state.bookmarks,
+        layout: session.state.layout,
+    }
+}
+
+/// 独立文件的会话键（见 `docs/02` 第 5.1 节）。
+pub fn session_key(hash: &str) -> String {
+    format!("f:{hash}")
+}
+
+/// 从会话键解析内容哈希（见 `docs/02` 第 5.1 节）。
+///
+/// - `f:<sha1>:<size>` → `<sha1>:<size>`
+/// - `l:<uuid>:<comicId>:<hash>` → `<hash>`
+pub fn hash_from_key(key: &str) -> Option<String> {
+    if let Some(rest) = key.strip_prefix("f:") {
+        return (!rest.is_empty()).then(|| rest.to_string());
+    }
+    if let Some(rest) = key.strip_prefix("l:") {
+        let mut parts = rest.splitn(3, ':');
+        parts.next()?;
+        parts.next()?;
+        return parts
+            .next()
+            .filter(|hash| !hash.is_empty())
+            .map(str::to_string);
+    }
+    None
+}
+
+pub(crate) fn page_spreads(session: &ReaderSession) -> Vec<Vec<u32>> {
+    spreads(session.page_count, &session.state.layout)
+}
+
+/// 计算文件的内容哈希（不存在时返回错误）。
+pub(crate) fn hash_for(path: &Path) -> Result<String, ReaderError> {
+    Ok(content_hash(path)?)
+}
+
+/// 打开底层页面来源。
+pub(crate) fn open_source(
+    path: &Path,
+    external_fallback: bool,
+) -> Result<Box<dyn PageSource>, ReaderError> {
+    // PDF 不走页面流：由应用层用 pdfium 渲染（`docs/12` §5 R1）或交给系统程序打开。
+    // 这里明确拒绝，避免把「页数 0 的空会话」当成正常会话传下去。
+    if is_pdf_path(path) {
+        return Err(ReaderError::Archive(
+            comic_archive::ArchiveError::Unsupported(
+                "PDF 需要由应用用 pdfium 渲染（见 docs/12 §5 R1）".to_string(),
+            ),
+        ));
+    }
+    // M8-3：设置开启时，内置后端失败会退到系统 7z/unrar（解到临时目录后按目录读）
+    Ok(comic_archive::open_path_with_fallback(
+        path,
+        external_fallback,
+    )?)
+}
+
+/// 是否为 PDF（应用层自渲染格式，见 [`open_source`]）。
+fn is_pdf_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| extension.eq_ignore_ascii_case("pdf"))
+        .unwrap_or(false)
+}

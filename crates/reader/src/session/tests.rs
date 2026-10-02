@@ -1,0 +1,390 @@
+//! 会话层单测（`crates/reader/src/session.rs` 的子模块）。
+//!
+//! 覆盖：打开 / 写回状态、PDF 拒绝、最近列表、队列翻卷与会话回收。
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use super::*;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    store: Arc<ReaderStateStore>,
+    manager: SessionManager,
+    opened: OpenedComic,
+    path: PathBuf,
+}
+
+fn fixture(pages: u32) -> Fixture {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = crate::test_fixtures::write_cbz(dir.path(), "book.cbz", pages, 120, 180);
+    let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+    let manager = SessionManager::new(store.clone());
+    let opened = manager
+        .open_at(&path, None, 1_700_000_000)
+        .expect("打开失败");
+    Fixture {
+        _dir: dir,
+        store,
+        manager,
+        opened,
+        path,
+    }
+}
+
+#[test]
+fn open_reports_default_left_to_right_double_page_layout() {
+    let fixture = fixture(6);
+    let opened = &fixture.opened;
+    assert_eq!(opened.title, "book.cbz");
+    assert_eq!(opened.page_count, 6);
+    assert_eq!(opened.current_page, 1);
+    assert!(!opened.read);
+    assert_eq!(opened.layout.mode, ViewMode::Double);
+    assert_eq!(opened.layout.direction, ReadingDirection::LeftToRight);
+    assert!(
+        opened.key.starts_with("f:"),
+        "key 应为 f:<hash> 形式: {}",
+        opened.key
+    );
+    assert_eq!(
+        opened.spreads,
+        vec![vec![1], vec![2, 3], vec![4, 5], vec![6]],
+        "默认应为封面单页的双页排布"
+    );
+}
+
+#[test]
+fn progress_is_clamped_and_persisted_across_sessions() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+
+    let summary = fixture
+        .manager
+        .set_progress(&id, 99, false)
+        .expect("设置进度");
+    assert_eq!(summary.current_page, 6, "页码应被钳制到最后一页");
+    assert!(summary.read, "读到最后一页应自动标记已读");
+
+    // 新 manager 复用同一个状态库，模拟重新打开应用
+    let reopened_manager = SessionManager::new(fixture.store.clone());
+    let reopened = reopened_manager
+        .open_at(&fixture.path, None, 1_700_000_100)
+        .expect("重新打开");
+    assert_eq!(reopened.current_page, 6);
+    assert!(reopened.read);
+}
+
+#[test]
+fn start_page_overrides_persisted_progress() {
+    let fixture = fixture(6);
+    fixture
+        .manager
+        .set_progress(&fixture.opened.session_id, 4, false)
+        .expect("进度");
+
+    let reopened_manager = SessionManager::new(fixture.store.clone());
+    let reopened = reopened_manager
+        .open_at(&fixture.path, Some(2), 1_700_000_200)
+        .expect("重新打开");
+    assert_eq!(reopened.current_page, 2, "显式页码应覆盖已保存进度");
+}
+
+#[test]
+fn bookmarks_persist_and_can_be_cleared() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+
+    fixture
+        .manager
+        .set_bookmark(&id, 0, Some(4))
+        .expect("设置书签");
+    let summary = fixture
+        .manager
+        .set_bookmark(&id, 1, Some(2))
+        .expect("设置书签");
+    assert_eq!(summary.bookmarks, [4, 2, -1]);
+
+    let reopened_manager = SessionManager::new(fixture.store.clone());
+    let reopened = reopened_manager
+        .open_at(&fixture.path, None, 1_700_000_300)
+        .expect("重新打开");
+    assert_eq!(reopened.bookmarks, [4, 2, -1], "书签应持久化");
+
+    let cleared = fixture
+        .manager
+        .set_bookmark(&id, 0, None)
+        .expect("清除书签");
+    assert_eq!(cleared.bookmarks[0], -1);
+    assert!(matches!(
+        fixture.manager.set_bookmark(&id, 5, Some(1)),
+        Err(ReaderError::InvalidBookmarkSlot(5))
+    ));
+}
+
+#[test]
+fn layout_changes_persist() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+    let layout = LayoutOptions {
+        mode: ViewMode::Single,
+        direction: ReadingDirection::RightToLeft,
+        cover_single: false,
+        offset: 1,
+    };
+    fixture.manager.set_layout(&id, layout).expect("设置版式");
+
+    let reopened_manager = SessionManager::new(fixture.store.clone());
+    let reopened = reopened_manager
+        .open_at(&fixture.path, None, 1_700_000_400)
+        .expect("重新打开");
+    assert_eq!(reopened.layout, layout);
+    assert_eq!(reopened.spreads.len(), 6, "单页模式每页一屏");
+}
+
+#[test]
+fn persists_image_filters_per_comic() {
+    let fixture = fixture(4);
+    let updated = fixture
+        .manager
+        .set_filters(&fixture.opened.session_id, "b10c-5g20")
+        .expect("设置调整");
+    assert_eq!(updated.image_filters, "b10c-5g20");
+
+    // 重开同一文件：调整值随内容哈希持久化
+    let reopened = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_500)
+        .expect("重开");
+    assert_eq!(reopened.image_filters, "b10c-5g20");
+}
+
+#[test]
+fn persists_per_page_and_all_page_rotation() {
+    let fixture = fixture(4);
+    let updated = fixture
+        .manager
+        .set_rotation(&fixture.opened.session_id, Some(3), 90)
+        .expect("逐页旋转");
+    assert_eq!(updated.page_rotation.get(&3), Some(&90));
+    assert_eq!(updated.rotation, 0, "逐页旋转不影响全局");
+
+    let all = fixture
+        .manager
+        .set_rotation(&fixture.opened.session_id, None, 270)
+        .expect("全部页旋转");
+    assert_eq!(all.rotation, 270);
+    assert!(all.page_rotation.is_empty(), "应用全部页后清空逐页覆盖");
+
+    let reopened = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_600)
+        .expect("重开");
+    assert_eq!(reopened.rotation, 270, "旋转应持久化");
+}
+
+#[test]
+fn opening_pdf_reports_unsupported_with_pdfium_hint() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("sample.pdf");
+    std::fs::write(&path, b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF").expect("写 PDF");
+    let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+    let manager = SessionManager::new(store);
+
+    let error = manager.open(&path, None).expect_err("PDF 应明确报不支持");
+    assert!(
+        error.to_string().contains("pdfium"),
+        "错误里应指向 pdfium 方案：{error}"
+    );
+}
+
+#[test]
+fn unknown_session_reports_not_found() {
+    let fixture = fixture(2);
+    let err = fixture.manager.summary("sess-missing").expect_err("应报错");
+    assert!(matches!(err, ReaderError::SessionNotFound(_)), "{err:?}");
+    assert!(fixture.manager.spreads("sess-missing").is_err());
+    assert!(matches!(
+        fixture.manager.session_by_key("f:nonexistent"),
+        Err(ReaderError::SessionNotFound(_))
+    ));
+}
+
+#[test]
+fn session_can_be_resolved_by_comic_key() {
+    let fixture = fixture(4);
+    let key = fixture.opened.key.clone();
+    let session = fixture.manager.session_by_key(&key).expect("按键查找");
+    let guard = session.lock().expect("锁");
+    assert_eq!(guard.page_count, 4);
+    assert_eq!(guard.hash, key.trim_start_matches("f:"));
+}
+
+#[test]
+fn parses_hash_from_both_key_flavours() {
+    assert_eq!(hash_from_key("f:abc:4096").as_deref(), Some("abc:4096"));
+    assert_eq!(hash_from_key("f:abc").as_deref(), Some("abc"));
+    assert_eq!(
+        hash_from_key("l:lib-uuid:34:abc:4096").as_deref(),
+        Some("abc:4096")
+    );
+    assert_eq!(hash_from_key("f:"), None);
+    assert_eq!(hash_from_key("l:lib-uuid:34"), None);
+    assert_eq!(hash_from_key("nope"), None);
+}
+
+#[test]
+fn recent_list_reflects_opened_comics() {
+    let fixture = fixture(3);
+    let recent = fixture.manager.recent(5).expect("最近列表");
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].title, "book.cbz");
+    assert_eq!(recent[0].page_count, 3);
+
+    assert!(fixture.manager.close(&fixture.opened.session_id));
+    assert!(!fixture.manager.close(&fixture.opened.session_id));
+}
+
+#[test]
+fn multi_select_queue_keeps_selection_order() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let volumes: Vec<PathBuf> = ["第10卷.cbz", "第2卷.cbz", "第1卷.cbz"]
+        .iter()
+        .map(|name| crate::test_fixtures::write_cbz(dir.path(), name, 2, 60, 80))
+        .collect();
+    let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+    let manager = SessionManager::new(store);
+    let opened = manager
+        .open_with_queue(&volumes[0], None, Some(&volumes))
+        .expect("打开失败");
+
+    let queue = manager.queue_for_session(&opened.session_id).expect("队列");
+    assert_eq!(queue.paths(), volumes.as_slice(), "顺序应与选择顺序一致");
+    assert_eq!(queue.position(), 1);
+    assert_eq!(
+        manager
+            .adjacent_path(&opened.session_id, QueueDirection::Previous)
+            .expect("上一部"),
+        None
+    );
+    assert_eq!(
+        manager
+            .adjacent_path(&opened.session_id, QueueDirection::Next)
+            .expect("下一部"),
+        Some(volumes[1].clone())
+    );
+}
+
+#[test]
+fn opening_the_next_volume_moves_the_queue_index() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let first = crate::test_fixtures::write_cbz(dir.path(), "第1卷.cbz", 2, 60, 80);
+    let second = crate::test_fixtures::write_cbz(dir.path(), "第2卷.cbz", 2, 60, 80);
+    let third = crate::test_fixtures::write_cbz(dir.path(), "第10卷.cbz", 2, 60, 80);
+    let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+    let manager = SessionManager::new(store);
+    manager.open(&first, None).expect("打开第一卷");
+
+    // 无显式队列时按同目录自然序推断（1 < 2 < 10）
+    let opened_first = manager
+        .open_with_queue(&first, None, None)
+        .expect("打开第一卷");
+    let queue = manager
+        .queue_for_session(&opened_first.session_id)
+        .expect("队列");
+    assert_eq!(
+        queue.paths(),
+        &[first.clone(), second.clone(), third.clone()]
+    );
+    assert_eq!(queue.position(), 1);
+
+    let next = manager
+        .adjacent_path(&opened_first.session_id, QueueDirection::Next)
+        .expect("下一部")
+        .expect("存在下一部");
+    assert_eq!(next, second);
+    let opened_second = manager
+        .open_with_queue(&next, None, None)
+        .expect("打开下一部");
+    let moved = manager
+        .queue_for_session(&opened_second.session_id)
+        .expect("队列");
+    assert_eq!(moved.position(), 2, "打开后索引应移动");
+    assert_eq!(moved.paths(), queue.paths(), "队列内容不应被重建");
+
+    // 队列两端：第三部之后没有下一部
+    let opened_third = manager
+        .open_with_queue(&third, None, None)
+        .expect("打开第三部");
+    assert_eq!(
+        manager
+            .adjacent_path(&opened_third.session_id, QueueDirection::Next)
+            .expect("下一部"),
+        None
+    );
+}
+
+#[test]
+fn queue_falls_back_to_the_current_file_when_alone() {
+    let fixture = fixture(3);
+    let queue = fixture
+        .manager
+        .queue_for_session(&fixture.opened.session_id)
+        .expect("队列");
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue.position(), 1);
+    assert!(!queue.contains(Path::new("/nope.cbz")));
+}
+
+/// 打开新会话会回收旧会话：旧会话的句柄不该陪跑一整场阅读（2026-10-02）。
+#[test]
+fn opening_a_comic_releases_the_previous_session() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let first = crate::test_fixtures::write_cbz(dir.path(), "第1卷.cbz", 2, 60, 80);
+    let second = crate::test_fixtures::write_cbz(dir.path(), "第2卷.cbz", 2, 60, 80);
+    let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+    let manager = SessionManager::new(store);
+
+    let opened_first = manager.open(&first, None).expect("打开第一卷");
+    let opened_second = manager.open(&second, None).expect("打开第二卷");
+
+    assert!(
+        manager.session(&opened_second.session_id).is_ok(),
+        "当前会话应在"
+    );
+    assert!(
+        matches!(
+            manager.session(&opened_first.session_id),
+            Err(ReaderError::SessionNotFound(_))
+        ),
+        "上一个会话应已回收（句柄 / 临时目录不再挂着）"
+    );
+}
+
+/// 尺寸探测不持锁（2026-10-02 P1-3）：并发探测 + 同时写进度不应互相卡住，
+/// 且缓存写回后两次探测结果一致。
+#[test]
+fn page_sizes_probes_without_holding_the_session_lock() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+    let manager = Arc::new(fixture.manager);
+    let mut handles = Vec::new();
+    for _ in 0..3 {
+        let manager = Arc::clone(&manager);
+        let id = id.clone();
+        handles.push(std::thread::spawn(move || {
+            manager.page_sizes(&id).expect("探测尺寸")
+        }));
+    }
+    // 探测在跑的同时写进度：拿得到锁就说明探测没把锁攥在自己手里
+    manager.set_progress(&id, 3, false).expect("写进度");
+    let probed = handles.pop().expect("句柄").join().expect("线程");
+    for handle in handles {
+        handle.join().expect("线程");
+    }
+    assert_eq!(probed.len(), 6, "六页都要有探测结果");
+    assert_eq!(
+        manager.page_sizes(&id).expect("再探测"),
+        probed,
+        "命中缓存后结果一致"
+    );
+}
