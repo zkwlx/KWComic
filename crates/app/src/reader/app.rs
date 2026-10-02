@@ -1512,38 +1512,7 @@ impl App {
     }
 
     fn load_recents(self: &Rc<Self>) {
-        let inner = Arc::clone(&self.inner);
-        let weak = self.ui.clone();
-        std::thread::spawn(move || {
-            // 20 条（GAP-P2-7）；缺失文件置灰并提示
-            let entries = inner.manager.recent(20).unwrap_or_default();
-            let items: Vec<ReaderRecentItem> = entries
-                .iter()
-                .map(|entry| {
-                    let missing = !entry.path.is_file();
-                    ReaderRecentItem {
-                        title: SharedString::from(entry.title.clone()),
-                        detail: SharedString::from(if missing {
-                            crate::tr!("文件已不在原位置：{}", entry.path.display())
-                        } else {
-                            crate::tr!(
-                                "第 {} / {} 页 · {}",
-                                entry.current_page,
-                                entry.page_count,
-                                util::format_added(entry.opened_at, util::now_unix()),
-                            )
-                        }),
-                        path: SharedString::from(entry.path.to_string_lossy().to_string()),
-                        missing,
-                    }
-                })
-                .collect();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = weak.upgrade() {
-                    ui.set_recents(ModelRc::new(VecModel::from(items)));
-                }
-            });
-        });
+        load_recents_async(Arc::clone(&self.inner), self.ui.clone());
     }
 
     fn pick_file(self: &Rc<Self>) {
@@ -1812,6 +1781,8 @@ impl App {
                 Self::ensure_wide_pages_async(Arc::clone(&inner), weak.clone());
                 // 阅读账本：这部漫画开始计时；上一部没落库的时间在这里结清并通知书库。
                 switch_reading_session(&inner, session_hash);
+                // 最近列表跟着刷新：「⌃⌘O 打开最近一部」与空状态浮层都用它，别让它们停在启动那一刻
+                load_recents_async(Arc::clone(&inner), weak.clone());
             });
         });
     }
@@ -2644,8 +2615,18 @@ impl App {
     }
 
     fn open_recent(self: &Rc<Self>) {
-        match self.inner.manager.recent(1).unwrap_or_default().first() {
-            Some(entry) => self.open_path(entry.path.clone(), None, None),
+        // 读已经加载好的最近列表（每次打开后都会后台刷新），不在 UI 线程查状态库
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        match ui.get_recents().row_data(0) {
+            Some(entry) if !entry.missing => {
+                self.open_path(PathBuf::from(entry.path.to_string()), None, None);
+            }
+            Some(_) => set_status_toast(
+                &self.ui,
+                crate::tr!("这个文件已不在原位置；可以重新定位后再打开").to_string(),
+            ),
             None => set_status_toast(&self.ui, crate::tr!("还没有打开过漫画").to_string()),
         }
     }
@@ -4209,6 +4190,43 @@ fn persist_progress_async(inner: Arc<Inner>, id: String, hash: String, page: u32
 /// 可能一次事件循环就跨过这 3 秒（投递与过期撞在同一帧），不该让界面时序决定文案对错。
 fn rotation_applied_toast(degrees: u16) -> String {
     crate::tr!("已把旋转应用到全部页（{}°）", degrees)
+}
+
+/// 后台加载最近打开列表（20 条）并回投到空状态浮层。
+///
+/// 抽成自由函数（只吃 `Arc<Inner>` + `Weak`）是因为打开漫画的回投闭包里拿不到 `Rc<App>`：
+/// 每次打开成功后都要刷新这份列表，「⌃⌘O 打开最近一部」才能直接读它、不再在 UI 线程查状态库。
+fn load_recents_async(inner: Arc<Inner>, weak: slint::Weak<ReaderWindow>) {
+    std::thread::spawn(move || {
+        // 20 条（GAP-P2-7）；缺失文件置灰并提示
+        let entries = inner.manager.recent(20).unwrap_or_default();
+        let items: Vec<ReaderRecentItem> = entries
+            .iter()
+            .map(|entry| {
+                let missing = !entry.path.is_file();
+                ReaderRecentItem {
+                    title: SharedString::from(entry.title.clone()),
+                    detail: SharedString::from(if missing {
+                        crate::tr!("文件已不在原位置：{}", entry.path.display())
+                    } else {
+                        crate::tr!(
+                            "第 {} / {} 页 · {}",
+                            entry.current_page,
+                            entry.page_count,
+                            util::format_added(entry.opened_at, util::now_unix()),
+                        )
+                    }),
+                    path: SharedString::from(entry.path.to_string_lossy().to_string()),
+                    missing,
+                }
+            })
+            .collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_recents(ModelRc::new(VecModel::from(items)));
+            }
+        });
+    });
 }
 
 /// 阅读账本落库（后台线程）：写进阅读状态库后顺带通知书库同步一次，

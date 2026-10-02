@@ -35,41 +35,42 @@ impl App {
     ///
     /// 性能：只在点击时对**单个** comic 生效——读一次 `cover_page`、后台重新提取一页封面并
     /// 更新这一行（不重跑查询、不重建整个网格模型，见 `refresh_after_cover_change`）。
+    /// 读 `cover_page` 与写回都在后台线程（2026-10-02：此前读在 UI 回调里，虽只有一次索引
+    /// 查询，但连点换封面时会反复占用 UI 线程）。
     pub(super) fn step_cover(self: &Rc<Self>, comic_id: i32, delta: i32) {
         if comic_id <= 0 || delta == 0 {
             return;
         }
-        let Some(store) = self.inner.store() else {
-            return;
-        };
-        let id = comic_id as i64;
-        let Ok((_path, _hash, cover_page, _stamp)) = store.comic_cover_state(id) else {
-            return;
-        };
-        // 总页数直接用网格当前结果里的值（卡片上显示的就是它）
-        let page_count = self
-            .inner
-            .results
-            .lock()
-            .ok()
-            .and_then(|rows| {
-                rows.iter()
-                    .find(|row| row.id == id)
-                    .map(|row| row.page_count)
-            })
-            .unwrap_or(0);
-        let Some(page) = cover_step_target(cover_page, page_count, delta) else {
-            let message = if delta < 0 {
-                crate::tr!("已经是第一页，没有上一张封面")
-            } else {
-                crate::tr!("已经是最后一页，没有下一张封面")
-            };
-            set_toast(&self.ui, message.to_string());
-            return;
-        };
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
+            let Some(store) = inner.store() else {
+                return;
+            };
+            let id = comic_id as i64;
+            let Ok((_path, _hash, cover_page, _stamp)) = store.comic_cover_state(id) else {
+                return;
+            };
+            // 总页数直接用网格当前结果里的值（卡片上显示的就是它）
+            let page_count = inner
+                .results
+                .lock()
+                .ok()
+                .and_then(|rows| {
+                    rows.iter()
+                        .find(|row| row.id == id)
+                        .map(|row| row.page_count)
+                })
+                .unwrap_or(0);
+            let Some(page) = cover_step_target(cover_page, page_count, delta) else {
+                let message = if delta < 0 {
+                    crate::tr!("已经是第一页，没有上一张封面")
+                } else {
+                    crate::tr!("已经是最后一页，没有下一张封面")
+                };
+                toast_async(&weak, message.to_string());
+                return;
+            };
             let result = store.set_cover_page(id, page);
             let ok = result.is_ok();
             let message = match &result {
