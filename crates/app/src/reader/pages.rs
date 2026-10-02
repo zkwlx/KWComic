@@ -6,7 +6,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -72,6 +72,9 @@ pub const MAX_SCALE: f32 = 2.0;
 const DECODE_CACHE: usize = 2;
 /// 超过这个像素数的页不进解码缓存。
 const DECODE_CACHE_MAX_PIXELS: u64 = 20 * 1024 * 1024;
+/// 同时在途的**预取**上限（2026-10-02）：渲染队列本身是无界 channel，靠这里限制预取深度。
+/// 预取丢了不影响当前屏（用户翻到那一页会重新提交），当前屏任务永远不受这个上限影响。
+const PREFETCH_INFLIGHT_LIMIT: usize = 24;
 
 /// 一次渲染的输入参数（同时用于缓存键去重）。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -367,6 +370,8 @@ struct Inflight {
     counter: AtomicU64,
     /// 最近一次「当前屏」请求的序号：预取任务的序号比它小 = 用户已经翻到别处了。
     latest_current: AtomicU64,
+    /// 在途预取的条数（上限见 [`PREFETCH_INFLIGHT_LIMIT`]）。
+    prefetch_count: AtomicUsize,
 }
 
 impl Inflight {
@@ -386,7 +391,21 @@ impl Inflight {
                 }
                 // 在途的是预取，这一页现在变成当前屏：升级表项并**真的补交一份**当前屏任务
                 // （旧任务可能已经被 worker 按序号丢掉，不能指望它）
-                Some(_) | None => {
+                Some(_) => {
+                    self.prefetch_count.fetch_sub(1, Ordering::Relaxed);
+                    entries.insert(key.clone(), InflightEntry { kind: want, seq });
+                }
+                None => {
+                    if want == JobKind::Prefetch {
+                        if self.prefetch_count.load(Ordering::Relaxed) >= PREFETCH_INFLIGHT_LIMIT {
+                            tracing::debug!(
+                                limit = PREFETCH_INFLIGHT_LIMIT,
+                                "预取在途已满，跳过这次预取"
+                            );
+                            return None;
+                        }
+                        self.prefetch_count.fetch_add(1, Ordering::Relaxed);
+                    }
                     entries.insert(key.clone(), InflightEntry { kind: want, seq });
                 }
             }
@@ -402,7 +421,13 @@ impl Inflight {
         let Ok(mut entries) = self.entries.lock() else {
             return;
         };
-        if entries.get(key).is_some_and(|entry| entry.seq == seq) {
+        let entry = entries.get(key).copied();
+        if let Some(entry) = entry
+            && entry.seq == seq
+        {
+            if entry.kind == JobKind::Prefetch {
+                self.prefetch_count.fetch_sub(1, Ordering::Relaxed);
+            }
             entries.remove(key);
         }
     }
@@ -417,6 +442,7 @@ impl Inflight {
         if let Ok(mut entries) = self.entries.lock() {
             entries.clear();
         }
+        self.prefetch_count.store(0, Ordering::Relaxed);
     }
 }
 
@@ -859,7 +885,7 @@ mod inflight_tests {
     // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use super::{Inflight, JobKind, RenderKey, RenderSpec};
+    use super::{Inflight, JobKind, PREFETCH_INFLIGHT_LIMIT, RenderKey, RenderSpec};
     use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
     use comic_reader_core::layout::ReadingDirection;
 
@@ -940,5 +966,39 @@ mod inflight_tests {
         assert!(inflight.is_stale(true, first), "更早的预取已过期");
         assert!(!inflight.is_stale(true, second));
         assert!(!inflight.is_stale(false, first), "当前屏任务不过期");
+    }
+
+    /// 预取在途有上限：超出的预取直接不排队，当前屏永远不受影响（2026-10-02）。
+    #[test]
+    fn prefetch_inflight_is_bounded() {
+        let inflight = Inflight::default();
+        let mut admitted = Vec::new();
+        for page in 0..(PREFETCH_INFLIGHT_LIMIT as u32 + 10) {
+            if let Some(seq) = inflight.admit(&key(page), JobKind::Prefetch) {
+                admitted.push((page, seq));
+            }
+        }
+        assert_eq!(
+            admitted.len(),
+            PREFETCH_INFLIGHT_LIMIT,
+            "在途预取应被限制在上限内"
+        );
+        assert!(
+            inflight.admit(&key(9_999), JobKind::Current).is_some(),
+            "当前屏任务不受预取上限影响"
+        );
+        // 释放一个预取后，又有名额可以排新的预取
+        let (page, seq) = admitted[0];
+        inflight.finish(&key(page), seq);
+        assert!(
+            inflight.admit(&key(9_998), JobKind::Prefetch).is_some(),
+            "释放名额后应能继续预取"
+        );
+        // 清空（换漫画）把计数一起归零
+        inflight.clear();
+        assert!(
+            inflight.admit(&key(9_997), JobKind::Prefetch).is_some(),
+            "clear 后计数归零"
+        );
     }
 }
