@@ -307,6 +307,11 @@ impl SessionManager {
             .sessions
             .lock()
             .map_err(|_| ReaderError::State("会话表锁失效".to_string()))?;
+        // 回收上一个会话（2026-10-02）：应用只使用「当前会话」，旧会话却一直攥着
+        // `Arc<dyn PageSource>`（zip 文件句柄；外部 7z 后备时是解压出的临时目录）——
+        // 用队列连读几十卷就是几十个句柄/临时目录留到退出。在途渲染各自持有 `Arc`，
+        // 这里把表项丢掉只回收「表里的那一份引用」，不会打断正在跑的渲染。
+        sessions.clear();
         sessions.insert(id, Arc::new(Mutex::new(session)));
         Ok(opened)
     }
@@ -1104,5 +1109,30 @@ mod tests {
         assert_eq!(queue.len(), 1);
         assert_eq!(queue.position(), 1);
         assert!(!queue.contains(Path::new("/nope.cbz")));
+    }
+
+    /// 打开新会话会回收旧会话：旧会话的句柄不该陪跑一整场阅读（2026-10-02）。
+    #[test]
+    fn opening_a_comic_releases_the_previous_session() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = crate::test_fixtures::write_cbz(dir.path(), "第1卷.cbz", 2, 60, 80);
+        let second = crate::test_fixtures::write_cbz(dir.path(), "第2卷.cbz", 2, 60, 80);
+        let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+        let manager = SessionManager::new(store);
+
+        let opened_first = manager.open(&first, None).expect("打开第一卷");
+        let opened_second = manager.open(&second, None).expect("打开第二卷");
+
+        assert!(
+            manager.session(&opened_second.session_id).is_ok(),
+            "当前会话应在"
+        );
+        assert!(
+            matches!(
+                manager.session(&opened_first.session_id),
+                Err(ReaderError::SessionNotFound(_))
+            ),
+            "上一个会话应已回收（句柄 / 临时目录不再挂着）"
+        );
     }
 }
