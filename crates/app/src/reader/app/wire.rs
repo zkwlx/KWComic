@@ -1,0 +1,347 @@
+//! Slint 回调接线表（`crates/app/src/reader/app.rs` 的子模块）。
+//!
+//! 唯一职责：把 `ReaderWindow` 的 callback / 属性变化接到 `App` 的方法上——
+//! 这里不写业务逻辑（回调里只改属性或转调 `App` 的方法），
+//! 所以单独成文件，读代码时一眼能看出「界面上有哪些入口」。
+
+use super::*;
+
+impl App {
+    pub(super) fn wire(self: &Rc<Self>, ui: &ReaderWindow) {
+        let this = Rc::clone(self);
+        ui.on_open_file(move || this.pick_file());
+
+        let this = Rc::clone(self);
+        ui.on_open_path(move |path| this.open_path(PathBuf::from(path.to_string()), None, None));
+
+        let this = Rc::clone(self);
+        ui.on_open_recent_entry(move |path, missing| {
+            this.open_recent_entry(path.to_string(), missing);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_dropped_files(move |transfer| this.drop_files(&transfer));
+
+        let this = Rc::clone(self);
+        ui.on_prev_page(move || this.step_page(-1));
+
+        let this = Rc::clone(self);
+        ui.on_next_page(move || this.step_page(1));
+
+        let this = Rc::clone(self);
+        ui.on_first_page(move || this.goto_page(1));
+
+        let this = Rc::clone(self);
+        ui.on_last_page(move || {
+            if let Some(current) = this.current() {
+                this.goto_page(current.page_count.max(1));
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_goto_page(move |page| this.goto_page(page.max(1) as u32));
+
+        let this = Rc::clone(self);
+        ui.on_goto_page_text(move |text| {
+            if let Ok(page) = text.trim().parse::<u32>() {
+                this.goto_page(page.max(1));
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_set_mode(move |index| this.set_mode_from_user(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_fit(move |index| this.set_fit(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_direction(move |index| this.set_direction(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_cover_single(move |value| this.set_cover_single(value));
+
+        let this = Rc::clone(self);
+        ui.on_zoom_in(move || this.step_zoom(1.25));
+
+        let this = Rc::clone(self);
+        ui.on_zoom_out(move || this.step_zoom(1.0 / 1.25));
+
+        let this = Rc::clone(self);
+        ui.on_zoom_reset(move || this.set_zoom(1.0));
+
+        let this = Rc::clone(self);
+        ui.on_rotate(move || this.rotate_by(1));
+
+        let this = Rc::clone(self);
+        ui.on_rotate_by(move |steps| this.rotate_by(steps));
+
+        let this = Rc::clone(self);
+        ui.on_apply_rotation_to_all(move || this.apply_rotation_to_all_pages());
+
+        let this = Rc::clone(self);
+        ui.on_open_folder(move || this.open_folder());
+        let this = Rc::clone(self);
+        ui.on_save_current_page(move || this.save_current_page());
+
+        let this = Rc::clone(self);
+        ui.on_export_all_pages(move || this.export_all_pages());
+
+        let this = Rc::clone(self);
+        ui.on_open_export_dialog(move || this.open_export_dialog());
+
+        let this = Rc::clone(self);
+        ui.on_export_range_changed(move |text| {
+            let page_count = this.current_page_count().max(1);
+            this.validate_export_range(&text, page_count);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_set_export_format(move |index| {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_export_format(index.clamp(0, 2));
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_export_filters(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let next = !ui.get_export_apply_filters();
+                ui.set_export_apply_filters(next);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_close_export_dialog(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_export(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_confirm_export(move || this.confirm_export());
+
+        let this = Rc::clone(self);
+        ui.on_cancel_export(move || this.cancel_export());
+
+        let this = Rc::clone(self);
+        ui.on_open_recent(move || this.open_recent());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_mode(move || this.toggle_mode());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_direction(move || this.toggle_direction());
+
+        let this = Rc::clone(self);
+        ui.on_fit_reset(move || this.set_fit(0));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_help(move || this.toggle_help());
+
+        let this = Rc::clone(self);
+        ui.on_escape_pressed(move || this.escape());
+
+        let this = Rc::clone(self);
+        ui.on_close_window(move || this.close_window());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_toolbar(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                // 手动切换：全屏下这是临时唤出（空闲 2s 后再由看门狗收起）；
+                // 窗口模式下收起后不会再自动弹出（docs/06 READ-14）
+                let next = {
+                    let Ok(mut slot) = this.inner.toolbar_watch.lock() else {
+                        return;
+                    };
+                    let next = slot.visibility.on_manual_toggle();
+                    slot.visibility = next;
+                    next
+                };
+                apply_toolbar_visibility(&ui, next);
+                tracing::debug!(show = next.is_visible(), "手动切换工具栏");
+                this.mark_activity();
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_fullscreen(move || this.toggle_fullscreen());
+
+        let this = Rc::clone(self);
+        ui.on_ui_activity(move || this.mark_activity());
+
+        let this = Rc::clone(self);
+        ui.on_filters_changed(move || this.apply_filters());
+
+        let this = Rc::clone(self);
+        ui.on_reset_filters(move || this.reset_filters());
+
+        let this = Rc::clone(self);
+        ui.on_set_background(move |index| this.set_background(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_scaling(move |index| this.set_scaling(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_prefetch(move |pages| this.set_prefetch(pages));
+
+        let this = Rc::clone(self);
+        ui.on_set_memory_budget(move |megabytes| this.set_memory_budget(megabytes));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_low_performance(move || this.toggle_low_performance());
+
+        let this = Rc::clone(self);
+        ui.on_set_continuous_mode(move |index| this.set_continuous_mode(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_thumb_preset(move |index| this.set_thumb_preset(index));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_thumb_software(move || this.toggle_thumb_software());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_external_fallback(move || this.toggle_external_archive_fallback());
+
+        let this = Rc::clone(self);
+        ui.on_set_page_cache(move |megabytes| this.set_page_cache(megabytes));
+
+        let this = Rc::clone(self);
+        ui.on_clear_page_cache(move || this.clear_page_cache());
+
+        let this = Rc::clone(self);
+        ui.on_save_filters_default(move || this.save_filters_default());
+
+        let this = Rc::clone(self);
+        ui.on_set_bookmark(move |slot| this.set_bookmark(slot));
+
+        let this = Rc::clone(self);
+        ui.on_open_bookmarks_dialog(move || this.open_bookmarks_dialog());
+
+        let this = Rc::clone(self);
+        ui.on_close_bookmarks_dialog(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_bookmarks(false);
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_clear_bookmark(move |slot| this.clear_bookmark(slot));
+
+        let this = Rc::clone(self);
+        ui.on_goto_bookmark(move |slot| this.goto_bookmark(slot));
+
+        let this = Rc::clone(self);
+        ui.on_open_adjacent(move |direction| this.open_adjacent(direction));
+
+        let this = Rc::clone(self);
+        ui.on_viewport_changed(move |width, height| {
+            let scale = device_scale(&this.ui);
+            this.update_viewport(false, width, height, scale);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_continuous_viewport_changed(move |width, height| {
+            let scale = device_scale(&this.ui);
+            this.update_viewport(true, width, height, scale);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_request_page(move |page| this.request_continuous_page(page.max(1) as u32));
+
+        // 自动滚动（READ-21）
+        let this = Rc::clone(self);
+        ui.on_toggle_auto_scroll(move || this.toggle_auto_scroll());
+
+        let this = Rc::clone(self);
+        ui.on_set_auto_scroll_speed(move |tenths| {
+            this.set_auto_scroll_speed(tenths as f32 / 10.0);
+        });
+
+        // 平铺里双击某一页（READ-29）：切到单页模式读它；单击只改高亮（见 select_tile_page）
+        let this = Rc::clone(self);
+        ui.on_open_tile_page(move |page| {
+            this.set_mode(0);
+            this.goto_page(page.max(1) as u32);
+        });
+        let this = Rc::clone(self);
+        ui.on_select_tile_page(move |page| this.select_tile_page(page));
+
+        // 末尾提示（READ-03）：关掉横幅；再按一次「下一页」或点「打开下一部」才切换
+        let this = Rc::clone(self);
+        ui.on_dismiss_end_prompt(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_show_end_prompt(false);
+            }
+        });
+
+        // 放大镜（READ-20）
+        let this = Rc::clone(self);
+        ui.on_toggle_magnifier(move || this.toggle_magnifier());
+
+        let this = Rc::clone(self);
+        ui.on_magnifier_size(move |delta| this.magnifier_size(delta as f32));
+
+        let this = Rc::clone(self);
+        ui.on_magnifier_zoom_step(move |delta| this.magnifier_zoom_step(delta as f32 / 10.0));
+
+        let this = Rc::clone(self);
+        ui.on_set_magnifier_shape(move |shape| this.set_magnifier_shape(shape));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_magnifier_edge_ease(move || this.toggle_magnifier_edge_ease());
+
+        let this = Rc::clone(self);
+        ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));
+
+        let this = Rc::clone(self);
+        ui.on_toggle_thumbs(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let show = !ui.get_show_thumbs();
+                ui.set_show_thumbs(show);
+                if show {
+                    this.push_thumbs(&ui);
+                }
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_settings(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let show = !ui.get_show_settings();
+                ui.set_show_settings(show);
+                if show {
+                    ui.set_show_problems(false);
+                }
+                if show {
+                    // 面板里的「磁盘缓存」占用在打开时刷新一次（写入是后台线程，值会变）
+                    this.refresh_cache_stats();
+                }
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_problems(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let show = !ui.get_show_problems();
+                ui.set_show_problems(show);
+                if show {
+                    ui.set_show_settings(false);
+                }
+            }
+            this.refresh_problems();
+        });
+
+        let this = Rc::clone(self);
+        ui.on_skip_problem(move |page| this.skip_problem(page));
+
+        let this = Rc::clone(self);
+        ui.on_goto_problem(move |page| this.goto_problem(page));
+
+        let this = Rc::clone(self);
+        ui.on_dismiss_toast(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                ui.set_toast_text(SharedString::default());
+            }
+        });
+    }
+}
