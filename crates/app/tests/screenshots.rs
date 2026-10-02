@@ -720,7 +720,7 @@ fn screenshots_match_baseline() {
         let stable_polls = Rc::new(Cell::new(0usize));
         let previous = Rc::new(RefCell::new(Vec::<(i32, f32, f32, f32, f32, i32)>::new()));
         assert!(
-            wait_until(Duration::from_secs(20), move || {
+            wait_until(Duration::from_secs(30), move || {
                 let sample: Vec<(i32, f32, f32, f32, f32, i32)> = (0..tiles.row_count())
                     .filter_map(|index| tiles.row_data(index))
                     .map(|item| {
@@ -734,7 +734,11 @@ fn screenshots_match_baseline() {
                         )
                     })
                     .collect();
-                let ready = !sample.is_empty() && sample.iter().all(|entry| entry.5 == 1);
+                // 「稳定」= 每个格子都到终态（1 成功 / 2 失败）且连续 5 次采样不再变化。
+                // 以前只认 status == 1：只要有一格渲染失败（负载高时可能超时），这里会一直等
+                // 到超时，报错却是「30s 内不稳定」，查起来完全跑偏（2026-10-02）。
+                let ready =
+                    !sample.is_empty() && sample.iter().all(|entry| entry.5 == 1 || entry.5 == 2);
                 let unchanged = *previous.borrow() == sample;
                 *previous.borrow_mut() = sample;
                 stable_polls.set(if ready && unchanged {
@@ -744,7 +748,21 @@ fn screenshots_match_baseline() {
                 });
                 stable_polls.get() >= 5
             }),
-            "平铺屏应在 30s 内稳定（各格渲染完成且不再重排）"
+            "平铺屏应在 30s 内稳定（各格渲染完成且不再重排）；当前格子：{:?}",
+            (0..ui.get_tile_items().row_count())
+                .filter_map(|index| ui.get_tile_items().row_data(index))
+                .map(|item| (item.index, item.status))
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            (0..ui.get_tile_items().row_count())
+                .filter_map(|index| ui.get_tile_items().row_data(index))
+                .all(|item| item.status == 1),
+            "平铺屏有格子渲染失败（status=2）：{:?}",
+            (0..ui.get_tile_items().row_count())
+                .filter_map(|index| ui.get_tile_items().row_data(index))
+                .map(|item| (item.index, item.status))
+                .collect::<Vec<_>>()
         );
         // 平铺模式会空闲 2s 自动隐藏工具栏（overlay）：截图前固定成「显示」并等动画走完，
         // 否则基线会随看门狗抓到的时机漂移（实测差异 4%）。
