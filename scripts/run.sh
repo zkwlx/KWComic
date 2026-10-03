@@ -17,6 +17,12 @@ export PATH="$CARGO_HOME/bin:$PATH"
 export CARGO_TARGET_DIR="$root/target"
 # 渲染后端固定 Skia（见 crates/app/src/main.rs 的 BackendSelector）
 export SLINT_BACKEND="${SLINT_BACKEND:-winit-skia}"
+# Skia 预编译包：默认从 GitHub releases 下载，本机网络常在 HTTP/2 framing 上被中断
+# （curl error 16）→ 退化成源码编译（需要 GN/ninja，几十分钟）。若本地缓存了 tar.gz
+# 就优先用它（docs/13 §10.3；包里没有这个文件时保持原行为）。
+if [ -z "${SKIA_BINARIES_URL:-}" ] && [ -f "$root/.toolchain/skia-binaries-0.153.3.tar.gz" ]; then
+    export SKIA_BINARIES_URL="file://$root/.toolchain/skia-binaries-0.153.3.tar.gz"
+fi
 
 if [ ! -x "$CARGO_HOME/bin/cargo" ]; then
     echo "本地工具链缺失：请先运行 ./scripts/setup-toolchain.sh" >&2

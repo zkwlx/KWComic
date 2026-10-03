@@ -355,6 +355,10 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 （`file://` 前缀支持本地文件；详见 skia-bindings README 的
 「Prebuilt Binaries in an Offline Environment」。该变量也可指向自建 HTTP 镜像。）
 
+**本机现状（2026-10-03）**：默认下载会报 `curl: (16) Error in the HTTP2 framing layer`，
+已把包缓存在 `.toolchain/skia-binaries-0.153.3.tar.gz`（gitignore），`scripts/run.sh` 检测到它会
+自动导出 `SKIA_BINARIES_URL=file://…`，无需手动设置；想换回在线下载就删掉那个 tar.gz。
+
 ---
 
 ## 11. 排障
