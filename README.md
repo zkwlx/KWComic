@@ -45,6 +45,7 @@
 # 开发循环（推荐）：一次编好两个 bin + 两个 dev .app，再启动对应应用
 ./scripts/dev-app.sh fixtures/demo/comics                          # 目录 → 书库
 ./scripts/dev-app.sh "fixtures/demo/comics/光年之外/光年之外 001.cbz" --mode tile   # 文件 → 阅读器
+# dev .app 自带应用图标（assets/app-icon-<app>.png → target/dev-icons/），Dock 里与正式包一致
 
 python3 demo/make-demo-library.py   # 重新生成演示库（8 个系列 / 28 部 / 带 ComicInfo.xml）
 ./scripts/bundle.sh                         # 打包成两个 .app，可双击启动
@@ -56,8 +57,9 @@ open target/KWComicReader.app  --args /绝对路径/漫画.cbz
 其他命令（都走本地工具链）：`./scripts/run.sh build`、`./scripts/run.sh clippy --all-targets`、`./scripts/run.sh fmt -- --check`。
 
 **开发循环与构建速度**（实测见 `docs/13` §5.1）：验证功能一律用 debug——改代码先 `./scripts/run.sh check`，
-跑真机用 `./scripts/dev-app.sh reader <漫画>`（一次编好**两个** bin，各包成独立 bundle id 的临时 .app；
-应用名可以省略，按第一个参数推断：文件 → 阅读器、目录 → 书库，`SKIP_BUILD=1` 可跳过构建），
+跑真机用 `./scripts/dev-app.sh reader <漫画>`（一次编好**两个** bin，各包成独立 bundle id 的临时 .app，
+并带上 `assets/app-icon-<app>.png` 生成的图标；应用名可以省略，按第一个参数推断：文件 → 阅读器、
+目录 → 书库，`SKIP_BUILD=1` 可跳过构建、`NO_LAUNCH=1` 只生成不启动），
 单测用 `./scripts/run.sh test -p comic-suite-desktop --lib`（约 6 秒）；`test --workspace` 留给提交前，
 release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts/package.sh --fast`。
 
@@ -283,9 +285,9 @@ KWComic/
 ├── apps/
 │   ├── library/       # 薄入口：bin comic-library
 │   └── reader/        # 薄入口：bin comic-reader
-├── scripts/           # run.sh（本地工具链）/ setup-toolchain.sh / bundle.sh / package.sh / bench.sh
+├── scripts/           # run.sh（本地工具链）/ dev-app.sh / bundle.sh / package.sh / make-app-icons.sh / bench.sh
 ├── fixtures/          # 测试夹具 + demo 演示库生成脚本（comics/ 是生成物，gitignore）
-├── assets/app-icon.png        # 应用图标源图（package.sh 转 .icns）
+├── assets/                    # 应用图标源图：app-icon-library.png / app-icon-reader.png（package.sh 转 .icns）
 ├── bench-results/             # 基准与性能记录
 ├── docs/                      # 规格（01–07）、路线与过程（08–14）、附录
 ├── .toolchain/                # 仓库自带工具链（gitignore，可整体删）

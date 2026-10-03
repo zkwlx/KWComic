@@ -34,28 +34,18 @@ staging="$dist/$staging_name"
 echo "→ ${profile} 构建（version ${version}）"
 "$root/scripts/run.sh" build "${build_args[@]}" -p comic-library -p comic-reader
 
-echo "→ 生成 AppIcon.icns（源：assets/app-icon.png）"
-iconset="$tmp/AppIcon.iconset"
-mkdir -p "$iconset"
-for spec in \
-    "16:icon_16x16.png" "32:icon_16x16@2x.png" \
-    "32:icon_32x32.png" "64:icon_32x32@2x.png" \
-    "128:icon_128x128.png" "256:icon_128x128@2x.png" \
-    "256:icon_256x256.png" "512:icon_256x256@2x.png" \
-    "512:icon_512x512.png" "1024:icon_512x512@2x.png"; do
-    size="${spec%%:*}"
-    name="${spec#*:}"
-    sips -z "$size" "$size" "$root/assets/app-icon.png" --out "$iconset/$name" >/dev/null
-done
-iconutil -c icns "$iconset" -o "$tmp/AppIcon.icns"
+# 两个应用各一张图标：书库 / 阅读器源图见 scripts/make-app-icons.sh
+echo "→ 生成 AppIcon.icns（书库 / 阅读器各一张）"
+"$root/scripts/make-icns.sh" "$root/assets/app-icon-library.png" "$tmp/AppIconLibrary.icns"
+"$root/scripts/make-icns.sh" "$root/assets/app-icon-reader.png" "$tmp/AppIconReader.icns"
 
 make_app() {
-    local app_name="$1" binary="$2" bundle_id="$3" display="$4" doc_types="$5"
+    local app_name="$1" binary="$2" bundle_id="$3" display="$4" doc_types="$5" icon_icns="$6"
     local app="$staging/$app_name.app"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$root/target/$profile/$binary" "$app/Contents/MacOS/$binary"
-    cp "$tmp/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+    cp "$icon_icns" "$app/Contents/Resources/AppIcon.icns"
     {
         cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -126,8 +116,10 @@ echo "→ 组装 .app"
 # 只清掉本次要写的这一份（`dist/` 里可能还留着另一次打包的 release / release-fast 产物）
 rm -rf "$staging"
 mkdir -p "$staging"
-make_app "KWComic" "comic-library" "dev.kwcomic.library" "KWComic" "none"
-make_app "KWComicReader" "comic-reader" "dev.kwcomic.reader" "KWComicReader" "comics"
+make_app "KWComic" "comic-library" "dev.kwcomic.library" "KWComic" "none" \
+    "$tmp/AppIconLibrary.icns"
+make_app "KWComicReader" "comic-reader" "dev.kwcomic.reader" "KWComicReader" "comics" \
+    "$tmp/AppIconReader.icns"
 ln -s /Applications "$staging/Applications"
 
 if [ "${1:-}" != "--skip-dmg" ]; then

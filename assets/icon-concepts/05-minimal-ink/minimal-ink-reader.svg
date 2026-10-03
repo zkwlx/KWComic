@@ -1,0 +1,53 @@
+<!--
+  KWComic 图标概念 · 03 变体「几何极简 · 墨底」· 阅读器
+  与 minimal-ink-library.svg 同底：两片书页 + 深色中缝 + 浅色书签。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#191C23"/>
+      <stop offset="1" stop-color="#2B3140"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7FA8F5"/>
+      <stop offset="1" stop-color="#3D74F6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.12" r="0.85">
+      <stop offset="0" stop-color="#2F6FEB" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#2F6FEB" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#05070C" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+  </g>
+
+  <!-- 前景图形定稿比例 124%（2026-10-03 选定）：围绕视觉中心 (512,520) 放大 -->
+  <g filter="url(#ds)" transform="translate(512 520) scale(1.24) translate(-512 -520)">
+    <!-- 左页：亮蓝 -->
+    <path d="M500 412 C454 382 402 368 356 372 C342 373 332 384 332 398 L332 616
+             C332 630 342 640 356 642 C402 646 454 662 500 692 Z" fill="url(#page)"/>
+    <!-- 右页：深一档的蓝，与左页形成对开 -->
+    <path d="M524 412 C570 382 622 368 668 372 C682 373 692 384 692 398 L692 616
+             C692 630 682 640 668 642 C622 646 570 662 524 692 Z" fill="#2F6FEB"/>
+    <!-- 中缝：比底色更深的缝隙 -->
+    <rect x="500" y="406" width="24" height="288" fill="#101218"/>
+    <!-- 书签：浅色，深底上可见 -->
+    <path d="M500 644 h24 v86 l-12 -16 l-12 16 z" fill="#E6EBF4"/>
+  </g>
+
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

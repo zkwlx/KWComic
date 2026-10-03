@@ -1,0 +1,47 @@
+<!--
+  KWComic 图标概念 · 第 3 套「几何极简」· 阅读器
+  与 minimal-library.svg 同底：两片书页 + 中缝 + 墨色书签，双色（蓝 / 浅蓝）。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EFF1F5"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4C8BFF"/>
+      <stop offset="1" stop-color="#2A64DE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.1" r="0.85">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#1B1D22" flood-opacity="0.10"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+  </g>
+
+  <g filter="url(#ds)">
+    <!-- 左页 -->
+    <path d="M500 412 C454 382 402 368 356 372 C342 373 332 384 332 398 L332 616
+             C332 630 342 640 356 642 C402 646 454 662 500 692 Z" fill="url(#page)"/>
+    <!-- 右页：浅蓝，与左页形成对开 -->
+    <path d="M524 412 C570 382 622 368 668 372 C682 373 692 384 692 398 L692 616
+             C692 630 682 640 668 642 C622 646 570 662 524 692 Z" fill="#93B4F2"/>
+    <!-- 中缝 -->
+    <rect x="500" y="406" width="24" height="288" fill="#E1E5EE"/>
+    <!-- 书签 -->
+    <path d="M500 644 h24 v86 l-12 -16 l-12 16 z" fill="#1B1D22"/>
+  </g>
+
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#1B1D22" stroke-opacity="0.07" stroke-width="3"/>
+</svg>

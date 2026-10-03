@@ -1,0 +1,74 @@
+<!--
+  KWComic 图标概念 · 第 1 套「纸墨书卷」· 书库
+  1024×1024，macOS 图标网格：824×824 圆角方块居中（四周留 100）。
+  取暖纸底 + 蓝色 / 墨黑 / 赭金书脊，表达「藏书 / 书架」。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FDF9F1"/>
+      <stop offset="1" stop-color="#EFE3CF"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4C8BFF"/>
+      <stop offset="1" stop-color="#2A64DE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.14" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="1" r="0.85">
+      <stop offset="0" stop-color="#8A6E3C" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#8A6E3C" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#4A3A22" flood-opacity="0.16"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#vignette)"/>
+  </g>
+
+  <g filter="url(#ds)" transform="translate(0,-14)">
+    <!-- 层板 -->
+    <rect x="252" y="700" width="536" height="34" rx="17" fill="#262930"/>
+
+    <!-- 立书 A：蓝 -->
+    <rect x="364" y="436" width="124" height="264" rx="20" fill="url(#blue)"/>
+    <path d="M364 456 a20 20 0 0 1 20 -20 h84 a20 20 0 0 1 20 20 v30 h-124 z" fill="#FFFFFF" opacity="0.32"/>
+    <rect x="380" y="500" width="8" height="166" rx="4" fill="#000000" opacity="0.10"/>
+
+    <!-- 立书 B：墨黑（最高）+ 书脊标签 + 书签带 -->
+    <rect x="512" y="336" width="140" height="364" rx="22" fill="#262930"/>
+    <rect x="512" y="486" width="140" height="68" fill="#F8F3E9"/>
+    <rect x="544" y="512" width="76" height="10" rx="5" fill="#262930" opacity="0.5"/>
+    <path d="M560 322 h34 v104 l-17 -21 l-17 21 z" fill="#2F6FEB"/>
+
+    <!-- 立书 C：蓝灰 -->
+    <rect x="680" y="488" width="104" height="212" rx="18" fill="#A9BEDC"/>
+    <path d="M680 506 a18 18 0 0 1 18 -18 h68 a18 18 0 0 1 18 18 v26 h-104 z" fill="#FFFFFF" opacity="0.42"/>
+    <rect x="694" y="540" width="7" height="132" rx="3.5" fill="#000000" opacity="0.08"/>
+
+    <!-- 靠立的赭金书：右底角着地，顶端斜靠在立书 A 上 -->
+    <g transform="rotate(18 352 700)">
+      <rect x="240" y="452" width="112" height="248" rx="18" fill="#E4A62F"/>
+      <path d="M240 470 a18 18 0 0 1 18 -18 h76 a18 18 0 0 1 18 18 v28 h-112 z" fill="#FFFFFF" opacity="0.30"/>
+      <rect x="256" y="512" width="7" height="150" rx="3.5" fill="#000000" opacity="0.10"/>
+    </g>
+  </g>
+
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

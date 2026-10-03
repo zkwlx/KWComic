@@ -147,7 +147,7 @@ open target/KWComicReader.app --args /绝对路径/漫画.cbz
 | 构建（两个二进制） | `./scripts/run.sh build` |
 | 跑书库 / 带库启动 | `./scripts/run.sh` / `./scripts/run.sh fixtures/demo/comics` |
 | 跑阅读器 | `./scripts/run.sh reader <路径> [--page N] [--mode single\|double\|continuous]` |
-| 快速跑应用（一次编两个 bin + 两个独立 bundle id 的临时 .app，再启动对应的那个） | `./scripts/dev-app.sh reader <漫画> [参数…]` / `./scripts/dev-app.sh library [库目录]`；应用名可省略（文件 → 阅读器、目录 → 书库），`SKIP_BUILD=1` 跳过构建 |
+| 快速跑应用（一次编两个 bin + 两个独立 bundle id 的临时 .app，再启动对应的那个；图标取 `assets/app-icon-<app>.png`，Dock 里与正式包一致） | `./scripts/dev-app.sh reader <漫画> [参数…]` / `./scripts/dev-app.sh library [库目录]`；应用名可省略（文件 → 阅读器、目录 → 书库），`SKIP_BUILD=1` 跳过构建，`NO_LAUNCH=1` 只生成不启动 |
 | 静态检查（与主仓库同口径） | `./scripts/run.sh clippy --all-targets` |
 | 格式检查 / 自动格式化 | `./scripts/run.sh fmt -- --check` / `./scripts/run.sh fmt` |
 | 查看依赖特性（确认 Skia） | `./scripts/run.sh tree -p comic-suite-desktop -e features` |

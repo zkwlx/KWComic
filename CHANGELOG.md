@@ -49,6 +49,54 @@
   `check-i18n.sh` 与 workspace 全量测试通过。
   版本号 0.1.33 → 0.1.34（`Cargo.lock` 已同步）。
 
+## 2026-10-03 — 应用图标定稿「几何极简 · 墨底」并接入打包与关于对话框（0.1.38）
+
+- **背景**（用户 2026-10-03）：从四套概念里选定「几何极简」，底色换成「漫画分镜」的墨底；
+  前景图形在 100 / 112 / 124 / 136% 四档对比后定稿 124%。
+- **实现**：
+  - 设计资产 `assets/icon-concepts/`：四套方案（`01-paper` / `02-panels` / `03-minimal` /
+    `04-bubbles`）+ 定稿变体 `05-minimal-ink/`（前景组写死 `scale(1.24)`）；`render.sh`、
+    `make-overview.py`、`make-scale-variants.py` 负责渲染预览与档位对比（`preview/` 不入库）。
+  - 新增 `scripts/make-app-icons.sh`：由定稿 SVG 生成 `assets/app-icon-library.png` /
+    `assets/app-icon-reader.png`（1024×1024、透明底，自带 macOS 图标网格留白），并校验尺寸与 alpha。
+  - `scripts/package.sh`：新增 `make_icns()`，两个 `.app` 各用各的源图生成 10 尺寸
+    `AppIcon.icns`（此前书库与阅读器共用一张）；`Info.plist` 的 `CFBundleIconFile` 等键不变。
+  - 书库「关于」对话框图标改用 `assets/app-icon-library.png`（阅读器没有关于对话框）；
+    旧 `assets/app-icon.png` 退役删除（仍可从 git 历史取回）。
+  - 新增 `scripts/make-icns.sh`（PNG → 10 尺寸 `.icns`），`package.sh` 与 `dev-app.sh` 共用；
+    `dev-app.sh` 组装的 `target/dev-*.app` 现在也带 `CFBundleIconFile` 与图标（此前无图标，
+    Dock / Finder 里只显示系统通用图标），源图没变则复用 `target/dev-icons/` 里的旧 icns。
+- **旧数据**：无变化。
+- **验证**：`./scripts/make-app-icons.sh` 产出 1024×1024 + alpha；`./scripts/run.sh build` 通过；
+  截图回归通过，并只把 `library-about` 基线按新图标重生成（其余基线保持不动）；
+  `./scripts/package.sh --skip-dmg` 出包后两个 `.app` 的 `AppIcon.icns` 互不相同、各含 10 个尺寸、
+  512px 与源图缩放**像素级一致**，`plutil -lint` 通过；`SKIP_BUILD=1 NO_LAUNCH=1 ./scripts/dev-app.sh library`
+  生成的 dev `.app` 带图标，向系统图标服务查询（`NSWorkspace.icon(forFile:)`）返回的即新图标。
+  版本号 0.1.37 → 0.1.38（`Cargo.lock` 已同步）。
+
+## 2026-10-03 — 「查找重复项」改成「重复文件管理」并重做弹窗（0.1.38）
+
+- **背景**（用户 2026-10-03）：原弹窗把「路径 · 体积 · 页数 · 差异」挤在一行省略号里，看不清哪份在哪个目录、
+  谁新谁旧；只能靠一个 14px 的小圆圈选保留项。要求改名「重复文件管理」并把 UI / 交互重做得能一眼判断。
+- **实现**：
+  - 核心 `DuplicateCopy` 增加**每份文件的入库时间**（`comic.added`，此前只有共享的 `comic_info` 状态）：
+    「谁新谁旧」用它 + 文件修改时间两个口径，CSV 导出同步加 `added` 列。
+  - 行模型（`library/duplicates_view.rs` + `DuplicateCopyRow`）改成结构化字段：组头（标题 / 摘要 / 差异 /
+    待删份数）+ 每份副本（文件、所在目录、体积、页数、入库与修改时间、最新/最旧、推荐保留、缺失、已读），
+    组头单独一行——不再兼任第一份副本（否则那份的勾选与信息没有位置）。
+  - 弹窗（`ui/duplicates-dialogs.slint`）重做：标题栏「重复组 N 个 · M 份副本 · 可释放 X · 已勾选 K 份待删（Y）」+
+    「重新检测 / 导出 CSV… / 关闭」；固定表头「保留 | 删除 | 副本文件 · 所在目录 · 入库 / 修改时间 | 大小 · 页数」；
+    每组一张卡片（标题 +「N 份副本 · 可释放 …」+ 差异行 +「忽略这一组」「删除选中的 N 份…」）；
+    副本行：圆圈 = 保留这份（其余自动标删）、勾选框 = 单独标记删除、保留项高亮 +「推荐保留」、
+    组内按入库时间标「最新入库 / 最旧入库」（时间相同不标）、目录与「YYYY-MM-DD（相对时间）」并列、
+    删除按钮直接显示份数。行模型走 `ListView` 虚拟化。
+  - 顶部汇总实时显示「已勾选 N 份待删（X）」，删除确认仍走原来的「移到废纸篓（可恢复）」二次确认。
+- **旧数据**：无变化（只是多读 `comic.added`）。
+- **验证**：`duplicates_view` 单测覆盖组头/副本拆分、目录、入库/修改时间、最新/最旧、待删计数与汇总；
+  `library_flow` 的重复检测段补断言（组头摘要 + 副本行带目录/时间 + 副本文件名）；新增本地截图基线
+  `library-duplicates`（复制一份同内容 CBZ → 重扫 → 打开弹窗）并肉眼复核；`fmt` / `clippy -D warnings` /
+  workspace 全量测试 / `check-i18n.sh` 全绿。版本号 0.1.38（`Cargo.lock` 已同步）。
+
 # Changelog
 
 本文件记录**用户可见的行为变更**（工具链改动、内部重构不记）。格式：`## 日期 — 主题`，含根因 / 实现 / 验证。

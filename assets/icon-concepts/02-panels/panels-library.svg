@@ -1,0 +1,63 @@
+<!--
+  KWComic 图标概念 · 第 2 套「漫画分镜」· 书库
+  深墨底 + 2×2 分镜格：四格不同色调 = 收藏的漫画封面墙。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#191C23"/>
+      <stop offset="1" stop-color="#2B3140"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4C8BFF"/>
+      <stop offset="1" stop-color="#2A64DE"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8B6BFF"/>
+      <stop offset="1" stop-color="#5B3FE0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.12" r="0.85">
+      <stop offset="0" stop-color="#2F6FEB" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#2F6FEB" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#05070C" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+  </g>
+
+  <g filter="url(#ds)">
+    <!-- 分镜四格：蓝 / 石板 / 米白 / 紫 -->
+    <rect x="256" y="256" width="243" height="243" rx="30" fill="url(#blue)"/>
+    <rect x="525" y="256" width="243" height="243" rx="30" fill="#3E4658"/>
+    <rect x="256" y="525" width="243" height="243" rx="30" fill="#F2EDE4"/>
+    <rect x="525" y="525" width="243" height="243" rx="30" fill="url(#violet)"/>
+
+    <!-- 米白格上的墨色记号 + 石板格上的米白星点 -->
+    <path d="M377 606 l9 25 l25 9 l-25 9 l-9 25 l-9 -25 l-25 -9 l25 -9 z" fill="#262930" opacity="0.85"/>
+    <path d="M646 332 l10 29 l29 10 l-29 10 l-10 29 l-10 -29 l-29 -10 l29 -10 z" fill="#F2EDE4" opacity="0.9"/>
+  </g>
+
+  <!-- 分镜格内描边：玻璃感 -->
+  <g fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="4">
+    <rect x="258" y="258" width="239" height="239" rx="28"/>
+    <rect x="527" y="258" width="239" height="239" rx="28"/>
+    <rect x="258" y="527" width="239" height="239" rx="28"/>
+    <rect x="527" y="527" width="239" height="239" rx="28"/>
+  </g>
+
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

@@ -8,9 +8,11 @@
 #   ./scripts/dev-app.sh fixtures/demo/comics                             # 目录 → 书库（推断）
 #   ./scripts/dev-app.sh "xxx.cbz" --page 5                               # 文件 → 阅读器（推断）
 #   SKIP_BUILD=1 ./scripts/dev-app.sh reader "xxx.cbz"                    # 跳过构建，直接启动
+#   NO_LAUNCH=1 ./scripts/dev-app.sh library                              # 只生成 target/dev-*.app，不启动
 #
 # 两个 .app 都留在 target/dev-{library,reader}.app，且 bundle id 独立
-# （dev.kwcomic.<app>.dev），能与正式包**同时运行**；想让它带前台激活时用：
+# （dev.kwcomic.<app>.dev），能与正式包**同时运行**；图标取 assets/app-icon-<app>.png
+# （生成到 target/dev-icons/，源图没变就复用）；想让它带前台激活时用：
 #   open target/dev-library.app --args fixtures/demo/comics
 set -euo pipefail
 
@@ -34,15 +36,33 @@ case "${1:-}" in
 esac
 
 # 2) 两个 bin 一起构建 + 打包（SKIP_BUILD=1 时跳过构建，用已有产物）
+# 图标：先把 1024 源图转成 .icns（源图没变就复用 target/dev-icons/ 里的旧产物），
+# 否则 dev .app 没有 CFBundleIconFile，Dock / Finder 里只会显示系统的通用图标。
+ensure_icns() { # ensure_icns <library|reader>，把 icns 路径打到 stdout，日志走 stderr
+    local kind="$1"
+    local source_png="$root/assets/app-icon-$kind.png"
+    local icns="$root/target/dev-icons/AppIcon-$kind.icns"
+    if [ ! -f "$source_png" ]; then
+        echo "缺少图标源图：$source_png（先跑 scripts/make-app-icons.sh）" >&2
+        exit 1
+    fi
+    if [ ! -f "$icns" ] || [ "$source_png" -nt "$icns" ]; then
+        "$root/scripts/make-icns.sh" "$source_png" "$icns"
+        echo "→ 生成开发图标 $(basename "$icns")" >&2
+    fi
+    printf '%s' "$icns"
+}
+
 package() {
-    local name="$1" bin="$2" bundle_id="$3" display="$4"
+    local name="$1" bin="$2" bundle_id="$3" display="$4" icon_icns="$5"
     local target="$root/target/dev-$name.app"
     if [ ! -x "$root/target/debug/$bin" ]; then
         echo "缺少 $root/target/debug/$bin：去掉 SKIP_BUILD 先跑一次构建" >&2
         exit 1
     fi
-    mkdir -p "$target/Contents/MacOS"
+    mkdir -p "$target/Contents/MacOS" "$target/Contents/Resources"
     cp "$root/target/debug/$bin" "$target/Contents/MacOS/$bin"
+    cp "$icon_icns" "$target/Contents/Resources/AppIcon.icns"
     python3 - "$target" "$bin" "$bundle_id" "$display" <<'PY'
 import plistlib
 import sys
@@ -56,6 +76,7 @@ with open(app + "/Contents/Info.plist", "wb") as handle:
             "CFBundleExecutable": binary,
             "CFBundleIdentifier": bundle_id,
             "CFBundlePackageType": "APPL",
+            "CFBundleIconFile": "AppIcon",
             "NSHighResolutionCapable": True,
         },
         handle,
@@ -66,8 +87,8 @@ PY
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     "$root/scripts/run.sh" build -p comic-library -p comic-reader --bins
 fi
-package library comic-library dev.kwcomic.library.dev "KWComic（dev）"
-package reader comic-reader dev.kwcomic.reader.dev "KWComicReader（dev）"
+package library comic-library dev.kwcomic.library.dev "KWComic（dev）" "$(ensure_icns library)"
+package reader comic-reader dev.kwcomic.reader.dev "KWComicReader（dev）" "$(ensure_icns reader)"
 
 case "$app" in
     library)
@@ -94,6 +115,11 @@ case "$app" in
         fi
         ;;
 esac
+if [ "${NO_LAUNCH:-0}" = "1" ]; then
+    echo "→ NO_LAUNCH=1：已生成 target/dev-${app}.app（未启动）"
+    exit 0
+fi
+
 echo "→ 启动 ${app}（target/dev-${app}.app）；另一个应用随时可用——${other}"
 
 exec "$root/target/dev-$app.app/Contents/MacOS/$bin" "$@"

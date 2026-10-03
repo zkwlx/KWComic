@@ -1,0 +1,93 @@
+<!--
+  KWComic 图标概念 · 第 1 套「纸墨书卷」· 阅读器
+  与 paper-library.svg 同底同材质：蓝色精装封面 + 白色书页 + 翻页动作。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FDF9F1"/>
+      <stop offset="1" stop-color="#EFE3CF"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4C8BFF"/>
+      <stop offset="1" stop-color="#2A64DE"/>
+    </linearGradient>
+    <linearGradient id="flip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A8C4FF"/>
+      <stop offset="1" stop-color="#4C86F5"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F1EFEA"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.14" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="1" r="0.85">
+      <stop offset="0" stop-color="#8A6E3C" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#8A6E3C" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#4A3A22" flood-opacity="0.16"/>
+    </filter>
+    <filter id="halo" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <circle cx="512" cy="500" r="268" fill="#2F6FEB" opacity="0.10" filter="url(#halo)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#vignette)"/>
+  </g>
+
+  <g filter="url(#ds)">
+    <!-- 精装封面：与书页同形，放大 5% 并下移，四周露出一圈蓝色包边 -->
+    <g transform="translate(0,20) translate(500,560) scale(1.05) translate(-500,-560)" fill="url(#blue)">
+      <path d="M500 440 C438 398 352 382 286 392 C270 394 260 406 260 420 L260 634
+               C260 648 270 658 286 660 C352 670 438 686 500 686 Z"/>
+      <path d="M500 440 C562 398 648 382 714 392 C730 394 740 406 740 420 L740 634
+               C740 648 730 658 714 660 C648 670 562 686 500 686 Z"/>
+    </g>
+  </g>
+
+  <!-- 书页：左右对开，中缝在 x=500，外侧略高、中缝略下垂 -->
+  <path d="M500 440 C438 398 352 382 286 392 C270 394 260 406 260 420 L260 634
+           C260 648 270 658 286 660 C352 670 438 686 500 686 Z" fill="url(#page)"/>
+  <path d="M500 440 C562 398 648 382 714 392 C730 394 740 406 740 420 L740 634
+           C740 648 730 658 714 660 C648 670 562 686 500 686 Z" fill="url(#page)"/>
+  <path d="M500 446 L500 682" stroke="#C9D0DE" stroke-width="9" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- 左页文字线 -->
+  <g fill="#C4CBD9">
+    <rect x="308" y="466" width="146" height="14" rx="7"/>
+    <rect x="308" y="508" width="112" height="14" rx="7"/>
+    <rect x="308" y="550" width="132" height="14" rx="7"/>
+  </g>
+
+  <!-- 正在翻起的右页 -->
+  <g filter="url(#ds)">
+    <path d="M500 440 C550 408 600 400 634 410 C626 492 600 574 552 640 C534 664 516 680 500 686 Z" fill="url(#flip)"/>
+    <path d="M630 420 C622 494 598 568 554 630" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity="0.4"/>
+  </g>
+
+  <!-- 书签飘带：从书口垂到封面之下 -->
+  <path d="M486 660 h30 v96 l-15 -18 l-15 18 z" fill="#E4A62F"/>
+
+  <!-- 右上角小星点 -->
+  <path d="M766 268 l9 27 l27 9 l-27 9 l-9 27 l-9 -27 l-27 -9 l27 -9 z" fill="#2F6FEB" opacity="0.65"/>
+
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

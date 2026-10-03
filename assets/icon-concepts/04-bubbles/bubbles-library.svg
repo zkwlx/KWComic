@@ -1,0 +1,61 @@
+<!--
+  KWComic 图标概念 · 第 4 套「气泡层叠」· 书库
+  蓝紫渐变底 + 三层对话框：最前面的气泡里放三本书 = 收藏。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3D74F6"/>
+      <stop offset="1" stop-color="#7B5CFF"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5C90F5"/>
+      <stop offset="1" stop-color="#2A64DE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.26" cy="0.1" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="1" r="0.9">
+      <stop offset="0" stop-color="#2A1E6E" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2A1E6E" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#1B1550" flood-opacity="0.35"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#vignette)"/>
+  </g>
+
+  <!-- 后两层气泡 -->
+  <rect x="306" y="244" width="344" height="228" rx="66" fill="#FFFFFF" opacity="0.26"/>
+  <rect x="342" y="294" width="360" height="240" rx="70" fill="#FFFFFF" opacity="0.5"/>
+
+  <g filter="url(#ds)">
+    <!-- 最前面的气泡 + 尾巴 -->
+    <path d="M344 664 L312 780 L444 664 Z" fill="#FFFFFF"/>
+    <rect x="268" y="380" width="440" height="290" rx="84" fill="#FFFFFF"/>
+  </g>
+
+  <!-- 气泡里的三张封面：蓝 / 浅蓝 / 紫 -->
+  <g>
+    <rect x="404" y="524" width="86" height="96" rx="22" fill="url(#blue)"/>
+    <rect x="506" y="500" width="96" height="120" rx="24" fill="#8FB4FF"/>
+    <rect x="618" y="524" width="86" height="96" rx="22" fill="#7B5CFF"/>
+  </g>
+
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

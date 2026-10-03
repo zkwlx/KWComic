@@ -1,0 +1,60 @@
+<!--
+  KWComic 图标概念 · 第 4 套「气泡层叠」· 阅读器
+  同底渐变：一个大对话框，里面是一本打开的蓝书。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3D74F6"/>
+      <stop offset="1" stop-color="#7B5CFF"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5C90F5"/>
+      <stop offset="1" stop-color="#2A64DE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.26" cy="0.1" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="1" r="0.9">
+      <stop offset="0" stop-color="#2A1E6E" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2A1E6E" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#1B1550" flood-opacity="0.35"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#vignette)"/>
+  </g>
+
+  <g filter="url(#ds)">
+    <!-- 大对话框 + 尾巴 -->
+    <path d="M372 646 L330 780 L472 646 Z" fill="#FFFFFF"/>
+    <rect x="248" y="286" width="528" height="360" rx="110" fill="#FFFFFF"/>
+  </g>
+
+  <!-- 气泡里的打开的书：左页蓝，右页浅蓝，中缝留白 -->
+  <path d="M496 402 C462 382 424 372 388 376 C380 377 374 384 374 392 L374 548
+           C374 556 380 563 388 564 C424 568 462 580 496 602 Z" fill="url(#blue)"/>
+  <path d="M528 402 C562 382 600 372 636 376 C644 377 650 384 650 392 L650 548
+           C650 556 644 563 636 564 C600 568 562 580 528 602 Z" fill="#A9C4F7"/>
+
+  <!-- 气泡外星点 -->
+  <path d="M822 320 l9 27 l27 9 l-27 9 l-9 27 l-9 -27 l-27 -9 l27 -9 z" fill="#FFFFFF" opacity="0.85"/>
+  <path d="M228 240 l6 18 l18 6 l-18 6 l-6 18 l-6 -18 l-18 -6 l18 -6 z" fill="#FFFFFF" opacity="0.55"/>
+
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

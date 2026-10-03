@@ -199,7 +199,7 @@ crates/app/src/library/app/view.rs
 |---|---|
 | `.cargo/config.toml` | 删除（只有 `TS_RS_EXPORT_DIR` / `TS_RS_LARGE_INT` 两个 ts-rs 环境变量）；整个 `.cargo/` 目录可删 |
 | `.gitignore` | 删 `node_modules/`、`dist/`、`.pnpm-store/`、`web/packages/*/dist/`、**`rust/apps/*/gen/`、`rust/apps/*/target/`**（后两条随 apps 删除变成死规则）；保留 `target/`、`yacreader/`、`bench-results/2*.json`、`fixtures/generated/`、`.toolchain/`、`target/`、`fixtures/demo/comics/`、`crates/app/vendor/pdfium/` |
-| `assets/app-icon.png` | **保留（已确认 2026-09-29）**：当前无引用（Tauri 图标在各 app 的 `icons/` 里），留给 P3-4 的 Slint 打包使用 |
+| `assets/app-icon.png` | **保留（已确认 2026-09-29）**：当前无引用（Tauri 图标在各 app 的 `icons/` 里），留给 P3-4 的 Slint 打包使用。→ 2026-10-03 已按此接入打包，随后拆成 `app-icon-library.png` / `app-icon-reader.png`，原文件删除 |
 | `pnpm`/Node 相关缓存 | `node_modules/`（221 MB）删除；`target/`（6.1 GB）与 `target/`（19 GB）是构建产物，可 `cargo clean` 回收，不属于提交内容 |
 
 ### 3.9 共享 crate 的术语/注释清扫（Tauri 命名残留）
@@ -372,7 +372,8 @@ for f in $(rg -o '\(\./([0-9a-z-]+\.md)\)' -r '$1' docs/README.md); do test -f "
 
 - `crates/{core,archive,imaging,library,reader}` —— 唯一核心层（Slint 版直接依赖）；
 - `apps/**` —— 两个 Slint 应用、自带工具链、`run.sh`/`bundle.sh`/`setup-toolchain.sh`、单元与集成测试、demo；
-- `fixtures/`（EPUB/ZIP 样例）、`bench-results/`（基准与性能记录）、`assets/app-icon.png`（待 P3-4 用）；
+- `fixtures/`（EPUB/ZIP 样例）、`bench-results/`（基准与性能记录）、`assets/app-icon.png`（待 P3-4 用；
+  2026-10-03 拆分并删除，见 §3.8）；
 - `docs/01`–`07`（改口径后作为规格）、`docs/13`、`docs/appendix-a`、`CHANGELOG.md`（历史条目原样保留）；
 - `rust-toolchain.toml`（共享 crate 的门禁工具链）、`.github/workflows/ci.yml`（重写后）。
 
@@ -467,7 +468,8 @@ for kw in Tauri WebUI pnpm React tsx server; do printf "%-8s " "$kw"; rg -c "$kw
 1. ~~`rust/apps/server` 的 HTTP API 是否有人在用~~ → **已确认：直接删**（2026-09-29）；
 2. ~~`RawOnlySource` / `comic://tile` helper 的去留~~ → **已答复**：`RawOnlySource` 删（不影响 PDF 开发，
    见 §11.5）；`comic://tile` 对应的按区域解码 helper 与 `reader::render` **保留**（R3 要用），只改注释；
-3. ~~`assets/app-icon.png` 去留~~ → **已确认：保留**（留给 P3-4 打包）。
+3. ~~`assets/app-icon.png` 去留~~ → **已确认：保留**（留给 P3-4 打包；2026-10-03 已用于打包，
+   随后按设计稿拆成 `app-icon-library.png` / `app-icon-reader.png`）。
 
 ### 11.5 「删 PDF 相关代码会不会影响 Slint 版」的核查（回答 2026-09-29 的提问）
 

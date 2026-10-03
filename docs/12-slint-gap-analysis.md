@@ -139,7 +139,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/app.log`（`CS_LOG` 控制级别） | ✅ |
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
 | 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 单测 + 4 个集成用例（书库主链路、阅读器翻页、整理/重复、**截图回归**）+ criterion/应用级性能基线（2026-09-29 起） | ✅ |
-| 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | ✅ `scripts/package.sh`：release 构建 + 图标（`assets/app-icon.png` → `AppIcon.icns`）+ 文件关联声明 + `dist/Comic Suite/*.app` + 校验过的 DMG；**签名/公证与 Windows/Linux 产物待做**（GAP-P3-4） | 🟡 |
+| 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | ✅ `scripts/package.sh`：release 构建 + 图标（`assets/app-icon-{library,reader}.png` → 两个 `.app` 各自的 `AppIcon.icns`）+ 文件关联声明 + `dist/Comic Suite/*.app` + 校验过的 DMG；**签名/公证与 Windows/Linux 产物待做**（GAP-P3-4） | 🟡 |
 | CI | GitHub Actions（fmt/clippy/test/打包） | 🟡 已接入 fmt/clippy/test + `check-i18n.sh`（`ci.yml` 的 `apps` 作业）；打包与冒烟未接 | 🟡 |
 | 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | ✅ `bench-results/p3-3-*.txt`（criterion）+ `p3-3-app-*.json`（应用级探针）；4K 页 158.9 ms → **104.8 ms 达标**（2026-09-30 缩放改超采样后），帧时间仍量不到（R9） | 🟡 |
 
@@ -697,7 +697,9 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
   Tauri 版则有 `bundle` 流程（app/dmg + 图标 + 签名公证计划）。
 - **实现**：新增 `scripts/package.sh`（`./scripts/package.sh [--skip-dmg]`）：
   1. `run.sh build --release -p comic-library -p comic-reader`；
-  2. 用 `assets/app-icon.png`（1024×1024）经 `sips` + `iconutil` 生成 `AppIcon.icns`（10 个尺寸）；
+  2. 用 `assets/app-icon-library.png` / `assets/app-icon-reader.png`（1024×1024，由
+     `scripts/make-app-icons.sh` 从 `assets/icon-concepts/05-minimal-ink/*.svg` 生成）经
+     `sips` + `iconutil` 各生成一份 `AppIcon.icns`（10 个尺寸）；
   3. 组装 `dist/Comic Suite/{ComicSuiteLibrary,ComicSuiteReader}.app`：`Contents/MacOS/<bin>` +
      `Contents/Resources/AppIcon.icns` + `Info.plist`（`CFBundleIdentifier` = `dev.kwcomic.{library,reader}`、
      版本取根 `Cargo.toml`、`LSMinimumSystemVersion` 13.0、`CFBundleIconFile`、**`CFBundleDocumentTypes`** =
@@ -708,7 +710,7 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
   - `./scripts/package.sh` 全流程通过，DMG `checksum ... is VALID`；
     `hdiutil attach` 后镜像里是 `Applications` 软链 + 两个 `.app`，`detach` 正常；
   - `plutil -lint` 通过；`PlistBuddy` 读到的 `CFBundleTypeExtensions` 是 6 个扩展名；
-    `Contents/Resources/AppIcon.icns` 40 KB（源图 1024×1024）；
+    `Contents/Resources/AppIcon.icns`（书库 / 阅读器各一份，互不相同）；
   - 冒烟（沙盒 `HOME` + `dist/...` 里的二进制）：书库用 demo 库启动后建窗日志标题
     `Comic Suite 漫画库`、托盘「继续阅读」刷新；阅读器打开 7 页 CBZ 渲染正常、单实例 socket 建在沙盒数据目录；
   - `./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿。
