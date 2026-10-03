@@ -1038,6 +1038,9 @@ export component ReaderWindow inherits Window {
         next-page => { root.next-page(); }
         goto-page(page) => { root.goto-page(page); }
         goto-page-text(text) => { root.goto-page-text(text); }
+        // 跳页输入结束（回车 / Esc）后把焦点交回裸键作用域：否则按键会继续落在输入框里，
+        // 翻页 / 快捷键全部失效（2026-10-03 用户反馈）。
+        jump-done => { keys.focus(); }
     }
 
     // 拖放高亮

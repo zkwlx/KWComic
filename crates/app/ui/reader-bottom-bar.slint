@@ -34,6 +34,9 @@ export component ReaderBottomBar inherits Rectangle {
 
     /// 跳页输入框是否聚焦（AppWindow 的键盘作用域要避让）
     out property <bool> jump-focused: jump_input.has-focus;
+    /// 跳页输入结束（回车确认 / Esc 取消）：把焦点还给页面，否则按键会一直落在输入框里
+    /// （2026-10-03 用户反馈：「按 G 输入页数后所有按键都失效」）。
+    callback jump-done();
     /// 裸键 G / 右键菜单「跳转到页…」把焦点交给输入框
     public function focus-jump() { jump_input.focus(); }
             Rectangle {
@@ -118,7 +121,17 @@ export component ReaderBottomBar inherits Rectangle {
                     height: Theme.control-height;
                     enabled: root.has-comic;
                     placeholder-text: @tr("跳转");
-                    accepted(text) => { root.goto-page-text(text); }
+                    accepted(text) => {
+                        root.goto-page-text(text);
+                        root.jump-done();
+                    }
+                    key-pressed(event) => {
+                        if (event.text == "\u{1b}") {
+                            root.jump-done();
+                            return accept;
+                        }
+                        return reject;
+                    }
                 }
             }
 }
