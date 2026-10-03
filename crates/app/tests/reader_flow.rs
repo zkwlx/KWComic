@@ -399,12 +399,8 @@ fn reader_flow_smoke() {
     ui.set_fullscreen(true);
     ui.invoke_set_mode(0);
     ui.invoke_set_mode(3);
-    // 全屏的规则是「工具栏默认收起」：先等它真的收起（看门狗每 250ms 一次），
-    // 再断言第一格贴顶——页面区在工具栏可见时要让位（2026-10-03 口径）。
-    assert!(
-        wait_until_ui(&ui, Duration::from_secs(20), |ui| !ui.get_show_toolbar()),
-        "进全屏后工具栏应自动收起"
-    );
+    // 页面区在全屏时铺满整窗（inset=0），平铺格子相对页面区从 0 起算，所以第一格总是贴顶
+    //（工具栏是 overlay：唤出时盖在内容上，不参与排版——docs/06 READ-14）。
     assert!(
         wait_until_ui(&ui, Duration::from_secs(20), |ui| {
             ui.get_tile_items()
@@ -587,8 +583,10 @@ fn reader_flow_smoke() {
         lens_x + ui.get_magnifier_width() <= ui.window().size().width as f32,
         "翻转后镜片仍应完整在窗口内"
     );
-    // 靠下边缘 → 翻到光标上方
-    click(pointer_x, 840.0);
+    // 靠下边缘 → 翻到光标上方。用 700 而不是窗口下缘 840：840 现在落在**底部 bar** 上
+    //（2026-10-03 起页面区要让开它），而 700 在「页面区原点 86」和「原点 0」两种口径下
+    // 都位于页面下部、都会触发翻转，不依赖 page-screen-y 是否已经刷新。
+    click(pointer_x, 700.0);
     assert!(
         ui.get_magnifier_lens_y() < ui.get_magnifier_pointer_y(),
         "越界应翻转到光标上方"
