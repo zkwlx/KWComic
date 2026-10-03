@@ -527,15 +527,7 @@ mod watch;
 mod wire;
 
 // 子模块里的自由函数（刷新 / 网格 / 侧栏 / 扫描 / 状态）在 app.rs 里直接按名字调用。
-#[allow(unused_imports)]
 use refresh::*;
-#[allow(unused_imports)]
-use rows::*;
-#[allow(unused_imports)]
-use scan::*;
-#[allow(unused_imports)]
-use sidebar::*;
-#[allow(unused_imports)]
 use status::*;
 
 impl App {

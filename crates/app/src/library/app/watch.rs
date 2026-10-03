@@ -8,42 +8,7 @@
 use notify::Watcher;
 use std::time::{Duration, Instant};
 
-#[allow(unused_imports)]
-use super::actions::*;
-#[allow(unused_imports)]
-use super::covers::*;
-#[allow(unused_imports)]
-use super::delete::*;
-#[allow(unused_imports)]
-use super::duplicates::*;
-#[allow(unused_imports)]
-use super::lifecycle::*;
-#[allow(unused_imports)]
-use super::maintenance::*;
-#[allow(unused_imports)]
-use super::metadata::*;
-#[allow(unused_imports)]
-use super::numbers::*;
-#[allow(unused_imports)]
-use super::organize::*;
-#[allow(unused_imports)]
-use super::refresh::*;
-#[allow(unused_imports)]
-use super::rows::*;
-#[allow(unused_imports)]
 use super::scan::*;
-#[allow(unused_imports)]
-use super::selection::*;
-#[allow(unused_imports)]
-use super::sidebar::*;
-#[allow(unused_imports)]
-use super::stats::*;
-#[allow(unused_imports)]
-use super::status::*;
-#[allow(unused_imports)]
-use super::taxonomy::*;
-#[allow(unused_imports)]
-use super::view::*;
 use super::*;
 
 /// 去抖窗口（docs/12 P2-5：拖入 3 个 CBZ，2s 内出现在网格）。

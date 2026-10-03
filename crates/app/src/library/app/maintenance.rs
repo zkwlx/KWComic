@@ -6,40 +6,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[allow(unused_imports)]
-use super::actions::*;
-#[allow(unused_imports)]
-use super::covers::*;
-#[allow(unused_imports)]
-use super::delete::*;
-#[allow(unused_imports)]
-use super::duplicates::*;
-#[allow(unused_imports)]
-use super::lifecycle::*;
-#[allow(unused_imports)]
-use super::metadata::*;
-#[allow(unused_imports)]
-use super::numbers::*;
-#[allow(unused_imports)]
-use super::organize::*;
-#[allow(unused_imports)]
 use super::refresh::*;
-#[allow(unused_imports)]
-use super::rows::*;
-#[allow(unused_imports)]
-use super::scan::*;
-#[allow(unused_imports)]
-use super::selection::*;
-#[allow(unused_imports)]
-use super::sidebar::*;
-#[allow(unused_imports)]
-use super::stats::*;
-#[allow(unused_imports)]
-use super::status::*;
-#[allow(unused_imports)]
-use super::taxonomy::*;
-#[allow(unused_imports)]
-use super::view::*;
 use super::*;
 use crate::library::maintenance_view as view;
 use comic_library_core::{BackupKind, maintenance};

@@ -4,30 +4,6 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[allow(unused_imports)]
-use super::actions::*;
-#[allow(unused_imports)]
-use super::covers::*;
-#[allow(unused_imports)]
-use super::lifecycle::*;
-#[allow(unused_imports)]
-use super::metadata::*;
-#[allow(unused_imports)]
-use super::refresh::*;
-#[allow(unused_imports)]
-use super::scan::*;
-#[allow(unused_imports)]
-use super::selection::*;
-#[allow(unused_imports)]
-use super::sidebar::*;
-#[allow(unused_imports)]
-use super::stats::*;
-#[allow(unused_imports)]
-use super::status::*;
-#[allow(unused_imports)]
-use super::taxonomy::*;
-#[allow(unused_imports)]
-use super::view::*;
 use super::*;
 
 /// 把查询结果写进 Slint 模型（必须在 UI 线程调用）。

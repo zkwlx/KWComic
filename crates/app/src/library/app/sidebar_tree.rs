@@ -10,7 +10,6 @@
 
 use super::sidebar::{KIND_FOLDER, push_sidebar};
 use super::tree_nav::*;
-#[allow(unused_imports)]
 use super::*;
 
 /// 「全部目录」伪目录 id（查询 key `folder:all`）。

@@ -8,15 +8,6 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[allow(unused_imports)]
-use super::actions::*;
-#[allow(unused_imports)]
-use super::refresh::*;
-#[allow(unused_imports)]
-use super::scan::*;
-#[allow(unused_imports)]
-use super::sidebar::*;
-#[allow(unused_imports)]
 use super::status::*;
 use super::*;
 

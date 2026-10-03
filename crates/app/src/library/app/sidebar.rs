@@ -10,33 +10,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[allow(unused_imports)]
-use super::actions::*;
-#[allow(unused_imports)]
-use super::covers::*;
-#[allow(unused_imports)]
-use super::lifecycle::*;
-#[allow(unused_imports)]
-use super::metadata::*;
-#[allow(unused_imports)]
-use super::refresh::*;
-#[allow(unused_imports)]
-use super::rows::*;
-#[allow(unused_imports)]
-use super::scan::*;
-#[allow(unused_imports)]
-use super::selection::*;
 use super::sidebar_tree::ALL_FOLDERS_ID;
-#[allow(unused_imports)]
-use super::stats::*;
-#[allow(unused_imports)]
-use super::status::*;
-#[allow(unused_imports)]
-use super::taxonomy::*;
-#[allow(unused_imports)]
 use super::tree_nav::*;
-#[allow(unused_imports)]
-use super::view::*;
 use super::*;
 
 /// 侧栏行的类型（与 `ui/types.slint` 的 `SidebarItem.kind` 对齐）。
