@@ -75,6 +75,8 @@ pub struct ScanSummary {
     pub failed: u32,
     /// 本次扫描中发现磁盘上已不存在的漫画数量（标记 missing）。
     pub missing: u32,
+    /// 枚举阶段读失败的目录项数量（>0 时本次不做缺失判定，见 `scan_library`）。
+    pub walk_errors: u32,
     /// 本次扫描跳过的 PDF 数量（`docs/04` 第 10 节：PDF 需要 pdfium 渲染，暂不入库）。
     /// 单独计数是为了在扫描完成的提示里说清楚「为什么文件没进来」。
     pub skipped_pdf: u32,
@@ -150,10 +152,23 @@ pub fn scan_library(
     let root = store.root().to_path_buf();
     let mut summary = ScanSummary::default();
 
+    // 库根当前必须可读：外接盘还没挂上 / 被临时移走时，枚举会是空的——那种空结果**不能**
+    // 当成「漫画都消失了」，否则一次误扫就把整库标记成缺失（2026-10-03 用户反馈
+    // 「偶现漫画缺失、文件其实存在」的根因之一）。
+    if !root.is_dir() {
+        return Err(LibraryError::Invalid(format!(
+            "库目录当前不可访问：{}（外接盘可能没挂上）",
+            root.display()
+        )));
+    }
+
     // 第一阶段：枚举（先拿到总数，进度条才有百分比；也让取消能在开始前生效）
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     let mut seen_directories: Vec<String> = Vec::new();
     let mut unsupported_pdf = 0u32;
+    // 目录项读取失败（权限、IO 抖动、盘掉线）时**不能**把没枚举到的书当缺失：walkdir 的错误
+    // 以前被 `filter_map(Result::ok)` 直接吞掉，这里显式计数并在结束时放弃 missing 判定。
+    let mut walk_errors = 0u32;
     let walker = walkdir::WalkDir::new(&root)
         .follow_links(false)
         .into_iter()
@@ -167,7 +182,15 @@ pub fn scan_library(
             let name = entry.file_name().to_string_lossy();
             name != METADATA_DIR && !should_skip_entry(&name)
         });
-    for entry in walker.filter_map(Result::ok) {
+    for entry in walker {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                walk_errors += 1;
+                tracing::warn!(%error, "扫描：目录项读取失败（本次不做缺失判定）");
+                continue;
+            }
+        };
         if entry.file_type().is_dir() {
             if let Ok(relative) = entry.path().strip_prefix(&root) {
                 let relative = relative.to_string_lossy().to_string();
@@ -219,14 +242,24 @@ pub fn scan_library(
         Err(poisoned) => poisoned.into_inner(),
     };
 
-    if !summary.cancelled {
+    summary.walk_errors = walk_errors;
+    // 只有「枚举完整」的扫描才有资格改缺失标记：
+    // - 取消：入库到一半，没看到的不能算缺失；
+    // - 有目录读失败：那部分书只是没被枚举到；
+    // - 枚举到 0 个文件但库里原本有记录：几乎一定是盘没挂好/路径不对（真删光了也宁可让用户
+    //   手动「清理缺失记录」，比误标整库安全）。
+    let enumerating_zero_files =
+        candidates.is_empty() && store.counts().map(|c| c.comics > 0).unwrap_or(false);
+    if !summary.cancelled && walk_errors == 0 && !enumerating_zero_files {
         crate::folder::sync_folders(store, &seen_directories)?;
         summary.missing = mark_missing(store, &seen_paths)?;
     } else {
         tracing::info!(
             scanned = seen_paths.len(),
             total,
-            "扫描被取消，已入库的部分保留"
+            walk_errors,
+            cancelled = summary.cancelled,
+            "本次扫描不完整，保留原缺失标记（已入库的部分照常生效）"
         );
     }
     Ok(summary)
@@ -332,11 +365,20 @@ pub fn rescan_comic(store: &LibraryStore, comic_id: i64) -> Result<(), LibraryEr
 /// 把磁盘上已不存在的漫画标记为 missing（不删除记录，见 docs/05 LIB-03）。
 fn mark_missing(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, LibraryError> {
     let connection = store.connection()?;
-    connection.execute("UPDATE comic SET missing = 1", [])?;
-    let mut statement = connection.prepare("UPDATE comic SET missing = 0 WHERE path = ?1")?;
-    for path in seen_paths {
-        statement.execute([path])?;
+    // 一条事务里「全部置 1 → 见到的置 0」：中途崩掉不会留下半套缺失标记
+    let transaction = connection
+        .unchecked_transaction()
+        .map_err(|err| LibraryError::Database(err.to_string()))?;
+    transaction.execute("UPDATE comic SET missing = 1", [])?;
+    {
+        let mut statement = transaction.prepare("UPDATE comic SET missing = 0 WHERE path = ?1")?;
+        for path in seen_paths {
+            statement.execute([path])?;
+        }
     }
+    transaction
+        .commit()
+        .map_err(|err| LibraryError::Database(err.to_string()))?;
     let count: i64 =
         connection.query_row("SELECT COUNT(*) FROM comic WHERE missing = 1", [], |row| {
             row.get(0)
@@ -428,6 +470,31 @@ mod tests {
             seen[0].ends_with("正片.cbz"),
             "进度应带上当前文件：{seen:?}"
         );
+    }
+
+    /// 库目录当前不可访问（外接盘没挂上 / 被临时移走）时：扫描要报错，且**不得**把整库标记成
+    /// 缺失——这是 2026-10-03 用户反馈「偶现漫画缺失、文件其实存在」的根因场景。
+    #[test]
+    fn unreadable_library_root_does_not_mark_everything_missing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_cbz(dir.path(), "书.cbz", 2);
+        scan_library(&store, ScanOptions::default()).expect("首扫");
+        let comics = store.list_comics(10).expect("列表");
+        assert_eq!(comics.len(), 1);
+        assert!(!comics[0].missing, "首扫后不该是缺失");
+
+        // 模拟「盘没挂上」：把库目录临时移走，再扫一次
+        let moved = dir.path().with_extension("moved");
+        std::fs::rename(dir.path(), &moved).expect("移走库目录");
+        let result = scan_library(&store, ScanOptions::default());
+        assert!(result.is_err(), "库目录不可访问时应报错，而不是当成功");
+        let comics = store.list_comics(10).expect("列表");
+        assert!(
+            !comics[0].missing,
+            "一次失败的扫描不能把书标记成缺失（用户看到的就是「偶现缺失」）"
+        );
+        std::fs::rename(&moved, dir.path()).expect("移回库目录");
     }
 
     #[test]
