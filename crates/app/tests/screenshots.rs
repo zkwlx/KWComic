@@ -559,6 +559,19 @@ fn screenshots_match_baseline() {
             "阅读器应打开第一页并结束加载态"
         );
         settle(300);
+        // 窗口状态看门狗（250ms 一次）会在启动后下发页面区 inset（让开顶栏 / 底栏），
+        // 视口随之变化会再渲染一次：快照前必须再等一次「不再加载」，否则会把「正在渲染…」
+        // 的中间态写进基线（2026-10-03 实测）。
+        let settled = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(10), move || !settled.get_page_loading()),
+            "阅读器应重新稳定（inset 下发后的第二次渲染）"
+        );
+        settle(200);
+        // toast 会自动消失、也可能被后台回投再次点亮：截图前显式清掉，基线才稳定
+        //（平铺那张基线也是这么做的）。
+        ui.set_toast_text("".into());
+        settle(120);
         let snapshot = ui.window().take_snapshot().expect("阅读器截图");
         assert_matches_baseline("reader-single", &snapshot);
 

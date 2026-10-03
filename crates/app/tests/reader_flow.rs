@@ -162,8 +162,9 @@ fn reader_flow_smoke() {
         wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_mode_index() == 0),
         "应切到单页模式"
     );
-    // 首屏交付用真实窗口尺寸（2026-09-30 修「打开漫画先小后大」）：页面区就是整窗，
-    // 单页竖版的显示高度应等于窗口逻辑高度，而不是渲染参数的默认 700px。
+    // 首屏交付用真实页面区尺寸（2026-09-30 修「打开漫画先小后大」；2026-10-03 起页面区
+    // 不再是整窗：窗口模式下要让开常显的顶栏与底栏）。单页竖版的显示高度应等于
+    // 「窗口高度 − 顶部工具栏 − 底部 bar」，而不是渲染参数的默认 700px。
     assert!(
         wait_until_ui(&ui, Duration::from_secs(20), |ui| {
             ui.get_page_index() == 1 && !ui.get_page_loading()
@@ -172,9 +173,14 @@ fn reader_flow_smoke() {
     );
     let scale = f64::from(ui.window().scale_factor()).max(1.0) as f32;
     let window_height = ui.window().size().height as f32 / scale;
+    let page_area_height = window_height - ui.get_page_inset_top() - ui.get_page_inset_bottom();
     assert!(
-        (ui.get_page_display_height() - window_height).abs() <= 2.0,
-        "首屏应按窗口高度交付：期望 {window_height}，实际 {}",
+        page_area_height < window_height,
+        "窗口模式页面区应让开上下 bar：窗口 {window_height}，页面区 {page_area_height}"
+    );
+    assert!(
+        (ui.get_page_display_height() - page_area_height).abs() <= 2.0,
+        "首屏应按页面区高度交付：期望 {page_area_height}，实际 {}",
         ui.get_page_display_height()
     );
 
@@ -288,12 +294,15 @@ fn reader_flow_smoke() {
     );
     let scale = f64::from(ui.window().scale_factor()).max(1.0) as f32;
     let window_width = ui.window().size().width as f32 / scale;
-    let window_height = ui.window().size().height as f32 / scale;
+    // 页面区（不是整窗）：窗口模式要让开常显的上下 bar（2026-10-03）
+    let page_area_height = (ui.window().size().height as f32 / scale)
+        - ui.get_page_inset_top()
+        - ui.get_page_inset_bottom();
     let fill = (ui.get_page_display_width() / window_width)
-        .max(ui.get_page_display_height() / window_height);
+        .max(ui.get_page_display_height() / page_area_height);
     assert!(
         (fill - 1.0).abs() <= 0.02,
-        "横向页尽量占满屏幕：宽或高至少有一条填满（fill={fill:.3}，宽 {}×{}，视口 {window_width}×{window_height}）",
+        "横向页尽量占满页面区：宽或高至少有一条填满（fill={fill:.3}，宽 {}×{}，页面区 {window_width}×{page_area_height}）",
         ui.get_page_display_width(),
         ui.get_page_display_height(),
     );
@@ -337,8 +346,14 @@ fn reader_flow_smoke() {
     let first = tiles.row_data(0).expect("第一格");
     let last = tiles.row_data(count - 1).expect("最后一格");
     assert_eq!(first.index, 1);
-    // 窗口模式：工具栏一直显示，内容从它下面开始（避免被挡）
-    assert_eq!(first.y, 46.0, "窗口模式下让开顶部工具栏");
+    // 窗口模式：页面区本身已经从工具栏下面开始（`page-inset-top` = 46），
+    // 所以平铺格子自己的 y 从 0 起算——两者相加才是屏幕位置（2026-10-03 调整口径）。
+    assert_eq!(
+        ui.get_page_inset_top(),
+        46.0,
+        "窗口模式页面区要让开顶部工具栏"
+    );
+    assert_eq!(first.y, 0.0, "页面区内第一格贴页面区顶部");
     assert!(last.y > first.y, "最后一格落到第二条带（从上到下）");
     let first_row_last = tiles.row_data(3).expect("第一条带最后一格");
     let logical_width = ui.window().size().width as f32 / ui.window().scale_factor();
@@ -384,6 +399,12 @@ fn reader_flow_smoke() {
     ui.set_fullscreen(true);
     ui.invoke_set_mode(0);
     ui.invoke_set_mode(3);
+    // 全屏的规则是「工具栏默认收起」：先等它真的收起（看门狗每 250ms 一次），
+    // 再断言第一格贴顶——页面区在工具栏可见时要让位（2026-10-03 口径）。
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| !ui.get_show_toolbar()),
+        "进全屏后工具栏应自动收起"
+    );
     assert!(
         wait_until_ui(&ui, Duration::from_secs(20), |ui| {
             ui.get_tile_items()

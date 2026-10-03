@@ -86,6 +86,13 @@ export component ReaderWindow inherits Window {
     in-out property <string> page-hint: "";
     /// 顶部工具栏高度（浮层）：平铺模式排版时给它让位，避免第一带被挡住
     out property <length> toolbar-height: toolbar.height;
+    /// 底部 bar 的高度（Rust 算页面区 inset 用）。
+    out property <length> bottom-bar-height: bottom.height;
+    /// 页面区要让开的上下高度：非全屏时工具条 / 底栏常显，页面必须排在它们之间；
+    /// 全屏时它们是 overlay（不重排内容），两个值都是 0。由 Rust 统一计算并下发，
+    /// 保证「算尺寸」与「摆位置」用的是同一个矩形（2026-10-03 用户反馈被顶栏遮挡）。
+    in-out property <length> page-inset-top: 0px;
+    in-out property <length> page-inset-bottom: 0px;
     /// 自动滚动速度（×10 存整数：10 = 1.0×）
     in-out property <int> auto-scroll-speed: 10;
 
@@ -618,7 +625,8 @@ export component ReaderWindow inherits Window {
     // 渲染视口跟着缩、整页贴到左下角（2026-10-01 图标改动让空状态变窄后暴露）。
     page_area := Rectangle {
         width: 100%;
-        height: 100%;
+        y: root.page-inset-top;
+        height: parent.height - root.page-inset-top - root.page-inset-bottom;
         background: root.reader-background;
 
             // 单页 / 双页

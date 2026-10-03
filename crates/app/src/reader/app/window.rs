@@ -79,6 +79,10 @@ impl App {
 
     /// 全屏状态的唯一写入口：窗口状态、UI 镜像、工具栏可见性与设置落盘一次写完。
     pub(super) fn apply_fullscreen_state(self: &Rc<Self>, fullscreen: bool) {
+        // 全屏 ⇄ 窗口切换会改变「页面区要不要让开 bar」，先重算 inset 并同步视口
+        if let Some(ui) = self.ui.upgrade() {
+            sync_viewport_from_window(&ui, &self.inner);
+        }
         let Some(ui) = self.ui.upgrade() else {
             return;
         };

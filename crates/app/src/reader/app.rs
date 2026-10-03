@@ -286,6 +286,25 @@ fn apply_toolbar_visibility(
     visibility: crate::reader::toolbar::ToolbarVisibility,
 ) {
     ui.set_show_toolbar(visibility.is_visible());
+    sync_bars_inset(ui);
+}
+
+/// 非全屏时页面区要让开顶部工具栏与底部 bar（它们常显、不是 overlay）；全屏时保持
+/// overlay 语义（`docs/06` READ-14：显隐不重排内容），两个值都是 0。
+///
+/// 2026-10-03 用户反馈「非全屏时顶栏遮住漫画」：页面区以前按整窗排版，而顶栏在窗口模式
+/// 下不会自动隐藏。这里把 inset 统一算好下发，保证「算尺寸」和「摆位置」用同一个矩形。
+fn sync_bars_inset(ui: &ReaderWindow) {
+    let (top, bottom) = if ui.get_fullscreen() {
+        (0.0, 0.0)
+    } else {
+        (
+            ui.get_toolbar_height().max(0.0),
+            ui.get_bottom_bar_height().max(0.0),
+        )
+    };
+    ui.set_page_inset_top(top);
+    ui.set_page_inset_bottom(bottom);
 }
 
 /// 记一次「有活动」：只重置空闲倒计时（显隐由状态机与 `⌘⇧T` 决定，见 `reader::toolbar`）。
@@ -1842,11 +1861,14 @@ fn logical_window_size(ui: &ReaderWindow) -> (f32, f32) {
 
 /// 把窗口当前逻辑尺寸与设备像素比写进渲染参数。
 ///
-/// 单页 / 双页 / 连续的页面区就是整个窗口（工具栏 / 底栏都是浮层），所以直接取窗口尺寸；
+/// 单页 / 双页 / 连续的页面区 = 窗口扣掉上下 bar（见 `sync_bars_inset`）；
 /// 打开漫画时页面区还没上报过视口（Flickable 的 `init` 要等布局阶段），先同步一次
 /// 才能让第一张交付图就是最终尺寸，而不是默认值。
 fn sync_viewport_from_window(ui: &ReaderWindow, inner: &Arc<Inner>) {
-    let (width, height) = logical_window_size(ui);
+    sync_bars_inset(ui);
+    let (width, window_height) = logical_window_size(ui);
+    // 页面区不是整窗：扣掉常显的顶栏 / 底栏（全屏时两者都是 0）
+    let height = (window_height - ui.get_page_inset_top() - ui.get_page_inset_bottom()).max(32.0);
     if width < 32.0 || height < 32.0 {
         return;
     }
