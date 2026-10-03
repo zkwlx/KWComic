@@ -271,8 +271,21 @@ impl SessionManager {
         let guard = session
             .lock()
             .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
-        let source = guard.source.read_page((page - 1) as usize)?;
-        let mut image = comic_imaging::decode(&source)?.image;
+        let index = (page - 1) as usize;
+        let mut image = if guard.source.renders_directly() {
+            // PDF 这类来源没有字节页（`docs/16` D-PDF-2）：按「导出分辨率」直接渲染。
+            // 页尺寸提示是 288 DPI 的估算值，作为导出分辨率足够清晰。
+            let width = guard
+                .source
+                .page_meta(index)
+                .and_then(|meta| meta.dimension_hint)
+                .map(|(width, _)| width)
+                .unwrap_or(1600);
+            guard.source.render_page(index, width)?
+        } else {
+            let bytes = guard.source.read_page(index)?;
+            comic_imaging::decode(&bytes)?.image
+        };
         if !filters.is_none() {
             comic_imaging::apply_filters(&mut image, &filters);
         }
@@ -488,6 +501,48 @@ mod tests {
                 "导出分辨率应与原始一致"
             );
         }
+    }
+
+    /// PDF（`docs/16` D-PDF-2）：没有字节页的来源也要能导出——按页尺寸提示（288 DPI）直接渲染。
+    #[test]
+    fn exports_pdf_page_when_pdfium_available() {
+        let Some(library) = crate::test_fixtures::pdfium_library() else {
+            eprintln!("没有 pdfium 动态库，跳过 PDF 导出用例");
+            return;
+        };
+        let dir = tempfile::tempdir().expect("临时目录");
+        let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic.pdf");
+        let out = dir.path().join("out");
+        let manager = manager();
+        manager.set_pdfium_library(Some(library));
+        let opened = manager.open(&pdf, None).expect("打开 PDF");
+        assert_eq!(opened.page_count, 3);
+
+        let summary = manager
+            .export_pages(
+                &opened.session_id,
+                ExportJob {
+                    request: &request(&out, "2", ExportFormat::Png),
+                    filters: Filters::NONE,
+                    on_progress: None,
+                },
+            )
+            .expect("导出 PDF 页");
+        assert_eq!(summary.written, 1, "应写出 1 页：{summary:?}");
+        assert_eq!(summary.failed, 0);
+
+        let exported = out.join("星落 7 - 第2页.png");
+        assert!(exported.exists(), "缺少 {}", exported.display());
+        let decoded = comic_imaging::decode(&std::fs::read(&exported).expect("读回导出文件"))
+            .expect("解码导出文件");
+        // A5 幅面按 288 DPI ≈ 1680×2380：只断言「明显大于缩略图」与纵横比（不同 pdfium 版本取整略有差异）
+        assert!(
+            decoded.image.width() > 1000,
+            "PDF 导出应接近原始分辨率，实际 {}",
+            decoded.image.width()
+        );
+        let ratio = decoded.image.height() as f32 / decoded.image.width() as f32;
+        assert!((ratio - 595.0 / 420.0).abs() < 0.05, "纵横比 {ratio}");
     }
 
     #[test]

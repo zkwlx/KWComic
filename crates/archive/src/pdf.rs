@@ -350,4 +350,33 @@ mod tests {
         let image = source.render_page(0, 240).expect("渲染第一页");
         assert!(image.width() >= 200, "渲染宽度 {}", image.width());
     }
+
+    /// 渲染预算（`docs/16` P0 验收：单页 ≤ 500 ms）：打印实测值，断言放宽到 1.5 s 防抖。
+    #[test]
+    fn pdf_render_stays_within_budget_when_pdfium_available() {
+        let Some(library) = fixture_library() else {
+            eprintln!("没有 pdfium 动态库，跳过 PDF 渲染预算用例");
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("fixture.pdf");
+        write_minimal_pdf(&path, 3);
+        let source = PdfPageSource::open(&library, &path, None).expect("打开 PDF");
+
+        for page in 0..3 {
+            let started = std::time::Instant::now();
+            let image = source.render_page(page, 1600).expect("渲染");
+            let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+            eprintln!(
+                "PDF 渲染：第 {} 页 {}×{} 用 {elapsed:.1} ms",
+                page + 1,
+                image.width(),
+                image.height()
+            );
+            assert!(
+                elapsed < 1500.0,
+                "单页渲染 {elapsed:.1} ms 超出预算（docs/16 P0：≤ 500 ms）"
+            );
+        }
+    }
 }

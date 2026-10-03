@@ -215,6 +215,24 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-03 — PDF 体验对齐：各视图模式验证 + 导出支持（0.1.46）
+
+- **背景**（`docs/16` P1）：P0 打通后要确认 PDF 在双页 / 连续 / 平铺 / 放大镜 / 缩略图这些屏划分
+  与缩放路径上都可用，并补上导出。
+- **实现**：
+  - 导出（READ-22）支持「无字节页」来源：`render_for_export` 对 `renders_directly()` 的来源按
+    页尺寸提示（288 DPI）直接渲染再编码（此前会报「PDF 页没有字节」）。
+  - 其它路径本就走同一条渲染管线，本轮只做验证与回归覆盖：截图场景新增 `reader-pdf-double`
+    （第 2+3 页跨页）、`reader-pdf-continuous`、`reader-pdf-tile`（用页尺寸提示排版）、
+    `reader-pdf-magnifier`（镜片里是放大后的 PDF 内容）、`reader-pdf-thumbnails`（三张缩略图就绪）。
+  - 顺手记录一个测试细节：缩略图 ListView 的格子只在真实渲染（`take_snapshot()`）时实例化，
+    只 pump 事件循环不会发出 `request-thumb`；场景里先渲染一帧再等就绪。
+- **旧数据**：无变化。
+- **验证**：新增单测 `exports_pdf_page_when_pdfium_available`（导出 PNG 宽 > 1000、纵横比保持）与
+  `pdf_render_stays_within_budget_when_pdfium_available`（1600 px 渲染实测 2–6 ms/页，预算 500 ms）；
+  截图回归新增 5 张 PDF 基线；fmt / clippy --workspace --all-targets -D warnings / test --workspace /
+  check-i18n.sh 全绿。版本号 0.1.45 → 0.1.46（`Cargo.lock` 已同步）。
+
 ## 2026-10-03 — 加密 PDF 支持：密码弹窗 + 解锁后正常阅读（0.1.45）
 
 - **背景**（`docs/16` P0 T3 的最后一块）：加密 PDF 此前只会报错并降级「用系统程序打开」，

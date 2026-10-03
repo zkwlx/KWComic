@@ -5,6 +5,29 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 
+/// pdfium 动态库：优先 `CS_PDFIUM_LIB`，其次仓库开发用的 `crates/app/vendor/pdfium/lib/`。
+///
+/// 找不到就返回 `None` —— 用到它的用例应打印一行「跳过」而不是失败（CI / 新机器没有预编译库）。
+pub fn pdfium_library() -> Option<PathBuf> {
+    if let Ok(path) = std::env::var("CS_PDFIUM_LIB") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let name = if cfg!(target_os = "macos") {
+        "libpdfium.dylib"
+    } else if cfg!(target_os = "windows") {
+        "pdfium.dll"
+    } else {
+        "libpdfium.so"
+    };
+    let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../app/vendor/pdfium/lib")
+        .join(name);
+    candidate.is_file().then_some(candidate)
+}
+
 /// 生成含 `pages` 页、每页 `width`×`height` 的 CBZ。
 pub fn write_cbz(dir: &Path, name: &str, pages: u32, width: u32, height: u32) -> PathBuf {
     let path = dir.join(name);

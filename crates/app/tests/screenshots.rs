@@ -1051,6 +1051,89 @@ fn screenshots_match_baseline() {
             settle(120);
             let snapshot = ui.window().take_snapshot().expect("解锁后的 PDF 截图");
             assert_matches_baseline("reader-pdf-unlocked", &snapshot);
+
+            // PDF 的其它视图模式（同一套会话 / 管线，只是屏划分不同）：
+            // 双页（1）、连续（2）、平铺（3）+ 放大镜。每换一种都等渲染稳定再截图。
+            for (mode, name) in [
+                (1, "reader-pdf-double"),
+                (2, "reader-pdf-continuous"),
+                (3, "reader-pdf-tile"),
+            ] {
+                ui.invoke_set_mode(mode);
+                if mode == 1 {
+                    // 双页模式第 1 屏是「封面单独成页」，翻一页才看得到真正的跨页（2+3）
+                    ui.invoke_next_page();
+                }
+                let mode_ui = ui.clone_strong();
+                assert!(
+                    wait_until(Duration::from_secs(30), move || {
+                        mode_ui.get_mode_index() == mode && !mode_ui.get_page_loading()
+                    }),
+                    "PDF 模式 {mode} 应渲染完成"
+                );
+                settle(300);
+                ui.set_toast_text("".into());
+                settle(120);
+                let snapshot = ui.window().take_snapshot().expect("PDF 模式截图");
+                assert_matches_baseline(name, &snapshot);
+            }
+            ui.invoke_set_mode(0);
+            let back_ui = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || !back_ui.get_page_loading()),
+                "回到单页应渲染完成"
+            );
+            settle(200);
+
+            // 放大镜：请求当前屏 × 倍数的专属渲染（PDF 由 pdfium 按更大目标宽度重渲染）
+            ui.invoke_toggle_magnifier();
+            let magnifier_ui = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || magnifier_ui
+                    .get_magnifier_ready()),
+                "PDF 放大镜应渲染完成"
+            );
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                    // 压在页面里的红色色条上：镜片里应看到被放大的红色块（不是空白页边）
+                    position: slint::LogicalPosition::new(545.0, 285.0),
+                });
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("PDF 放大镜截图");
+            assert_matches_baseline("reader-pdf-magnifier", &snapshot);
+            ui.invoke_toggle_magnifier();
+            settle(120);
+
+            // 缩略图流（READ-13）：每个缩略图也是一次按小目标宽度的渲染（PDF 走同一条管线）
+            ui.invoke_toggle_thumbs();
+            let thumbs_ui = ui.clone_strong();
+            let ready = |ui: &ReaderWindow| {
+                let thumbs = ui.get_thumbs();
+                (0..thumbs.row_count())
+                    .filter_map(|index| thumbs.row_data(index))
+                    .filter(|thumb| thumb.image.size().width > 0)
+                    .count()
+            };
+            // 先渲染一帧：ListView 的格子在真实渲染（take_snapshot）时才会实例化，
+            // 进而发出 request-thumb —— 只 pump 事件循环是不够的（实测 ready 一直是 0）
+            settle(400);
+            let _ = ui.window().take_snapshot();
+            assert!(
+                wait_until(Duration::from_secs(30), move || ready(&thumbs_ui) >= 3),
+                "PDF 缩略图应至少就绪 3 张（show-thumbs={} rows={} ready={} status={:?}）",
+                ui.get_show_thumbs(),
+                ui.get_thumbs().row_count(),
+                ready(&ui),
+                (0..ui.get_thumbs().row_count())
+                    .filter_map(|index| ui.get_thumbs().row_data(index))
+                    .map(|thumb| thumb.status)
+                    .collect::<Vec<_>>(),
+            );
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("PDF 缩略图截图");
+            assert_matches_baseline("reader-pdf-thumbnails", &snapshot);
+            ui.invoke_toggle_thumbs();
+            settle(120);
         } else {
             eprintln!("没有 pdfium 动态库，跳过 reader-pdf 截图");
         }
