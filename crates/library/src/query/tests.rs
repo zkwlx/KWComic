@@ -60,6 +60,27 @@ fn metadata_is_stored_and_returned() {
     assert_eq!(star.year, Some(2020));
 }
 
+/// `comic_row` 必须读到**刚写入**的状态，而不是任何缓存（信息面板同步的依据）。
+#[test]
+fn comic_row_reads_current_state_by_id() {
+    let (_dir, store) = seeded_library();
+    let comics = store.list_comics(0).expect("列表");
+    let star = comics
+        .iter()
+        .find(|c| c.file_name == "a.cbz")
+        .expect("应存在");
+    store.set_rating(star.id, 4.0).expect("写评分");
+    store.set_comic_favorite(star.id, true).expect("写收藏");
+    let row = store
+        .comic_row(star.id)
+        .expect("读一行")
+        .expect("该 id 应存在");
+    assert_eq!(row.rating, 4.0);
+    assert!(row.favorite);
+    assert_eq!(row.file_name, "a.cbz");
+    assert!(store.comic_row(9999).expect("读不存在的行").is_none());
+}
+
 #[test]
 fn search_matches_series_title_writer_and_file_name() {
     let (_dir, store) = seeded_library();

@@ -1,14 +1,76 @@
-// 信息面板（docs/05 LIB-14/LIB-19 的界面子集）：封面预览 + 元数据 + 阅读状态 + 操作。
+// 信息面板（docs/05 LIB-14/LIB-19 的界面子集）：封面 + 关键信息横向排布 + 可折叠元数据。
+//
+// 2026-10-03（用户反馈）：
+// ① 原来所有内容竖着排，320px 宽的右栏右侧大片空白；现在顶部是「封面 + 标题/进度/评分」，
+//    元数据与文件信息用两列格（InfoCell）排布。
+// ② 「元数据」分区默认收起，点分区标题才展开（`metadata-expanded`，由 AppWindow 透传，可回归）。
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ComicDetail } from "types.slint";
-import { Chip, InfoRow, SectionTitle, StarRating, ToolButton } from "widgets.slint";
+import { Chip, InfoCell, SectionTitle, StarRating, ToolButton } from "widgets.slint";
 import { Icon, Icons } from "icons.slint";
+
+/// 撑满一格的按钮：ToolButton 自带显式宽度、在布局里不拉伸，这里包一层让两列按钮等宽。
+component FillButton inherits Rectangle {
+    in property <string> text: "";
+    in property <string> icon: "";
+    in property <bool> primary: false;
+    callback clicked;
+
+    horizontal-stretch: 1;
+    height: Theme.control-height;
+    ToolButton {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        icon: root.icon;
+        primary: root.primary;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// 可点击的分区标题（元数据的收起 / 展开，右侧箭头指示当前状态）。
+component CollapsibleTitle inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> expanded: false;
+    callback toggled;
+
+    height: 24px;
+    border-radius: Theme.radius-s;
+    background: touch.has-hover ? Theme.surface-2 : transparent;
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 4px;
+        cross-axis-alignment: center;
+        Text {
+            text: root.text;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            color: Theme.text-2;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Icon {
+            source: root.expanded ? Icons.chevron-down : Icons.chevron-right;
+            size: 12px;
+            tint: Theme.text-2;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
 
 export component Inspector inherits Rectangle {
     in property <ComicDetail> detail;
     in property <bool> has-selection: false;
+    /// 「元数据」分区是否展开（默认收起，点分区标题切换）
+    in-out property <bool> metadata-expanded: false;
     /// 封面缓存占用文案（LIB-22，GAP-P1-6）
     in property <string> cover-cache-text: "";
 
@@ -48,18 +110,15 @@ export component Inspector inherits Rectangle {
     if (root.has-selection): ScrollView {
         VerticalLayout {
             padding: 14px;
-            spacing: 6px;
+            spacing: 8px;
 
-            // 封面预览（2:3）
-            Rectangle {
-                height: 270px;
-                width: 100%;
-                background: transparent;
-                cover-box := Rectangle {
-                    x: (parent.width - self.width) / 2;
-                    y: 0;
-                    width: 180px;
-                    height: 270px;
+            // ── 顶部：封面 + 标题 / 进度 / 评分（横向排布，利用右栏宽度）──
+            HorizontalLayout {
+                height: 189px;
+                spacing: 12px;
+                Rectangle {
+                    width: 126px;
+                    height: 189px;
                     border-radius: Theme.radius-s;
                     background: Theme.surface-2;
                     Image {
@@ -78,24 +137,57 @@ export component Inspector inherits Rectangle {
                         vertical-alignment: center;
                     }
                 }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: root.detail.title;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                        max-lines: 3;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.detail.subtitle;
+                        font-size: 11px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                    Rectangle { height: 4px; background: transparent; }
+                    // 进度（常看信息放首屏）
+                    Text {
+                        text: @tr("进度") + "  " + root.detail.current-page + " / " + root.detail.page-count + " 页";
+                        font-size: 11px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                    // 评分（可点击设置；与网格卡片的副标题同一数据）
+                    HorizontalLayout {
+                        height: 20px;
+                        spacing: 6px;
+                        Text {
+                            text: @tr("评分");
+                            color: Theme.text-2;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                        StarRating {
+                            rating: root.detail.rating;
+                            enabled: true;
+                            set-rating(value) => { root.set-rating(root.detail.id, value); }
+                        }
+                        Text {
+                            text: root.detail.rating > 0 ? (root.detail.rating + " ★") : @tr("未评分");
+                            color: Theme.text-2;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
             }
 
-            Text {
-                text: root.detail.title;
-                font-size: 15px;
-                font-weight: 600;
-                color: Theme.text;
-                wrap: word-wrap;
-                max-lines: 3;
-                overflow: elide;
-            }
-            Text {
-                text: root.detail.subtitle;
-                font-size: 11px;
-                color: Theme.text-2;
-                overflow: elide;
-            }
-
+            // ── 状态 chip ──
             HorizontalLayout {
                 height: 20px;
                 spacing: 6px;
@@ -105,99 +197,101 @@ export component Inspector inherits Rectangle {
                 if (root.detail.has-metadata): Chip { text: "ComicInfo"; tint: Theme.accent; }
             }
 
-            Rectangle { height: 4px; background: transparent; }
-            SectionTitle { text: @tr("阅读状态"); }
-            InfoRow {
-                name: @tr("进度");
-                value: root.detail.current-page + " / " + root.detail.page-count + " 页";
-            }
+            // ── 阅读状态操作（两列）──
             HorizontalLayout {
-                height: 22px;
-                spacing: 8px;
-                Text {
-                    text: @tr("评分");
-                    color: Theme.text-2;
-                    font-size: 11px;
-                    width: 62px;
-                    vertical-alignment: center;
-                }
-                StarRating {
-                    rating: root.detail.rating;
-                    enabled: true;
-                    set-rating(value) => { root.set-rating(root.detail.id, value); }
-                }
-                Text {
-                    text: root.detail.rating > 0 ? (root.detail.rating + " ★") : @tr("未评分");
-                    color: Theme.text-2;
-                    font-size: 10px;
-                    vertical-alignment: center;
-                }
-            }
-            HorizontalLayout {
-                height: 30px;
                 spacing: 6px;
-                ToolButton {
+                FillButton {
                     text: root.detail.read ? @tr("标记未读") : @tr("标记已读");
                     icon: root.detail.read ? "reset" : "check";
                     clicked => { root.toggle-read(root.detail.id); }
                 }
-                ToolButton {
+                FillButton {
                     text: root.detail.favorite ? @tr("取消收藏") : @tr("加入收藏");
                     icon: root.detail.favorite ? "heart-filled" : "heart";
                     clicked => { root.toggle-favorite(root.detail.id); }
                 }
             }
 
-            Rectangle { height: 4px; background: transparent; }
-            SectionTitle { text: @tr("元数据"); }
-            InfoRow { name: @tr("系列"); value: root.detail.series; }
-            InfoRow { name: @tr("期号"); value: root.detail.number; }
-            InfoRow { name: @tr("卷"); value: root.detail.volume; }
-            InfoRow { name: @tr("作者"); value: root.detail.writer; }
-            InfoRow { name: @tr("出版社"); value: root.detail.publisher; }
-            InfoRow { name: @tr("年份"); value: root.detail.year; }
-            InfoRow { name: @tr("类型"); value: root.detail.genre; }
-
-            if (root.detail.summary != ""): VerticalLayout {
-                spacing: 2px;
-                Rectangle { height: 4px; background: transparent; }
-                SectionTitle { text: @tr("简介"); }
-                Text {
-                    text: root.detail.summary;
-                    font-size: 11px;
-                    color: Theme.text;
-                    wrap: word-wrap;
-                    max-lines: 8;
-                    overflow: elide;
-                }
-            }
-
-            Rectangle { height: 4px; background: transparent; }
-            SectionTitle { text: @tr("文件"); }
-            InfoRow { name: @tr("文件名"); value: root.detail.file-name; }
-            InfoRow { name: @tr("体积"); value: root.detail.size-text; }
-            InfoRow { name: @tr("入库"); value: root.detail.added-text; }
-            InfoRow { name: @tr("路径"); value: root.detail.path; }
-
-            Rectangle { height: 6px; background: transparent; }
-            ToolButton {
+            // ── 主要操作 ──
+            FillButton {
                 text: @tr("打开阅读器");
                 icon: "chevron-right";
                 primary: true;
                 clicked => { root.open-comic(root.detail.id); }
             }
-            ToolButton {
-                text: @tr("在访达中显示");
-                icon: "folder";
-                clicked => { root.reveal(root.detail.id); }
-            }
-            ToolButton {
-                text: @tr("编辑信息");
-                icon: "pencil";
-                clicked => { root.edit-metadata(root.detail.id); }
+            HorizontalLayout {
+                spacing: 6px;
+                FillButton {
+                    text: @tr("在访达中显示");
+                    icon: "folder";
+                    clicked => { root.reveal(root.detail.id); }
+                }
+                FillButton {
+                    text: @tr("编辑信息");
+                    icon: "pencil";
+                    clicked => { root.edit-metadata(root.detail.id); }
+                }
             }
 
-            Rectangle { height: 4px; background: transparent; }
+            // ── 元数据（默认收起，点标题展开；展开后两列排布）──
+            CollapsibleTitle {
+                text: @tr("元数据");
+                expanded: root.metadata-expanded;
+                toggled => { root.metadata-expanded = !root.metadata-expanded; }
+            }
+            if (root.metadata-expanded): VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    InfoCell { name: @tr("系列"); value: root.detail.series; }
+                    InfoCell { name: @tr("期号"); value: root.detail.number; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    InfoCell { name: @tr("卷"); value: root.detail.volume; }
+                    InfoCell { name: @tr("作者"); value: root.detail.writer; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    InfoCell { name: @tr("出版社"); value: root.detail.publisher; }
+                    InfoCell { name: @tr("年份"); value: root.detail.year; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    InfoCell { name: @tr("类型"); value: root.detail.genre; }
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                }
+                if (root.detail.summary != ""): VerticalLayout {
+                    spacing: 2px;
+                    Rectangle { height: 2px; background: transparent; }
+                    Text {
+                        text: @tr("简介");
+                        font-size: 10px;
+                        font-weight: 700;
+                        color: Theme.text-2;
+                    }
+                    Text {
+                        text: root.detail.summary;
+                        font-size: 11px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                        max-lines: 8;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // ── 文件（两列）──
+            SectionTitle { text: @tr("文件"); }
+            InfoCell { name: @tr("文件名"); value: root.detail.file-name; }
+            HorizontalLayout {
+                spacing: 8px;
+                InfoCell { name: @tr("体积"); value: root.detail.size-text; }
+                InfoCell { name: @tr("入库"); value: root.detail.added-text; }
+            }
+            InfoCell { name: @tr("路径"); value: root.detail.path; }
+
+            // ── 封面操作（两列）──
             SectionTitle { text: @tr("封面"); }
             Text {
                 text: root.cover-cache-text;
@@ -205,26 +299,32 @@ export component Inspector inherits Rectangle {
                 color: Theme.text-2;
                 wrap: word-wrap;
             }
-            ToolButton {
-                text: @tr("设为封面页…");
-                icon: "photo";
-                clicked => { root.set-cover-page(root.detail.id); }
+            HorizontalLayout {
+                spacing: 6px;
+                FillButton {
+                    text: @tr("设为封面页…");
+                    icon: "photo";
+                    clicked => { root.set-cover-page(root.detail.id); }
+                }
+                FillButton {
+                    text: @tr("自定义封面…");
+                    icon: "paperclip";
+                    clicked => { root.set-custom-cover(root.detail.id); }
+                }
             }
-            ToolButton {
-                text: @tr("自定义封面…");
-                icon: "paperclip";
-                clicked => { root.set-custom-cover(root.detail.id); }
+            HorizontalLayout {
+                spacing: 6px;
+                FillButton {
+                    text: @tr("重置封面");
+                    clicked => { root.reset-cover(root.detail.id); }
+                }
+                FillButton {
+                    text: @tr("导出封面…");
+                    icon: "download";
+                    clicked => { root.export-covers(root.detail.id); }
+                }
             }
-            ToolButton {
-                text: @tr("重置封面");
-                clicked => { root.reset-cover(root.detail.id); }
-            }
-            ToolButton {
-                text: @tr("导出封面…");
-                icon: "download";
-                clicked => { root.export-covers(root.detail.id); }
-            }
-            ToolButton {
+            FillButton {
                 text: @tr("清理封面缓存");
                 clicked => { root.clear-cover-cache(); }
             }

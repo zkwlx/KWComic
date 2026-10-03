@@ -27,7 +27,7 @@ const INDENT_STEP: f32 = 14.0;
 pub(super) fn push_sidebar(ui: &AppWindow, inner: &Arc<Inner>) {
     let rows = build_sidebar_rows(inner);
     sync_sidebar_model(ui, rows);
-    push_crumbs(ui, inner);
+    push_view_header(ui, inner);
 }
 
 /// 组装全部侧栏行。
@@ -43,7 +43,18 @@ fn build_sidebar_rows(inner: &Arc<Inner>) -> Vec<SidebarItem> {
         .lock()
         .map(|query| query.clone())
         .unwrap_or_default();
-    let active_key = query.view_key.clone();
+    // 搜索默认全库：关键词生效且用户还没在搜索里选过范围时，忽略当前目录 / 列表范围。
+    // 此时左栏不点亮任何「视图」行，目录区只列命中目录，由「全部目录」行代表全库范围。
+    let library_wide_search = !query.keyword.is_empty() && !query.search_scope_set;
+    let active_key = if library_wide_search {
+        String::new()
+    } else {
+        query.view_key.clone()
+    };
+    let search_active = !query.keyword.is_empty();
+    let folder_view = active_key.starts_with("folder:");
+    let active_folder = if folder_view { query.folder_id } else { None };
+    let all_folders_active = library_wide_search || active_key == "folder:all";
     let cursor = inner
         .tree_cursor
         .lock()
@@ -145,17 +156,31 @@ fn build_sidebar_rows(inner: &Arc<Inner>) -> Vec<SidebarItem> {
         .lock()
         .map(|expanded| expanded.clone())
         .unwrap_or_default();
-    rows.push(section_row(crate::tr!("目录")));
+    let (visible_folders, match_totals) =
+        visible_folder_rows(inner, &folders, &expanded, search_active);
+    if search_active {
+        rows.push(section_row(crate::tr!(
+            "匹配的目录（{}）",
+            visible_folders.len()
+        )));
+    } else {
+        rows.push(section_row(crate::tr!("目录")));
+    }
     if folders.is_empty() {
         rows.push(empty_row(crate::tr!("（还没有目录）")));
+    } else if search_active && visible_folders.is_empty() {
+        rows.push(empty_row(crate::tr!("（没有匹配的目录）")));
     } else {
-        rows.extend(folder_rows(
-            &folders,
-            &expanded,
-            query.folder_id,
-            &active_key,
-            cursor.as_deref(),
-        ));
+        rows.extend(folder_rows(FolderRowsInput {
+            nodes: &folders,
+            visible: &visible_folders,
+            expanded: &expanded,
+            matched: search_active.then_some(&match_totals),
+            active_folder,
+            all_folders_active,
+            match_total: search_active.then(|| total_matches(inner)),
+            cursor: cursor.as_deref(),
+        }));
     }
     if rows.is_empty() {
         rows.push(sidebar_item(
@@ -215,18 +240,18 @@ fn count_text(count: u32) -> String {
     }
 }
 
-/// 扁平化目录树（与 `tree_nav::visible_rows` 同序），返回带缩进与游标标记的行。
-pub(super) fn folder_rows(
-    nodes: &[FolderNode],
+/// 目录区的可见行（搜索 = 命中剪枝、忽略折叠；否则按展开状态），以及搜索时的目录命中数。
+///
+/// 侧栏渲染与键盘游标共用这一份结果，保证两者永远指同一批行。
+pub(super) fn visible_folder_rows(
+    inner: &Arc<Inner>,
+    folders: &[FolderNode],
     expanded: &HashSet<i64>,
-    active_folder: Option<i64>,
-    active_key: &str,
-    cursor: Option<&str>,
-) -> Vec<SidebarItem> {
+    search_active: bool,
+) -> (Vec<VisibleRow>, HashMap<i64, u32>) {
     // 一次遍历建索引：10,000 个目录时不能在每个节点上再线性扫一遍（O(n²)）
-    let by_id: HashMap<i64, &FolderNode> = nodes.iter().map(|node| (node.id, node)).collect();
-    let parents: HashSet<i64> = nodes.iter().map(|node| node.parent_id).collect();
-    let entries: Vec<TreeEntry> = nodes
+    let parents: HashSet<i64> = folders.iter().map(|node| node.parent_id).collect();
+    let entries: Vec<TreeEntry> = folders
         .iter()
         .map(|node| TreeEntry {
             id: node.id,
@@ -234,38 +259,126 @@ pub(super) fn folder_rows(
             has_children: parents.contains(&node.id),
         })
         .collect();
+    if search_active {
+        let totals = folder_match_totals(inner, folders);
+        (matched_rows(&entries, &totals), totals)
+    } else {
+        (
+            crate::library::app::tree_nav::visible_rows(&entries, expanded),
+            HashMap::new(),
+        )
+    }
+}
+
+/// 当前查询结果里每个目录的命中数（含子目录）：键 = 目录 id。
+///
+/// 命中数从 `inner.results`（当前网格结果）聚合——与网格显示的是同一批漫画，
+/// 所以「目录计数」和「网格条数」不会互相矛盾。
+fn folder_match_totals(inner: &Arc<Inner>, folders: &[FolderNode]) -> HashMap<i64, u32> {
+    let results = inner
+        .results
+        .lock()
+        .map(|rows| rows.clone())
+        .unwrap_or_default();
+    let by_path: HashMap<&str, i64> = folders
+        .iter()
+        .map(|folder| (folder.path.as_str(), folder.id))
+        .collect();
+    let by_id: HashMap<i64, &FolderNode> =
+        folders.iter().map(|folder| (folder.id, folder)).collect();
+    let mut totals: HashMap<i64, u32> = HashMap::new();
+    for row in &results {
+        // comic.path 是「相对库根、含文件名」的路径；逐级向上给祖先目录累加（含子目录计数）
+        let mut path = parent_dir(&row.path);
+        while !path.is_empty() {
+            let Some(id) = by_path.get(path).copied() else {
+                break;
+            };
+            *totals.entry(id).or_default() += 1;
+            let Some(node) = by_id.get(&id) else {
+                break;
+            };
+            path = parent_dir(&node.path);
+        }
+    }
+    totals
+}
+
+/// 相对路径的父目录（`a/b.cbz` → `a`，`b.cbz` → `""`）。
+fn parent_dir(path: &str) -> &str {
+    path.rsplit_once('/')
+        .map(|(parent, _)| parent)
+        .unwrap_or("")
+}
+
+/// 当前网格结果条数（「全部目录」行与「匹配的目录」标题的计数）。
+fn total_matches(inner: &Arc<Inner>) -> u32 {
+    inner
+        .results
+        .lock()
+        .map(|rows| rows.len() as u32)
+        .unwrap_or(0)
+}
+
+/// [`folder_rows`] 的输入（参数超过 3 个，用具名结构体；见 AGENTS.md 第 3 节）。
+pub(super) struct FolderRowsInput<'a> {
+    pub nodes: &'a [FolderNode],
+    /// 可见行（`tree_nav::visible_rows` 或 `tree_nav::matched_rows` 的输出）。
+    pub visible: &'a [VisibleRow],
+    /// 展开集合（非搜索态决定箭头方向；搜索态忽略）。
+    pub expanded: &'a HashSet<i64>,
+    /// 搜索时的目录命中数（含子目录）；`None` = 非搜索态，按目录总数显示。
+    pub matched: Option<&'a HashMap<i64, u32>>,
+    pub active_folder: Option<i64>,
+    pub all_folders_active: bool,
+    /// 搜索时的总命中数（显示在「全部目录」行）；`None` = 不显示计数。
+    pub match_total: Option<u32>,
+    pub cursor: Option<&'a str>,
+}
+
+/// 扁平化目录树（顺序与 [`VisibleRow`] 一致），返回带缩进与游标标记的行。
+pub(super) fn folder_rows(input: FolderRowsInput<'_>) -> Vec<SidebarItem> {
+    let by_id: HashMap<i64, &FolderNode> = input.nodes.iter().map(|node| (node.id, node)).collect();
     let mut rows = vec![SidebarItem {
         id: ALL_FOLDERS_ID as i32,
         key: SharedString::from("folder:all"),
         label: SharedString::from(crate::tr!("全部目录")),
-        count_text: SharedString::default(),
-        active: active_key == "folder:all",
+        count_text: SharedString::from(match input.match_total {
+            Some(total) => total.to_string(),
+            None => String::new(),
+        }),
+        active: input.all_folders_active,
         indent: 0.0,
         kind: KIND_FOLDER,
         has_children: false,
         expanded: false,
         dot_color: transparent_color(),
         depth: 0,
-        cursor: cursor == Some("folder:all"),
+        cursor: input.cursor == Some("folder:all"),
     }];
-    for row in crate::library::app::tree_nav::visible_rows(&entries, expanded) {
+    for row in input.visible {
         let Some(node) = by_id.get(&row.id) else {
             continue;
         };
         let key = format!("folder:{}", node.id);
+        // 搜索时目录行是「命中结果」，不是可展开的树：不画展开箭头（子行由剪枝结果决定）
+        let searching = input.matched.is_some();
         rows.push(SidebarItem {
             id: node.id as i32,
             key: SharedString::from(key.as_str()),
             label: SharedString::from(node.name.clone()),
-            count_text: SharedString::from(count_text(node.total_comic_count)),
-            active: active_folder == Some(node.id),
+            count_text: SharedString::from(match input.matched {
+                Some(totals) => totals.get(&node.id).copied().unwrap_or(0).to_string(),
+                None => count_text(node.total_comic_count),
+            }),
+            active: input.active_folder == Some(node.id),
             indent: row.depth as f32 * INDENT_STEP,
             kind: KIND_FOLDER,
-            has_children: row.has_children,
-            expanded: expanded.contains(&node.id),
+            has_children: !searching && row.has_children,
+            expanded: !searching && input.expanded.contains(&node.id),
             dot_color: transparent_color(),
             depth: row.depth as i32,
-            cursor: cursor == Some(key.as_str()),
+            cursor: input.cursor == Some(key.as_str()),
         });
     }
     rows
@@ -319,13 +432,26 @@ fn cursor_index(model: &ModelRc<SidebarItem>) -> i32 {
     -1
 }
 
-/// 面包屑（LIB-09）：当前目录的路径分段 + 目录计数；非目录视图清空。
-fn push_crumbs(ui: &AppWindow, inner: &Arc<Inner>) {
+/// 视图标题 / 面包屑（LIB-09）：当前目录的路径分段 + 目录计数；非目录视图清空面包屑。
+///
+/// 搜索态（关键词非空）：
+/// - 全库搜索（还没在搜索里点过范围）→ 标题「搜索「关键词」」、无面包屑（左栏「全部目录」行点亮）；
+/// - 收窄到某个目录 → 面包屑照常，计数改成「N 部匹配」。
+fn push_view_header(ui: &AppWindow, inner: &Arc<Inner>) {
     let query = inner
         .query
         .lock()
         .map(|query| query.clone())
         .unwrap_or_default();
+    let searching = !query.keyword.is_empty();
+    let library_wide_search = searching && !query.search_scope_set;
+    if library_wide_search {
+        ui.set_view_title(SharedString::from(crate::tr!("搜索「{}」", query.keyword)));
+        ui.set_folder_crumbs(ModelRc::new(VecModel::from(Vec::<CrumbItem>::new())));
+        ui.set_folder_meta(SharedString::default());
+        return;
+    }
+    ui.set_view_title(SharedString::from(query.view_title.clone()));
     let folders = inner
         .folders
         .lock()
@@ -370,11 +496,15 @@ fn push_crumbs(ui: &AppWindow, inner: &Arc<Inner>) {
         });
     }
     ui.set_folder_crumbs(ModelRc::new(VecModel::from(crumbs)));
-    ui.set_folder_meta(SharedString::from(crate::tr!(
-        "{} 部 · {} 个子目录",
-        node.total_comic_count,
-        node.folder_count,
-    )));
+    ui.set_folder_meta(SharedString::from(if searching {
+        crate::tr!("{} 部匹配", total_matches(inner))
+    } else {
+        crate::tr!(
+            "{} 部 · {} 个子目录",
+            node.total_comic_count,
+            node.folder_count,
+        )
+    }));
 }
 
 /// `#RRGGBB` → slint 颜色（标签色板只有这一种格式，解析失败退回灰色）。

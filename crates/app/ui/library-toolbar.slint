@@ -22,6 +22,8 @@ component SearchField inherits Rectangle {
     in property <bool> enabled: true;
     callback edited(string);
     callback accepted(string);
+    /// 点右侧 ✕：清空输入（调用方把它接到 clear-search）
+    callback cleared();
     out property <bool> has-focus: input.has-focus;
     public function focus-input() { input.focus(); }
 
@@ -51,7 +53,8 @@ component SearchField inherits Rectangle {
     }
     input := TextInput {
         x: 8px;
-        width: parent.width - 16px;
+        // 有内容时右侧让出 ✕ 的位置，文字不钻到按钮底下
+        width: parent.width - 16px - ((root.text != "" && root.enabled) ? 18px : 0px);
         height: parent.height;
         enabled: root.enabled;
         single-line: true;
@@ -62,6 +65,29 @@ component SearchField inherits Rectangle {
         text <=> root.text;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
+    }
+    // 清空按钮（有内容才出现）：声明在 input 之后 = 叠在输入框之上
+    if (root.text != "" && root.enabled): Rectangle {
+        x: parent.width - 24px;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: clear-touch.has-hover ? Theme.surface-3 : transparent;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.close;
+            size: 10px;
+            tint: Theme.text-2;
+        }
+        clear-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                input.focus();
+                root.cleared();
+            }
+        }
     }
 }
 
@@ -135,6 +161,8 @@ export component LibraryToolbar inherits Rectangle {
     callback open-library-menu();
     callback scan-library();
     callback search-changed(string);
+    /// 清空搜索（输入框右侧的 ✕）
+    callback clear-search();
     /// 打开「搜索语法帮助」对话框（LIB-10）
     callback open-search-help();
     callback toggle-sort-direction();
@@ -249,6 +277,7 @@ export component LibraryToolbar inherits Rectangle {
             accepted(text) => {
                 root.search-changed(text);
             }
+            cleared => { root.clear-search(); }
         }
         // 搜索语法帮助（LIB-10）：紧挨搜索框，属于搜索功能的一部分
         ToolButton {

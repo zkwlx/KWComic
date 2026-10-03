@@ -1,0 +1,280 @@
+//! 书库交互回归（2026-10-03 用户反馈）：
+//! ① 右栏评分与网格不同步（信息面板刷新读到旧的查询缓存）；
+//! ② 搜索应从整个库找，而不是只查当前目录；
+//! ③ 搜索时左栏目录只列命中结果（含祖先链），清空搜索回到搜索前的视图；
+//! ④ 清空搜索按钮 / Esc 走同一条 `clear-search` 链路。
+//!
+//! 为什么单独一个测试文件：Slint 测试后端每个进程只能初始化一次（装全局 platform），
+//! 文件级隔离 = 进程级隔离，不和 `library_flow` / `library_scroll` 抢事件循环。
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::cell::Cell;
+use std::io::Write;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use comic_library_core::{LibraryStore, ScanOptions, scan_library};
+use comic_suite_desktop::settings::{AppScope, Settings};
+use comic_suite_desktop::{AppWindow, library::app::App};
+use slint::{ComponentHandle, Model, PhysicalSize, SharedString};
+
+/// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
+fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool + 'static) -> bool {
+    let satisfied = Rc::new(Cell::new(false));
+    let timer = slint::Timer::default();
+    let deadline = Instant::now() + timeout;
+    {
+        let satisfied = Rc::clone(&satisfied);
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(20),
+            move || {
+                let ok = condition();
+                if ok || Instant::now() >= deadline {
+                    satisfied.set(ok);
+                    if let Err(error) = slint::quit_event_loop() {
+                        eprintln!("退出事件循环失败: {error}");
+                    }
+                }
+            },
+        );
+    }
+    if let Err(error) = slint::run_event_loop() {
+        panic!("事件循环失败: {error}");
+    }
+    timer.stop();
+    satisfied.get()
+}
+
+fn wait_until_ui(
+    ui: &AppWindow,
+    timeout: Duration,
+    condition: impl Fn(&AppWindow) -> bool + 'static,
+) -> bool {
+    let ui = ui.clone_strong();
+    wait_until(timeout, move || condition(&ui))
+}
+
+/// 跑一小段事件循环（让点击 / 防抖的异步结果落地）。
+fn settle(millis: u64) {
+    let done = Rc::new(Cell::new(false));
+    let flag = Rc::clone(&done);
+    slint::Timer::single_shot(Duration::from_millis(millis), move || {
+        flag.set(true);
+        let _ = slint::quit_event_loop();
+    });
+    let _ = slint::run_event_loop();
+    assert!(done.get(), "等待 {millis}ms 失败");
+}
+
+/// 在窗口逻辑坐标 (x, y) 合成一次左键点击。
+fn click_at(ui: &AppWindow, x: f32, y: f32) {
+    let window = ui.window();
+    let position = slint::LogicalPosition::new(x, y);
+    window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position,
+        button: slint::platform::PointerEventButton::Left,
+    });
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position,
+        button: slint::platform::PointerEventButton::Left,
+    });
+}
+
+/// 写一个只有一页的 CBZ（写完立即可读，供扫描入库）。
+fn write_cbz(path: &Path, red: u8) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    writer.start_file("001.png", options).expect("写条目");
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(8, 12, image::Rgba([red, 90, 40, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("编码 PNG");
+    writer.write_all(&png).expect("写图片");
+    writer.finish().expect("收尾");
+}
+
+/// 侧栏里某个目录行的 id（kind = 2 是目录）。
+fn folder_id(ui: &AppWindow, label: &str) -> i64 {
+    let items = ui.get_sidebar_rows();
+    (0..items.row_count())
+        .filter_map(|index| items.row_data(index))
+        .find(|item| item.kind == 2 && item.label == label)
+        .map(|item| item.id as i64)
+        .unwrap_or(0)
+}
+
+/// 侧栏里目录分区的标签与计数（搜索时应只剩命中目录）。
+fn folder_rows(ui: &AppWindow) -> Vec<(String, String)> {
+    let items = ui.get_sidebar_rows();
+    (0..items.row_count())
+        .filter_map(|index| items.row_data(index))
+        .filter(|item| item.kind == 2)
+        .map(|item| (item.label.to_string(), item.count_text.to_string()))
+        .collect()
+}
+
+/// 网格里指定 id 的卡片评分。
+fn card_rating(ui: &AppWindow, comic_id: i32) -> Option<f32> {
+    let comics = ui.get_comics();
+    (0..comics.row_count())
+        .filter_map(|index| comics.row_data(index))
+        .find(|card| card.id == comic_id)
+        .map(|card| card.rating)
+}
+
+#[test]
+fn library_interactions_smoke() {
+    i_slint_backend_testing::init_integration_test_with_system_time();
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let data_root = temp.path().join("data");
+    let library_root = temp.path().join("lib");
+    std::fs::create_dir_all(library_root.join("系列 A")).expect("建目录 A");
+    std::fs::create_dir_all(library_root.join("系列 B")).expect("建目录 B");
+    write_cbz(&library_root.join("系列 A").join("夜航西飞 001.cbz"), 10);
+    write_cbz(&library_root.join("系列 A").join("夜航西飞 002.cbz"), 20);
+    write_cbz(&library_root.join("系列 B").join("城市之光 001.cbz"), 30);
+    write_cbz(&library_root.join("根目录漫画 001.cbz"), 40);
+    {
+        let store = LibraryStore::create(&library_root, "测试库").expect("建库");
+        let summary = scan_library(&store, ScanOptions::default()).expect("首扫");
+        assert_eq!(summary.added, 4, "首扫应入库 4 部");
+    }
+
+    let settings = Settings::load(AppScope::Library, &data_root);
+    let ui = AppWindow::new().expect("创建窗口组件");
+    // 固定窗口尺寸：搜索框 ✕ 的坐标按 1280px 宽布局（与截图基线同一档）
+    ui.window().set_size(PhysicalSize::new(1280, 860));
+    let _app = App::new(&ui, settings, data_root.clone());
+
+    ui.invoke_switch_library(SharedString::from(
+        library_root.to_string_lossy().to_string(),
+    ));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(15), |ui| ui.get_total_count() == 4),
+        "打开库后网格应有 4 部漫画，实际 {}",
+        ui.get_total_count()
+    );
+
+    // ── 1. 评分同步：右栏点星后，卡片 subtitle 与信息面板必须是同一个值 ──
+    let first_id = {
+        let comics = ui.get_comics();
+        (0..comics.row_count())
+            .filter_map(|index| comics.row_data(index))
+            .map(|card| card.id)
+            .find(|id| *id > 0)
+            .expect("网格里应有卡片")
+    };
+    ui.invoke_select_comic(first_id);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_has_selection() && ui.get_detail().id == first_id
+        }),
+        "选中漫画后信息面板应有内容"
+    );
+    ui.invoke_set_rating(first_id, 4.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            card_rating(ui, first_id) == Some(4.0) && ui.get_detail().rating == 4.0
+        }),
+        "右栏评分后网格与信息面板都要变成 4（网格 {} / 面板 {}）",
+        card_rating(&ui, first_id).unwrap_or(-1.0),
+        ui.get_detail().rating
+    );
+    // 再点同一颗星 = 取消评分，两边都要归零
+    ui.invoke_set_rating(first_id, 4.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            card_rating(ui, first_id) == Some(0.0) && ui.get_detail().rating == 0.0
+        }),
+        "再点同一颗星应取消评分并同步到网格（网格 {} / 面板 {}）",
+        card_rating(&ui, first_id).unwrap_or(-1.0),
+        ui.get_detail().rating
+    );
+
+    // ── 2. 搜索从全库找：当前在「系列 A」目录里搜「城市」，命中必须在系列 B ──
+    let series_a = folder_id(&ui, "系列 A");
+    assert!(series_a > 0, "侧栏应有「系列 A」目录");
+    ui.invoke_select_item(SharedString::from(format!("folder:{series_a}")));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_total_count() == 2),
+        "进入系列 A 后应只看到 2 部，实际 {}",
+        ui.get_total_count()
+    );
+    ui.invoke_search_changed(SharedString::from("城市"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_total_count() == 1),
+        "搜索应从全库找（系列 B 的「城市之光」），实际 {}",
+        ui.get_total_count()
+    );
+    assert!(
+        ui.get_view_title().contains("搜索"),
+        "全库搜索时标题应提示搜索态，实际「{}」",
+        ui.get_view_title()
+    );
+    // 左栏目录只列命中目录：系列 B 在、系列 A 不在，且「全部目录」给出命中总数
+    let rows = folder_rows(&ui);
+    assert!(
+        rows.iter()
+            .any(|(label, count)| label == "系列 B" && count == "1"),
+        "搜索时左栏应只剩命中目录「系列 B」且计数为 1，实际 {rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|(label, _)| label == "系列 A"),
+        "搜索时未命中的目录不应出现，实际 {rows:?}"
+    );
+    assert_eq!(
+        rows.first()
+            .map(|(label, count)| (label.as_str(), count.as_str())),
+        Some(("全部目录", "1")),
+        "「全部目录」行应显示命中总数，实际 {rows:?}"
+    );
+
+    // ── 3. 清空搜索：回到搜索前的目录视图（系列 A / 2 部），左栏目录恢复完整 ──
+    ui.invoke_clear_search();
+    assert_eq!(ui.get_search_text(), "", "清空搜索要同步清掉输入框");
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_total_count() == 2),
+        "清空搜索后应回到系列 A 的 2 部，实际 {}",
+        ui.get_total_count()
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            let rows = folder_rows(ui);
+            rows.iter().any(|(label, _)| label == "系列 A")
+                && rows.iter().any(|(label, _)| label == "系列 B")
+        }),
+        "清空搜索后左栏目录应恢复完整"
+    );
+
+    // ── 4. 信息面板元数据默认收起（用户点击才展开）──
+    assert!(
+        !ui.get_inspector_metadata_expanded(),
+        "信息面板的元数据分区默认应收起"
+    );
+
+    // ── 5. 搜索框 ✕：点一下清空输入并回到搜索前的视图 ──
+    ui.set_search_text(SharedString::from("城市"));
+    ui.invoke_search_changed(SharedString::from("城市"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_total_count() == 1),
+        "搜「城市」应命中 1 部（全库），实际 {}",
+        ui.get_total_count()
+    );
+    settle(150);
+    // ✕ 在搜索框右缘（自绘 SearchField：右侧 16px 圆形按钮，1280px 宽下中心约 x=512）
+    click_at(&ui, 512.0, 66.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_search_text().is_empty() && ui.get_total_count() == 2
+        }),
+        "点 ✕ 应清空搜索并回到系列 A 的 2 部（text=「{}」 count={}）",
+        ui.get_search_text(),
+        ui.get_total_count()
+    );
+}

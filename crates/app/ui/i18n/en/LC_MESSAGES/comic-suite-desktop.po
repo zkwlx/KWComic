@@ -855,9 +855,6 @@ msgstr "Reading lists"
 msgid "阅读方向"
 msgstr "Reading direction"
 
-msgid "阅读状态"
-msgstr "Reading status"
-
 msgid "页码（1 – 总页数）"
 msgstr "Page number (1 – total)"
 
@@ -1147,4 +1144,3 @@ msgstr "First page"
 
 msgid "页码（1 起）"
 msgstr "Page number (1-based)"
-

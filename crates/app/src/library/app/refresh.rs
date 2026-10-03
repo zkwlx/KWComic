@@ -291,11 +291,17 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
 }
 
 pub(super) fn build_detail(inner: &Arc<Inner>, comic_id: i64) -> Option<DetailData> {
-    let row = {
-        let rows = inner.results.lock().ok()?;
-        rows.iter().find(|row| row.id == comic_id)?.clone()
-    };
     let store = inner.store()?;
+    // 直接从库里取这一行：操作（评分/收藏/已读/元数据）之后网格查询是异步重跑的，
+    // 信息面板若从 `inner.results` 取行会读到写库前的旧值（2026-10-03 用户反馈）。
+    let row = match store.comic_row(comic_id) {
+        Ok(Some(row)) => row,
+        Ok(None) => return None,
+        Err(error) => {
+            tracing::warn!(comic_id, %error, "读取漫画行失败（信息面板保持原样）");
+            return None;
+        }
+    };
     let path = store.comic_absolute_path(comic_id).ok()?;
     // 元数据以**库内**为准（编辑器写的就是库；docs/12 里「只展示 8 个字段且从文件读」的 🟡 由此收口）
     let metadata = store.metadata_detail(comic_id).ok();

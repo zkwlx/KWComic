@@ -189,6 +189,8 @@ export component AppWindow inherits Window {
     in-out property <TraySettings> tray-settings;
     in-out property <ComicDetail> detail;
     in-out property <bool> has-selection: false;
+    /// 信息面板「元数据」分区的展开状态（默认收起；截图回归用同一属性）
+    in-out property <bool> inspector-metadata-expanded: false;
 
     // ── 扫描 / 面板开关 / 搜索排序 ──
     in-out property <bool> scanning: false;
@@ -232,6 +234,8 @@ export component AppWindow inherits Window {
     callback scan-library();
     callback cancel-scan();
     callback search-changed(string);
+    /// 清空搜索（工具栏 ✕ / 菜单「清空搜索」/ Esc 共用）
+    callback clear-search();
     callback sort-changed(int);
     callback toggle-sort-direction();
     callback select-item(string);
@@ -446,10 +450,7 @@ export component AppWindow inherits Window {
             MenuItem {
                 title: @tr("清空搜索");
                 enabled: root.search-text != "";
-                activated => {
-                    root.search-text = "";
-                    root.search-changed("");
-                }
+                activated => { root.clear-search(); }
             }
             MenuSeparator {}
             MenuItem {
@@ -544,6 +545,7 @@ export component AppWindow inherits Window {
             open-library-menu => { root.open-library-menu(); }
             scan-library => { root.scan-library(); }
             search-changed(text) => { root.search-changed(text); }
+            clear-search => { root.clear-search(); }
             open-search-help => { root.show-search-help = true; }
             toggle-sort-direction => { root.toggle-sort-direction(); }
             toggle-multi-select => { root.toggle-multi-select(); }
@@ -588,6 +590,7 @@ export component AppWindow inherits Window {
             comics: root.comics;
             rows: root.rows;
             detail: root.detail;
+            inspector-metadata-expanded <=> root.inspector-metadata-expanded;
             current-list-id: root.current-list-id;
             current-list-name: root.current-list-name;
             context-menu-id <=> root.context-menu-id;

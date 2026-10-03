@@ -15,6 +15,8 @@ pub struct NavEntry {
     /// 视图 key（`view:all` / `folder:3` / `label:2` / `list:1` …）
     pub view_key: String,
     pub search_text: String,
+    /// 搜索时范围是否显式选过（`false` = 全库搜索，`true` = 收窄到当前范围）
+    pub search_scope_set: bool,
     pub sort_index: i32,
     pub sort_ascending: bool,
     pub selected_id: i32,
@@ -91,6 +93,7 @@ mod tests {
         NavEntry {
             view_key: key.to_string(),
             search_text: String::new(),
+            search_scope_set: false,
             sort_index: 0,
             sort_ascending: true,
             selected_id: -1,

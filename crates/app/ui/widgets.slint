@@ -150,25 +150,25 @@ export component StarRating inherits HorizontalLayout {
     }
 }
 
-/// 键值行（信息面板用）。
-export component InfoRow inherits HorizontalLayout {
+/// 键值格（信息面板两列排布用）：标签在上、值在下，空值显示占位符。
+export component InfoCell inherits VerticalLayout {
     in property <string> name: "";
     in property <string> value: "";
-    spacing: 8px;
+    /// 空值占位（LIB-14：元数据缺失显示「—」而不是空白）
+    in property <string> empty-text: "—";
+    spacing: 1px;
+    horizontal-stretch: 1;
     Text {
         text: root.name;
         color: Theme.text-2;
-        font-size: 11px;
-        width: 62px;
-        vertical-alignment: center;
+        font-size: 10px;
+        overflow: elide;
     }
     Text {
-        text: root.value;
+        text: root.value == "" ? root.empty-text : root.value;
         color: Theme.text;
         font-size: 11px;
-        horizontal-stretch: 1;
         overflow: elide;
-        vertical-alignment: center;
     }
 }
 

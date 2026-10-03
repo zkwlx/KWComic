@@ -12,6 +12,10 @@ bench-results/2*.json
 *.rs.bk
 fixtures/generated/
 
+# 截图回归基线：本地资产，不进 git（本地用 UPDATE_SCREENSHOTS=1 生成，
+# 见 crates/app/tests/screenshots.rs；CI 上没有基线时该用例跳过）
+/crates/app/tests/screenshots/
+
 # 自带工具链（scripts/setup-toolchain.sh 安装到根目录；可整体删除）
 /.toolchain/
 # 应用逻辑 crate 自带的 pdfium 预编译动态库（GAP-P0-6；不进仓库）

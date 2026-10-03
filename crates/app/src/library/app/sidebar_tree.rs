@@ -8,8 +8,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::sidebar::{KIND_FOLDER, push_sidebar};
-use super::tree_nav::*;
+use super::sidebar::{KIND_FOLDER, push_sidebar, visible_folder_rows};
+use super::tree_nav::{TreeNav, TreeStep, VisibleRow, compute_step};
 use super::*;
 
 /// 「全部目录」伪目录 id（查询 key `folder:all`）。
@@ -89,22 +89,21 @@ pub(super) fn folder_key_nav(app: &Rc<App>, action: &str) {
         .lock()
         .ok()
         .and_then(|cursor| cursor.clone());
-    let parents: HashSet<i64> = folders.iter().map(|node| node.parent_id).collect();
-    let entries: Vec<TreeEntry> = folders
-        .iter()
-        .map(|node| TreeEntry {
-            id: node.id,
-            parent_id: node.parent_id,
-            has_children: parents.contains(&node.id),
-        })
-        .collect();
+    let search_active = app
+        .inner
+        .query
+        .lock()
+        .map(|query| !query.keyword.is_empty())
+        .unwrap_or(false);
+    // 与侧栏渲染共用同一份可见行：搜索时是命中剪枝树，游标不会走到看不见的行上
+    let (visible, _) = visible_folder_rows(&app.inner, &folders, &expanded, search_active);
     let mut rows = vec![VisibleRow {
         id: ALL_FOLDERS_ID,
         parent_id: -1,
         has_children: false,
         depth: 0,
     }];
-    rows.extend(visible_rows(&entries, &expanded));
+    rows.extend(visible);
     let cursor_id = cursor.as_deref().and_then(folder_id_from_key);
     let direction = match action {
         FolderNav::Up => TreeNav::Up,

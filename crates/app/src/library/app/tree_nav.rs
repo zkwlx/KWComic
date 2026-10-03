@@ -61,6 +61,54 @@ pub fn visible_rows(entries: &[TreeEntry], expanded: &HashSet<i64>) -> Vec<Visib
     rows
 }
 
+/// 搜索命中的剪枝树：只保留**含命中漫画**的目录，并保留它们的祖先链。
+///
+/// `matches` 是「含子目录」的命中数（调用方按目录聚合查询结果）：命中目录的祖先链
+/// 也必然 > 0，所以 0 就表示「这棵子树没有命中」，整棵剪掉。
+/// 搜索时用它替代 [`visible_rows`]：忽略折叠状态（命中目录再深也要看得见），
+/// 侧栏渲染与键盘游标共用同一份行，两者不会错位。
+pub fn matched_rows(entries: &[TreeEntry], matches: &HashMap<i64, u32>) -> Vec<VisibleRow> {
+    let mut children: HashMap<i64, Vec<&TreeEntry>> = HashMap::new();
+    for entry in entries {
+        children.entry(entry.parent_id).or_default().push(entry);
+    }
+    let mut rows = Vec::new();
+    walk_matched(0, 1, &children, matches, &mut rows);
+    rows
+}
+
+fn walk_matched(
+    parent: i64,
+    depth: usize,
+    children: &HashMap<i64, Vec<&TreeEntry>>,
+    matches: &HashMap<i64, u32>,
+    rows: &mut Vec<VisibleRow>,
+) {
+    let Some(list) = children.get(&parent) else {
+        return;
+    };
+    for entry in list {
+        if matches.get(&entry.id).copied().unwrap_or(0) == 0 {
+            continue;
+        }
+        // 剪枝后的「有没有子行」= 有没有命中的子目录（决定缩进参考线与键盘 →/← 的行为）
+        let has_visible_children = children.get(&entry.id).is_some_and(|children| {
+            children
+                .iter()
+                .any(|child| matches.get(&child.id).copied().unwrap_or(0) > 0)
+        });
+        rows.push(VisibleRow {
+            id: entry.id,
+            parent_id: entry.parent_id,
+            has_children: has_visible_children,
+            depth,
+        });
+        if has_visible_children {
+            walk_matched(entry.id, depth + 1, children, matches, rows);
+        }
+    }
+}
+
 fn walk(
     parent: i64,
     depth: usize,
@@ -332,6 +380,37 @@ mod tests {
         assert_eq!(
             compute_step(&rows, Some(last), TreeNav::Up),
             TreeStep::Move(second_last)
+        );
+    }
+
+    /// 搜索剪枝：只留命中目录 + 祖先链，忽略折叠状态；深度与原始层级一致。
+    #[test]
+    fn matched_rows_keep_hits_and_ancestors() {
+        let entries = entries();
+        // 祖先 1 / 2 的「含子目录命中数」也 > 0（调用方聚合的就是这种总数）
+        let matches = HashMap::from([(1, 2), (2, 2), (3, 2), (4, 1)]);
+        let rows = matched_rows(&entries, &matches);
+        assert_eq!(
+            rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4],
+            "命中 3 与 4 时，1 / 2 作为祖先链保留"
+        );
+        assert_eq!(
+            rows.iter().map(|row| row.depth).collect::<Vec<_>>(),
+            vec![1, 2, 3, 1],
+            "深度按原始层级算，缩进参考线不会错位"
+        );
+        assert!(rows[0].has_children && rows[1].has_children && !rows[2].has_children);
+
+        let only_deep = matched_rows(&entries, &HashMap::from([(1, 1), (2, 1), (3, 1)]));
+        assert_eq!(
+            only_deep.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![1, 2, 3],
+            "折叠状态被忽略：深层命中也能看到"
+        );
+        assert!(
+            matched_rows(&entries, &HashMap::new()).is_empty(),
+            "没有命中时不显示任何目录行"
         );
     }
 }

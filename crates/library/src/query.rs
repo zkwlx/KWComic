@@ -394,6 +394,30 @@ impl LibraryStore {
             folders: folders as u32,
         })
     }
+
+    /// 按 id 读一行（信息面板刷新用）：直接读库，不依赖界面缓存的查询结果。
+    ///
+    /// 为什么需要它：改评分 / 收藏 / 已读之后，界面先异步重跑查询、再异步读详情；
+    /// 详情若从「上一次查询结果」取行，会读到写库前的旧值（用户 2026-10-03 反馈的
+    /// 「右栏评分与网格不同步」）。这里直接从 `comic` + `comic_info` 取当前值。
+    ///
+    /// 返回 `Ok(None)` = 该 id 不在库里；查询错误照常向上传播。
+    pub fn comic_row(&self, comic_id: i64) -> Result<Option<ComicRow>, LibraryError> {
+        let connection = self.connection()?;
+        let favorites_list_id = crate::favorites::FAVORITES_LIST_ID;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {SELECT_COLUMNS}
+             FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
+             LEFT JOIN comic_default_list fav
+                    ON fav.comic_id = c.id AND fav.default_list_id = {favorites_list_id}
+             WHERE c.id = ?1"
+        ))?;
+        let mut rows = statement.query_map([comic_id], row_from)?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
 }
 
 #[cfg(test)]

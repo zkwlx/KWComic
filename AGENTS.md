@@ -266,6 +266,8 @@ apps/reader      阅读器入口（bin comic-reader）
   `crates/app/vendor/`（pdfium 动态库）、`fixtures/demo/comics/`（演示库）与 `.gitignore` 里列出的其它产物。
 - 不要提交真实漫画文件（`fixtures/` 之外）、用户库副本、日志与缓存目录；单个文件 >5 MB 不进 git
   （测试夹具用脚本生成）。
+- 不要提交**测试截图基线**（`crates/app/tests/screenshots/`）：它是本地回归资产（`.gitignore` 已忽略），
+  本地用 `UPDATE_SCREENSHOTS=1` 重生成；基线缺失时截图用例会跳过，CI 不拦视觉回归。
 - 不要手工编辑自动生成的文件（生成的类型、生成的数据、基线文件）；改生成脚本再重跑。
 - 不要在规格（`docs/01`–`docs/07`）之外擅自改变行为（快捷键、字段语义、默认值）——
   行为变化必须先改文档。

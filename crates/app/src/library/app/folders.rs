@@ -116,6 +116,8 @@ impl App {
                             query.folder_id = Some(folder_id);
                             query.view_key = format!("folder:{folder_id}");
                             query.view_title = name.clone();
+                            // 搜索中新建目录 = 把搜索收窄到新目录（与点击目录行同一语义）
+                            query.search_scope_set = !query.keyword.is_empty();
                         }
                         let weak_ui = weak.clone();
                         let title = name.clone();

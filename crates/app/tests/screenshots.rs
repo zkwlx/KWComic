@@ -1,6 +1,8 @@
 //! 截图回归（`docs/12` GAP-P3-2）：测试后端 + **Skia 光栅化** → `Window::take_snapshot()` → 与基线 PNG 比对。
 //!
-//! - 基线在 `crates/app/tests/screenshots/*.png`；重生成：`UPDATE_SCREENSHOTS=1 ./scripts/run.sh test -p comic-suite-desktop --test screenshots`
+//! - 基线在 `crates/app/tests/screenshots/*.png`，是**本地资产、不进版本库**（用户 2026-10-03 要求）；
+//!   本地重生成：`UPDATE_SCREENSHOTS=1 ./scripts/run.sh test -p comic-suite-desktop --test screenshots`
+//! - 没有基线的场景打印一行「跳过」后继续：全新 clone / CI 不会因为没有基线而失败
 //! - 阈值：单通道差 > 12 的像素占比 ≤ 0.5%（跨机器/字体光栅化会有细微差别，但布局变化一定超）
 //! - 失败时把实际截图写到 `target/screenshot-diff/<名字>.png`，方便和基线并排看
 //! - 基线是「macOS + Skia + 系统字体」的产物：换平台/大改字体时要重新生成（CI 目前就是 macOS）
@@ -13,6 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use comic_core::clock::Clock;
@@ -29,6 +32,8 @@ const BASELINE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/screensho
 /// 允许的差异像素占比（单通道差 > [`CHANNEL_DELTA`] 才算差异）。
 const MAX_DIFF_RATIO: f64 = 0.005;
 const CHANNEL_DELTA: i16 = 12;
+/// 因为本地没有基线而跳过的场景数（跑完在末尾汇总打印一次）。
+static SKIPPED_BASELINES: AtomicUsize = AtomicUsize::new(0);
 /// 固定的窗口尺寸（逻辑像素 × 缩放因子 1）：两个场景都用它，保证基线与当前一致。
 const WINDOW_SIZE: (u32, u32) = (1280, 860);
 /// 宽窗口基线：模拟放大/铺满工作区时单行工具栏的观感。
@@ -220,9 +225,18 @@ fn assert_matches_baseline(name: &str, snapshot: &SharedPixelBuffer<slint::Rgba8
         println!("已更新基线：{}", baseline_path.display());
         return;
     }
-    let baseline = image::open(&baseline_path)
-        .unwrap_or_else(|error| panic!("读不到基线 {}：{error}", baseline_path.display()))
-        .to_rgba8();
+    let baseline = match image::open(&baseline_path) {
+        Ok(image) => image.to_rgba8(),
+        Err(_) => {
+            // 基线不进版本库：本地没生成过就跳过这一张，不让全新 clone / CI 挂掉
+            SKIPPED_BASELINES.fetch_add(1, Ordering::Relaxed);
+            println!(
+                "跳过截图 {name}：本地没有基线 {}（UPDATE_SCREENSHOTS=1 生成）",
+                baseline_path.display()
+            );
+            return;
+        }
+    };
     assert_eq!(
         (baseline.width(), baseline.height()),
         (actual.width(), actual.height()),
@@ -531,6 +545,64 @@ fn screenshots_match_baseline() {
         switch_language(&ui, &language_root, "zh-CN", 1);
         ui.window()
             .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
+
+        // ── 右栏信息面板（2026-10-03 重排）：封面 + 标题/进度/评分并排，
+        //    「元数据」默认收起；展开态也留一张基线（点分区标题后的样子）──
+        {
+            let cards = ui.get_comics();
+            let first_id = (0..cards.row_count())
+                .filter_map(|index| cards.row_data(index))
+                .map(|card| card.id)
+                .find(|id| *id > 0)
+                .expect("目录视图里应有漫画");
+            ui.invoke_select_comic(first_id);
+            let panel = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(10), move || {
+                    panel.get_detail().id == first_id && panel.get_detail().has_cover
+                }),
+                "信息面板应加载出选中漫画与封面"
+            );
+            assert!(
+                !ui.get_inspector_metadata_expanded(),
+                "信息面板的元数据默认应收起"
+            );
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("信息面板截图");
+            assert_matches_baseline("library-inspector", &snapshot);
+
+            ui.set_inspector_metadata_expanded(true);
+            settle(150);
+            let snapshot = ui
+                .window()
+                .take_snapshot()
+                .expect("信息面板（元数据展开）截图");
+            assert_matches_baseline("library-inspector-expanded", &snapshot);
+            ui.set_inspector_metadata_expanded(false);
+            settle(100);
+        }
+
+        // ── 搜索态（2026-10-03）：从全库搜索、「找到 N 部」、左栏只列命中目录、
+        //    搜索框右侧出现清空按钮（✕）──
+        {
+            // 真实链路是输入框先写 text 再回调 search-changed；这里两步都做，基线才看得到 ✕
+            ui.set_search_text(SharedString::from("连载"));
+            ui.invoke_search_changed(SharedString::from("连载"));
+            let grid = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(10), move || grid.get_total_count() == 2),
+                "搜「连载」应命中系列/卷一里的 2 部"
+            );
+            settle(250);
+            let snapshot = ui.window().take_snapshot().expect("搜索态截图");
+            assert_matches_baseline("library-search", &snapshot);
+            ui.invoke_clear_search();
+            let grid = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(10), move || grid.get_total_count() == 2),
+                "清空搜索后回到卷一视图"
+            );
+        }
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──
@@ -840,5 +912,12 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("横向页截图");
         assert_matches_baseline("reader-landscape", &snapshot);
         ui.invoke_set_mode(0);
+    }
+
+    let skipped = SKIPPED_BASELINES.load(Ordering::Relaxed);
+    if skipped > 0 {
+        println!(
+            "截图回归：{skipped} 张基线本地缺失，已跳过（`UPDATE_SCREENSHOTS=1` 生成后可完整回归）"
+        );
     }
 }

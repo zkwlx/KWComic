@@ -279,6 +279,9 @@ impl App {
         ui.on_search_changed(move |text| this.search_changed(text.to_string()));
 
         let this = Rc::clone(self);
+        ui.on_clear_search(move || this.clear_search());
+
+        let this = Rc::clone(self);
         ui.on_sort_changed(move |index| this.sort_changed(index));
 
         let this = Rc::clone(self);

@@ -36,6 +36,8 @@ export component LibraryBody inherits HorizontalLayout {
     in-out property <[ComicCardData]> comics;
     in-out property <[int]> rows;
     in-out property <ComicDetail> detail;
+    /// 信息面板「元数据」分区的展开状态（默认收起，用户点分区标题才展开）
+    in-out property <bool> inspector-metadata-expanded: false;
     /// 当前阅读列表 id（-1 = 不在列表视图）与名字（LIB-16）
     in-out property <int> current-list-id: -1;
     in-out property <string> current-list-name: "";
@@ -244,6 +246,7 @@ export component LibraryBody inherits HorizontalLayout {
                 detail: root.detail;
                 has-selection: root.has-selection;
                 cover-cache-text: root.cover-cache-text;
+                metadata-expanded <=> root.inspector-metadata-expanded;
                 toggle-favorite(id) => { root.toggle-favorite(id); }
                 set-rating(id, value) => { root.set-rating(id, value); }
                 toggle-read(id) => { root.toggle-read(id); }

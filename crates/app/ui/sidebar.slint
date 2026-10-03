@@ -1,7 +1,7 @@
 // 左侧栏（docs/05 LIB-09/LIB-15/LIB-16/LIB-17）：一个虚拟化列表承载
 // 分区标题 / 默认列表 / 标签 / 阅读列表 / 目录树，10,000 行目录也只实例化可视行。
 //
-// 行高统一 24px：键盘游标靠 `index × 行高` 算滚动位置（见 `changed tree-cursor-index`）。
+// 行高统一 22px：键盘游标靠 `index × 行高` 算滚动位置（见 `changed tree-cursor-index`）。
 
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -260,17 +260,26 @@ export component Sidebar inherits Rectangle {
         }
     }
 
-    // 游标行滚进视口（行高统一 → index × 行高就是位置，再夹在可滚动范围内）
+    // 游标行滚进视口（行高统一 → index × 行高就是位置）。
+    //
+    // ⚠️ `content-y` 是 Flickable 语义：向下滚动时为**负值**（ScrollView 把它绑到滚动条 value
+    // 的相反数上，运行时也会把正值夹回 0）。旧实现写的是「居中 + max(0, …)」的正值，等于
+    // 每次游标一动就把列表推回顶部——这正是「点下方目录后左栏跳回最上方」的根因
+    // （用户 2026-10-03 反馈）。现在只把游标行拉进视口、且只滚最小距离：
+    // 点击本来就看得见的目录行不会动列表，键盘游标跑到视口外才滚动。
     changed tree-cursor-index => {
         if (root.tree-cursor-index >= 0) {
-            list.content-y = max(
-                0px,
-                min(
-                    root.tree-cursor-index * SidebarMetrics.row-height + SidebarMetrics.row-height / 2
-                        - list.visible-height / 2,
-                    list.content-height - list.visible-height,
-                ),
-            );
+            if (root.tree-cursor-index * SidebarMetrics.row-height < -list.content-y) {
+                // 游标在视口上方：顶到视口顶部
+                list.content-y = min(0px, -(root.tree-cursor-index * SidebarMetrics.row-height));
+            } else if ((root.tree-cursor-index + 1) * SidebarMetrics.row-height
+                > -list.content-y + list.visible-height) {
+                // 游标在视口下方：贴到视口底部
+                list.content-y = max(
+                    list.visible-height - list.content-height,
+                    list.visible-height - (root.tree-cursor-index + 1) * SidebarMetrics.row-height,
+                );
+            }
         }
     }
 }

@@ -77,13 +77,27 @@ impl App {
             return;
         }
         if !ui.get_search_text().is_empty() {
-            ui.set_search_text(SharedString::default());
-            self.search_changed(String::new());
+            self.clear_search();
         }
+    }
+
+    /// 清空搜索（工具栏 ✕ / 菜单「清空搜索」/ Esc 共用）：输入框与查询一起回到空关键词。
+    pub(super) fn clear_search(self: &Rc<Self>) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_search_text(SharedString::default());
+        }
+        self.search_changed(String::new());
     }
 
     pub(super) fn search_changed(self: &Rc<Self>, text: String) {
         if let Ok(mut query) = self.inner.query.lock() {
+            // 关键词从无到有（或清空）时，搜索范围回到「全库」；
+            // 搜索中改关键词不重置，用户已经点过的目录 / 列表范围继续生效。
+            let was_searching = !query.keyword.is_empty();
+            let now_searching = !text.is_empty();
+            if was_searching != now_searching {
+                query.search_scope_set = false;
+            }
             query.keyword = text.clone();
         }
         // 交给常驻的防抖 worker（安静 220ms 后刷新一次）；装不上就退回「立刻刷新」
@@ -126,124 +140,46 @@ impl App {
 
     /// 切范围的具体实现（不带导航压栈——恢复历史时用）。
     pub(super) fn select_item_without_nav(self: &Rc<Self>, key: String) {
-        let folders = self
-            .inner
-            .folders
-            .lock()
-            .map(|folders| folders.clone())
-            .unwrap_or_default();
-        let labels = self
-            .inner
-            .labels
-            .lock()
-            .map(|labels| labels.clone())
-            .unwrap_or_default();
-        let lists = self
-            .inner
-            .lists
-            .lock()
-            .map(|lists| lists.clone())
-            .unwrap_or_default();
+        let sources = scope_sources(&self.inner);
         {
             let Ok(mut query) = self.inner.query.lock() else {
                 return;
             };
-            // 每次切换都先清掉范围，再按 key 设置
-            query.label_id = None;
-            query.list_id = None;
-            query.favorites_only = false;
-            let mut title = crate::tr!("全部漫画").to_string();
-            match key.as_str() {
-                "view:all" => {
-                    query.filter = LibraryFilter::All;
-                    query.folder_id = None;
-                }
-                "view:favorites" => {
-                    query.filter = LibraryFilter::All;
-                    query.favorites_only = true;
-                    query.folder_id = None;
-                    title = crate::tr!("收藏").to_string();
-                }
-                "view:unread" => {
-                    query.filter = LibraryFilter::Unread;
-                    query.folder_id = None;
-                    title = crate::tr!("未读").to_string();
-                }
-                "view:in-progress" => {
-                    query.filter = LibraryFilter::InProgress;
-                    query.folder_id = None;
-                    title = crate::tr!("在读").to_string();
-                }
-                "view:highly-rated" => {
-                    query.filter = LibraryFilter::HighlyRated;
-                    query.folder_id = None;
-                    title = crate::tr!("高评分").to_string();
-                }
-                "view:recent" => {
-                    query.filter = LibraryFilter::Recent;
-                    query.folder_id = None;
-                    title = crate::tr!("最近添加").to_string();
-                }
-                "folder:all" => {
-                    query.filter = LibraryFilter::All;
-                    query.folder_id = None;
-                }
-                other => {
-                    if let Some(id) = other.strip_prefix("folder:").and_then(|id| id.parse().ok()) {
-                        query.filter = LibraryFilter::All;
-                        query.folder_id = Some(id);
-                        title = folders
-                            .iter()
-                            .find(|folder| folder.id == id)
-                            .map(|folder| folder.name.clone())
-                            .unwrap_or_else(|| crate::tr!("目录").to_string());
-                    } else if let Some(id) =
-                        other.strip_prefix("list:").and_then(|id| id.parse().ok())
-                    {
-                        query.filter = LibraryFilter::All;
-                        query.folder_id = None;
-                        query.list_id = Some(id);
-                        title = lists
-                            .iter()
-                            .find(|list| list.id == id)
-                            .map(|list| list.name.clone())
-                            .unwrap_or_else(|| crate::tr!("阅读列表").to_string());
-                    } else if let Some(id) =
-                        other.strip_prefix("label:").and_then(|id| id.parse().ok())
-                    {
-                        query.filter = LibraryFilter::All;
-                        query.folder_id = None;
-                        query.label_id = Some(id);
-                        title = labels
-                            .iter()
-                            .find(|label| label.id == id)
-                            .map(|label| label.name.clone())
-                            .unwrap_or_else(|| crate::tr!("标签").to_string());
-                    }
-                }
-            }
+            let title = apply_view_key(&mut query, &key, &sources);
             query.view_key = key.clone();
-            query.view_title = title.clone();
-            if let Some(ui) = self.ui.upgrade() {
-                ui.set_view_title(SharedString::from(title));
+            query.view_title = title;
+            if !query.keyword.is_empty() {
+                // 搜索中切换范围 = 把搜索收窄到这个范围（`to_search` 不再忽略它）；
+                // 标题 / 面包屑由 `push_sidebar` 统一写。
+                query.search_scope_set = true;
             }
         }
-        // 目录 key → 键盘游标跟着走（点完目录后继续按 ↑↓←→ 就从这一行开始，LIB-09）
+        self.move_tree_cursor_to(&key);
+        self.push_current_view();
+        refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
+    }
+
+    /// 目录 key → 键盘游标跟着走（点完目录后继续按 ↑↓←→ 就从这一行开始，LIB-09）。
+    fn move_tree_cursor_to(&self, key: &str) {
         if key.starts_with("folder:")
             && let Ok(mut slot) = self.inner.tree_cursor.lock()
         {
-            *slot = Some(key);
+            *slot = Some(key.to_string());
         }
+    }
+
+    /// 把侧栏模型与视图标题同步到当前查询状态，并把网格滚动位置归零。
+    ///
+    /// 换范围（目录 / 默认列表 / 标签 / 阅读列表）后网格必须回到顶部：`grid-scroll-y` 就是
+    /// ListView 的 `content-y`，不重置会停在上一份列表的偏移上——短列表看起来像
+    /// 「只加载出几部」或一片空白，而且「更新库」也不会恢复（用户 2026-10-01 反馈）。
+    /// 导航历史的后退 / 前进不受影响：`apply_nav_entry` 会写 `pending_scroll`，
+    /// 行模型重建完还会按它再落一次（LIB-38）。
+    fn push_current_view(self: &Rc<Self>) {
         if let Some(ui) = self.ui.upgrade() {
             push_sidebar(&ui, &self.inner);
-            // 换范围（目录 / 默认列表 / 标签 / 阅读列表）后网格回到顶部：`grid-scroll-y` 就是
-            // ListView 的 `content-y`，不重置会停在上一份列表的偏移上——短列表看起来像
-            // 「只加载出几部」或一片空白，而且「更新库」也不会恢复（用户 2026-10-01 反馈）。
-            // 导航历史的后退 / 前进不吃这条规则：`apply_nav_entry` 在本函数之后写入 `entry.scroll_y`，
-            // 行模型重建完还会按 `pending_scroll` 再落一次（LIB-38）。
             ui.set_grid_scroll_y(0.0);
         }
-        refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
     }
 
     pub(super) fn layout_changed(self: &Rc<Self>, width: f32) {
@@ -284,12 +220,11 @@ impl App {
             .lock()
             .map(|query| query.clone())
             .unwrap_or_default();
-        let (search_text, sort_index, sort_ascending, scroll_y, selected_id) = self
+        let (sort_index, sort_ascending, scroll_y, selected_id) = self
             .ui
             .upgrade()
             .map(|ui| {
                 (
-                    ui.get_search_text().to_string(),
                     ui.get_sort_index(),
                     ui.get_sort_ascending(),
                     ui.get_grid_scroll_y(),
@@ -299,7 +234,9 @@ impl App {
             .unwrap_or_default();
         crate::library::nav_stack::NavEntry {
             view_key: query.view_key,
-            search_text,
+            // 关键词以查询状态为准（输入框可能还在防抖窗口里；恢复历史必须恢复「实际查的东西」）
+            search_text: query.keyword,
+            search_scope_set: query.search_scope_set,
             sort_index,
             sort_ascending,
             selected_id,
@@ -343,19 +280,17 @@ impl App {
         }
     }
 
-    /// 恢复一层导航记录：范围（会触发一次 `select_item`，但那次不再压栈）+ 搜索/排序/选中/滚动。
+    /// 恢复一层导航记录：范围 + 搜索/范围标记/排序/选中/滚动，最后只刷新一次。
     fn apply_nav_entry(self: &Rc<Self>, entry: crate::library::nav_stack::NavEntry) {
-        // 恢复范围：select_item 会刷新网格与侧栏
-        self.select_item_without_nav(entry.view_key.clone());
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_search_text(SharedString::from(entry.search_text.clone()));
-            ui.set_sort_index(entry.sort_index);
-            ui.set_sort_ascending(entry.sort_ascending);
-            ui.set_selected_id(entry.selected_id);
-            // 滚动位置等行模型重建之后再落（刷新是异步的，见 refresh_rows_async）
-            ui.set_grid_scroll_y(entry.scroll_y);
-        }
-        if let Ok(mut query) = self.inner.query.lock() {
+        let sources = scope_sources(&self.inner);
+        {
+            // 先把关键词 / 排序 / 范围标记全部写好，再按 key 设置范围——
+            // 这样刷新线程读到的就是还原后的完整状态（不会出现「模型重建早于状态恢复」的竞态）。
+            let Ok(mut query) = self.inner.query.lock() else {
+                return;
+            };
+            query.keyword = entry.search_text.clone();
+            query.search_scope_set = entry.search_scope_set;
             query.sort = SORT_KEYS
                 .get(entry.sort_index.max(0) as usize)
                 .copied()
@@ -365,10 +300,24 @@ impl App {
             } else {
                 SortDirection::Desc
             };
+            let title = apply_view_key(&mut query, &entry.view_key, &sources);
+            query.view_key = entry.view_key.clone();
+            query.view_title = title;
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_search_text(SharedString::from(entry.search_text.clone()));
+            ui.set_sort_index(entry.sort_index);
+            ui.set_sort_ascending(entry.sort_ascending);
+            ui.set_selected_id(entry.selected_id);
+            // 滚动位置等行模型重建之后再落（刷新是异步的，见 refresh_rows_async）
+            ui.set_grid_scroll_y(entry.scroll_y);
         }
         if let Ok(mut pending) = self.inner.pending_scroll.lock() {
             *pending = Some(entry.scroll_y);
         }
+        self.move_tree_cursor_to(&entry.view_key);
+        self.push_current_view();
+        refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
         self.refresh_nav_buttons();
     }
 
@@ -385,6 +334,114 @@ impl App {
             ui.set_can_go_forward(forward);
         }
     }
+}
+
+/// 范围切换用到的侧栏数据快照（目录 / 标签 / 阅读列表）。
+struct ScopeSources {
+    folders: Vec<FolderNode>,
+    labels: Vec<Label>,
+    lists: Vec<ReadingList>,
+}
+
+/// 取一份侧栏数据快照（先克隆、再锁 query，保持既有锁顺序）。
+fn scope_sources(inner: &Arc<Inner>) -> ScopeSources {
+    ScopeSources {
+        folders: inner
+            .folders
+            .lock()
+            .map(|folders| folders.clone())
+            .unwrap_or_default(),
+        labels: inner
+            .labels
+            .lock()
+            .map(|labels| labels.clone())
+            .unwrap_or_default(),
+        lists: inner
+            .lists
+            .lock()
+            .map(|lists| lists.clone())
+            .unwrap_or_default(),
+    }
+}
+
+/// 把范围 key（`view:*` / `folder:*` / `label:*` / `list:*`）写进查询状态；返回视图标题。
+///
+/// 只改 `query`，不刷新模型、不碰界面；调用方负责推送侧栏与网格（见 `push_current_view`）。
+fn apply_view_key(query: &mut QueryState, key: &str, sources: &ScopeSources) -> String {
+    // 每次切换都先清掉范围，再按 key 设置
+    query.label_id = None;
+    query.list_id = None;
+    query.favorites_only = false;
+    let mut title = crate::tr!("全部漫画").to_string();
+    match key {
+        "view:all" => {
+            query.filter = LibraryFilter::All;
+            query.folder_id = None;
+        }
+        "view:favorites" => {
+            query.filter = LibraryFilter::All;
+            query.favorites_only = true;
+            query.folder_id = None;
+            title = crate::tr!("收藏").to_string();
+        }
+        "view:unread" => {
+            query.filter = LibraryFilter::Unread;
+            query.folder_id = None;
+            title = crate::tr!("未读").to_string();
+        }
+        "view:in-progress" => {
+            query.filter = LibraryFilter::InProgress;
+            query.folder_id = None;
+            title = crate::tr!("在读").to_string();
+        }
+        "view:highly-rated" => {
+            query.filter = LibraryFilter::HighlyRated;
+            query.folder_id = None;
+            title = crate::tr!("高评分").to_string();
+        }
+        "view:recent" => {
+            query.filter = LibraryFilter::Recent;
+            query.folder_id = None;
+            title = crate::tr!("最近添加").to_string();
+        }
+        "folder:all" => {
+            query.filter = LibraryFilter::All;
+            query.folder_id = None;
+        }
+        other => {
+            if let Some(id) = other.strip_prefix("folder:").and_then(|id| id.parse().ok()) {
+                query.filter = LibraryFilter::All;
+                query.folder_id = Some(id);
+                title = sources
+                    .folders
+                    .iter()
+                    .find(|folder| folder.id == id)
+                    .map(|folder| folder.name.clone())
+                    .unwrap_or_else(|| crate::tr!("目录").to_string());
+            } else if let Some(id) = other.strip_prefix("list:").and_then(|id| id.parse().ok()) {
+                query.filter = LibraryFilter::All;
+                query.folder_id = None;
+                query.list_id = Some(id);
+                title = sources
+                    .lists
+                    .iter()
+                    .find(|list| list.id == id)
+                    .map(|list| list.name.clone())
+                    .unwrap_or_else(|| crate::tr!("阅读列表").to_string());
+            } else if let Some(id) = other.strip_prefix("label:").and_then(|id| id.parse().ok()) {
+                query.filter = LibraryFilter::All;
+                query.folder_id = None;
+                query.label_id = Some(id);
+                title = sources
+                    .labels
+                    .iter()
+                    .find(|label| label.id == id)
+                    .map(|label| label.name.clone())
+                    .unwrap_or_else(|| crate::tr!("标签").to_string());
+            }
+        }
+    }
+    title
 }
 
 /// 搜索输入防抖 worker（懒启动；装不上返回 `None`，调用方退回「立刻刷新」）。

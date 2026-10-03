@@ -153,6 +153,9 @@ fn transparent_color() -> slint::Color {
 #[derive(Clone, Debug)]
 struct QueryState {
     keyword: String,
+    /// 搜索时用户是否显式选过范围（目录 / 标签 / 阅读列表 / 默认列表）。
+    /// `false` = 关键词生效期间按「全库」查询（输入关键词后忽略当前目录）；`true` = 按当前范围查。
+    search_scope_set: bool,
     sort: SortKey,
     direction: SortDirection,
     filter: LibraryFilter,
@@ -169,6 +172,7 @@ impl Default for QueryState {
     fn default() -> Self {
         Self {
             keyword: String::new(),
+            search_scope_set: false,
             sort: SortKey::FileName,
             direction: SortDirection::Asc,
             filter: LibraryFilter::All,
@@ -184,14 +188,21 @@ impl Default for QueryState {
 
 impl QueryState {
     fn to_search(&self) -> SearchQuery {
+        // 搜索默认全库：关键词非空且用户还没在搜索里选过范围时，忽略当前目录 / 列表过滤，
+        // 否则「在某个目录里敲关键词」会退化成只搜当前目录（用户 2026-10-03 反馈）。
+        let library_wide = !self.keyword.is_empty() && !self.search_scope_set;
         SearchQuery {
             keyword: self.keyword.clone(),
             sort: self.sort,
-            filter: self.filter,
-            label_id: self.label_id,
-            list_id: self.list_id,
-            folder_id: self.folder_id,
-            favorites_only: self.favorites_only,
+            filter: if library_wide {
+                LibraryFilter::All
+            } else {
+                self.filter
+            },
+            label_id: if library_wide { None } else { self.label_id },
+            list_id: if library_wide { None } else { self.list_id },
+            folder_id: if library_wide { None } else { self.folder_id },
+            favorites_only: !library_wide && self.favorites_only,
             direction: self.direction,
             limit: 0,
         }

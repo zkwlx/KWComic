@@ -395,7 +395,9 @@ rg -n "web/packages|crates/desktop" docs crates/app/src --glob '*.md' --glob '*.
   五角色缺一项就写清理由。
 - **最小改动**：不要顺手重构无关代码；一次提交只做一件事。
 - **不要绕过门禁**：不放宽 / 跳过任何检查，不改基线文件来「过测试」。
-- **截图基线是回归资产**：需要更新时必须肉眼确认新图（`docs/12` GAP-P3-2 的口径）。
+- **截图基线是**本地**回归资产**（不进 git，见 `docs/12` GAP-P3-2）：需要更新时用
+  `UPDATE_SCREENSHOTS=1` 重生成并肉眼确认新图；提交前确认 `crates/app/tests/screenshots/`
+  没有出现在 `git status`（已被 `.gitignore` 忽略）。
 - **不做只写不读**：新加的状态字段 / 函数必须有真实消费方，否则不要提交。
 
 ---
