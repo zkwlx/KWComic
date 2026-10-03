@@ -109,8 +109,15 @@ fn load(store: &LibraryStore, key: &CoverKey) -> Option<CoverReady> {
     if missing_file {
         // 扫描时没生成封面（或换过封面页）→ 现取一次并写回缓存与库
         let comic_path = store.comic_absolute_path(comic_id).ok()?;
-        let extracted =
-            extract_cover_at(&comic_path, &cover_dir, &hash, cover_page, cover_stamp).ok()?;
+        let extracted = extract_cover_at(
+            &comic_path,
+            &cover_dir,
+            &hash,
+            cover_page,
+            cover_stamp,
+            crate::common::pdfium::locate_library().as_deref(),
+        )
+        .ok()?;
         if let Err(error) = store.set_cover_state(
             comic_id,
             Some(&cover_relative_path(&hash, cover_stamp)),

@@ -148,7 +148,7 @@ fn scans_browses_orders_and_rescans_a_library() {
             .updated,
         0
     );
-    rescan_comic(&store, target.id).expect("强制重扫");
+    rescan_comic(&store, target.id, None).expect("强制重扫");
     let refreshed = store
         .list_comics(0)
         .expect("列表")

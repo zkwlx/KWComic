@@ -67,6 +67,9 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
             extract_covers: true,
             max_files: 0,
             cancel: Some(Arc::clone(&cancel)),
+            // PDF（docs/16 P0）：把 pdfium 路径交给扫描，PDF 才能数页数 / 抽封面；
+            // 没找到时扫描会跳过 PDF 并计数（界面提示「跳过 N 个 PDF」）。
+            pdfium_library: crate::common::pdfium::locate_library(),
             on_progress: Some(Box::new(move |progress| {
                 let now = now_millis();
                 let previous = last.load(Ordering::Relaxed);
@@ -161,7 +164,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                     summary.missing,
                     // PDF 暂不入库（docs/04 第 10 节）：说清楚，别让用户以为文件丢了
                     if summary.skipped_pdf > 0 {
-                        crate::tr!(" · 跳过 {} 个 PDF（暂不支持）", summary.skipped_pdf)
+                        crate::tr!(" · 跳过 {} 个 PDF（缺少 pdfium）", summary.skipped_pdf)
                     } else {
                         String::new()
                     },

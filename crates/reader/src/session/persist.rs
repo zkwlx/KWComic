@@ -177,27 +177,15 @@ pub(crate) fn open_source(
     pdfium_library: Option<&Path>,
 ) -> Result<Box<dyn PageSource>, ReaderError> {
     // PDF 没有字节页：页数 / 尺寸来自 pdfium，渲染走 `PageSource::render_page`（docs/16 D-PDF-2）
-    if is_pdf_path(path) {
-        let Some(library) = pdfium_library else {
-            return Err(ReaderError::Archive(
-                comic_archive::ArchiveError::Unsupported(
-                    "PDF 需要 pdfium 动态库（没有找到 libpdfium，见 docs/16 P3）".to_string(),
-                ),
-            ));
-        };
-        return Ok(Box::new(comic_archive::PdfPageSource::open(library, path)?));
+    if comic_archive::filter::is_pdf_path(path) {
+        return Ok(comic_archive::open_source_with_pdfium(
+            path,
+            pdfium_library,
+        )?);
     }
     // M8-3：设置开启时，内置后端失败会退到系统 7z/unrar（解到临时目录后按目录读）
     Ok(comic_archive::open_path_with_fallback(
         path,
         external_fallback,
     )?)
-}
-
-/// 是否为 PDF（应用层自渲染格式，见 [`open_source`]）。
-fn is_pdf_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .map(|extension| extension.eq_ignore_ascii_case("pdf"))
-        .unwrap_or(false)
 }

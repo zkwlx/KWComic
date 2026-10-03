@@ -215,6 +215,29 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-03 — PDF 接入第二步：书库扫描入库（页数 + 封面）（0.1.43）
+
+- **背景**（`docs/16` P0 T4）：上一步打通了阅读器，但书库仍在枚举阶段跳过 PDF——用户看不到、
+  也搜不到自己的 PDF 漫画。
+- **实现**：
+  - `comic-archive` 新增 `open_source_with_pdfium(path, Option<&Path>)`：PDF 走 `PdfPageSource`，
+    其它格式走原 `open_path`；`filter::is_pdf_path` 统一判断（阅读器会话层改为复用它）。
+  - `comic-library-core`：`ScanOptions` 新增 `pdfium_library`（**路径由应用层注入**，AGENTS §4）；
+    PDF **有动态库时与其它格式一样入库**（页数 / 体积 / 封面 / 缺失与重复检测），
+    **缺动态库时才跳过**并计入 `skipped_pdf`（界面文案改为「跳过 N 个 PDF（缺少 pdfium）」）。
+  - 封面链路支持「无字节页」来源：`extract_cover_at` 对 `renders_directly()` 的来源按封面框目标
+    尺寸直接渲染（`docs/16` D-PDF-2），再走原有的缩放 / JPEG 编码；`set_cover_page` / `reset_cover` /
+    `rescan_comic` / 扫描与封面服务都把 pdfium 路径显式传下去；`refresh_comic` 的 8 个位置参数
+    收进 `RefreshRequest` 结构体（AGENTS §3）。
+  - 应用层：pdfium 定位从 `reader::pdf` 移到 `common::pdfium`（两个应用共用）；书库启动扫描、
+    单本重扫、换封面、封面懒加载都注入同一条路径。
+- **旧数据**：无变化（PDF 是新增入库对象；已有库重扫即可看到 PDF）。
+- **未做**（`docs/16` 后续）：加密 PDF 的密码输入、P1 体验对齐、P2 目录与文本、P3 三端打包。
+- **验证**：新增单测 `ingests_pdf_when_pdfium_available`（把 `fixtures/sample-comic.pdf` 拷进临时库 →
+  扫描：`added=1`、`skipped_pdf=0`、`page_count=3`、封面文件落盘）；既有 `skipped_pdf` 用例仍覆盖
+  「没配 pdfium 时跳过」；fmt / clippy --workspace --all-targets -D warnings / test --workspace /
+  check-i18n.sh 全绿。版本号 0.1.42 → 0.1.43（`Cargo.lock` 已同步）。
+
 ## 2026-10-03 — PDF 正式接入（第一步）：PdfPageSource + 会话 + 按目标宽度渲染（0.1.42）
 
 - **背景**（`docs/16` P0 起手）：PDF 一直没有内嵌渲染——书库扫描跳过、阅读器会话直接拒绝，

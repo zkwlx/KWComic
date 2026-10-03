@@ -46,6 +46,7 @@ fn bench_scan(c: &mut Criterion) {
         max_files: 0,
         cancel: None,
         on_progress: None,
+        pdfium_library: None,
     };
     c.bench_function("scan_2000_files", |bench| {
         bench.iter(|| {
@@ -75,7 +76,9 @@ fn bench_covers(c: &mut Criterion) {
         bench.iter(|| {
             let source = dir.path().join(format!("{:05}.cbz", index % covers));
             index += 1;
-            black_box(extract_cover(&source, &cache, &format!("bench-{index}")).expect("封面"))
+            black_box(
+                extract_cover(&source, &cache, &format!("bench-{index}"), None).expect("封面"),
+            )
         })
     });
     group.finish();

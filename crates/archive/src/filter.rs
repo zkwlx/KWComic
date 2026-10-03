@@ -1,5 +1,15 @@
 //! 文件识别与过滤规则（见 `docs/04` 第 1 节）。
 
+/// 是不是 PDF（只看扩展名，大小写不敏感）。
+///
+/// PDF 与其它格式走不同的页面模型（没有字节页，只能直接渲染），
+/// 所以打开前要先分流，见 [`crate::open::open_source_with_pdfium`]。
+pub fn is_pdf_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+}
+
 /// 容器格式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveFormat {

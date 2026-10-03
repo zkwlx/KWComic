@@ -6,6 +6,7 @@
 
 pub mod about_panel;
 pub mod finder_open;
+pub mod pdfium;
 pub mod perf;
 
 use std::path::{Path, PathBuf};

@@ -19,6 +19,27 @@ pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveE
     open_path_with_fallback(path, false)
 }
 
+/// 打开任意受支持的漫画路径，并支持 PDF（`docs/16` P0）。
+///
+/// - 目录 / ZIP / RAR / 7Z / TAR / EPUB：与 [`open_path`] 相同；
+/// - PDF：返回 [`crate::PdfPageSource`]（`renders_directly() == true`，页没有字节）；
+///   `pdfium_library` 为 `None`（没找到动态库）时明确报 `Unsupported`，不静默降级。
+pub fn open_source_with_pdfium(
+    path: impl AsRef<Path>,
+    pdfium_library: Option<&Path>,
+) -> Result<Box<dyn PageSource>, ArchiveError> {
+    let path = path.as_ref();
+    if crate::filter::is_pdf_path(path) {
+        let Some(library) = pdfium_library else {
+            return Err(ArchiveError::Unsupported(
+                "PDF 需要 pdfium 动态库（没有找到 libpdfium，见 docs/16 P3）".to_string(),
+            ));
+        };
+        return Ok(Box::new(crate::pdf::PdfPageSource::open(library, path)?));
+    }
+    open_path(path)
+}
+
 /// 打开路径；`external_fallback = true` 时，内置后端失败会退到系统 `7z`/`unrar`（M8-3）。
 ///
 /// 只有 7z / RAR 会在内置失败后尝试外部工具；目录与 ZIP 不会（没有对应的外部依赖需求）。

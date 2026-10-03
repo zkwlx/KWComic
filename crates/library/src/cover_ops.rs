@@ -20,11 +20,25 @@ pub struct CoverCacheStats {
 
 impl LibraryStore {
     /// 把第 `page`（1 起）设为封面页并生成新版本缩略图（`coverStamp` 递增）。
-    pub fn set_cover_page(&self, comic_id: i64, page: u32) -> Result<(), LibraryError> {
+    ///
+    /// `pdfium_library`：PDF 需要 pdfium 动态库路径（`docs/16` P0），其它格式忽略。
+    pub fn set_cover_page(
+        &self,
+        comic_id: i64,
+        page: u32,
+        pdfium_library: Option<&std::path::Path>,
+    ) -> Result<(), LibraryError> {
         let (relative, hash, _cover_page, stamp) = self.comic_cover_state(comic_id)?;
         let absolute = self.root().join(&relative);
         let next_stamp = stamp + 1;
-        let written = extract_cover_at(&absolute, &self.cover_dir(), &hash, page, next_stamp)?;
+        let written = extract_cover_at(
+            &absolute,
+            &self.cover_dir(),
+            &hash,
+            page,
+            next_stamp,
+            pdfium_library,
+        )?;
         let keep = file_name_of(&written);
         remove_other_versions(&self.cover_dir(), &hash, &keep);
         self.set_cover_page_record(comic_id, page)?;
@@ -56,9 +70,13 @@ impl LibraryStore {
     }
 
     /// 重置为按 `cover_page` 生成的默认封面（默认第 1 页）。
-    pub fn reset_cover(&self, comic_id: i64) -> Result<(), LibraryError> {
+    pub fn reset_cover(
+        &self,
+        comic_id: i64,
+        pdfium_library: Option<&std::path::Path>,
+    ) -> Result<(), LibraryError> {
         let (_relative, _hash, cover_page, _stamp) = self.comic_cover_state(comic_id)?;
-        self.set_cover_page(comic_id, cover_page.max(1))
+        self.set_cover_page(comic_id, cover_page.max(1), pdfium_library)
     }
 
     /// 封面缓存占用（文件数与字节数）。
@@ -156,7 +174,9 @@ mod tests {
         let old_file = store.cover_dir().join(cover_relative_path(&hash, 0));
         let before = std::fs::read(&old_file).expect("读旧封面");
 
-        store.set_cover_page(comic_id, 2).expect("设为第 2 页");
+        store
+            .set_cover_page(comic_id, 2, None)
+            .expect("设为第 2 页");
 
         let row = store.list_comics(1).expect("列表")[0].clone();
         assert_eq!(row.cover_page, 2);
@@ -179,7 +199,7 @@ mod tests {
         assert_eq!(store.list_comics(1).expect("列表")[0].cover_stamp, 1);
         assert!(store.list_comics(1).expect("列表")[0].cover_file.is_some());
 
-        store.reset_cover(comic_id).expect("重置封面");
+        store.reset_cover(comic_id, None).expect("重置封面");
         let row = store.list_comics(1).expect("列表")[0].clone();
         assert_eq!(row.cover_page, 1, "重置后回到第 1 页");
         assert_eq!(row.cover_stamp, 2);

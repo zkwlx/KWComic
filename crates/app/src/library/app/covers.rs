@@ -49,7 +49,8 @@ impl App {
                 toast_async(&weak, message.to_string());
                 return;
             };
-            let result = store.set_cover_page(id, page);
+            let result =
+                store.set_cover_page(id, page, crate::common::pdfium::locate_library().as_deref());
             let ok = result.is_ok();
             let message = match &result {
                 Ok(()) => crate::tr!("已把第 {} 页设为封面", page),
@@ -88,7 +89,11 @@ impl App {
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
-            let result = store.set_cover_page(comic_id, page);
+            let result = store.set_cover_page(
+                comic_id,
+                page,
+                crate::common::pdfium::locate_library().as_deref(),
+            );
             let ok = result.is_ok();
             let message = match &result {
                 Ok(()) => crate::tr!("已把第 {} 页设为封面", page),
@@ -155,7 +160,8 @@ impl App {
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
-            let result = store.reset_cover(comic_id);
+            let result =
+                store.reset_cover(comic_id, crate::common::pdfium::locate_library().as_deref());
             let message = match &result {
                 Ok(()) => crate::tr!("已重置封面").to_string(),
                 Err(error) => crate::tr!("重置封面失败：{}", error),

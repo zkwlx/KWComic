@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use comic_archive::{content_hash, open_path};
+use comic_archive::content_hash;
 use comic_core::clock::Clock;
 
 use crate::cover::{cover_relative_path, extract_cover_at};
@@ -41,6 +41,7 @@ pub(crate) fn ingest_comic(
     root: &Path,
     path: &Path,
     extract_covers: bool,
+    pdfium_library: Option<&Path>,
 ) -> Result<Upsert, LibraryError> {
     let relative = path
         .strip_prefix(root)
@@ -63,31 +64,34 @@ pub(crate) fn ingest_comic(
         // 大小与修改时间都没变 → 内容视为未变（见 docs/05 LIB-03）
         if stored_size == size_bytes && stored_mtime == mtime {
             // 封面缺失且未达失败上限时补生成（LIB-07 的重试规则）
-            retry_missing_cover(store, path, comic_info_id, extract_covers)?;
+            retry_missing_cover(store, path, comic_info_id, extract_covers, pdfium_library)?;
             return Ok(Upsert::Unchanged);
         }
         refresh_comic(
             store,
             path,
-            comic_id,
-            comic_info_id,
-            size_bytes,
-            mtime,
-            extract_covers,
+            RefreshRequest {
+                comic_id,
+                comic_info_id,
+                size_bytes,
+                mtime,
+                extract_covers,
+                pdfium_library,
+            },
         )?;
         return Ok(Upsert::Updated);
     }
 
     let hash = content_hash(path)?;
     let page_count = {
-        let source = open_path(path)?;
+        let source = comic_archive::open_source_with_pdfium(path, pdfium_library)?;
         source.page_count() as u32
     };
 
     // 首次入库：第 0 版封面；失败时记录 attempts（≥3 后由扫描跳过，见 LIB-07）
     let mut cover_attempts = 0_i64;
     let cover_file = if extract_covers {
-        match extract_cover_at(path, &store.cover_dir(), &hash, 1, 0) {
+        match extract_cover_at(path, &store.cover_dir(), &hash, 1, 0, pdfium_library) {
             Ok(_) => Some(cover_relative_path(&hash, 0)),
             Err(err) => {
                 tracing::warn!(path = %path.display(), error = %err, "封面提取失败");
@@ -194,6 +198,7 @@ fn retry_missing_cover(
     path: &Path,
     comic_info_id: i64,
     extract_covers: bool,
+    pdfium_library: Option<&Path>,
 ) -> Result<(), LibraryError> {
     if !extract_covers {
         return Ok(());
@@ -225,6 +230,7 @@ fn retry_missing_cover(
         &hash,
         cover_page.max(1),
         next_stamp,
+        pdfium_library,
     ) {
         Ok(_) => {
             let connection = store.connection()?;
@@ -251,32 +257,50 @@ pub(crate) fn refresh_from_disk(
     path: &Path,
     comic_id: i64,
     comic_info_id: i64,
+    pdfium_library: Option<&Path>,
 ) -> Result<(), LibraryError> {
     let (size_bytes, mtime) = file_stamp(path);
     refresh_comic(
         store,
         path,
-        comic_id,
-        comic_info_id,
-        size_bytes,
-        mtime,
-        true,
+        RefreshRequest {
+            comic_id,
+            comic_info_id,
+            size_bytes,
+            mtime,
+            extract_covers: true,
+            pdfium_library,
+        },
     )
+}
+
+/// [`refresh_comic`] 的入参：文件戳 + 封面选项 + pdfium 路径（避免 8 个位置参数）。
+struct RefreshRequest<'a> {
+    comic_id: i64,
+    comic_info_id: i64,
+    size_bytes: i64,
+    mtime: i64,
+    extract_covers: bool,
+    pdfium_library: Option<&'a Path>,
 }
 
 /// 文件内容变化后刷新：只更新内容事实（页数/封面/元数据/大小/时间），**保留用户状态**。
 fn refresh_comic(
     store: &LibraryStore,
     path: &Path,
-    comic_id: i64,
-    comic_info_id: i64,
-    size_bytes: i64,
-    mtime: i64,
-    extract_covers: bool,
+    request: RefreshRequest<'_>,
 ) -> Result<(), LibraryError> {
+    let RefreshRequest {
+        comic_id,
+        comic_info_id,
+        size_bytes,
+        mtime,
+        extract_covers,
+        pdfium_library,
+    } = request;
     let hash = content_hash(path)?;
     let page_count = {
-        let source = open_path(path)?;
+        let source = comic_archive::open_source_with_pdfium(path, pdfium_library)?;
         source.page_count() as u32
     };
     let metadata = read_metadata(path).unwrap_or_default();
@@ -293,7 +317,14 @@ fn refresh_comic(
     let cover_file = if extract_covers && cover_attempts < 3 {
         let page = cover_page.max(1).min(page_count.max(1));
         let next_stamp = cover_stamp + 1;
-        match extract_cover_at(path, &store.cover_dir(), &hash, page, next_stamp) {
+        match extract_cover_at(
+            path,
+            &store.cover_dir(),
+            &hash,
+            page,
+            next_stamp,
+            pdfium_library,
+        ) {
             Ok(_) => Some(cover_relative_path(&hash, next_stamp)),
             Err(err) => {
                 tracing::warn!(path = %path.display(), error = %err, "刷新封面失败");

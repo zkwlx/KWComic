@@ -287,7 +287,11 @@ impl App {
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
-            match comic_library_core::rescan_comic(&store, comic_id as i64) {
+            match comic_library_core::rescan_comic(
+                &store,
+                comic_id as i64,
+                crate::common::pdfium::locate_library().as_deref(),
+            ) {
                 Ok(()) => {
                     // 页数 / 封面都可能变：失效内存封面并重取（与换封面同一收尾）
                     refresh_after_cover_change(inner, weak.clone(), comic_id as i64);

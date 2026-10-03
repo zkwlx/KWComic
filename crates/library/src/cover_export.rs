@@ -337,7 +337,9 @@ mod tests {
         assert!(decoded.width() <= 512 && decoded.height() <= 768);
 
         // 设回默认封面页后标记应清除
-        store.set_cover_page(comic_id, 2).expect("设为第 2 页");
+        store
+            .set_cover_page(comic_id, 2, None)
+            .expect("设为第 2 页");
         assert!(!store.cover_is_custom(comic_id).expect("标记"));
     }
 

@@ -675,7 +675,7 @@ fn screenshots_match_baseline() {
             std::sync::Arc::new(store),
         ));
         // PDF（docs/16 P0）：把 pdfium 动态库注入会话层；没有库时结尾的 PDF 场景会跳过
-        let pdfium_library = comic_suite_desktop::reader::pdf::locate_library();
+        let pdfium_library = comic_suite_desktop::common::pdfium::locate_library();
         manager.set_pdfium_library(pdfium_library.clone());
         let cache_root = temp.path().join("cache-reader");
         let ui = ReaderWindow::new().expect("创建阅读器窗口");

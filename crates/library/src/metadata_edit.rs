@@ -494,7 +494,7 @@ mod tests {
             .expect("用户编辑");
 
         // 强制重扫（忽略 mtime）：文件里的 ComicInfo 是 Starfall，但不应覆盖用户值
-        crate::scan::rescan_comic(&store, comic_id).expect("重扫");
+        crate::scan::rescan_comic(&store, comic_id, None).expect("重扫");
         assert_eq!(
             series_of(&store, comic_id),
             "我改过的系列",

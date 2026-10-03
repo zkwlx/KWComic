@@ -5,7 +5,6 @@ pub mod cursor;
 pub mod disk_cache;
 pub mod nav;
 pub mod pages;
-pub mod pdf;
 pub mod probe;
 pub mod tile;
 pub mod toolbar;
@@ -43,7 +42,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let manager = Arc::new(SessionManager::new(Arc::new(store)));
     // PDF（docs/16 P0）：pdfium 动态库路径在应用层查找后注入会话层；找不到时 PDF 会明确报错，
     // 打开失败再降级为「用系统程序打开」。
-    manager.set_pdfium_library(crate::reader::pdf::locate_library());
+    manager.set_pdfium_library(crate::common::pdfium::locate_library());
 
     let ui = ReaderWindow::new()?;
     // 产品版本号（书库 / 阅读器共用同一个）：帮助浮层与版本校验都用它

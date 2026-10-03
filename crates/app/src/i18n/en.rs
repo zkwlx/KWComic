@@ -466,8 +466,8 @@ static ENTRIES: &[(&str, &str)] = &[
         "Scan finished: added {} · updated {} · skipped {} · failed {} · missing {}{}{}",
     ),
     (
-        " · 跳过 {} 个 PDF（暂不支持）",
-        " · skipped {} PDFs (not supported yet)",
+        " · 跳过 {} 个 PDF（缺少 pdfium）",
+        " · skipped {} PDFs (pdfium not found)",
     ),
     ("扫描已经在进行中", "A scan is already running"),
     (

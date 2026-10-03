@@ -1,8 +1,10 @@
 //! pdfium 动态库定位（`docs/16` P0 / `docs/12` GAP-P0-6）。
 //!
+//! 两个应用共用：阅读器用它渲染 PDF 页，书库用它给 PDF 数页数 / 抽封面。
 //! 「动态库放在哪」是应用层的事（核心层不读环境变量，AGENTS §4）：这里按
 //! `CS_PDFIUM_LIB` → `<data>/pdfium/` → 仓库 `vendor/pdfium/lib/` → 可执行文件同级 /
-//! `../Frameworks` 的顺序查找，找到后由 `reader::run` 注入给 `SessionManager`。
+//! `../Frameworks` 的顺序查找，找到后由启动流程注入（阅读器给 `SessionManager`，
+//! 书库给扫描与封面服务）。
 //! 真正的 PDF 页面来源是 `comic_archive::PdfPageSource`（按目标宽度渲染、串行化）。
 //!
 //! 打包清单见 `docs/12` §7.2：macOS 放 `Contents/Frameworks` 并设 `@rpath`，

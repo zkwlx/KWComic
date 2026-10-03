@@ -26,20 +26,33 @@ pub const COVER_HEIGHT: u32 = 768;
 const COVER_QUALITY: u8 = 82;
 
 /// 从漫画文件提取封面并写入 `dest_dir`；`cover_page` 为 1 起的页码。
+///
+/// `pdfium_library`：PDF 需要 pdfium 动态库路径（`None` = 没找到，PDF 封面会失败并记警告），
+/// 其它格式忽略它（见 `docs/16` P0）。
 pub fn extract_cover_at(
     comic_path: &Path,
     dest_dir: &Path,
     hash: &str,
     cover_page: u32,
     cover_stamp: i64,
+    pdfium_library: Option<&Path>,
 ) -> Result<PathBuf, LibraryError> {
-    let source = comic_archive::open_path(comic_path)?;
+    let source = comic_archive::open_source_with_pdfium(comic_path, pdfium_library)?;
     if source.page_count() == 0 {
         return Err(LibraryError::Invalid("漫画没有可读页面".to_string()));
     }
     let index = cover_page.max(1).min(source.page_count() as u32) as usize - 1;
-    let bytes = source.read_page(index)?;
-    let mut image = decode(&bytes)?.image;
+    let mut image = if source.renders_directly() {
+        // PDF 没有字节页：按封面框的目标尺寸直接渲染（宽度取适配后的宽度，够 512 即可）
+        let hint = source
+            .page_meta(index)
+            .and_then(|meta| meta.dimension_hint)
+            .unwrap_or((COVER_WIDTH, COVER_HEIGHT));
+        let fitted = fit_size(hint, (COVER_WIDTH, COVER_HEIGHT), FitMode::Contain, false);
+        source.render_page(index, fitted.0.max(COVER_WIDTH))?
+    } else {
+        decode(&source.read_page(index)?)?.image
+    };
 
     let target = fit_size(
         (image.width(), image.height()),
@@ -65,8 +78,9 @@ pub fn extract_cover(
     comic_path: &Path,
     dest_dir: &Path,
     hash: &str,
+    pdfium_library: Option<&Path>,
 ) -> Result<PathBuf, LibraryError> {
-    extract_cover_at(comic_path, dest_dir, hash, 1, 0)
+    extract_cover_at(comic_path, dest_dir, hash, 1, 0, pdfium_library)
 }
 
 /// 封面文件路径：按哈希前 2 位分桶 + 版本号命名（LIB-07）。
@@ -167,7 +181,7 @@ mod tests {
         let comic = write_cbz(dir.path(), "a.cbz", 1200, 1800);
         let thumbs = dir.path().join("thumbs");
 
-        let cover = extract_cover(&comic, &thumbs, "abc:123").expect("提取封面失败");
+        let cover = extract_cover(&comic, &thumbs, "abc:123", None).expect("提取封面失败");
 
         assert!(cover.exists(), "封面文件应存在");
         assert_eq!(
@@ -201,7 +215,7 @@ mod tests {
         let comic = write_cbz(dir.path(), "small.cbz", 100, 150);
         let thumbs = dir.path().join("thumbs");
 
-        let cover = extract_cover(&comic, &thumbs, "small").expect("提取封面失败");
+        let cover = extract_cover(&comic, &thumbs, "small", None).expect("提取封面失败");
         let decoded = decode(&std::fs::read(&cover).expect("读封面")).expect("解码封面");
         assert!(
             decoded.image.width() <= 100 && decoded.image.height() <= 150,
@@ -218,6 +232,7 @@ mod tests {
             Path::new("/definitely/missing.cbz"),
             &dir.path().join("t"),
             "h",
+            None,
         )
         .expect_err("应报错");
         assert!(matches!(err, LibraryError::Archive(_)), "{err:?}");

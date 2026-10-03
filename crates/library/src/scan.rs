@@ -44,6 +44,9 @@ pub struct ScanOptions {
     pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// 进度回调（可选）。
     pub on_progress: Option<ScanProgressCallback>,
+    /// PDF 需要的 pdfium 动态库路径（`docs/16` P0）：`None` = 没找到，扫描阶段跳过 PDF
+    /// 并计入 `skipped_pdf`（找到时 PDF 与其它格式一样入库）。
+    pub pdfium_library: Option<std::path::PathBuf>,
 }
 
 impl Default for ScanOptions {
@@ -61,6 +64,7 @@ impl ScanOptions {
             max_files: 0,
             cancel: None,
             on_progress: None,
+            pdfium_library: None,
         }
     }
 }
@@ -208,9 +212,9 @@ pub fn scan_library(
             continue;
         };
         let lower = format!(".{}", extension.to_ascii_lowercase());
-        // PDF 需要 pdfium 渲染（docs/04 第 10 节），当前版本还不能入库：枚举阶段直接跳过，
-        // 避免每个 PDF 都记一条「不支持的格式」warning。
-        if lower == ".pdf" {
+        // PDF 需要 pdfium 渲染（`docs/16` P0）：**没找到动态库**时枚举阶段直接跳过并计数，
+        // 避免每个 PDF 都记一条「不支持的格式」warning；找到就与其它格式一样入库。
+        if lower == ".pdf" && options.pdfium_library.is_none() {
             unsupported_pdf += 1;
             continue;
         }
@@ -221,7 +225,7 @@ pub fn scan_library(
     if unsupported_pdf > 0 {
         tracing::info!(
             count = unsupported_pdf,
-            "跳过暂不支持的 PDF（需要 pdfium 渲染）"
+            "跳过 PDF：没有找到 pdfium 动态库（见 docs/16 P3）"
         );
     }
     summary.skipped_pdf = unsupported_pdf;
@@ -312,7 +316,13 @@ fn ingest_all(
                         .map(|value| value.to_string_lossy().to_string())
                         .unwrap_or_else(|_| path.to_string_lossy().to_string());
                     local_seen.push(relative.clone());
-                    let outcome = ingest_comic(store, root, path, options.extract_covers);
+                    let outcome = ingest_comic(
+                        store,
+                        root,
+                        path,
+                        options.extract_covers,
+                        options.pdfium_library.as_deref(),
+                    );
                     if let Err(err) = &outcome {
                         tracing::warn!(path = %path.display(), error = %err, "入库失败，已跳过");
                     }
@@ -340,7 +350,11 @@ fn ingest_all(
 ///
 /// 适用场景：文件内容被替换但时间戳未变（见 `docs/05` LIB-03 的更新语义）。
 /// 文件已不在磁盘时标记 `missing` 并返回 `NotFound`。
-pub fn rescan_comic(store: &LibraryStore, comic_id: i64) -> Result<(), LibraryError> {
+pub fn rescan_comic(
+    store: &LibraryStore,
+    comic_id: i64,
+    pdfium_library: Option<&std::path::Path>,
+) -> Result<(), LibraryError> {
     let (relative, comic_info_id) = {
         let connection = store.connection()?;
         connection
@@ -357,7 +371,7 @@ pub fn rescan_comic(store: &LibraryStore, comic_id: i64) -> Result<(), LibraryEr
         connection.execute("UPDATE comic SET missing = 1 WHERE id = ?1", [comic_id])?;
         return Err(LibraryError::NotFound(relative));
     }
-    crate::ingest::refresh_from_disk(store, &absolute, comic_id, comic_info_id)?;
+    crate::ingest::refresh_from_disk(store, &absolute, comic_id, comic_info_id, pdfium_library)?;
     tracing::info!(comic_id, path = %relative, "已强制重扫漫画");
     Ok(())
 }
@@ -391,6 +405,62 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::path::Path;
+
+    /// pdfium 动态库：优先 `CS_PDFIUM_LIB`，其次仓库开发用的 `crates/app/vendor/pdfium/lib/`。
+    /// 找不到就跳过 PDF 用例（CI / 新机器没放预编译库时不应失败）。
+    fn fixture_pdfium_library() -> Option<std::path::PathBuf> {
+        if let Ok(path) = std::env::var("CS_PDFIUM_LIB") {
+            let path = std::path::PathBuf::from(path);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        let name = if cfg!(target_os = "macos") {
+            "libpdfium.dylib"
+        } else if cfg!(target_os = "windows") {
+            "pdfium.dll"
+        } else {
+            "libpdfium.so"
+        };
+        let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../app/vendor/pdfium/lib")
+            .join(name);
+        candidate.is_file().then_some(candidate)
+    }
+
+    /// PDF（`docs/16` P0 T4）：配了 pdfium 时，PDF 与其它格式一样入库（页数 + 封面）。
+    #[test]
+    fn ingests_pdf_when_pdfium_available() {
+        let Some(library) = fixture_pdfium_library() else {
+            eprintln!("没有 pdfium 动态库，跳过 PDF 入库用例");
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "PDF 测试库").expect("建库");
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic.pdf");
+        std::fs::copy(&sample, dir.path().join("sample-comic.pdf")).expect("拷 PDF fixture");
+
+        let options = ScanOptions {
+            pdfium_library: Some(library),
+            ..ScanOptions::new()
+        };
+        let summary = scan_library(&store, options).expect("扫描");
+        assert_eq!(summary.added, 1, "PDF 应入库");
+        assert_eq!(summary.skipped_pdf, 0, "有 pdfium 时不该跳过 PDF");
+
+        let comics = store.list_comics(10).expect("列表");
+        let comic = comics
+            .iter()
+            .find(|comic| comic.path.ends_with(".pdf"))
+            .expect("列表里应有 PDF");
+        assert_eq!(comic.page_count, 3, "页数应来自 pdfium");
+        assert_eq!(comic.file_name, "sample-comic.pdf");
+        let cover = comic.cover_file.clone().expect("PDF 应生成封面");
+        assert!(
+            store.cover_dir().join(&cover).is_file(),
+            "封面文件应落盘：{cover}"
+        );
+    }
 
     fn write_cbz(dir: &Path, name: &str, pages: u32) -> std::path::PathBuf {
         let path = dir.join(name);
@@ -637,7 +707,7 @@ mod tests {
         assert_eq!(skipped.updated, 0, "size/mtime 未变时普通扫描应跳过");
         assert_eq!(store.list_comics(0).expect("列表")[0].page_count, 2);
 
-        rescan_comic(&store, before.id).expect("强制重扫");
+        rescan_comic(&store, before.id, None).expect("强制重扫");
 
         let refreshed = store.list_comics(0).expect("列表")[0].clone();
         assert_eq!(refreshed.page_count, 5, "强制重扫应刷新页数");
@@ -673,6 +743,7 @@ mod tests {
         let summary = scan_library(
             &store,
             ScanOptions {
+                pdfium_library: None,
                 extract_covers: false,
                 max_files: 0,
                 cancel: None,
@@ -697,6 +768,7 @@ mod tests {
         let summary = scan_library(
             &store2,
             ScanOptions {
+                pdfium_library: None,
                 extract_covers: false,
                 max_files: 0,
                 cancel: Some(Arc::clone(&cancel)),
@@ -719,7 +791,7 @@ mod tests {
         let comic_id = store.list_comics(0).expect("列表")[0].id;
         std::fs::remove_file(&path).expect("删除文件");
 
-        let error = rescan_comic(&store, comic_id).expect_err("应报缺失");
+        let error = rescan_comic(&store, comic_id, None).expect_err("应报缺失");
         assert!(matches!(error, LibraryError::NotFound(_)), "{error:?}");
         assert!(
             store.list_comics(0).expect("列表")[0].missing,
