@@ -6,6 +6,10 @@
 
 use super::*;
 
+/// 直接渲染来源（PDF）单页渲染宽度的上限：真正的预算钳制在合成之后，
+/// 这里只是防止「原始尺寸 + 大屏」把 pdfium 的渲染宽度推到离谱的值。
+const DIRECT_RENDER_MAX_WIDTH: u32 = 4096;
+
 pub(super) fn render(
     job: &Job,
     decode_cache: &SharedDecodeCache,
@@ -39,6 +43,27 @@ pub(super) fn render(
                 page,
                 page_count,
             )));
+        }
+        if source.renders_directly() {
+            // PDF 这类来源没有字节页：按目标宽度直接渲染（`docs/16` D-PDF-2）。
+            // 不进出解码缓存——渲染结果依赖目标宽度，缓存会串味；最终交付仍由完整参数键的
+            // 交付缓存命中。
+            let hint = source
+                .page_meta((*page - 1) as usize)
+                .and_then(|meta| meta.dimension_hint)
+                .unwrap_or((1000, 1414));
+            let target_width = direct_render_width(job, hint);
+            let render_started = Instant::now();
+            let rendered = source
+                .render_page((*page - 1) as usize, target_width)
+                .map_err(|error| RenderFailure::Page {
+                    page: *page,
+                    message: crate::tr!("渲染第 {} 页失败：{}", page, error),
+                })?;
+            decode_ms += render_started.elapsed().as_secs_f64() * 1000.0;
+            source_pixels += u64::from(rendered.width()) * u64::from(rendered.height());
+            images.push(Arc::new(rendered));
+            continue;
         }
         let cached = decode_cache
             .lock()
@@ -204,4 +229,26 @@ pub(super) fn clamp_pixels_with(
         height = ((height as f64 * ratio).round() as u32).max(1);
     }
     (width, height)
+}
+
+/// 直接渲染来源（PDF）的目标宽度：按与最终适配一致的规则估算，两页合成时每页只占一半屏宽。
+///
+/// 这只是**估算**——合成之后还有 `fit_size` + 像素预算钳一次；估宽偏大只多花点渲染时间，
+/// 偏小才会糊，所以宁大勿小（上限 [`DIRECT_RENDER_MAX_WIDTH`]）。
+fn direct_render_width(job: &Job, hint: (u32, u32)) -> u32 {
+    let viewport = (job.spec.viewport.0.max(32.0), job.spec.viewport.1.max(32.0));
+    let zoom = job.spec.zoom.clamp(0.25, 8.0);
+    let base = if job.spec.original {
+        hint.0 as f32
+    } else if job.continuous {
+        viewport.0
+    } else {
+        let target = (
+            (viewport.0 * zoom).round().max(1.0) as u32,
+            (viewport.1 * zoom).round().max(1.0) as u32,
+        );
+        fit_size(hint, target, job.spec.fit, true).0 as f32
+    };
+    let width = base * job.spec.scale_limited() / job.pages.len().max(1) as f32;
+    (width.round() as u32).clamp(32, DIRECT_RENDER_MAX_WIDTH)
 }

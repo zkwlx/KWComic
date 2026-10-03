@@ -167,18 +167,25 @@ pub(crate) fn hash_for(path: &Path) -> Result<String, ReaderError> {
 }
 
 /// 打开底层页面来源。
+///
+/// `pdfium_library` 由应用层查找后注入（核心层不读环境变量，AGENTS §4）：
+/// 没配 → PDF 明确报「需要 pdfium」；配了 → 交给 [`comic_archive::PdfPageSource`] 直接渲染
+/// （`docs/16` P0 / D-PDF-2）。
 pub(crate) fn open_source(
     path: &Path,
     external_fallback: bool,
+    pdfium_library: Option<&Path>,
 ) -> Result<Box<dyn PageSource>, ReaderError> {
-    // PDF 不走页面流：由应用层用 pdfium 渲染（`docs/12` §5 R1）或交给系统程序打开。
-    // 这里明确拒绝，避免把「页数 0 的空会话」当成正常会话传下去。
+    // PDF 没有字节页：页数 / 尺寸来自 pdfium，渲染走 `PageSource::render_page`（docs/16 D-PDF-2）
     if is_pdf_path(path) {
-        return Err(ReaderError::Archive(
-            comic_archive::ArchiveError::Unsupported(
-                "PDF 需要由应用用 pdfium 渲染（见 docs/12 §5 R1）".to_string(),
-            ),
-        ));
+        let Some(library) = pdfium_library else {
+            return Err(ReaderError::Archive(
+                comic_archive::ArchiveError::Unsupported(
+                    "PDF 需要 pdfium 动态库（没有找到 libpdfium，见 docs/16 P3）".to_string(),
+                ),
+            ));
+        };
+        return Ok(Box::new(comic_archive::PdfPageSource::open(library, path)?));
     }
     // M8-3：设置开启时，内置后端失败会退到系统 7z/unrar（解到临时目录后按目录读）
     Ok(comic_archive::open_path_with_fallback(

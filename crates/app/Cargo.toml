@@ -38,7 +38,7 @@ serde_json = "1.0.151"
 # 文件名/键用 sha1——两者本来就在依赖树里（comic-library-core / comic-reader-core），不新增下载。
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 sha1 = "0.10.7"
-pdfium-render = "0.9.4"
+pdfium-render.workspace = true
 # 库目录文件监听（docs/12 P2-5）：notify 递归监听 + 1.5s 去抖 + 自动增量扫描
 notify = "8.2.0"
 

@@ -626,12 +626,8 @@ impl App {
 
     /// 打开一部漫画：后台线程做 IO，UI 线程应用结果。
     fn open_path(self: &Rc<Self>, path: PathBuf, start_page: Option<u32>, mode: Option<ViewMode>) {
-        // PDF：Slint 没有 WebView，内嵌渲染要走 pdfium（GAP-P0-6 spike 已验证可行）；
-        // 正式接入前先做能力探测，然后降级为「用系统程序打开」（docs/11 §3.6）。
-        if util::is_pdf(&path) {
-            self.open_pdf_fallback(path);
-            return;
-        }
+        // PDF 与其它格式走同一条打开链路：会话层的 PdfPageSource 直接渲染（docs/16 P0 / D-PDF-2）；
+        // 打开失败（缺 pdfium / 加密 / 损坏）时在错误分支降级为「用系统程序打开」。
         let path = path.canonicalize().unwrap_or(path);
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
@@ -653,6 +649,17 @@ impl App {
             let opened = match inner.manager.open_with_queue(&path, start_page, None) {
                 Ok(opened) => opened,
                 Err(error) => {
+                    if util::is_pdf(&path) {
+                        // 降级：如实说明打不开的原因，然后交给系统 PDF 程序（docs/16 P0 T3）
+                        let message = match util::open_externally(&path) {
+                            Ok(()) => crate::tr!("PDF 打不开：{}；已用系统程序打开", error),
+                            Err(open_error) => {
+                                crate::tr!("PDF 打不开：{}；{}", error, open_error)
+                            }
+                        };
+                        toast_async(&weak, message);
+                        return;
+                    }
                     toast_async(&weak, crate::tr!("打开失败：{}", error));
                     return;
                 }
@@ -865,45 +872,6 @@ impl App {
                 // 最近列表跟着刷新：「⌃⌘O 打开最近一部」与空状态浮层都用它，别让它们停在启动那一刻
                 load_recents_async(Arc::clone(&inner), weak.clone());
             });
-        });
-    }
-
-    /// PDF 降级路径：探测 pdfium（有就直接渲染一页验能力并记录页数），然后交给系统程序打开。
-    fn open_pdf_fallback(self: &Rc<Self>, path: PathBuf) {
-        let weak = self.ui.clone();
-        std::thread::spawn(move || {
-            let probe = match crate::reader::pdf::locate_library() {
-                Some(library) => match crate::reader::pdf::PdfSpike::new(&library, &path) {
-                    Ok(spike) => match spike.page_count() {
-                        Ok(pages) => {
-                            tracing::info!(
-                                library = %library.display(),
-                                pages,
-                                "PDF spike：pdfium 可用，已读出页数（内嵌渲染尚未接入）"
-                            );
-                            crate::tr!("已读出 {} 页，但内嵌 PDF 渲染尚未接入", pages,)
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "PDF spike：打开失败");
-                            error
-                        }
-                    },
-                    Err(error) => {
-                        tracing::warn!(%error, "PDF spike：加载 pdfium 失败");
-                        error
-                    }
-                },
-                None => {
-                    tracing::warn!("PDF spike：没有找到 pdfium 动态库");
-                    crate::tr!("没有找到 pdfium 动态库").to_string()
-                }
-            };
-            let opened = util::open_externally(&path);
-            let message = match opened {
-                Ok(()) => crate::tr!("PDF：{}；已用系统程序打开", probe),
-                Err(error) => format!("PDF：{probe}；{error}"),
-            };
-            set_status_toast(&weak, message);
         });
     }
 

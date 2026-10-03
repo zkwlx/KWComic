@@ -29,6 +29,29 @@ pub trait PageSource: Send + Sync + std::fmt::Debug {
     /// 来源格式。
     fn format(&self) -> ArchiveFormat;
 
+    /// 该来源是否「没有字节页、只能按目标尺寸直接渲染」——目前只有 PDF
+    /// （见 `docs/04` 第 2 节与 `docs/16` D-PDF-2）。为 true 时调用方不应调用
+    /// [`PageSource::read_page`]，而要调用 [`PageSource::render_page`]。
+    fn renders_directly(&self) -> bool {
+        false
+    }
+
+    /// 按目标宽度直接渲染一页（仅当 [`PageSource::renders_directly`] 为 true 时调用）。
+    ///
+    /// - `target_width`：期望的像素宽度（实现自己做下限保护）；高度由页面宽高比决定；
+    /// - 返回的是**未旋转、未滤镜**的原始渲染结果，旋转 / 合成 / 滤镜 / 最终缩放由调用方
+    ///   的渲染管线负责（与字节页来源的解码结果同一形态）。
+    fn render_page(
+        &self,
+        index: usize,
+        target_width: u32,
+    ) -> Result<image::RgbaImage, ArchiveError> {
+        let _ = (index, target_width);
+        Err(ArchiveError::Unsupported(
+            "该来源不支持直接渲染".to_string(),
+        ))
+    }
+
     /// 全部页名（便利方法，默认实现）。
     fn page_names(&self) -> Vec<String> {
         (0..self.page_count())

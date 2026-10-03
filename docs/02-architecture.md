@@ -20,7 +20,7 @@
 | Slint | `1.18.1`（`compat-1-2`，只开 `renderer-skia`） | 桌面 UI 框架，编译进二进制（无 WebView/JS） |
 | Rust | `1.95.0`（`rust-toolchain.toml` 固定） | edition 2024 |
 | `rfd` | `0.15` | 原生文件/目录选择框（替代 Tauri dialog 插件） |
-| `pdfium-render` + bblanchon 预编译 pdfium | `0.9.4` | PDF 按页渲染（P0-6；动态库不进仓库） |
+| `pdfium-render` + bblanchon 预编译 pdfium | `0.9.4` | PDF 按目标尺寸渲染（`comic-archive` 的 `PdfPageSource`，见 `docs/16`）；动态库路径由应用层查找后注入，动态库本身不进仓库 |
 
 ### 1.2 应用层依赖（Slint 栈）
 

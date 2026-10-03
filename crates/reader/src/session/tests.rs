@@ -183,14 +183,17 @@ fn persists_per_page_and_all_page_rotation() {
 }
 
 #[test]
-fn opening_pdf_reports_unsupported_with_pdfium_hint() {
+fn opening_pdf_without_pdfium_reports_clear_error() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("sample.pdf");
     std::fs::write(&path, b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF").expect("写 PDF");
     let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
     let manager = SessionManager::new(store);
 
-    let error = manager.open(&path, None).expect_err("PDF 应明确报不支持");
+    // 没有注入 pdfium 路径时：明确告诉用户缺动态库，而不是把 0 页的空会话传下去
+    let error = manager
+        .open(&path, None)
+        .expect_err("缺 pdfium 时应明确报错");
     assert!(
         error.to_string().contains("pdfium"),
         "错误里应指向 pdfium 方案：{error}"

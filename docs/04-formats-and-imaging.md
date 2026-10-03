@@ -78,8 +78,13 @@ pub trait PageSource: Send + Sync {
     fn page_count(&self) -> usize;
     fn page_name(&self, index: usize) -> Option<&str>;
     fn read_page(&self, index: usize) -> Result<Vec<u8>, ArchiveError>;
-    fn page_meta(&self, index: usize) -> PageMeta;
+    fn page_meta(&self, index: usize) -> Option<PageMeta>;
     fn read_pages(&self, indices: &[usize]) -> Vec<Result<Vec<u8>, ArchiveError>>;
+
+    /// 「没有字节页、只能按目标尺寸直接渲染」的来源（目前只有 PDF，见第 10 节与 `docs/16` D-PDF-2）：
+    /// 为 true 时调用方不要调用 `read_page`，改为调用 `render_page`。
+    fn renders_directly(&self) -> bool { false }
+    fn render_page(&self, index: usize, target_width: u32) -> Result<RgbaImage, ArchiveError>;
 }
 
 pub struct PageMeta {
@@ -103,6 +108,11 @@ pub enum ArchiveError {
 **约束**
 
 - `PageSource` 必须 `Send + Sync`，可被多个 worker 线程并发使用。
+- **无字节页的来源**（PDF）：`renders_directly()` 返回 true，`read_page` 一律报 `Unsupported`；
+  渲染必须走 `render_page(index, target_width)`，返回**未旋转、未滤镜**的 RGBA——
+  旋转、双页合成、滤镜与最终缩放仍由渲染管线统一处理（与字节页来源的解码结果同一形态）。
+  目标宽度由调用方按「适配 + 缩放 + 设备像素比」估算并受像素预算钳制（`docs/16` D-PDF-4）。
+- 直接渲染来源**不进解码缓存**（渲染结果依赖目标宽度），最终交付仍由完整参数键的交付缓存命中。
 - 压缩包解压是顺序流：单个 `PageSource` 内部用 `Mutex` 串行化读取（并发 1），**解码与缩放**在其外部并行（并发 N）。
 - 打开压缩包时**不建立完整页索引**（避免打开大文件就耗时）；首次需要时建立，并缓存到 `page_index` 表 / 内存。
 - 超大压缩包（> 4 GB）按 64 位偏移处理，禁止 `usize` 假设。

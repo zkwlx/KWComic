@@ -215,6 +215,34 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-03 — PDF 正式接入（第一步）：PdfPageSource + 会话 + 按目标宽度渲染（0.1.42）
+
+- **背景**（`docs/16` P0 起手）：PDF 一直没有内嵌渲染——书库扫描跳过、阅读器会话直接拒绝，
+  只保留「探测 pdfium → 用系统程序打开」的降级；用户 2026-10-03 要求按规划开工。
+- **实现**（`docs/16` D-PDF-2 / P0 T1）：
+  - `crates/archive` 新增 `PdfPageSource`：pdfium 动态加载，**库路径由调用方注入**（核心层不读
+    环境变量，AGENTS §4）；打开时读出页数 / 页名 / 页面尺寸（`dimension_hint` 按 288 DPI 折算），
+    `renders_directly() == true`、`read_page()` 报 `Unsupported`、`render_page(index, target_width)`
+    按目标宽度渲染 RGBA；pdfium 非线程安全 → `render_gate` 串行化（D-PDF-3）；只缓存**成功**的
+    绑定（失败不缓存，换路径可重试）；打开 / 渲染各有 tracing（渲染带耗时与尺寸）。
+  - `PageSource` 增加可选能力 `renders_directly()` / `render_page()`（默认不支持；口径写进
+    `docs/04` §2）。
+  - `crates/reader`：`open_source` 接受注入的 pdfium 路径，PDF 从「拒绝」变成正常会话；
+    `SessionManager::set_pdfium_library`；逐页尺寸探测在无字节页时回退 `page_meta.dimension_hint`。
+  - `crates/app`：启动时把 `locate_library()` 注入会话层；渲染管线新增直接渲染分支（目标宽度按
+    适配 + 缩放 + 设备像素比估算、两页合成时每页占一半屏宽、不进解码缓存）；`open_path` 去掉
+    PDF 短路，与其它格式同一条链路，**打开失败**（缺 pdfium / 加密 / 损坏）才降级为
+    「用系统程序打开」并把原因写进提示；spike 的 `PdfSpike` 删除（能力已进 `comic-archive`）。
+  - fixture：新增 `fixtures/make-pdf-sample.py` → `fixtures/sample-comic.pdf`（3 页，手工验证用）。
+- **旧数据**：无变化。
+- **未做**（`docs/16` 后续）：加密 PDF 的密码输入（当前报错 + 降级）、书库扫描入库 PDF（T4）、
+  P1 体验对齐 / P2 目录与文本 / P3 三端打包。
+- **验证**：archive 单测（自造 3 页 PDF：页数 / 直接渲染标记 / `read_page` 报错 / 320px 渲染的
+  宽度与高宽比 / 白底与深色像素）；截图回归新增 `reader-pdf`（阅读器打开 `sample-comic.pdf`，
+  底栏「第 1 / 3 页」，页面由 pdfium 渲染）并断言 `next-page` 能翻到第 2 页；
+  fmt / clippy -D warnings / workspace 测试 / check-i18n 全绿。
+  版本号 0.1.41 → 0.1.42（`Cargo.lock` 已同步）。
+
 ## 2026-10-02 — 在途预取加上限，当前屏永远优先（0.1.29）
 
 - **根因**（2026-10-02 源码复查 P3）：渲染任务队列是**无界 channel**（`pages::PageService`）。

@@ -73,9 +73,10 @@ static ENTRIES: &[(&str, &str)] = &[
     ("正在打开 {}…", "Opening {}…"),
     ("没有正在进行的导出", "No export is running"),
     (
-        "没有找到 pdfium 动态库",
-        "The pdfium dynamic library was not found",
+        "PDF 打不开：{}；已用系统程序打开",
+        "Cannot open the PDF: {}; opened it with the system app instead",
     ),
+    ("PDF 打不开：{}；{}", "Cannot open the PDF: {}; {}"),
     ("漫画", "Comics"),
     ("总页数", "Total pages"),
     ("总体积", "Total size"),
@@ -166,10 +167,6 @@ static ENTRIES: &[(&str, &str)] = &[
     ("重新扫描失败：{}", "Rescan failed: {}"),
     ("阅读列表", "Reading lists"),
     ("高评分", "Highly rated"),
-    (
-        "PDF：{}；已用系统程序打开",
-        "PDF: {}; opened with the system application",
-    ),
     ("{} 页", "{} pages"),
     (
         "{} · 共 {} 部 · 未读 {} · 在读 {} · 收藏 {} · 缺失 {} · 目录 {}",
@@ -308,12 +305,7 @@ static ENTRIES: &[(&str, &str)] = &[
     ("删除备份失败：{}", "Failed to delete the backup: {}"),
     ("删除失败：{}", "Delete failed: {}"),
     ("副刊册数", "Supplement volume count"),
-    (
-        "加载 pdfium 失败（{}）：{}",
-        "Failed to load pdfium ({}): {}",
-    ),
     ("参数不合法：{}", "Invalid argument: {}"),
-    ("取第 {} 页失败：{}", "Failed to fetch page {}: {}"),
     (
         "只有阅读列表视图能调整列表顺序",
         "Only a reading-list view can reorder its items",
@@ -433,10 +425,6 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("已设置书签 {} → 第 {} 页", "Bookmark {} set → page {}"),
     ("已设置自定义封面", "Custom cover set"),
-    (
-        "已读出 {} 页，但内嵌 PDF 渲染尚未接入",
-        "Read {} pages, but inline PDF rendering is not wired up yet",
-    ),
     ("已调整列表顺序", "List order updated"),
     (
         "已重命名 {} · 跳过 {} · 失败 {}",
@@ -472,7 +460,6 @@ static ENTRIES: &[(&str, &str)] = &[
     ("恢复失败：{}", "Restore failed: {}"),
     ("手动", "Manual"),
     ("手动改名", "Manual rename"),
-    ("打开 PDF 失败：{}", "Failed to open the PDF: {}"),
     ("扫描失败：{}", "Scan failed: {}"),
     (
         "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}{}",
@@ -601,7 +588,6 @@ static ENTRIES: &[(&str, &str)] = &[
     ("读取第 {} 页失败：{}", "Failed to read page {}: {}"),
     ("调整失败：{}", "Adjustment failed: {}"),
     ("跳过", "Skip"),
-    ("转成图像失败：{}", "Failed to convert to an image: {}"),
     ("迁移前", "Pre-migration"),
     (
         "近似统计：分布类数据按 1/{} 采样，总数与体积仍是精确值",

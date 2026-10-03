@@ -120,6 +120,8 @@ pub struct SessionManager {
     queue: Mutex<ReadingQueue>,
     /// 内置后端失败时是否退到系统 `7z`/`unrar`（M8-3；默认关闭，由设置开启）。
     external_archive_fallback: std::sync::atomic::AtomicBool,
+    /// pdfium 动态库路径（PDF 会话用；由应用层查找后注入，见 `docs/16` P0）。
+    pdfium_library: Mutex<Option<PathBuf>>,
 }
 
 impl std::fmt::Debug for SessionManager {
@@ -135,6 +137,14 @@ impl SessionManager {
             sessions: Mutex::new(HashMap::new()),
             queue: Mutex::new(ReadingQueue::default()),
             external_archive_fallback: std::sync::atomic::AtomicBool::new(false),
+            pdfium_library: Mutex::new(None),
+        }
+    }
+
+    /// 设置 pdfium 动态库路径（阅读器启动时调用；`None` = 没找到，PDF 会明确报错）。
+    pub fn set_pdfium_library(&self, library: Option<PathBuf>) {
+        if let Ok(mut slot) = self.pdfium_library.lock() {
+            *slot = library;
         }
     }
 
@@ -229,10 +239,16 @@ impl SessionManager {
     ) -> Result<OpenedComic, ReaderError> {
         let path = path.as_ref().to_path_buf();
         let hash = hash_for(&path)?;
+        let pdfium_library = self
+            .pdfium_library
+            .lock()
+            .map_err(|_| ReaderError::State("pdfium 路径锁失效".to_string()))?
+            .clone();
         let source: Arc<dyn PageSource> = Arc::from(open_source(
             &path,
             self.external_archive_fallback
                 .load(std::sync::atomic::Ordering::SeqCst),
+            pdfium_library.as_deref(),
         )?);
         let page_count = source.page_count() as u32;
         let title = path
@@ -594,7 +610,11 @@ impl SessionManager {
             let size = source
                 .read_page(index)
                 .ok()
-                .and_then(|bytes| comic_imaging::probe_dimensions(&bytes));
+                .and_then(|bytes| comic_imaging::probe_dimensions(&bytes))
+                .or_else(|| {
+                    // 没有字节页的来源（PDF）用页面尺寸提示：连续滚动占位与宽幅识别都要它
+                    source.page_meta(index).and_then(|meta| meta.dimension_hint)
+                });
             sizes.push(size);
         }
         if let Ok(mut guard) = session.lock() {

@@ -674,6 +674,9 @@ fn screenshots_match_baseline() {
         let manager = std::sync::Arc::new(comic_reader_core::SessionManager::new(
             std::sync::Arc::new(store),
         ));
+        // PDF（docs/16 P0）：把 pdfium 动态库注入会话层；没有库时结尾的 PDF 场景会跳过
+        let pdfium_library = comic_suite_desktop::reader::pdf::locate_library();
+        manager.set_pdfium_library(pdfium_library.clone());
         let cache_root = temp.path().join("cache-reader");
         let ui = ReaderWindow::new().expect("创建阅读器窗口");
         // 与 `reader::run()` 同一条链路：版本号由入口注入（工具栏角落会显示它）
@@ -973,6 +976,44 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("横向页截图");
         assert_matches_baseline("reader-landscape", &snapshot);
         ui.invoke_set_mode(0);
+
+        // 场景 2x：PDF（docs/16 P0）——pdfium 按目标宽度渲染的一页（含底栏页码与进度）
+        if pdfium_library.is_some() {
+            app.open_external_path(PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/sample-comic.pdf"
+            )));
+            let pdf_ui = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(30), move || {
+                    pdf_ui.get_has_comic() && !pdf_ui.get_page_loading()
+                }),
+                "阅读器应打开 PDF 第一页并结束加载态"
+            );
+            let settled = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(10), move || !settled.get_page_loading()),
+                "PDF 页应稳定（inset 下发后的第二次渲染）"
+            );
+            settle(250);
+            ui.set_toast_text("".into());
+            settle(120);
+            let snapshot = ui.window().take_snapshot().expect("PDF 截图");
+            assert_matches_baseline("reader-pdf", &snapshot);
+
+            // 翻页：PDF 与普通格式走同一套会话/管线，第 2 页由 pdfium 重新按目标宽度渲染
+            ui.invoke_next_page();
+            let flipped = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || {
+                    flipped.get_page_index() == 2 && !flipped.get_page_loading()
+                }),
+                "PDF 应能翻到第 2 页（当前 {}）",
+                ui.get_page_index()
+            );
+        } else {
+            eprintln!("没有 pdfium 动态库，跳过 reader-pdf 截图");
+        }
     }
 
     let skipped = SKIPPED_BASELINES.load(Ordering::Relaxed);
