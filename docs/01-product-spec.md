@@ -59,7 +59,7 @@
 | FMT-02 | ZIP/CBZ 读取 | P0 | M1 |
 | FMT-03 | RAR/CBR 读取（含分卷、含 RAR5） | P0 | M1 |
 | FMT-04 | 7Z/CB7 读取 | P0 | M1 |
-| FMT-05 | PDF 读取（pdf.js） | P0 | M2 |
+| FMT-05 | PDF 读取（pdfium；规划见 `docs/16`） | P0 | M2 |
 | FMT-06 | TAR/CBT 读取 | P2 | M8 |
 | FMT-07 | EPUB（固定版式漫画）读取 | P2 | M8 |
 | FMT-08 | 图片解码（JPEG/PNG/WebP/GIF/BMP/AVIF/HEIC 降级） | P0 | M1 |
@@ -184,8 +184,10 @@ WAL 模式，多进程读写安全；阅读器直接写回进度（只写自己�
 **D7：元数据标准用 ComicInfo.xml v2.0，可写回压缩包**
 写回时重建 ZIP 条目（仅 CBZ/ZIP；CBR/CB7 只读，写回以旁路 `.xml` 或提示为准，见 `03` 第 4.3 节）。
 
-**D8：PDF 用 pdf.js 在前端渲染，Rust 只提供字节流**
-避免引入 pdfium 原生依赖；支持缩放、文本层、目录。
+**D8：PDF 用 pdfium 在 Rust 侧渲染（2026-10-03 更新，原「pdf.js 前端渲染」作废）**
+Slint 单进程没有 WebView，pdf.js 方案不可用；改为动态加载 pdfium、**按目标尺寸渲染到 RGBA**
+（spike 已验通：`docs/12` §7.2 GAP-P0-6）。缩放/文本层/目录仍然支持（文本层与目录在 P2）。
+正式接入的任务分解、验收与打包/签名/许可清单见 **`docs/16-pdf-support-plan.md`**。
 
 **D9：RAR 读取用 `unrar` crate（内含 UnRAR 源码）**
 许可提示：UnRAR 许可证限制"用其代码实现 RAR 压缩"、禁止逆向压缩算法；用于读取分发在个人/直接分发场景可接受，**若日后上架 App Store 需替换为 libarchive 方案或去掉 CBR 支持**。已在 `04` 中标注为风险 R3。

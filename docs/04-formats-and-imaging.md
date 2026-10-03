@@ -19,7 +19,7 @@
 | `.cbr` `.rar` | RAR | `RarPageSource` | P0 | ❌ 仅侧车 XML | 含 RAR5；分卷需同目录同名前缀 |
 | `.cb7` `.7z` | 7Z | `SevenZipPageSource` | P0 | ❌ 仅侧车 XML | 纯 Rust 实现 |
 | `.cbt` `.tar` `.tar.gz` | TAR | `TarPageSource` | P2 | ❌ | 低优先级 |
-| `.pdf` | PDF | `PdfPageSource`（pdf.js 渲染） | P0 | ❌ | 见第 10 节 |
+| `.pdf` | PDF | `PdfPageSource`（pdfium 按目标尺寸渲染，D-PDF-2） | P0 | ❌ | 见第 10 节 + `docs/16` |
 | `.epub` | EPUB | `EpubPageSource` | P2 | ❌ | 仅固定版式 / 图片型 EPUB |
 | 目录 | Folder | `FolderPageSource` | P0 | — | 目录即一部漫画（仅当直接含图片） |
 | `.avif` `.heic` 等单图 | 单页 | 视为 1 页漫画 | P2 | — | 便于快速查看 |
@@ -32,7 +32,7 @@
 | `.cbr` / `.rar` | ⚠️ 代码已实现（列表/加密检测/多卷首卷推导），但**缺少真实 RAR 样本**，正常路径未测试 |
 | `.cb7` / `.7z` | ✅ 已实现并测试（列表 + 按名读取） |
 | 图片目录 | ✅ 已实现并测试（只扫描直接子项、自然排序） |
-| `.pdf` | ⏳ M2 剩余：前端 pdf.js 渲染 |
+| `.pdf` | 🟡 spike 已验通（pdfium 动态加载 / 页数 / 按目标渲染 RGBA），正式会话与书库入库待做：见 `docs/16` |
 | `.cbt` / `.tar` | ⏳ P2（未实现） |
 | `.epub` | ⏳ P2（未实现） |
 
@@ -55,7 +55,7 @@
 | FMT-02 | ZIP/CBZ | 第 3.1 节 |
 | FMT-03 | RAR/CBR | 第 3.2 节 |
 | FMT-04 | 7Z/CB7 | 第 3.3 节 |
-| FMT-05 | PDF（pdf.js） | 第 10 节 |
+| FMT-05 | PDF（pdfium） | 第 10 节 + `docs/16` |
 | FMT-06 | TAR/CBT | 第 3.4 节 |
 | FMT-07 | EPUB | 第 11 节 |
 | FMT-08 | 图片解码 | 第 5.1 节 |
@@ -146,7 +146,8 @@ pub enum ArchiveError {
 
 ### 3.6 PDF / EPUB
 
-PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交给同一套图像管线（见第 11 节）。
+PDF 由 pdfium 在 Rust 侧**按目标尺寸直接渲染**（见第 10 节与 `docs/16`），
+EPUB 解析为页清单后交给同一套图像管线（见第 11 节）。
 
 ### 3.7 外部二进制后备（P2，默认关闭）
 
@@ -351,7 +352,7 @@ PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交�
   文件名取它的 sha1。文件内容变了哈希就变，旧条目不会再命中，最后由 LRU 淘汰。
 - **写入**：渲染成功后交给后台线程落盘（先写 `.tmp` 再原子改名），渲染路径只做一次 channel send。
 - **读取**：内存交付缓存未命中时读磁盘；命中即回填内存缓存并跳过解码/缩放/编码。
-  只缓存图片交付（`comic://raw` 的 PDF 原始字节交给 pdf.js 自己按段取）。
+  只缓存图片交付（PDF 也走同一套交付缓存，缓存键额外带 pdfium 版本，见第 10 节）。
 - **预算**：设置 `pageCacheMb`（0–8192，默认 1024，0 = 关闭并清空）。超出预算时按
   `used_tick`（自增的 LRU 序号，不是墙钟——同一秒内连续翻页也要能排出确定顺序）
   **只淘汰刚好够的条目**。设置面板显示「已用 / 上限 / 条数」并提供「清空缓存」。
@@ -409,15 +410,22 @@ PDF 由前端 pdf.js 渲染（见第 10 节），EPUB 解析为页清单后交�
 
 ---
 
-## 10. PDF 方案（pdf.js）
+## 10. PDF 方案（pdfium，2026-10-03 重写）
 
-**决策**：前端用 `pdfjs-dist@6.3.289` 渲染，Rust 不引入 pdfium/poppler 原生依赖。
+> 原「pdf.js 前端渲染」方案随 WebView 退役作废（Slint 单进程无 WebView）。
+> spike 结论与完整任务分解见 **`docs/16-pdf-support-plan.md`**；本节只写格式层口径。
 
-- Rust 职责：提供文件字节（`comic://pdf/<comicKey>` 支持 `Range` 请求）；首次打开时把页数回报给 Rust 并写入 `comic_info.num_pages`。
-- 前端职责：pdf.js worker 渲染到 `<canvas>`；按缩放级别请求渲染任务；离开视口的任务 `cancel` 并 `page.cleanup()` 释放。
-- 必须实现：适配宽度/整页/原始尺寸、缩放（重新渲染而非放大位图）、旋转、文本层（选择 + 词典）、目录（Outline）跳转、页码跳转、双页（并排两个 canvas）、延迟渲染与下一页预渲染。
-- 已知限制（写进产品说明）：PDF 页不参与图像滤镜；放大镜对 PDF 走"局部重渲染"或直接禁用（M4 决定）；PDF 不支持元数据写回。
-- 性能目标：单页渲染 ≤ 500 ms（A4 300 DPI 源）；同屏 canvas 数 ≤ 3。
+**决策**：用 pdfium（`pdfium-render` + bblanchon 预编译动态库）在 Rust 侧渲染，
+动态库按平台随包分发（macOS `Contents/Frameworks`、Windows 与 exe 同目录、Linux `$ORIGIN`）。
+
+- **没有字节页**：`PageSource` 为 PDF 增加「直接渲染」能力（`render_page_direct(page, target, rotation, filter)`
+  → RGBA，见 `docs/16` D-PDF-2）；压缩包/目录仍走「读字节 → `imaging` 解码」。
+- 页尺寸来自 pdfium 的点尺寸 × 目标 DPI；按目标尺寸渲染，不整页解码再缩。
+- 渲染必须走**单线程**（pdfium 非线程安全），任务可取消、有预算；失败一律可降级为「用系统程序打开」。
+- 缓存键在 `docs/04` §7 规则上**追加 pdfium 版本**与渲染参数。
+- 支持范围：适配/缩放/旋转、双页与连续、书签与进度回写、缩略图、问题面板（加密/损坏）；
+  文本层与目录（Outline）在 P2；**不支持**元数据写回、注释/表单、OCR。
+- 性能目标：单页渲染 ≤ 500 ms（A4 300 DPI 源），首屏 ≤ 1 s（200 页文档）。
 
 ---
 

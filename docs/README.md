@@ -45,6 +45,7 @@
 | [`13-slint-dev-setup.md`](./13-slint-dev-setup.md) | **Slint 原型开发环境搭建**（新机器从零到能改代码：本地工具链、Skia 预编译、换源、自检与排障） | 开发者/AI 代理 |
 | [`14-tauri-retirement.md`](./14-tauri-retirement.md) | **Tauri / TS 资产退役清理清单与执行记录**（逐项删除清单、依赖收敛、执行批次与验收断言） | 所有人 |
 | [`15-code-health-refactor.md`](./15-code-health-refactor.md) | **代码健康度体检与重构清单**（R1–R15：死代码 / 半迁移、模块化、概念两处家、并发与错误处理；含证据命令、批次与验收标准） | 所有人 / 执行重构的 AI 代理 |
+| [`16-pdf-support-plan.md`](./16-pdf-support-plan.md) | **PDF 支持工作规划**（pdfium：现状盘点、设计决策、P0–P3 分期任务与验收、打包/签名/许可风险） | 所有人 / 接手 PDF 的 AI 代理 |
 | [`appendix-a-yacreader-inventory.md`](./appendix-a-yacreader-inventory.md) | YACReader 源码功能盘点与证据（表结构、模块、字符串清单、变更日志要点） | 需要追溯需求来源时 |
 
 ---

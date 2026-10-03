@@ -74,7 +74,10 @@
 | INF-09 | 版本检查与更新 | `09` 第 5.3 节、（M6-3） |
 | INF-10 | 无障碍 | `07` 第 8 节 |
 
-### 1.4 前端依赖
+### 1.4 前端依赖（Tauri / Web 时代，已退役）
+
+> 整表随 Tauri 退役作废（见 `docs/14`），仅作历史对照。其中 PDF 一项已改为 **pdfium 自渲染**，
+> 方案与任务见 `docs/16-pdf-support-plan.md`。
 
 | 组件 | 版本 | 用途 |
 |---|---|---|
@@ -85,9 +88,9 @@
 | Tailwind CSS | `4.3.3` | 样式 |
 | Radix UI primitives | 最新 | 无障碍基础组件（shadcn 风格） |
 | `zustand` | `5.0.15` | 应用状态 |
-| `pdfjs-dist` | `5.7.284` | PDF 渲染（M2-14）。**暂未引入**：包体 + 可选原生 canvas 共约 21 MB，本机 registry 实测 4–100 KB/s 无法完成安装；当前 PDF 走 WebView 原生查看器（raw-only 会话 + `comic://raw`），依赖可用后接入 pdf.js 以支持页数/页码跳转/选词层 |
+| ~~`pdfjs-dist`~~ | ~~`5.7.284`~~ | ~~PDF 渲染（M2-14）~~ **已退役**：Slint 版无 WebView，改用 pdfium（`docs/16`） |
 | `@tanstack/react-virtual` | `3.14.13` | 网格/长列表虚拟化（书库网格与目录树 > 200 项时启用；阅读器连续滚动用同库的可变高度虚拟化） |
-| `pdfjs-dist` | `6.3.289` | PDF 渲染 |
+| ~~`pdfjs-dist`~~ | ~~`6.3.289`~~ | ~~PDF 渲染~~ **已退役**：见上 |
 | `i18next` + `react-i18next` | 最新 | 国际化 |
 | `vitest` + `@testing-library/react` | 最新 | 前端单元测试 |
 | `i-slint-backend-testing` | 1.18.1 | Slint 集成用例（书库主链路 / 阅读器翻页，GAP-P3-1） |
