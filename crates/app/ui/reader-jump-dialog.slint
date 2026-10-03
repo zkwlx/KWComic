@@ -1,0 +1,85 @@
+// 跳页对话框（2026-10-03 用户要求「改成弹窗输入跳转目标」）：
+// 底部栏的常驻输入框会一直占着焦点（按 G 输入页数后所有按键都失效），改成模态浮层；
+// 回车 = 跳转、Esc = 取消、另有「首页」按钮（与跳转同级，等效 Home / ⌘↑）。
+// 属性 / 回调由 ReaderWindow 装配，页码校验在 Rust 侧做（组件不写业务规则）。
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderJumpDialog inherits Rectangle {
+    in property <bool> show-jump: false;
+    in-out property <string> page-text: "";
+    /// 打开时把焦点交给输入框（Rust 侧在打开后调用 `focus-input()`）。
+    out property <bool> input-focused: page_input.has-focus;
+
+    callback text-changed(string);
+    callback confirm();
+    callback jump-first();
+    callback cancel();
+
+    public function focus-input() { page_input.focus(); }
+
+    visible: root.show-jump;
+    width: 100%;
+    height: 100%;
+    background: #00000066;
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 320px;
+        height: 150px;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text {
+                text: @tr("跳转到页");
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+                horizontal-alignment: center;
+            }
+            page_input := LineEdit {
+                placeholder-text: @tr("页码（1 起）");
+                text <=> root.page-text;
+                edited(text) => { root.text-changed(text); }
+                accepted(text) => {
+                    root.text-changed(text);
+                    root.confirm();
+                }
+                key-pressed(event) => {
+                    // Esc 关掉对话框（不再冒泡去关窗口），焦点由 Rust 侧交回页面
+                    if (event.text == "\u{1b}") {
+                        root.cancel();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            Rectangle { vertical-stretch: 1; background: transparent; }
+            HorizontalLayout {
+                spacing: 8px;
+                ToolButton {
+                    text: @tr("首页");
+                    icon: "chevron-left";
+                    clicked => { root.jump-first(); }
+                }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                ToolButton {
+                    text: @tr("取消");
+                    clicked => { root.cancel(); }
+                }
+                ToolButton {
+                    text: @tr("跳转");
+                    primary: true;
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+}

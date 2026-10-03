@@ -1136,3 +1136,15 @@ msgstr "By opens"
 
 msgid "还没有阅读记录——在阅读器里打开过漫画后这里会出现排行。"
 msgstr "No reading records yet — open a comic in the reader and the ranking appears here."
+msgid "跳转到页"
+msgstr "Go to page"
+
+msgid "跳到首页"
+msgstr "Jump to first page"
+
+msgid "首页"
+msgstr "First page"
+
+msgid "页码（1 起）"
+msgstr "Page number (1-based)"
+

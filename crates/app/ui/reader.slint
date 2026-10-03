@@ -10,6 +10,7 @@ import { ReaderThumbnails } from "reader-thumbnails.slint";
 import { ReaderTileBoard } from "reader-tile-board.slint";
 import { ReaderAdjustPanel } from "reader-adjust-panel.slint";
 import { ReaderExportDialog } from "reader-export-dialog.slint";
+import { ReaderJumpDialog } from "reader-jump-dialog.slint";
 import { ReaderBookmarksDialog } from "reader-bookmarks-dialog.slint";
 import { ReaderContextMenu } from "reader-context-menu.slint";
 import { ReaderBookmarkItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
@@ -173,7 +174,8 @@ export component ReaderWindow inherits Window {
         { action: "下一页", keys: "→ / ↓ / Space / PageDown" },
         { action: "上一页", keys: "← / ↑ / ⇧Space / PageUp" },
         { action: "第一页 / 最后一页", keys: "Home / End" },
-        { action: "跳转到页…", keys: "G" },
+        { action: "跳转到页…（弹窗输入）", keys: "G" },
+        { action: "跳到首页", keys: "Home / ⌘↑" },
         { action: "适配整页 / 宽度 / 高度", keys: "F / W / H" },
         { action: "原始尺寸（工具栏）", keys: "—" },
         { action: "放大 / 缩小 / 重置缩放", keys: "+ / − / 0" },
@@ -222,7 +224,11 @@ export component ReaderWindow inherits Window {
     callback first-page();
     callback last-page();
     callback goto-page(int);
-    callback goto-page-text(string);
+    /// 跳页弹窗：打开 / 确认 / 首页 / 取消（Rust 侧做页码校验与焦点交还）
+    callback open-jump-dialog();
+    callback confirm-jump();
+    callback jump-to-first();
+    callback cancel-jump();
     callback set-mode(int);
     callback set-fit(int);
     callback set-direction(int);
@@ -401,8 +407,15 @@ export component ReaderWindow inherits Window {
             title: @tr("浏览");
             MenuItem {
                 title: @tr("跳转到页…");
+                shortcut: @keys(Control + G);
                 enabled: root.has-comic;
-                activated => { bottom.focus-jump(); }
+                activated => { root.open-jump-dialog(); }
+            }
+            MenuItem {
+                title: @tr("跳到首页");
+                shortcut: @keys(Control + UpArrow);
+                enabled: root.has-comic;
+                activated => { root.first-page(); }
             }
             MenuItem {
                 title: @tr("缩略图流");
@@ -578,7 +591,7 @@ export component ReaderWindow inherits Window {
         KeyBinding { keys: @keys(O); enabled: !root.input-focused; activated => { root.set-mode(3); } }
 
         // 跳转到页：把焦点交给底栏的跳页输入框（与菜单「浏览 → 跳转到页…」同一条路）
-        KeyBinding { keys: @keys(G); enabled: !root.input-focused; activated => { bottom.focus-jump(); } }
+        KeyBinding { keys: @keys(G); enabled: !root.input-focused; activated => { root.open-jump-dialog(); } }
 
         // 旋转
         KeyBinding { keys: @keys(R); enabled: !root.input-focused; activated => { root.rotate(); } }
@@ -598,7 +611,15 @@ export component ReaderWindow inherits Window {
         KeyBinding { keys: @keys(Escape); activated => { root.escape-pressed(); } }
     }
 
-    in property <bool> input-focused: bottom.jump-focused;
+    /// 有输入框持有焦点时禁用裸键（现在是跳页弹窗的输入框）
+    in property <bool> input-focused: jump_dialog.input-focused;
+    /// 把焦点交给跳页弹窗的输入框（打开弹窗后调用）。
+    public function focus-jump-input() { jump_dialog.focus-input(); }
+    /// 把焦点交回页面（弹窗关闭后调用），否则裸键会被输入框吃掉。
+    public function focus-keys() { keys.focus(); }
+    /// 跳页弹窗（2026-10-03：从底部栏常驻输入框改成模态浮层）
+    in-out property <bool> show-jump-dialog: false;
+    in-out property <string> jump-text: "";
 
     // 拖放：把漫画 / 图片目录拖进窗口
     drop := DropArea {
@@ -977,7 +998,8 @@ export component ReaderWindow inherits Window {
                 open-export-dialog => { root.open-export-dialog(); }
                 cancel-export => { root.cancel-export(); }
                 close-window => { root.close-window(); }
-                focus-jump => { bottom.focus-jump(); }
+                open-jump-dialog => { root.open-jump-dialog(); }
+                first-page => { root.first-page(); }
                 toggle-thumbs => { root.toggle-thumbs(); }
                 toggle-auto-scroll => { root.toggle-auto-scroll(); }
                 toggle-magnifier => { root.toggle-magnifier(); }
@@ -1045,10 +1067,6 @@ export component ReaderWindow inherits Window {
         prev-page => { root.prev-page(); }
         next-page => { root.next-page(); }
         goto-page(page) => { root.goto-page(page); }
-        goto-page-text(text) => { root.goto-page-text(text); }
-        // 跳页输入结束（回车 / Esc）后把焦点交回裸键作用域：否则按键会继续落在输入框里，
-        // 翻页 / 快捷键全部失效（2026-10-03 用户反馈）。
-        jump-done => { keys.focus(); }
     }
 
     // 拖放高亮
@@ -1182,6 +1200,16 @@ export component ReaderWindow inherits Window {
         toggle-filters => { root.toggle-export-filters(); }
         cancel => { root.close-export-dialog(); }
         confirm => { root.confirm-export(); }
+    }
+
+    // ── 跳页对话框（实现在 ui/reader-jump-dialog.slint） ──
+    jump_dialog := ReaderJumpDialog {
+        show-jump: root.show-jump-dialog;
+        page-text <=> root.jump-text;
+        text-changed(text) => { root.jump-text = text; }
+        confirm => { root.confirm-jump(); }
+        jump-first => { root.jump-to-first(); }
+        cancel => { root.cancel-jump(); }
     }
 
     // ── 书签对话框（实现在 ui/reader-bookmarks-dialog.slint） ──

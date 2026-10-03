@@ -29,7 +29,8 @@ export component ReaderContextMenu inherits Rectangle {
     callback cancel-export();
     callback close-window();
     // ── 浏览 ──
-    callback focus-jump();
+    callback open-jump-dialog();
+    callback first-page();
     callback toggle-thumbs();
     callback toggle-auto-scroll();
     callback toggle-magnifier();
@@ -106,7 +107,12 @@ export component ReaderContextMenu inherits Rectangle {
             MenuItem {
                 title: @tr("跳转到页…");
                 enabled: root.has-comic;
-                activated => { root.focus-jump(); }
+                activated => { root.open-jump-dialog(); }
+            }
+            MenuItem {
+                title: @tr("跳到首页");
+                enabled: root.has-comic;
+                activated => { root.first-page(); }
             }
             MenuItem {
                 title: @tr("缩略图流");

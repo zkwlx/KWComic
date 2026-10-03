@@ -955,6 +955,46 @@ impl App {
         }
     }
 
+    /// 打开跳页弹窗（G / 菜单 / 右键菜单都走这里）：显示后把焦点交给输入框。
+    fn open_jump_dialog(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if !ui.get_has_comic() {
+            return;
+        }
+        ui.set_jump_text(SharedString::default());
+        ui.set_show_jump_dialog(true);
+        ui.invoke_focus_jump_input();
+    }
+
+    /// 关闭跳页弹窗并把焦点交回页面（否则裸键会被输入框吃掉，2026-10-03 用户反馈）。
+    fn close_jump_dialog(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.set_show_jump_dialog(false);
+        ui.set_jump_text(SharedString::default());
+        ui.invoke_focus_keys();
+    }
+
+    /// 确认跳页：页码非法只提示、不关窗；合法则跳转后关窗并交还焦点。
+    fn confirm_jump(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let Ok(page) = ui.get_jump_text().trim().parse::<u32>() else {
+            set_status_toast(&self.ui, crate::tr!("页码必须是整数").to_string());
+            return;
+        };
+        if page == 0 {
+            set_status_toast(&self.ui, crate::tr!("页码从 1 开始").to_string());
+            return;
+        }
+        self.goto_page(page);
+        self.close_jump_dialog();
+    }
+
+    /// 跳页弹窗里的「首页」：与跳转同级，等效裸键 Home。
+    fn jump_to_first(self: &Rc<Self>) {
+        self.goto_page(1);
+        self.close_jump_dialog();
+    }
+
     fn goto_page(self: &Rc<Self>, page: u32) {
         let Some(current) = self.current() else {
             return;

@@ -585,6 +585,17 @@ fn screenshots_match_baseline() {
         ui.set_show_toolbar(false);
         settle(80);
 
+        // 场景 2a2：跳页弹窗（2026-10-03 用户要求把底栏常驻输入框改成弹窗）
+        ui.invoke_open_jump_dialog();
+        assert!(ui.get_show_jump_dialog(), "G / 菜单应打开跳页弹窗");
+        ui.set_jump_text(SharedString::from("2"));
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("跳页弹窗截图");
+        assert_matches_baseline("reader-jump-dialog", &snapshot);
+        ui.invoke_cancel_jump();
+        assert!(!ui.get_show_jump_dialog(), "取消应关闭弹窗");
+        settle(100);
+
         // 场景 2b：放大镜（READ-20）——指针挪到页面上后，镜片应显示在光标旁并放大页面内容
         // 用棋盘格图案：镜片里的格子应该比镜片外大一倍，肉眼看得出放大
         let pattern_comic = temp.path().join("图案 001.cbz");

@@ -42,11 +42,16 @@ impl App {
         ui.on_goto_page(move |page| this.goto_page(page.max(1) as u32));
 
         let this = Rc::clone(self);
-        ui.on_goto_page_text(move |text| {
-            if let Ok(page) = text.trim().parse::<u32>() {
-                this.goto_page(page.max(1));
-            }
-        });
+        ui.on_open_jump_dialog(move || this.open_jump_dialog());
+
+        let this = Rc::clone(self);
+        ui.on_confirm_jump(move || this.confirm_jump());
+
+        let this = Rc::clone(self);
+        ui.on_jump_to_first(move || this.jump_to_first());
+
+        let this = Rc::clone(self);
+        ui.on_cancel_jump(move || this.close_jump_dialog());
 
         let this = Rc::clone(self);
         ui.on_set_mode(move |index| this.set_mode_from_user(index));

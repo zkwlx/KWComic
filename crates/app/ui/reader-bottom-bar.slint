@@ -22,7 +22,6 @@ export component ReaderBottomBar inherits Rectangle {
     callback prev-page();
     callback next-page();
     callback goto-page(int);
-    callback goto-page-text(string);
 
     y: root.show-toolbar ? (root.window-height - self.height) : root.window-height;
     width: 100%;
@@ -32,13 +31,6 @@ export component ReaderBottomBar inherits Rectangle {
     background: Theme.surface;
 
 
-    /// 跳页输入框是否聚焦（AppWindow 的键盘作用域要避让）
-    out property <bool> jump-focused: jump_input.has-focus;
-    /// 跳页输入结束（回车确认 / Esc 取消）：把焦点还给页面，否则按键会一直落在输入框里
-    /// （2026-10-03 用户反馈：「按 G 输入页数后所有按键都失效」）。
-    callback jump-done();
-    /// 裸键 G / 右键菜单「跳转到页…」把焦点交给输入框
-    public function focus-jump() { jump_input.focus(); }
             Rectangle {
                 y: 0;
                 width: parent.width;
@@ -114,24 +106,6 @@ export component ReaderBottomBar inherits Rectangle {
                     font-size: 11px;
                     color: Theme.text;
                     vertical-alignment: center;
-                }
-                jump_input := LineEdit {
-                    width: 62px;
-                    // 与同排按钮同高，避免输入框在 46px 浮层里被拉伸得比按钮高
-                    height: Theme.control-height;
-                    enabled: root.has-comic;
-                    placeholder-text: @tr("跳转");
-                    accepted(text) => {
-                        root.goto-page-text(text);
-                        root.jump-done();
-                    }
-                    key-pressed(event) => {
-                        if (event.text == "\u{1b}") {
-                            root.jump-done();
-                            return accept;
-                        }
-                        return reject;
-                    }
                 }
             }
 }
