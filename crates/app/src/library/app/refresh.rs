@@ -22,10 +22,13 @@ pub(super) fn refresh_after_cover_change(
     weak: slint::Weak<AppWindow>,
     comic_id: i64,
 ) {
-    if let Some(key) = cover_key(&inner, comic_id) {
-        COVER_CACHE.with(|cache| cache.borrow_mut().remove(&key));
+    // 卡片图与详情大图都要失效（换封面页 / 自定义 / 重置后两张图都变了）
+    for kind in [CoverKind::Card, CoverKind::Detail] {
+        if let Some(key) = cover_key(&inner, comic_id, kind) {
+            COVER_CACHE.with(|cache| cache.borrow_mut().remove(&key));
+        }
+        request_cover_now(&inner, comic_id, kind);
     }
-    request_cover_now(&inner, &weak, comic_id);
     // 不重跑查询 / 不重建网格模型：新封面回来时 `apply_cover` 会按 id 只更新这一行
     // （大库下重跑查询会重建整个 VecModel，还会把滚动位置顶回顶部——2026-09-30 优化）。
     refresh_detail_async(Arc::clone(&inner), weak.clone(), comic_id);
@@ -37,11 +40,11 @@ const FIRST_SCREEN_COVERS: u64 = 12;
 static PROBE_COVERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// 请求一张封面（与 `App::request_cover` 同一逻辑；供 UI 闭包里的自由函数调用）。
-pub(super) fn request_cover_now(inner: &Arc<Inner>, weak: &slint::Weak<AppWindow>, comic_id: i64) {
+pub(super) fn request_cover_now(inner: &Arc<Inner>, comic_id: i64, kind: CoverKind) {
     if comic_id <= 0 {
         return;
     }
-    let Some(key) = cover_key(inner, comic_id) else {
+    let Some(key) = cover_key(inner, comic_id, kind) else {
         return;
     };
     if COVER_CACHE.with(|cache| cache.borrow().get(&key).is_some()) {
@@ -56,10 +59,7 @@ pub(super) fn request_cover_now(inner: &Arc<Inner>, weak: &slint::Weak<AppWindow
         }
     }
     match inner.store() {
-        Some(store) => {
-            let _ = weak;
-            inner.covers.request(store, key);
-        }
+        Some(store) => inner.covers.request(store, key),
         None => {
             if let Ok(mut pending) = inner.pending_covers.lock() {
                 pending.remove(&key);
@@ -185,8 +185,9 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
     if let Ok(mut pending) = inner.pending_covers.lock() {
         pending.remove(&ready.key);
     }
-    // 探针：首屏封面全部解码交付的时刻（用户看到「封面墙上线」的墙钟时间）
-    if crate::common::perf::enabled() {
+    // 探针：首屏封面全部解码交付的时刻（用户看到「封面墙上线」的墙钟时间）。
+    // 只数卡片图——详情大图是同一部漫画的第二份解码，不该算进「首屏封面」。
+    if crate::common::perf::enabled() && ready.key.kind == CoverKind::Card {
         let delivered = PROBE_COVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         if delivered == 1 {
             crate::common::perf::milestone("library", "covers_first", &[]);
@@ -201,7 +202,7 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
     }
     let _ = slint::invoke_from_event_loop(move || {
         // 切库竞态：旧库的请求可能在切库后才回投；只接受仍属当前库的结果。
-        let Some(current_key) = cover_key(&inner, ready.key.comic_id) else {
+        let Some(current_key) = cover_key(&inner, ready.key.comic_id, ready.key.kind) else {
             return;
         };
         if current_key != ready.key {
@@ -215,26 +216,43 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
         ));
         store_cover(current_key, image.clone());
         let Some(ui) = weak.upgrade() else { return };
-        let index = inner
-            .card_index
-            .lock()
-            .ok()
-            .and_then(|index| index.get(&comic_id).copied());
-        if let Some(index) = index {
-            let model = ui.get_comics();
-            if let Some(mut data) = model.row_data(index)
-                && data.id == comic_id as i32
-            {
-                data.cover = image.clone();
-                data.has_cover = true;
-                model.set_row_data(index, data);
+        match ready.key.kind {
+            CoverKind::Card => {
+                let index = inner
+                    .card_index
+                    .lock()
+                    .ok()
+                    .and_then(|index| index.get(&comic_id).copied());
+                if let Some(index) = index {
+                    let model = ui.get_comics();
+                    if let Some(mut data) = model.row_data(index)
+                        && data.id == comic_id as i32
+                    {
+                        data.cover = image.clone();
+                        data.has_cover = true;
+                        model.set_row_data(index, data);
+                    }
+                }
+                // 详情大图还没解码好时，先用卡片图顶上（避免闪一下「无封面」）；
+                // 大图到手后会走 Detail 分支替换掉。
+                if ui.get_has_selection()
+                    && ui.get_detail().id == comic_id as i32
+                    && cached_cover(&inner, comic_id, CoverKind::Detail).is_none()
+                {
+                    let mut detail = ui.get_detail();
+                    detail.cover = image;
+                    detail.has_cover = true;
+                    ui.set_detail(detail);
+                }
             }
-        }
-        if ui.get_has_selection() && ui.get_detail().id == comic_id as i32 {
-            let mut detail = ui.get_detail();
-            detail.cover = image;
-            detail.has_cover = true;
-            ui.set_detail(detail);
+            CoverKind::Detail => {
+                if ui.get_has_selection() && ui.get_detail().id == comic_id as i32 {
+                    let mut detail = ui.get_detail();
+                    detail.cover = image;
+                    detail.has_cover = true;
+                    ui.set_detail(detail);
+                }
+            }
         }
     });
 }
@@ -252,8 +270,16 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
         };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
-                let cover = cached_cover(&inner, data.id);
+                // 详情栏要**大图**：缓存里有详情图就用它；还没解码好时先用卡片图顶上
+                // （避免「无封面」闪烁），同时发起详情图请求，到货后由 `apply_cover` 替换。
+                let detail_cover = cached_cover(&inner, data.id, CoverKind::Detail);
+                let cover = detail_cover
+                    .clone()
+                    .or_else(|| cached_cover(&inner, data.id, CoverKind::Card));
                 let has_cover = cover.is_some();
+                if detail_cover.is_none() {
+                    request_cover_now(&inner, data.id, CoverKind::Detail);
+                }
                 ui.set_detail(ComicDetail {
                     id: data.id as i32,
                     title: SharedString::from(data.title),
@@ -266,7 +292,6 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
                     year: SharedString::from(data.year),
                     genre: SharedString::from(data.genre),
                     summary: SharedString::from(data.summary),
-                    file_name: SharedString::from(data.file_name),
                     path: SharedString::from(data.path),
                     page_count: data.page_count as i32,
                     current_page: data.current_page as i32,
@@ -358,7 +383,6 @@ pub(super) fn build_detail(inner: &Arc<Inner>, comic_id: i64) -> Option<DetailDa
         year,
         genre,
         summary,
-        file_name: row.file_name.clone(),
         path: path.display().to_string(),
         page_count: row.page_count,
         current_page: row.current_page,

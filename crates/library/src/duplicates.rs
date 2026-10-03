@@ -31,7 +31,11 @@ pub struct DuplicateCopy {
     pub path: String,
     pub size_bytes: i64,
     pub num_pages: Option<u32>,
+    /// 文件修改时间（UTC 秒，0 = 未知）。
     pub mtime: i64,
+    /// 这个**文件**入库的时间（UTC 秒）：同一组副本里"谁先入库"就是它——
+    /// 判断「哪份是后来的副本」比文件修改时间更贴近用户直觉（2026-10-03 重复文件管理）。
+    pub added_at: i64,
     pub read: bool,
     pub current_page: u32,
     pub last_time_opened: Option<i64>,
@@ -184,12 +188,12 @@ impl LibraryStore {
         let report = self.duplicate_groups(MIN_GROUP_COPIES, include_ignored)?;
         std::fs::create_dir_all(dir)?;
         let mut csv = String::from(
-            "hash,series,number,file_name,path,size_bytes,pages,mtime,read,current_page,last_opened,kept,ignored\n",
+            "hash,series,number,file_name,path,size_bytes,pages,mtime,added,read,current_page,last_opened,kept,ignored\n",
         );
         for group in &report.groups {
             for copy in &group.copies {
                 csv.push_str(&format!(
-                    "{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+                    "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
                     escape_csv(&group.hash),
                     escape_csv(&group.series),
                     escape_csv(&group.number),
@@ -199,6 +203,7 @@ impl LibraryStore {
                     copy.num_pages
                         .map_or(String::new(), |pages| pages.to_string()),
                     copy.mtime,
+                    copy.added_at,
                     if copy.read { 1 } else { 0 },
                     copy.current_page,
                     copy.last_time_opened

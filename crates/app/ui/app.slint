@@ -972,7 +972,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 icon: "duplicate";
-                text: @tr("查找重复项");
+                text: @tr("重复文件管理");
                 enabled: root.has-library;
                 clicked => { root.show-toolbar-menu = false; root.open-duplicates(); }
             }

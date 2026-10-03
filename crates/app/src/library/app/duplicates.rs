@@ -61,8 +61,8 @@ impl App {
                         if let Ok(mut slot) = inner.duplicate_selection.lock() {
                             *slot = selections.clone();
                         }
-                        let model = view::rows(&report, &selections);
-                        let summary = view::report_summary(&report);
+                        let model = view::rows(&report, &selections, util::now_unix());
+                        let summary = view::report_summary(&report, &selections);
                         if let Ok(mut slot) = inner.duplicates.lock() {
                             *slot = Some(report);
                         }
@@ -96,8 +96,12 @@ impl App {
         ui.set_duplicates_rows(ModelRc::new(VecModel::from(view::rows(
             &report,
             &selections,
+            util::now_unix(),
         ))));
-        ui.set_duplicates_summary(SharedString::from(view::report_summary(&report)));
+        ui.set_duplicates_summary(SharedString::from(view::report_summary(
+            &report,
+            &selections,
+        )));
     }
 
     fn group_selection(&self, hash: &str) -> Option<(DuplicatesReport, view::GroupSelection)> {

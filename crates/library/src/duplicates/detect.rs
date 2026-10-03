@@ -115,7 +115,7 @@ pub(super) fn load_copies(
     comic_info_id: i64,
 ) -> Result<Vec<DuplicateCopy>, LibraryError> {
     let mut statement = connection.prepare(
-        "SELECT c.id, c.file_name, c.path, c.size_bytes, c.mtime, c.missing,
+        "SELECT c.id, c.file_name, c.path, c.size_bytes, c.mtime, c.added, c.missing,
                 info.num_pages, info.read, info.current_page, info.last_time_opened
          FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
          WHERE c.comic_info_id = ?1
@@ -128,11 +128,12 @@ pub(super) fn load_copies(
             path: row.get(2)?,
             size_bytes: row.get(3)?,
             mtime: row.get(4)?,
-            missing: row.get::<_, i64>(5)? != 0,
-            num_pages: row.get::<_, Option<i64>>(6)?.map(|pages| pages as u32),
-            read: row.get::<_, i64>(7)? != 0,
-            current_page: row.get::<_, i64>(8)? as u32,
-            last_time_opened: row.get(9)?,
+            added_at: row.get(5)?,
+            missing: row.get::<_, i64>(6)? != 0,
+            num_pages: row.get::<_, Option<i64>>(7)?.map(|pages| pages as u32),
+            read: row.get::<_, i64>(8)? != 0,
+            current_page: row.get::<_, i64>(9)? as u32,
+            last_time_opened: row.get(10)?,
             suggested_keeper: false,
         })
     })?;

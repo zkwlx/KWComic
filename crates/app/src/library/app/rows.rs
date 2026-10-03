@@ -28,7 +28,11 @@ pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>)
         .enumerate()
         .map(|(position, row)| {
             index.insert(row.id, position);
-            card_from_row(row, cached_cover(inner, row.id), selected.contains(&row.id))
+            card_from_row(
+                row,
+                cached_cover(inner, row.id, CoverKind::Card),
+                selected.contains(&row.id),
+            )
         })
         .collect();
     let total = cards.len() as i32;
@@ -44,8 +48,15 @@ pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>)
 }
 
 pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool) -> ComicCardData {
+    // 未读（没真正翻过页）不显示进度：current_page 默认就是 1，直接算 current/page_count
+    // 会让未读漫画也显示 1/N 的进度条、而且 N 不同长度还不一样（用户 2026-10-03 反馈）。
+    let started = row.read || row.current_page > 1;
     let progress = if row.page_count > 0 {
-        (row.current_page as f32 / row.page_count as f32).clamp(0.0, 1.0)
+        if started {
+            (row.current_page as f32 / row.page_count as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     } else if row.read {
         1.0
     } else {
@@ -110,4 +121,62 @@ pub(super) fn rebuild_rows(ui: &AppWindow) {
     let rows = comics.div_ceil(columns);
     let model: Vec<i32> = (0..rows as i32).collect();
     ui.set_rows(ModelRc::new(VecModel::from(model)));
+}
+
+#[cfg(test)]
+mod tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    fn row(current_page: u32, page_count: u32, read: bool) -> ComicRow {
+        ComicRow {
+            id: 7,
+            file_name: "sample.cbz".to_string(),
+            path: "/tmp/sample.cbz".to_string(),
+            page_count,
+            cover_file: None,
+            title: "样例".to_string(),
+            series: String::new(),
+            number: String::new(),
+            writer: String::new(),
+            publisher: String::new(),
+            year: None,
+            read,
+            current_page,
+            rating: 0.0,
+            cover_page: 1,
+            cover_stamp: 0,
+            missing: false,
+            favorite: false,
+            size_bytes: 1024,
+            added_at: 0,
+        }
+    }
+
+    #[test]
+    fn unread_card_has_no_progress() {
+        // 未读漫画的 current_page 也是 1：不能再按 1/N 画进度条（用户 2026-10-03 反馈）
+        let card = card_from_row(&row(1, 40, false), None, false);
+        assert_eq!(card.progress, 0.0);
+        let card = card_from_row(&row(1, 1, false), None, false);
+        assert_eq!(card.progress, 0.0);
+    }
+
+    #[test]
+    fn started_card_keeps_page_ratio() {
+        let card = card_from_row(&row(10, 40, false), None, false);
+        assert!(
+            (card.progress - 0.25).abs() < 1e-6,
+            "progress = {}",
+            card.progress
+        );
+    }
+
+    #[test]
+    fn finished_card_is_full() {
+        let card = card_from_row(&row(40, 40, true), None, false);
+        assert!((card.progress - 1.0).abs() < 1e-6);
+    }
 }

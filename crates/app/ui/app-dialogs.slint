@@ -27,7 +27,8 @@ export component AppDialogs inherits Rectangle {
     callback set-third-party(string);
     callback set-tray-setting(int, bool);
 
-    // 关于对话框：按 docs/11 的 MIG-71，Royalty-free 许可要求 About 里带 AboutSlint
+    // 关于对话框：以本应用为主（图标 + 名字 + 版本 + 说明），Slint 归属徽章按
+    // docs/11 的 MIG-71 保留但缩小放在底部（用户 2026-10-03：Slint 的图不要喧宾夺主）。
     if (root.show-about): Rectangle {
         width: 100%;
         height: 100%;
@@ -40,18 +41,34 @@ export component AppDialogs inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 380px;
-            height: 300px;
+            height: 372px;
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 14px;
+                padding: 16px;
                 spacing: 8px;
+                // 书库应用图标（与打包用的 assets/app-icon-library.png 同一张；
+                // 阅读器没有关于对话框，它的图标只出现在 .app 上）
+                Rectangle {
+                    width: 64px;
+                    height: 64px;
+                    border-radius: 14px;
+                    background: transparent;
+                    clip: true;
+                    cross-axis-self-alignment: center;
+                    Image {
+                        source: @image-url("../../../assets/app-icon-library.png");
+                        width: 100%;
+                        height: 100%;
+                        image-fit: contain;
+                    }
+                }
                 Text {
                     text: @tr("KWComic");
-                    font-size: 14px;
-                    font-weight: 600;
+                    font-size: 20px;
+                    font-weight: 700;
                     color: Theme.text;
                     horizontal-alignment: center;
                 }
@@ -67,10 +84,25 @@ export component AppDialogs inherits Rectangle {
                     color: Theme.text-2;
                     wrap: word-wrap;
                 }
-                AboutSlint { vertical-stretch: 1; }
-                ToolButton {
-                    text: @tr("关闭");
-                    clicked => { root.show-about = false; }
+                Rectangle {
+                    height: 1px;
+                    width: 100%;
+                    background: Theme.border;
+                }
+                // Slint 归属（Royalty-free 许可义务）：缩小的徽章贴在底部，不抢视觉重心
+                HorizontalLayout {
+                    alignment: center;
+                    AboutSlint {
+                        width: 216px;
+                        height: 108px;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    ToolButton {
+                        text: @tr("关闭");
+                        clicked => { root.show-about = false; }
+                    }
                 }
             }
         }

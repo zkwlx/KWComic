@@ -10,8 +10,9 @@
 //! 数据来源：AppKit 的 `-[NSApplicationDelegate application:openURLs:]`。
 //! 消费方：`library::run` / `reader::run` 里的轮询定时器（`FinderOpenChannel::drain`）。
 //!
-//! 注意：这是全仓库唯一允许 `unsafe` 的文件——`class_addMethod` 与 Objective-C
-//! runtime 交互没有安全封装；其余代码仍受 `[lints.rust] unsafe_code = "deny"` 约束。
+//! 注意：`class_addMethod` 与 Objective-C runtime 交互没有安全封装，所以本文件与
+//! `common/about_panel.rs` 是仅有的两个允许 `unsafe` 的文件；其余代码仍受
+//! `[lints.rust] unsafe_code = "deny"` 约束。
 #![allow(unsafe_code)]
 
 use std::path::PathBuf;

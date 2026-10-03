@@ -27,21 +27,40 @@ export struct BackupRow {
     exists: bool,
 }
 
-/// 「查找重复项」（LIB-29，GAP-P1-4）里的一行副本；组头行还带组摘要与组级操作。
+/// 「重复文件管理」（LIB-29，GAP-P1-4）里的一行：`first` = 组头（标题 + 摘要 + 组级操作），
+/// 其余是组内的一份副本（保留 / 删除勾选 + 文件、目录、入库与修改时间）。
 export struct DuplicateCopyRow {
     hash: string,
     comic-id: int,
     /// 该组的第一行（组头：显示标题、摘要与组级按钮）
     first: bool,
     title: string,
+    /// 组摘要：「3 份副本 · 可释放 24.3 MB」
     summary: string,
+    /// 组内差异（空 = 各副本完全一致）：页数 / 体积 / 修改时间的差异摘要
+    difference: string,
     ignored: bool,
+    /// 组内已勾选删除的份数（组头删除按钮的文案与可用性）
+    remove-count: int,
     file-name: string,
-    detail: string,
+    /// 所在目录（相对库根；空串显示「库根」）
+    folder: string,
+    size-text: string,
+    pages-text: string,
+    /// 入库 / 修改时间：「2026-09-12（3 天前）」
+    added-text: string,
+    mtime-text: string,
+    /// 组内相对新旧（入库时间有差异时才有标记）
+    newest: bool,
+    oldest: bool,
     /// 当前选中的保留项（每组恰好一份）
     keeper: bool,
     /// 勾选「删除」的副本
     remove: bool,
+    /// core 的建议保留项（最近打开优先、其次路径最短）
+    suggested: bool,
+    missing: bool,
+    read: bool,
 }
 
 /// 整理对话框（LIB-26 / LIB-27）预览表的一行。
@@ -97,7 +116,6 @@ export struct ComicDetail {
     year: string,
     genre: string,
     summary: string,
-    file-name: string,
     path: string,
     page-count: int,
     current-page: int,

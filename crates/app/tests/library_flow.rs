@@ -446,6 +446,32 @@ fn library_flow_smoke() {
         }),
         "重复面板应有副本行"
     );
+    // 新面板（2026-10-03 重做）：组头带摘要 + 每份副本给目录/入库时间/大小页数
+    {
+        let rows = ui.get_duplicates_rows();
+        let all: Vec<_> = (0..rows.row_count())
+            .filter_map(|index| rows.row_data(index))
+            .collect();
+        assert!(
+            all.iter()
+                .any(|row| row.first && row.summary.contains("份副本")),
+            "组头应显示「N 份副本 · 可释放 …」：{all:?}"
+        );
+        assert!(
+            all.iter().any(|row| {
+                !row.first
+                    && !row.folder.is_empty()
+                    && !row.added_text.is_empty()
+                    && !row.mtime_text.is_empty()
+            }),
+            "副本行应带所在目录与入库 / 修改时间：{all:?}"
+        );
+        assert!(
+            all.iter()
+                .any(|row| row.file_name == "城市之光 001 - 副本.cbz"),
+            "副本行应列出重复文件本身：{all:?}"
+        );
+    }
     ui.invoke_close_duplicates();
 
     // ── 8. 第三方阅读器（LIB-34）：参数数组 + 占位符替换（不经 shell）──

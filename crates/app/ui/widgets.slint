@@ -172,6 +172,29 @@ export component InfoCell inherits VerticalLayout {
     }
 }
 
+/// 键值行（信息面板「文件」一节用）：标签定宽、值占其余宽度并**自动换行**
+/// （长路径不再挤成一行省略号）。
+export component InfoLine inherits HorizontalLayout {
+    in property <string> name: "";
+    in property <string> value: "";
+    spacing: 10px;
+    Text {
+        text: root.name;
+        color: Theme.text-2;
+        font-size: 11px;
+        width: 48px;
+        vertical-alignment: top;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-size: 11px;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+        vertical-alignment: top;
+    }
+}
+
 /// 元数据编辑器里的一格：标签 + 输入框（数值字段也走文本框，Rust 侧解析校验）。
 export component MetaField inherits VerticalLayout {
     in property <string> label: "";

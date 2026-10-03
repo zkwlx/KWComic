@@ -1,8 +1,14 @@
 //! 封面提取（见 `docs/05` LIB-07）。
 //!
 //! 输出：`<库根>/.kwcomic/cache/thumbs/<hash 前 2 位>/<hash>-<coverStamp>.jpg`
-//! （320×480 内适配，JPEG q82；规格要求 WebP，但 `comic-imaging` 目前只支持 JPEG/PNG 输出，
+//! （512×768 内适配，JPEG q82；规格要求 WebP，但 `comic-imaging` 目前只支持 JPEG/PNG 输出，
 //! 见 `docs/04` 第 6 节——格式差异登记在 `docs/08`）。
+//!
+//! 分辨率口径（2026-10-03）：这是**所有封面尺寸的上限源**——界面按用途在内存里再缩放
+//! （网格卡片 256×384、信息面板详情 512×768，见 `crates/app/src/library/covers.rs` 的
+//! `CoverKind`）。详情栏封面框是整栏宽 2:3（约 292×438 逻辑像素，Retina 2x ≈ 584×876 物理像素）：
+//! 320×480 放大会糊，而 640×960 又超出详情解码目标（512×768）属于过量采样——实测 80 部测试库
+//! 每张 52.1 KB（512）vs 估 73.5 KB（640），所以上限源就取详情尺寸本身。
 //!
 //! `coverStamp` 是封面版本号：换封面页 / 自定义封面 / 重置封面时递增，界面用
 //! `cover://thumb/<id>?v=<coverStamp>` 触发缓存失效（见 LIB-07 的失效规则）。
@@ -15,8 +21,8 @@ use comic_imaging::{
 
 use crate::error::LibraryError;
 
-pub const COVER_WIDTH: u32 = 320;
-pub const COVER_HEIGHT: u32 = 480;
+pub const COVER_WIDTH: u32 = 512;
+pub const COVER_HEIGHT: u32 = 768;
 const COVER_QUALITY: u8 = 82;
 
 /// 从漫画文件提取封面并写入 `dest_dir`；`cover_page` 为 1 起的页码。
@@ -178,8 +184,31 @@ mod tests {
             "应落在哈希前 2 位的分桶目录"
         );
         let decoded = decode(&std::fs::read(&cover).expect("读封面")).expect("解码封面");
-        assert!(decoded.image.width() <= COVER_WIDTH, "宽度应受限");
-        assert!(decoded.image.height() <= COVER_HEIGHT, "高度应受限");
+        // 1200×1800（2:3）→ 恰好 512×768：这是所有界面尺寸的上限源，网格卡片与
+        // 信息面板详情都在内存里从它再缩放（`CoverKind`），所以这里必须是满尺寸
+        assert_eq!(
+            (decoded.image.width(), decoded.image.height()),
+            (COVER_WIDTH, COVER_HEIGHT),
+            "封面应按 512×768 内适配（详情栏清晰度靠它）"
+        );
+    }
+
+    /// 源图比目标还小时不放大（`fit_size(..., enlarge=false)`）：低分辨率扫描件
+    /// 放大只是浪费内存，不增加信息。
+    #[test]
+    fn small_source_is_not_upscaled() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let comic = write_cbz(dir.path(), "small.cbz", 100, 150);
+        let thumbs = dir.path().join("thumbs");
+
+        let cover = extract_cover(&comic, &thumbs, "small").expect("提取封面失败");
+        let decoded = decode(&std::fs::read(&cover).expect("读封面")).expect("解码封面");
+        assert!(
+            decoded.image.width() <= 100 && decoded.image.height() <= 150,
+            "小图不应被放大，实际 {}×{}",
+            decoded.image.width(),
+            decoded.image.height()
+        );
     }
 
     #[test]

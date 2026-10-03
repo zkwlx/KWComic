@@ -5,18 +5,17 @@
 #   preview/overview.png        全部方案的多尺寸对比图（由 make-overview.py 生成再渲染）
 #
 # 用法：./render.sh [某个 set 目录名]
-# 依赖：macOS 自带 qlmanage（QuickLook/WebKit）与 python3；无第三方依赖。
+# 依赖：macOS 自带的 swift（AppKit）与 python3；无第三方依赖。
+# 注意：SVG 一律走 scripts/svg-to-png.swift 渲染——qlmanage 会垫白底，图标会带白方块。
 set -euo pipefail
 
 concept_dir="$(cd "$(dirname "$0")" && pwd)"
+svg_renderer="$concept_dir/../../scripts/svg-to-png.swift"
 only_set="${1:-}"
 
 render_svg() { # render_svg <svg 绝对路径> <输出 png 绝对路径> <边长 px>
   local svg_path="$1" out_path="$2" size="${3:-1024}"
-  local thumb_dir
-  thumb_dir="$(mktemp -d)"
-  qlmanage -t -s "$size" -o "$thumb_dir" "$svg_path" >/dev/null 2>&1
-  mv "$thumb_dir/$(basename "$svg_path").png" "$out_path"
+  swift "$svg_renderer" "$svg_path" "$out_path" "$size"
 }
 
 mkdir -p "$concept_dir/preview/1024"

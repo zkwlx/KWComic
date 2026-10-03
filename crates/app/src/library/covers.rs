@@ -12,17 +12,37 @@ use comic_imaging::{FitMode, ResizeAlgorithm, decode, fit_size, resize_to};
 use comic_library_core::LibraryStore;
 use comic_library_core::cover::{cover_relative_path, extract_cover_at};
 
-/// 卡片封面目标尺寸（2:3，够 Retina 下的 160px 卡片清晰显示）。
-pub const COVER_WIDTH: u32 = 256;
-pub const COVER_HEIGHT: u32 = 384;
+/// 封面的用途：网格卡片（小图，数量多）与信息面板详情（大图，同一时刻只有一张）。
+///
+/// 两种尺寸**分开解码、分开缓存**：详情栏的封面框是整栏宽的 2:3（约 292×438 逻辑像素，
+/// Retina 2x 下 ~584×876 物理像素），把 256×384 的卡片封面直接放大到那里会发糊
+/// （用户 2026-10-03 反馈）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CoverKind {
+    /// 网格卡片（2:3）：160px 卡片在 Retina 下的预算。
+    Card,
+    /// 信息面板详情（2:3）：整栏宽大图 + Retina 余量。
+    Detail,
+}
+
+impl CoverKind {
+    /// 目标尺寸（`FitMode::Contain`，保持原图宽高比；只做上限约束）。
+    pub fn target(self) -> (u32, u32) {
+        match self {
+            CoverKind::Card => (256, 384),
+            CoverKind::Detail => (512, 768),
+        }
+    }
+}
 
 /// 封面缓存与请求的键：漫画 id 只在单个库内唯一（每个库有独立的
 /// `.kwcomic/library.db`，`comic.id` 都从 1 开始），跨库复用必须带上库根，
-/// 否则切库后同 id 会读到上一个库的封面。
+/// 否则切库后同 id 会读到上一个库的封面；`kind` 分开两种尺寸（同一部漫画两张图并存）。
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CoverKey {
     pub library_root: PathBuf,
     pub comic_id: i64,
+    pub kind: CoverKind,
 }
 
 /// 一张解码好的封面（RGBA8）。
@@ -104,9 +124,10 @@ fn load(store: &LibraryStore, key: &CoverKey) -> Option<CoverReady> {
 
     let bytes = std::fs::read(path?).ok()?;
     let image = decode(&bytes).ok()?.image;
+    let (target_width, target_height) = key.kind.target();
     let target = fit_size(
         (image.width(), image.height()),
-        (COVER_WIDTH, COVER_HEIGHT),
+        (target_width, target_height),
         FitMode::Contain,
         false,
     );

@@ -347,6 +347,21 @@ fn screenshots_match_baseline() {
         let snapshot = ui.window().take_snapshot().expect("书库截图");
         assert_matches_baseline("library-main", &snapshot);
 
+        // 卡片悬停（用户 2026-10-03）：指针压在封面底部「◀ ▶」翻页胶囊上时，
+        // 卡片悬停态不能消失，且按钮自身要有悬停高亮（两个半边各自 hover / pressed）。
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(317.0, 350.0),
+            });
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("卡片悬停截图");
+        assert_matches_baseline("library-card-hover", &snapshot);
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(1270.0, 850.0),
+            });
+        settle(120);
+
         // 卡片右键菜单（2026-09-29 重做）：固定图标槽 / 分组标题 / 危险色 / 超高时滚动
         ui.set_context_menu_id(1);
         ui.set_context_menu_x(180.0);
@@ -580,6 +595,16 @@ fn screenshots_match_baseline() {
             assert_matches_baseline("library-inspector-expanded", &snapshot);
             ui.set_inspector_metadata_expanded(false);
             settle(100);
+
+            // 「文件」一节（单行键值 + 路径自动换行）在 860px 高的窗口里被折叠在滚动区下方，
+            // 单独用一档高窗口留一张：覆盖用户 2026-10-03 反馈的这块排版
+            ui.window().set_size(PhysicalSize::new(WINDOW_SIZE.0, 1200));
+            settle(250);
+            let snapshot = ui.window().take_snapshot().expect("信息面板（全高）截图");
+            assert_matches_baseline("library-inspector-full", &snapshot);
+            ui.window()
+                .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
+            settle(250);
         }
 
         // ── 搜索态（2026-10-03）：从全库搜索、「找到 N 部」、左栏只列命中目录、
@@ -602,6 +627,42 @@ fn screenshots_match_baseline() {
                 wait_until(Duration::from_secs(10), move || grid.get_total_count() == 2),
                 "清空搜索后回到卷一视图"
             );
+        }
+
+        // ── 重复文件管理（2026-10-03 重做）：复制一份同内容 CBZ → 扫描 →
+        //    每组显示副本数/可释放、每份的目录与入库·修改时间、保留/删除列 ──
+        {
+            std::fs::copy(
+                library_root.join("样书 001.cbz"),
+                library_root.join("系列/卷一/样书 001 副本.cbz"),
+            )
+            .expect("复制重复文件");
+            // 上面的搜索场景停在「卷一」视图，重扫前先回「全部漫画」，断言口径才是整库
+            ui.invoke_select_item(SharedString::from("view:all"));
+            let grid = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(10), move || grid.get_total_count() == 7),
+                "回到「全部漫画」后应有 7 部"
+            );
+            ui.invoke_scan_library();
+            let grid = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(30), move || grid.get_total_count() == 8),
+                "重扫后应有 8 部（含 1 份副本）"
+            );
+            ui.invoke_open_duplicates();
+            let dialog = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || {
+                    dialog.get_show_duplicates() && dialog.get_duplicates_rows().row_count() > 0
+                }),
+                "重复文件管理应列出重复组"
+            );
+            settle(250);
+            let snapshot = ui.window().take_snapshot().expect("重复文件管理截图");
+            assert_matches_baseline("library-duplicates", &snapshot);
+            ui.invoke_close_duplicates();
+            settle(150);
         }
     }
 

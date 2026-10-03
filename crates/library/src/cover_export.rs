@@ -104,7 +104,7 @@ impl LibraryStore {
         let (path, _info_id, hash) = self.comic_location(comic_id)?;
         let base = cover_base_name(&detail, &path);
 
-        // 自定义封面（LIB-22）：库里只保存 320×480 的缓存文件，导出它本身
+        // 自定义封面（LIB-22）：库里只保存 512×768 内适配的缓存文件，导出它本身
         if self.cover_is_custom(comic_id)? {
             let cached = self.custom_cover_path(comic_id)?;
             if let Some(cached) = cached {
@@ -332,9 +332,9 @@ mod tests {
         assert_eq!(summary.written, 1);
         let exported = out.join("Starfall 7.jpg");
         assert!(exported.exists());
-        // 自定义封面在库里是 320×480 内适配的缓存图
+        // 自定义封面在库里是 512×768 内适配的缓存图
         let decoded = image::open(&exported).expect("打开");
-        assert!(decoded.width() <= 320 && decoded.height() <= 480);
+        assert!(decoded.width() <= 512 && decoded.height() <= 768);
 
         // 设回默认封面页后标记应清除
         store.set_cover_page(comic_id, 2).expect("设为第 2 页");

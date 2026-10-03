@@ -63,6 +63,11 @@ package() {
     mkdir -p "$target/Contents/MacOS" "$target/Contents/Resources"
     cp "$root/target/debug/$bin" "$target/Contents/MacOS/$bin"
     cp "$icon_icns" "$target/Contents/Resources/AppIcon.icns"
+    # 图标/版本变了要让图标服务重新读 bundle，否则 Finder / Dock 里可能还是旧的（或带白底的）缓存
+    local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [ -x "$lsregister" ]; then
+        "$lsregister" -f "$target" >/dev/null 2>&1 || true
+    fi
     python3 - "$target" "$bin" "$bundle_id" "$display" <<'PY'
 import plistlib
 import sys

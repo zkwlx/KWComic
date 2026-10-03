@@ -522,8 +522,6 @@ msgstr "Stripe"
 msgid "松开即打开漫画"
 msgstr "Release to open the comic"
 
-msgid "查找重复项"
-msgstr "Find duplicates"
 
 msgid "标签"
 msgstr "Labels"
@@ -1144,3 +1142,42 @@ msgstr "First page"
 
 msgid "页码（1 起）"
 msgstr "Page number (1-based)"
+
+msgid "重复文件管理"
+msgstr "Duplicate file manager"
+
+msgid "保留"
+msgstr "Keep"
+
+msgid "删除选中的 {} 份…"
+msgstr "Delete {} selected…"
+
+msgid "副本文件 · 所在目录 · 入库 / 修改时间"
+msgstr "Copy · folder · added / modified"
+
+msgid "大小 · 页数"
+msgstr "Size · pages"
+
+msgid "差异：{}"
+msgstr "Differences: {}"
+
+msgid "已忽略"
+msgstr "Ignored"
+
+msgid "推荐保留"
+msgstr "Suggested"
+
+msgid "最新入库"
+msgstr "Newest"
+
+msgid "最旧入库"
+msgstr "Oldest"
+
+msgid "入库 {} · 修改 {}"
+msgstr "Added {} · modified {}"
+
+msgid "没有需要处理的重复文件。"
+msgstr "No duplicate files to handle."
+
+msgid "点左侧圆圈选「保留」，勾选「删除」标记要清理的副本；删除会移到废纸篓（可恢复）。"
+msgstr "Click the circle to keep a copy; tick Delete to mark others for cleanup. Deleted files go to the Trash (recoverable)."

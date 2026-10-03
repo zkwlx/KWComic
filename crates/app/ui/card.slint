@@ -47,18 +47,35 @@ export component ComicCard inherits Rectangle {
         }
     }
 
+    // 选中光晕：画在封面下层、向外扩 4px。为什么单独一层——Slint 的 Rectangle 边框画在
+    // 自身背景之上、子元素之下，把选中描边画在 cover-area 上会被封面图整个盖住（这正是
+    // 之前「选中不明显」的原因），所以描边与光晕都放到封面之上的独立层。
+    if (root.selected): Rectangle {
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.width * 1.5 + 8px;
+        border-radius: Theme.radius-s + 4px;
+        background: transparent;
+        border-width: 2px;
+        border-color: Theme.accent.transparentize(0.45);
+        drop-shadow-color: Theme.accent.transparentize(0.5);
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 3px;
+    }
+
     cover-area := Rectangle {
-        x: root.selected ? 2px : 0px;
-        y: root.selected ? 2px : 0px;
-        width: root.width - (root.selected ? 4px : 0px);
-        height: root.width * 1.5 - (root.selected ? 4px : 0px);
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.width * 1.5;
         border-radius: Theme.radius-s;
         background: Theme.surface-2;
         // 封面按 2:3 裁切铺满格子（用户 2026-10-03：不要露出漫画格的背景色）；
         // clip 保证圆角处不溢出。没有封面时才显示占位背景 + 图标。
         clip: true;
-        border-width: root.selected ? 2px : 0px;
-        border-color: Theme.accent;
+        // 描边统一交给上层 hover / 选中环（见下面的 hover 与选中光晕）
+        border-width: 0px;
 
         // 无封面时的占位（docs/07 第 1 节：加载前用占位避免跳动）
         if (!root.data.has-cover): VerticalLayout {
@@ -155,7 +172,8 @@ export component ComicCard inherits Rectangle {
         Text {
             text: root.data.title;
             font-size: 12px;
-            color: Theme.text;
+            color: root.selected ? Theme.accent : Theme.text;
+            animate color { duration: 120ms; }
             wrap: word-wrap;
             max-lines: 2;
             overflow: elide;
@@ -172,7 +190,7 @@ export component ComicCard inherits Rectangle {
         }
     }
 
-    // 悬停高亮
+    // 悬停 / 选中描边（叠在封面之上）：悬停 = 2px 淡 accent 边 + 极淡高光；选中 = 3px accent 边 + 淡 accent 底
     hover := Rectangle {
         x: 0;
         y: 0;
@@ -180,9 +198,30 @@ export component ComicCard inherits Rectangle {
         height: cover-area.height;
         border-radius: Theme.radius-s;
         background: transparent;
-        border-width: 1px;
+        border-width: 0px;
         border-color: transparent;
+        animate border-width, border-color, background { duration: 120ms; }
         // 封面不再叠悬停信息浮层：页数 / 大小 / 进度 / 评分统一放在标题下面那一行（见 Rust 侧 subtitle_of）
+    }
+
+    // 选中角标（多选模式下让位给右上角的勾选框）：accent 圆 + on-accent 勾
+    if (root.selected && !root.multi-select): Rectangle {
+        x: root.width - 26px;
+        y: 6px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.accent;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 1px;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.check;
+            size: 13px;
+            tint: Theme.on-accent;
+        }
     }
 
     // 多选勾选框（多选模式才显示）
@@ -212,6 +251,11 @@ export component ComicCard inherits Rectangle {
                 root.click-meta = event.modifiers.meta;
                 root.click-shift = event.modifiers.shift;
                 if (event.button == PointerEventButton.right) {
+                    // 右键先把这一项选中（已选中则保持不动，避免多选模式下把勾选取消掉），
+                    // 与左键选择语义一致（用户 2026-10-03）。
+                    if (!root.selected) {
+                        root.activate(false, false);
+                    }
                     root.context-menu(
                         root.data.id,
                         card-touch.absolute-position.x + card-touch.mouse-x,
@@ -225,15 +269,36 @@ export component ComicCard inherits Rectangle {
     }
     // 封面翻页（LIB-07）：封面底部居中的「◀ ▶」小胶囊，一键把上一张 / 下一张图设为封面。
     // 声明在 card-touch 之后 = 叠在整卡点击区之上，点按钮不会触发打开/选中。
-    if (root.cover-step-visible): Rectangle {
+    // 两个半边各有 hover / pressed 高亮；这里用 visible 而不是 if，让两个 TouchArea 始终存在，
+    // 组件级 states 才能把「指针在按钮上」也算作卡片悬停（用户 2026-10-03）。
+    cover-step-bar := Rectangle {
+        visible: root.cover-step-visible;
         x: (root.width - self.width) / 2;
         y: cover-area.height - 26px;
         width: 62px;
         height: 22px;
         border-radius: 11px;
         background: #00000080;
-        opacity: card-touch.has-hover ? 1.0 : 0.72;
+        clip: true;
+        opacity: 0.72;
         animate opacity { duration: 120ms; }
+
+        prev-highlight := Rectangle {
+            x: 0;
+            y: 0;
+            width: 31px;
+            height: 100%;
+            background: transparent;
+            animate background { duration: 100ms; }
+        }
+        next-highlight := Rectangle {
+            x: 31px;
+            y: 0;
+            width: 31px;
+            height: 100%;
+            background: transparent;
+            animate background { duration: 100ms; }
+        }
 
         Icon {
             x: (31px - self.width) / 2;
@@ -256,18 +321,27 @@ export component ComicCard inherits Rectangle {
             height: 12px;
             background: #ffffff33;
         }
-        TouchArea {
+        step-prev-touch := TouchArea {
             x: 0;
             width: 31px;
             height: 100%;
+            mouse-cursor: pointer;
             clicked => { root.cover-step(root.data.id, -1); }
         }
-        TouchArea {
+        step-next-touch := TouchArea {
             x: 31px;
             width: 31px;
             height: 100%;
+            mouse-cursor: pointer;
             clicked => { root.cover-step(root.data.id, 1); }
         }
+
+        states [
+            prev-hovered when step-prev-touch.has-hover: { prev-highlight.background: #ffffff24; }
+            prev-pressed when step-prev-touch.pressed: { prev-highlight.background: #ffffff42; }
+            next-hovered when step-next-touch.has-hover: { next-highlight.background: #ffffff24; }
+            next-pressed when step-next-touch.pressed: { next-highlight.background: #ffffff42; }
+        ]
     }
 
     // 列表模式：底部一行 ◀/▶（拖拽在 Slint 网格里未实现，见 GAP-P1-7 说明）
@@ -295,9 +369,17 @@ export component ComicCard inherits Rectangle {
     }
 
     states [
-        hovered when card-touch.has-hover: {
+        // 悬停 = 指针在卡片任意位置（封面 / 标题 / 翻页按钮都算），按钮不再把卡片悬停态顶掉
+        hovered when (card-touch.has-hover || step-prev-touch.has-hover || step-next-touch.has-hover): {
+            hover.border-width: root.selected ? 3px : 2px;
+            hover.border-color: root.selected ? Theme.accent : Theme.accent.transparentize(0.4);
+            hover.background: root.selected ? Theme.accent.transparentize(0.86) : #ffffff12;
+            cover-step-bar.opacity: 1.0;
+        }
+        selected when root.selected: {
+            hover.border-width: 3px;
             hover.border-color: Theme.accent;
-            hover.background: #ffffff10;
+            hover.background: Theme.accent.transparentize(0.86);
         }
     ]
 }

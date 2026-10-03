@@ -17,7 +17,7 @@
 │   │   ├── 2026-09-23T10-00-00.db
 │   │   └── ...
 │   ├── cache/
-│   │   ├── thumbs/ab/abcdef….webp     # 封面缩略图（320×480 WebP）
+│   │   ├── thumbs/ab/abcdef-0.jpg     # 封面缩略图（512×768 JPEG q82）
 │   │   └── pages/                     # 可选：页面尺寸索引之外的图像缓存
 │   ├── recovery/                      # 损坏数据库的隔离区
 │   ├── journal/                       # 组织/重命名操作日志（可撤销）
@@ -447,7 +447,7 @@ v2.0 支持逐页信息。`ComicPageInfo` 属性：`Image`（序号，0 起）�
 | 概念 | 存储 | 说明 |
 |---|---|---|
 | 默认封面 | 由 `cover_page` 指向的页实时生成 | 不落盘原图 |
-| 缩略图 | `.kwcomic/cache/thumbs/<xx>/<hash>-<coverStamp>.webp` | 320×480，质量 82 |
+| 缩略图 | `.kwcomic/cache/thumbs/<xx>/<hash>-<coverStamp>.jpg` | 512×768 内适配，质量 82（2026-10-03 提高：详情栏封面清晰度） |
 | 自定义封面 | `cache/covers/<hash>-<coverStamp>.<ext>` + `custom_cover` 表 | 用户拖放或选图 |
 | 目录封面 | `folder.custom_image` → `cache/folder-covers/` | 或用 `first_child_hash` 自动取首本漫画封面 |
 

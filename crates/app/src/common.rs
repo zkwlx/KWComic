@@ -1,8 +1,10 @@
 //! 两个应用共用的小工具：日志、后端选择、体积/时间格式化、访达定位、拉起阅读器、
-//! Finder「打开方式」投递（`finder_open`）、应用级性能探针（`perf`）。
+//! Finder「打开方式」投递（`finder_open`）、macOS 系统「关于」菜单接管（`about_panel`）、
+//! 应用级性能探针（`perf`）。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod about_panel;
 pub mod finder_open;
 pub mod perf;
 

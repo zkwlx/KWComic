@@ -18,9 +18,8 @@ for kind in library reader; do
         exit 1
     fi
 
-    thumb_dir="$(mktemp -d)"
-    qlmanage -t -s 1024 -o "$thumb_dir" "$svg" >/dev/null 2>&1
-    mv "$thumb_dir/$(basename "$svg").png" "$out"
+    # 用 NSImage 渲染并自检四角透明；qlmanage 会给 SVG 垫白底（曾导致 .icns 里带白方块）
+    swift "$root/scripts/svg-to-png.swift" "$svg" "$out" 1024
 
     width="$(sips -g pixelWidth "$out" | sed -n 's/^ *pixelWidth: //p')"
     height="$(sips -g pixelHeight "$out" | sed -n 's/^ *pixelHeight: //p')"

@@ -9,16 +9,28 @@ use super::status::*;
 use super::*;
 
 impl App {
+    /// 选中一部漫画（单参回调 / 程序化选中）。
+    ///
+    /// 与左键单击同一套语义：把选择集设为这一部并同步卡片模型、计数、信息面板。
+    /// 此前这里只写 `selected` + 详情，卡片模型里的 `selected` 不动 —— 会出现「信息面板
+    /// 已选中、卡片却没有任何选中效果」（用户 2026-10-03 反馈「选中不明显」的一半原因）。
     pub(super) fn select_comic(self: &Rc<Self>, comic_id: i32) {
         if comic_id <= 0 {
             return;
         }
-        self.inner.selected.store(comic_id as i64, Ordering::SeqCst);
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_selected_id(comic_id);
+        let id = comic_id as i64;
+        // 单选语义：无论多选模式是否开着，程序化选中都是「就选这一部」，不做切换
+        let anchor = self
+            .inner
+            .card_index
+            .lock()
+            .ok()
+            .and_then(|index| index.get(&id).copied());
+        if let Ok(mut slot) = self.inner.selection_anchor.lock() {
+            *slot = anchor;
         }
+        self.apply_selection(HashSet::from([id]), Some(id));
         self.request_cover(comic_id);
-        refresh_detail_async(Arc::clone(&self.inner), self.ui.clone(), comic_id as i64);
     }
 
     pub(super) fn request_cover(self: &Rc<Self>, comic_id: i32) {
@@ -26,7 +38,7 @@ impl App {
             return;
         }
         let id = comic_id as i64;
-        let Some(key) = cover_key(&self.inner, id) else {
+        let Some(key) = cover_key(&self.inner, id, CoverKind::Card) else {
             return;
         };
         if COVER_CACHE.with(|cache| cache.borrow().get(&key).is_some()) {

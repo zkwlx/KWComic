@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use comic_library_core::{
@@ -21,7 +21,7 @@ use comic_library_core::{
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 
 use crate::common as util;
-use crate::library::covers::{CoverKey, CoverReady, CoverService};
+use crate::library::covers::{CoverKey, CoverKind, CoverReady, CoverService};
 use crate::library::meta_form::{form_from_detail, patch_from_form};
 use crate::library::preference;
 use crate::library::selection::{apply_click, select_all};
@@ -50,8 +50,9 @@ const SORT_KEYS: [SortKey; 12] = [
 
 /// 封面工作线程数（docs/11 第 3.2 节的「图像渲染线程池」）。
 const COVER_WORKERS: usize = 4;
-/// 封面上限（LRU）：150 张 × ~400KB ≈ 60 MB。
-const COVER_CACHE_LIMIT: usize = 150;
+/// 封面内存缓存预算（LRU，按字节淘汰）：卡片 256×384 ≈ 384 KB、详情 512×768 ≈ 1.5 MB，
+/// 两种尺寸并存时按条数淘汰会不均匀，所以统一按字节算（≈ 150 张卡片，或 26 张详情）。
+const COVER_CACHE_BUDGET: usize = 64 * 1024 * 1024;
 /// 导航历史上限（LIB-38：最多 50 层）
 const NAV_STACK_LIMIT: usize = 50;
 const SIDEBAR_WIDTH: f32 = 236.0;
@@ -66,6 +67,8 @@ thread_local! {
 struct CoverCache {
     map: HashMap<CoverKey, Image>,
     order: VecDeque<CoverKey>,
+    /// 当前缓存占用的 RGBA 字节数（淘汰用）。
+    bytes: usize,
 }
 
 impl CoverCache {
@@ -75,26 +78,42 @@ impl CoverCache {
 
     /// 封面文件变了（换封面页/自定义/重置/清缓存）后要丢掉旧图，让卡片重新请求。
     fn remove(&mut self, key: &CoverKey) {
-        self.map.remove(key);
+        if let Some(image) = self.map.remove(key) {
+            self.bytes = self.bytes.saturating_sub(image_bytes(&image));
+        }
         self.order.retain(|entry| entry != key);
     }
 
     fn clear(&mut self) {
         self.map.clear();
         self.order.clear();
+        self.bytes = 0;
     }
 
     fn insert(&mut self, key: CoverKey, image: Image) {
-        if self.map.insert(key.clone(), image).is_none() {
-            self.order.push_back(key);
+        // 同一键重复写入（例如换封面后重新解码）：先扣掉旧图的占用，避免预算虚高
+        if let Some(previous) = self.map.remove(&key) {
+            self.bytes = self.bytes.saturating_sub(image_bytes(&previous));
+            self.order.retain(|entry| entry != &key);
         }
-        while self.map.len() > COVER_CACHE_LIMIT {
+        self.bytes = self.bytes.saturating_add(image_bytes(&image));
+        self.map.insert(key.clone(), image);
+        self.order.push_back(key);
+        while self.bytes > COVER_CACHE_BUDGET {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
-            self.map.remove(&oldest);
+            self.remove(&oldest);
         }
     }
+}
+
+/// 一张 `slint::Image` 的 RGBA 字节数（淘汰预算用）。
+fn image_bytes(image: &Image) -> usize {
+    let size = image.size();
+    (size.width as usize)
+        .saturating_mul(size.height as usize)
+        .saturating_mul(4)
 }
 
 #[cfg(test)]
@@ -103,20 +122,24 @@ mod cover_cache_tests {
 
     use slint::Image;
 
+    use crate::library::covers::CoverKind;
+
     use super::{CoverCache, CoverKey};
+
+    fn key(root: &str, comic_id: i64, kind: CoverKind) -> CoverKey {
+        CoverKey {
+            library_root: PathBuf::from(root),
+            comic_id,
+            kind,
+        }
+    }
 
     /// 回归：两个库的漫画 id 都从 1 开始（各自独立的 library.db），缓存必须按库隔离。
     #[test]
     fn cover_cache_does_not_share_between_libraries() {
         let mut cache = CoverCache::default();
-        let library_a = CoverKey {
-            library_root: PathBuf::from("/comics/a"),
-            comic_id: 1,
-        };
-        let library_b = CoverKey {
-            library_root: PathBuf::from("/comics/b"),
-            comic_id: 1,
-        };
+        let library_a = key("/comics/a", 1, CoverKind::Card);
+        let library_b = key("/comics/b", 1, CoverKind::Card);
         cache.insert(library_a.clone(), Image::default());
         assert!(cache.get(&library_a).is_some());
         assert!(
@@ -124,19 +147,37 @@ mod cover_cache_tests {
             "切库后同 id 不允许命中上一个库的封面"
         );
     }
+
+    /// 同一部漫画的「卡片图」与「详情大图」是两份缓存：互不覆盖（用户 2026-10-03 反馈：
+    /// 详情栏直接放大卡片图会糊）。
+    #[test]
+    fn cover_cache_keeps_card_and_detail_apart() {
+        let mut cache = CoverCache::default();
+        let card = key("/comics/a", 7, CoverKind::Card);
+        let detail = key("/comics/a", 7, CoverKind::Detail);
+        cache.insert(card.clone(), Image::default());
+        assert!(cache.get(&card).is_some());
+        assert!(cache.get(&detail).is_none(), "详情图不能命中卡片图");
+        cache.insert(detail.clone(), Image::default());
+        assert!(cache.get(&card).is_some() && cache.get(&detail).is_some());
+        cache.remove(&detail);
+        assert!(cache.get(&detail).is_none(), "换封面后详情图要能单独失效");
+        assert!(cache.get(&card).is_some(), "失效详情图不应误删卡片图");
+    }
 }
 
 /// 当前库下某部漫画的封面键；没有打开的库时返回 `None`。
-fn cover_key(inner: &Arc<Inner>, comic_id: i64) -> Option<CoverKey> {
+fn cover_key(inner: &Arc<Inner>, comic_id: i64, kind: CoverKind) -> Option<CoverKey> {
     let store = inner.store()?;
     Some(CoverKey {
         library_root: store.root().to_path_buf(),
         comic_id,
+        kind,
     })
 }
 
-fn cached_cover(inner: &Arc<Inner>, comic_id: i64) -> Option<Image> {
-    let key = cover_key(inner, comic_id)?;
+fn cached_cover(inner: &Arc<Inner>, comic_id: i64, kind: CoverKind) -> Option<Image> {
+    let key = cover_key(inner, comic_id, kind)?;
     COVER_CACHE.with(|cache| cache.borrow().get(&key))
 }
 
@@ -234,7 +275,6 @@ struct Inner {
     watch_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// 搜索输入防抖 worker 的投递端（懒启动，见 `view::ensure_search_debounce`）。
     search_debounce: Mutex<Option<std::sync::mpsc::Sender<String>>>,
-    selected: AtomicI64,
     /// 元数据编辑器打开时的基准（id + 详情）：用于「只写改过的字段」与乐观锁；
     /// 放这里是因为后台线程读完详情后要把它带回 UI 线程保存（`App` 是 `Rc`，不能跨线程）。
     meta_base: Mutex<Option<(i64, MetadataDetail)>>,
@@ -283,7 +323,6 @@ struct DetailData {
     year: String,
     genre: String,
     summary: String,
-    file_name: String,
     path: String,
     page_count: u32,
     current_page: u32,
@@ -343,7 +382,6 @@ impl App {
             scan_cancel: Mutex::new(None),
             watch_cancel: Mutex::new(None),
             search_debounce: Mutex::new(None),
-            selected: AtomicI64::new(-1),
             meta_base: Mutex::new(None),
             meta_batch: Mutex::new(Vec::new()),
             selected_ids: Mutex::new(HashSet::new()),

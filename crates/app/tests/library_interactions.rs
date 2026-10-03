@@ -84,14 +84,40 @@ fn click_at(ui: &AppWindow, x: f32, y: f32) {
     });
 }
 
+/// 在窗口逻辑坐标 (x, y) 合成一次右键点击（书库卡片的右键走 PointerPressed）。
+fn right_click_at(ui: &AppWindow, x: f32, y: f32) {
+    let window = ui.window();
+    let position = slint::LogicalPosition::new(x, y);
+    window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position,
+        button: slint::platform::PointerEventButton::Right,
+    });
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position,
+        button: slint::platform::PointerEventButton::Right,
+    });
+}
+
+/// 网格卡片模型里的选中标记（界面画选中效果读的就是它）。
+fn card_selected(ui: &AppWindow, comic_id: i32) -> bool {
+    let cards = ui.get_comics();
+    (0..cards.row_count())
+        .filter_map(|index| cards.row_data(index))
+        .any(|card| card.id == comic_id && card.selected)
+}
+
 /// 写一个只有一页的 CBZ（写完立即可读，供扫描入库）。
+///
+/// 页面用 800×1200（不是别处那种 8×12 的点阵）：封面解码**不放大**小图，
+/// 要验证「详情大图 512×768 / 卡片小图 256×384」的差别，源图必须够大。
 fn write_cbz(path: &Path, red: u8) {
     let file = std::fs::File::create(path).expect("创建 CBZ");
     let mut writer = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default();
     writer.start_file("001.png", options).expect("写条目");
     let mut png = Vec::new();
-    image::RgbaImage::from_pixel(8, 12, image::Rgba([red, 90, 40, 255]))
+    image::RgbaImage::from_pixel(800, 1200, image::Rgba([red, 90, 40, 255]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .expect("编码 PNG");
     writer.write_all(&png).expect("写图片");
@@ -176,6 +202,34 @@ fn library_interactions_smoke() {
             ui.get_has_selection() && ui.get_detail().id == first_id
         }),
         "选中漫画后信息面板应有内容"
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            card_selected(ui, first_id)
+        }),
+        "选中要把卡片模型里的 selected 打开（此前程序化选中只更新信息面板，卡片没有任何选中效果）"
+    );
+    // 封面尺寸适配（用户 2026-10-03）：详情栏要**大图**（512×768 预算），
+    // 网格卡片仍用**小图**（256×384）——不能把卡片封面直接放大给详情栏（会糊）。
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui
+            .get_detail()
+            .cover
+            .size()
+            .width
+            >= 512),
+        "详情栏应拿到 512×768 预算的大封面，实际 {:?}",
+        ui.get_detail().cover.size()
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            let comics = ui.get_comics();
+            (0..comics.row_count())
+                .filter_map(|index| comics.row_data(index))
+                .find(|card| card.id == first_id)
+                .is_some_and(|card| card.cover.size().width == 256)
+        }),
+        "网格卡片应仍用小尺寸封面（256×384）"
     );
     ui.invoke_set_rating(first_id, 4.0);
     assert!(
@@ -277,4 +331,37 @@ fn library_interactions_smoke() {
         ui.get_search_text(),
         ui.get_total_count()
     );
+
+    // ── 6. 右键也要把被点的漫画选中（用户 2026-10-03：右键后卡片没有任何选中效果）──
+    let second_id = {
+        let comics = ui.get_comics();
+        (0..comics.row_count())
+            .filter_map(|index| comics.row_data(index))
+            .map(|card| card.id)
+            .filter(|id| *id > 0 && *id != first_id)
+            .nth(1)
+            .expect("网格里应有第二部漫画")
+    };
+    // 第二张卡片的封面中心：侧栏 236 + 内容内边距 16 + 卡宽 + 卡间距 + 半张卡
+    let card_width = ui.get_card_width();
+    let click_x = 236.0 + 16.0 + card_width + 14.0 + card_width / 2.0;
+    assert_ne!(
+        ui.get_selected_id(),
+        second_id,
+        "前置条件：右键前这一部不能已经是选中项，否则断言无意义"
+    );
+    right_click_at(&ui, click_x, 240.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_has_selection()
+                && ui.get_selected_id() == second_id
+                && card_selected(ui, second_id)
+        }),
+        "右键应把被点的这一部选中（selected_id={} detail={}）",
+        ui.get_selected_id(),
+        ui.get_detail().id
+    );
+    assert!(ui.get_show_context_menu(), "右键应同时弹出上下文菜单");
+    ui.set_show_context_menu(false);
+    settle(100);
 }

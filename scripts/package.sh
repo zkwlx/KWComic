@@ -46,6 +46,11 @@ make_app() {
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$root/target/$profile/$binary" "$app/Contents/MacOS/$binary"
     cp "$icon_icns" "$app/Contents/Resources/AppIcon.icns"
+    # 图标/版本变了要让图标服务重新读 .app，否则 Finder / Dock 里可能还是旧缓存
+    local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [ -x "$lsregister" ]; then
+        "$lsregister" -f "$app" >/dev/null 2>&1 || true
+    fi
     {
         cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

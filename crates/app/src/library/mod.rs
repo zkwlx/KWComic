@@ -33,10 +33,29 @@ pub fn run() -> Result<(), slint::PlatformError> {
     // Finder 双击 / 「打开方式」（docs/12 P2-3）：必须在 select_backend 之后装——
     // 那时 winit 才把 NSApplicationDelegate 挂到 NSApplication 上。
     let finder_open = crate::common::finder_open::install();
-
     let data_root = crate::common::data_root();
     let settings = Settings::load(AppScope::Library, &data_root);
     let ui = AppWindow::new()?;
+    // 系统菜单「About KWComic」（Slint 默认应用菜单）默认弹系统的关于面板；
+    // 接管它，让点击与应用内「更多 → 关于」打开同一个 Slint 对话框（用户 2026-10-03 反馈）。
+    // 回调在 AppKit 的主线程菜单动作里**直接**执行，不做轮询
+    // （轮询会让系统菜单的弹窗比应用内菜单慢几十到几百毫秒）。
+    crate::common::about_panel::install({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            // 启动隐藏 / 关闭到托盘时窗口可能是隐藏的：「关于」是应用级对话框，
+            // 先把窗口显出来再打开，否则点了菜单什么也看不到。
+            if !ui.window().is_visible()
+                && let Err(error) = ui.show()
+            {
+                tracing::warn!(%error, "显示窗口失败（系统「关于」菜单）");
+            }
+            ui.set_show_about(true);
+        }
+    });
     // 产品版本号（书库 / 阅读器共用同一个）：关于对话框与版本校验都用它
     ui.set_app_version(slint::SharedString::from(crate::APP_VERSION));
     // 界面语言（docs/07 §7）：选 bundled translation 必须在第一个组件创建之后
