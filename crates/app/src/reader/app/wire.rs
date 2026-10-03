@@ -48,6 +48,12 @@ impl App {
         ui.on_confirm_jump(move || this.confirm_jump());
 
         let this = Rc::clone(self);
+        ui.on_confirm_password(move || this.confirm_pdf_password());
+
+        let this = Rc::clone(self);
+        ui.on_cancel_password(move || this.cancel_pdf_password());
+
+        let this = Rc::clone(self);
         ui.on_jump_to_first(move || this.jump_to_first());
 
         let this = Rc::clone(self);

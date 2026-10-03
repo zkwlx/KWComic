@@ -23,10 +23,12 @@ pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveE
 ///
 /// - 目录 / ZIP / RAR / 7Z / TAR / EPUB：与 [`open_path`] 相同；
 /// - PDF：返回 [`crate::PdfPageSource`]（`renders_directly() == true`，页没有字节）；
-///   `pdfium_library` 为 `None`（没找到动态库）时明确报 `Unsupported`，不静默降级。
+///   `pdfium_library` 为 `None`（没找到动态库）时明确报 `Unsupported`，不静默降级；
+///   加密 PDF 传 `password`（`None` 时返回 `ArchiveError::Encrypted`，由调用方去要密码）。
 pub fn open_source_with_pdfium(
     path: impl AsRef<Path>,
     pdfium_library: Option<&Path>,
+    password: Option<&str>,
 ) -> Result<Box<dyn PageSource>, ArchiveError> {
     let path = path.as_ref();
     if crate::filter::is_pdf_path(path) {
@@ -35,7 +37,9 @@ pub fn open_source_with_pdfium(
                 "PDF 需要 pdfium 动态库（没有找到 libpdfium，见 docs/16 P3）".to_string(),
             ));
         };
-        return Ok(Box::new(crate::pdf::PdfPageSource::open(library, path)?));
+        return Ok(Box::new(crate::pdf::PdfPageSource::open(
+            library, path, password,
+        )?));
     }
     open_path(path)
 }

@@ -1011,6 +1011,46 @@ fn screenshots_match_baseline() {
                 "PDF 应能翻到第 2 页（当前 {}）",
                 ui.get_page_index()
             );
+
+            // 加密 PDF（docs/16 P0 T3）：先弹密码弹窗；错密码留在弹窗并提示，对密码才打开
+            app.open_external_path(PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/sample-comic-locked.pdf"
+            )));
+            let locked_ui = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || locked_ui
+                    .get_show_password_dialog()),
+                "打开加密 PDF 应弹出密码弹窗"
+            );
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("密码弹窗截图");
+            assert_matches_baseline("reader-password-dialog", &snapshot);
+
+            ui.set_password_text(SharedString::from("wrong"));
+            ui.invoke_confirm_password();
+            let retry_ui = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || {
+                    retry_ui.get_show_password_dialog()
+                        && !retry_ui.get_password_status().is_empty()
+                }),
+                "错密码应留在弹窗并给出提示"
+            );
+            ui.set_password_text(SharedString::from("kwcomic"));
+            ui.invoke_confirm_password();
+            let unlocked = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(30), move || {
+                    unlocked.get_has_comic() && !unlocked.get_page_loading()
+                }),
+                "正确密码后应打开 PDF"
+            );
+            settle(250);
+            ui.set_toast_text("".into());
+            settle(120);
+            let snapshot = ui.window().take_snapshot().expect("解锁后的 PDF 截图");
+            assert_matches_baseline("reader-pdf-unlocked", &snapshot);
         } else {
             eprintln!("没有 pdfium 动态库，跳过 reader-pdf 截图");
         }

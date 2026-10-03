@@ -783,6 +783,8 @@ static ENTRIES: &[(&str, &str)] = &[
         "漫画库已创建，正在首次扫描…",
         "Library created; scanning for the first time…",
     ),
+    ("请输入密码", "Enter the password"),
+    ("密码不正确，再试一次", "Wrong password, try again"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

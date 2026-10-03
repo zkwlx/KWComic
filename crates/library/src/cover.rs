@@ -37,7 +37,7 @@ pub fn extract_cover_at(
     cover_stamp: i64,
     pdfium_library: Option<&Path>,
 ) -> Result<PathBuf, LibraryError> {
-    let source = comic_archive::open_source_with_pdfium(comic_path, pdfium_library)?;
+    let source = comic_archive::open_source_with_pdfium(comic_path, pdfium_library, None)?;
     if source.page_count() == 0 {
         return Err(LibraryError::Invalid("漫画没有可读页面".to_string()));
     }

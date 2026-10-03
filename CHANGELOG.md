@@ -215,6 +215,28 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-03 — 加密 PDF 支持：密码弹窗 + 解锁后正常阅读（0.1.45）
+
+- **背景**（`docs/16` P0 T3 的最后一块）：加密 PDF 此前只会报错并降级「用系统程序打开」，
+  用户没法在阅读器里读自己的加密 PDF。
+- **实现**：
+  - `crates/archive`：`PdfPageSource::open(library, path, password)` 接受用户密码，密码只在内存里
+    （日志不打印）；打开与每次按目标尺寸渲染都用它。`open_source_with_pdfium(path, library, password)`
+    与 `ReaderSession` 的 `open_at_with_password` / `open_with_queue(..., password)` 一路透传。
+  - 阅读器新增 `ui/reader-password-dialog.slint`：文件名 + 密码输入（`input-type: password`）+
+    「取消 / 解锁」，回车解锁、Esc 取消；焦点接入既有的 `input-focused`（输入时裸键不吃字符）。
+  - `reader/app.rs`：打开请求收进 `OpenRequest`，加密时把请求存进 `pending_locked_open` 并弹窗；
+    确认后用密码重开（错密码留在弹窗并提示「密码不正确，再试一次」），取消则不开
+    （不再降级到系统程序——用户已明确不要打开它）。缺 pdfium / 损坏仍走原有的系统程序降级。
+  - fixture：`fixtures/make-pdf-locked.py`（pypdf，AES-128，密码 `kwcomic`）→
+    `fixtures/sample-comic-locked.pdf`。
+- **旧数据**：无变化。
+- **验证**：archive 单测 `encrypted_pdf_asks_for_password_when_pdfium_available`（无密码 / 错密码 →
+  `Encrypted`；对密码 → 3 页且能渲染）；截图回归新增 `reader-password-dialog`（弹窗排版）与
+  `reader-pdf-unlocked`（输对密码后正常打开第一页），并在同一场景里断言「错密码留在弹窗」；
+  fmt / clippy --workspace --all-targets -D warnings / test --workspace / check-i18n.sh 全绿。
+  版本号 0.1.44 → 0.1.45（`Cargo.lock` 已同步）。
+
 ## 2026-10-03 — 书库四个反馈：卡片副标题、导航按钮、缺失记录自动清理、阅读器前台（0.1.44）
 
 - **背景**（用户 2026-10-03 反馈）：① 有的漫画名字下方「有很多点」；② 前进 / 后退藏在「更多 ▾」里，

@@ -11,6 +11,7 @@ import { ReaderTileBoard } from "reader-tile-board.slint";
 import { ReaderAdjustPanel } from "reader-adjust-panel.slint";
 import { ReaderExportDialog } from "reader-export-dialog.slint";
 import { ReaderJumpDialog } from "reader-jump-dialog.slint";
+import { ReaderPasswordDialog } from "reader-password-dialog.slint";
 import { ReaderBookmarksDialog } from "reader-bookmarks-dialog.slint";
 import { ReaderContextMenu } from "reader-context-menu.slint";
 import { ReaderBookmarkItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
@@ -229,6 +230,9 @@ export component ReaderWindow inherits Window {
     callback confirm-jump();
     callback jump-to-first();
     callback cancel-jump();
+    /// 加密 PDF 的密码弹窗（docs/16 P0 T3）：确认（带输入的密码）/ 取消
+    callback confirm-password();
+    callback cancel-password();
     callback set-mode(int);
     callback set-fit(int);
     callback set-direction(int);
@@ -612,14 +616,21 @@ export component ReaderWindow inherits Window {
     }
 
     /// 有输入框持有焦点时禁用裸键（现在是跳页弹窗的输入框）
-    in property <bool> input-focused: jump_dialog.input-focused;
+    in property <bool> input-focused: jump_dialog.input-focused || password_dialog.input-focused;
     /// 把焦点交给跳页弹窗的输入框（打开弹窗后调用）。
     public function focus-jump-input() { jump_dialog.focus-input(); }
+    /// 把焦点交给密码输入框（弹出密码弹窗后调用）。
+    public function focus-password-input() { password_dialog.focus-input(); }
     /// 把焦点交回页面（弹窗关闭后调用），否则裸键会被输入框吃掉。
     public function focus-keys() { keys.focus(); }
     /// 跳页弹窗（2026-10-03：从底部栏常驻输入框改成模态浮层）
     in-out property <bool> show-jump-dialog: false;
     in-out property <string> jump-text: "";
+    /// 加密 PDF 弹窗状态（docs/16 P0 T3）
+    in-out property <bool> show-password-dialog: false;
+    in-out property <string> password-text: "";
+    in-out property <string> password-file-name: "";
+    in-out property <string> password-status: "";
 
     // 拖放：把漫画 / 图片目录拖进窗口
     drop := DropArea {
@@ -1212,6 +1223,17 @@ export component ReaderWindow inherits Window {
         confirm => { root.confirm-jump(); }
         jump-first => { root.jump-to-first(); }
         cancel => { root.cancel-jump(); }
+    }
+
+    // ── 加密 PDF 的密码弹窗（实现在 ui/reader-password-dialog.slint） ──
+    password_dialog := ReaderPasswordDialog {
+        show-password: root.show-password-dialog;
+        password-text <=> root.password-text;
+        file-name: root.password-file-name;
+        status-text: root.password-status;
+        text-changed(text) => { root.password-text = text; }
+        confirm => { root.confirm-password(); }
+        cancel => { root.cancel-password(); }
     }
 
     // ── 书签对话框（实现在 ui/reader-bookmarks-dialog.slint） ──

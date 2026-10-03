@@ -84,7 +84,7 @@ pub(crate) fn ingest_comic(
 
     let hash = content_hash(path)?;
     let page_count = {
-        let source = comic_archive::open_source_with_pdfium(path, pdfium_library)?;
+        let source = comic_archive::open_source_with_pdfium(path, pdfium_library, None)?;
         source.page_count() as u32
     };
 
@@ -308,7 +308,7 @@ fn refresh_comic(
     } = request;
     let hash = content_hash(path)?;
     let page_count = {
-        let source = comic_archive::open_source_with_pdfium(path, pdfium_library)?;
+        let source = comic_archive::open_source_with_pdfium(path, pdfium_library, None)?;
         source.page_count() as u32
     };
     let metadata = read_metadata(path).unwrap_or_default();

@@ -160,7 +160,7 @@ impl SessionManager {
         path: impl AsRef<Path>,
         start_page: Option<u32>,
     ) -> Result<OpenedComic, ReaderError> {
-        self.open_at(path, start_page, SystemClock.now_unix())
+        self.open_at_with_password(path, start_page, SystemClock.now_unix(), None)
     }
 
     /// 打开漫画并更新阅读队列（READ-03）。
@@ -171,9 +171,11 @@ impl SessionManager {
         path: impl AsRef<Path>,
         start_page: Option<u32>,
         explicit_queue: Option<&[PathBuf]>,
+        password: Option<&str>,
     ) -> Result<OpenedComic, ReaderError> {
         let current = path.as_ref().to_path_buf();
-        let opened = self.open(&current, start_page)?;
+        let opened =
+            self.open_at_with_password(&current, start_page, SystemClock.now_unix(), password)?;
         let mut queue = self
             .queue
             .lock()
@@ -237,6 +239,17 @@ impl SessionManager {
         start_page: Option<u32>,
         now: i64,
     ) -> Result<OpenedComic, ReaderError> {
+        self.open_at_with_password(path, start_page, now, None)
+    }
+
+    /// 打开漫画（显式时间戳 + 可选的 PDF 密码；`docs/16` P0 T3）。
+    pub fn open_at_with_password(
+        &self,
+        path: impl AsRef<Path>,
+        start_page: Option<u32>,
+        now: i64,
+        password: Option<&str>,
+    ) -> Result<OpenedComic, ReaderError> {
         let path = path.as_ref().to_path_buf();
         let hash = hash_for(&path)?;
         let pdfium_library = self
@@ -249,6 +262,7 @@ impl SessionManager {
             self.external_archive_fallback
                 .load(std::sync::atomic::Ordering::SeqCst),
             pdfium_library.as_deref(),
+            password,
         )?);
         let page_count = source.page_count() as u32;
         let title = path

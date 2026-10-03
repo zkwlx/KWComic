@@ -51,11 +51,16 @@ fn pdfium(library: &Path) -> Result<&'static Pdfium, ArchiveError> {
     Ok(PDFIUM.get_or_init(|| pdfium))
 }
 
-fn load_document<'a>(pdfium: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>, ArchiveError> {
+fn load_document<'a>(
+    pdfium: &'a Pdfium,
+    path: &Path,
+    password: Option<&str>,
+) -> Result<PdfDocument<'a>, ArchiveError> {
     pdfium
-        .load_pdf_from_file(path, None)
+        .load_pdf_from_file(path, password)
         .map_err(|error| match error {
-            // 加密 PDF：pdfium 返回密码错误（`docs/16` P0 T3；密码输入在后续任务里）
+            // 加密 PDF：密码缺失或不对都返回密码错误，由调用方决定要不要再问一次
+            // （`docs/16` P0 T3）
             pdfium_render::prelude::PdfiumError::PdfiumLibraryInternalError(
                 pdfium_render::prelude::PdfiumInternalError::PasswordError,
             ) => ArchiveError::Encrypted,
@@ -79,6 +84,8 @@ fn hint_for(width_points: f32, height_points: f32) -> (u32, u32) {
 pub struct PdfPageSource {
     library: PathBuf,
     path: PathBuf,
+    /// 加密 PDF 的用户密码（打开与后续每次渲染都要用；只在内存里，日志绝不打印）。
+    password: Option<String>,
     names: Vec<String>,
     hints: Vec<(u32, u32)>,
     /// pdfium 非线程安全：渲染串行化（`docs/16` D-PDF-3）。
@@ -89,16 +96,17 @@ impl PdfPageSource {
     /// 打开 PDF：绑定 pdfium（进程内只绑一次）+ 读出页数 / 页名 / 页面尺寸。
     ///
     /// - `library`：pdfium 动态库路径（由应用层查找后注入）；
-    /// - `path`：PDF 文件。
+    /// - `path`：PDF 文件；
+    /// - `password`：加密 PDF 的用户密码（`None` = 未加密，或由调用方先去要密码）。
     ///
     /// 错误：文件不存在 → `NotFound`；加密 → `Encrypted`；损坏 / 打不开 → `Corrupt`；
     /// 动态库加载失败 → `Unsupported`。
-    pub fn open(library: &Path, path: &Path) -> Result<Self, ArchiveError> {
+    pub fn open(library: &Path, path: &Path, password: Option<&str>) -> Result<Self, ArchiveError> {
         if !path.is_file() {
             return Err(ArchiveError::NotFound(path.display().to_string()));
         }
         let pdfium = pdfium(library)?;
-        let document = load_document(pdfium, path)?;
+        let document = load_document(pdfium, path, password)?;
         let pages = document.pages();
         let page_count = pages.len() as usize;
         if page_count == 0 {
@@ -126,6 +134,7 @@ impl PdfPageSource {
         Ok(Self {
             library: library.to_path_buf(),
             path: path.to_path_buf(),
+            password: password.map(str::to_string),
             names,
             hints,
             render_gate: Mutex::new(()),
@@ -177,7 +186,7 @@ impl PageSource for PdfPageSource {
             .lock()
             .map_err(|_| ArchiveError::Unsupported("pdfium 渲染锁失效".to_string()))?;
         let pdfium = pdfium(&self.library)?;
-        let document = load_document(pdfium, &self.path)?;
+        let document = load_document(pdfium, &self.path, self.password.as_deref())?;
         let pages = document.pages();
         let page = pages
             .get((index as u16).into())
@@ -295,7 +304,7 @@ mod tests {
         let path = dir.path().join("fixture.pdf");
         write_minimal_pdf(&path, 3);
 
-        let source = PdfPageSource::open(&library, &path).expect("打开 PDF");
+        let source = PdfPageSource::open(&library, &path, None).expect("打开 PDF");
         assert_eq!(source.page_count(), 3);
         assert_eq!(source.format(), ArchiveFormat::Pdf);
         assert!(source.renders_directly(), "PDF 必须走直接渲染");
@@ -319,5 +328,26 @@ mod tests {
         let dark = image.pixels().filter(|p| p.0[0] < 40).count();
         assert!(white > 1000, "应有白底，实际白像素 {white}");
         assert!(dark > 1000, "应有黑色方块，实际暗像素 {dark}");
+    }
+
+    /// 加密 PDF（`docs/16` P0 T3）：没密码 / 错密码 → `Encrypted`；对密码 → 正常读页数并渲染。
+    #[test]
+    fn encrypted_pdf_asks_for_password_when_pdfium_available() {
+        let Some(library) = fixture_library() else {
+            eprintln!("没有 pdfium 动态库，跳过加密 PDF 用例");
+            return;
+        };
+        let locked =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic-locked.pdf");
+        let error = PdfPageSource::open(&library, &locked, None).expect_err("没密码应报 Encrypted");
+        assert!(matches!(error, ArchiveError::Encrypted), "{error:?}");
+        let error = PdfPageSource::open(&library, &locked, Some("wrong"))
+            .expect_err("错密码应报 Encrypted");
+        assert!(matches!(error, ArchiveError::Encrypted), "{error:?}");
+
+        let source = PdfPageSource::open(&library, &locked, Some("kwcomic")).expect("解锁");
+        assert_eq!(source.page_count(), 3);
+        let image = source.render_page(0, 240).expect("渲染第一页");
+        assert!(image.width() >= 200, "渲染宽度 {}", image.width());
     }
 }

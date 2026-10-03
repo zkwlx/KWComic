@@ -257,7 +257,7 @@ fn multi_select_queue_keeps_selection_order() {
     let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
     let manager = SessionManager::new(store);
     let opened = manager
-        .open_with_queue(&volumes[0], None, Some(&volumes))
+        .open_with_queue(&volumes[0], None, Some(&volumes), None)
         .expect("打开失败");
 
     let queue = manager.queue_for_session(&opened.session_id).expect("队列");
@@ -289,7 +289,7 @@ fn opening_the_next_volume_moves_the_queue_index() {
 
     // 无显式队列时按同目录自然序推断（1 < 2 < 10）
     let opened_first = manager
-        .open_with_queue(&first, None, None)
+        .open_with_queue(&first, None, None, None)
         .expect("打开第一卷");
     let queue = manager
         .queue_for_session(&opened_first.session_id)
@@ -306,7 +306,7 @@ fn opening_the_next_volume_moves_the_queue_index() {
         .expect("存在下一部");
     assert_eq!(next, second);
     let opened_second = manager
-        .open_with_queue(&next, None, None)
+        .open_with_queue(&next, None, None, None)
         .expect("打开下一部");
     let moved = manager
         .queue_for_session(&opened_second.session_id)
@@ -316,7 +316,7 @@ fn opening_the_next_volume_moves_the_queue_index() {
 
     // 队列两端：第三部之后没有下一部
     let opened_third = manager
-        .open_with_queue(&third, None, None)
+        .open_with_queue(&third, None, None, None)
         .expect("打开第三部");
     assert_eq!(
         manager
