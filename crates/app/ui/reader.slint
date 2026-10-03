@@ -1206,6 +1206,8 @@ export component ReaderWindow inherits Window {
     jump_dialog := ReaderJumpDialog {
         show-jump: root.show-jump-dialog;
         page-text <=> root.jump-text;
+        current-page: root.page-index;
+        page-count: root.page-count;
         text-changed(text) => { root.jump-text = text; }
         confirm => { root.confirm-jump(); }
         jump-first => { root.jump-to-first(); }

@@ -202,6 +202,19 @@
   `library-duplicates`（复制一份同内容 CBZ → 重扫 → 打开弹窗）并肉眼复核；`fmt` / `clippy -D warnings` /
   workspace 全量测试 / `check-i18n.sh` 全绿。版本号 0.1.40（`Cargo.lock` 已同步）。
 
+## 2026-10-03 — 跳页弹窗显示「当前页 / 总页数」（0.1.41）
+
+- **背景**（用户 2026-10-03）：跳页弹窗只有一个输入框，看不到现在在第几页、总共有多少页，
+  要求补一个「5 / 200」这样的信息。
+- **实现**：`ui/reader-jump-dialog.slint` 新增 `current-page` / `page-count` 属性，标题下方居中
+  显示 `@tr("当前 {} / {} 页", …)`；`ui/reader.slint` 从 `page-index` / `page-count` 透传
+  （与底栏「第 N / M 页」同一份状态）；弹窗高度 150 → 176px 容纳新行；en 目录补
+  "Current page {} / {}"。
+- **旧数据**：无变化。
+- **验证**：`reader-jump-dialog` 截图基线重生成（弹窗显示「当前 1 / 3 页」）；`check-i18n.sh` 通过
+  （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
+  版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
+
 ## 2026-10-02 — 在途预取加上限，当前屏永远优先（0.1.29）
 
 - **根因**（2026-10-02 源码复查 P3）：渲染任务队列是**无界 channel**（`pages::PageService`）。

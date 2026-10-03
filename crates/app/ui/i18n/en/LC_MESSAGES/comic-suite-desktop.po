@@ -1134,6 +1134,9 @@ msgstr "No reading records yet — open a comic in the reader and the ranking ap
 msgid "跳转到页"
 msgstr "Go to page"
 
+msgid "当前 {} / {} 页"
+msgstr "Current page {} / {}"
+
 msgid "跳到首页"
 msgstr "Jump to first page"
 

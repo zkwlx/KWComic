@@ -10,6 +10,9 @@ import { ToolButton } from "widgets.slint";
 export component ReaderJumpDialog inherits Rectangle {
     in property <bool> show-jump: false;
     in-out property <string> page-text: "";
+    /// 当前页 / 总页数（用户 2026-10-03 要求跳页时能看到「5 / 200」这类信息）。
+    in property <int> current-page: 1;
+    in property <int> page-count: 0;
     /// 打开时把焦点交给输入框（Rust 侧在打开后调用 `focus-input()`）。
     out property <bool> input-focused: page_input.has-focus;
 
@@ -29,7 +32,7 @@ export component ReaderJumpDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: 320px;
-        height: 150px;
+        height: 176px;
         border-radius: Theme.radius;
         background: Theme.surface;
         border-width: 1px;
@@ -42,6 +45,12 @@ export component ReaderJumpDialog inherits Rectangle {
                 font-size: 14px;
                 font-weight: 600;
                 color: Theme.text;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: @tr("当前 {} / {} 页", root.current-page, root.page-count);
+                font-size: 11px;
+                color: Theme.text-2;
                 horizontal-alignment: center;
             }
             page_input := LineEdit {
