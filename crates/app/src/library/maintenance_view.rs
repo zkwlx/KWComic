@@ -71,7 +71,11 @@ pub fn restore_done(outcome: &RestoreOutcome) -> String {
 pub fn repair_report(report: &RepairReport) -> String {
     let mut text = crate::tr!(
         "检查：{} · {}",
-        if report.ok { "通过" } else { "未通过" },
+        if report.ok {
+            crate::tr!("通过")
+        } else {
+            crate::tr!("未通过")
+        },
         report.quick_check,
     );
     if let Some(integrity) = &report.integrity_check {

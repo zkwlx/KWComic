@@ -815,7 +815,7 @@ impl App {
                     if spreads.is_empty() {
                         String::new()
                     } else {
-                        format!(" · {} 屏", spreads.len())
+                        crate::tr!(" · {} 屏", spreads.len())
                     },
                 )));
                 // 打开瞬间页面区还没走过一次布局（Flickable 的 init 回调要等布局阶段），

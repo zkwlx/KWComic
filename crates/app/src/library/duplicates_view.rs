@@ -139,7 +139,7 @@ pub fn report_summary(report: &DuplicatesReport) -> String {
         report.groups.len(),
         crate::common::format_bytes(report.total_wasted_bytes),
         if report.ignored_group_count > 0 {
-            format!("（另有 {} 组已忽略）", report.ignored_group_count)
+            crate::tr!("（另有 {} 组已忽略）", report.ignored_group_count)
         } else {
             String::new()
         },

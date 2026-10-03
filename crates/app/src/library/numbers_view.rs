@@ -51,8 +51,11 @@ pub fn preview_summary(rows: &[AssignNumberRow], conflicts: usize) -> String {
             )
         })
         .count();
-    format!(
-        "预览：将写入 {will_change} · 跳过 {skipped} · 冲突 {conflicts} / 共 {} 部",
+    crate::tr!(
+        "预览：将写入 {} · 跳过 {} · 冲突 {} / 共 {} 部",
+        will_change,
+        skipped,
+        conflicts,
         rows.len()
     )
 }

@@ -36,9 +36,15 @@ impl App {
             SettingKey::StartHidden
         };
         let (label, ok_message) = if kind == 0 {
-            ("关闭窗口行为", "关闭窗口已改为「隐藏到托盘」")
+            (
+                crate::tr!("关闭窗口行为"),
+                crate::tr!("关闭窗口已改为「隐藏到托盘」"),
+            )
         } else {
-            ("启动显示行为", "启动隐藏已保存（下次启动生效）")
+            (
+                crate::tr!("启动显示行为"),
+                crate::tr!("启动隐藏已保存（下次启动生效）"),
+            )
         };
         match self
             .settings
