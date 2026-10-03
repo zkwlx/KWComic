@@ -1,14 +1,11 @@
-//! 删除与从库移除（GAP-P1-4 / LIB-18）：
-//! 单删 / 批量删（移到废纸篓 或 仅移除记录）+ 清理缺失记录。
+//! 删除与从库移除（GAP-P1-4 / LIB-18）：单删 / 批量删（移到废纸篓 或 仅移除记录）。
 //!
-//! 数据来源：core 的 `delete_many(ids, delete_file)` / `purge_missing` / `count_missing`。
-//! 消费方：卡片右键菜单、批量条、重复项对话框的「清理缺失记录」。
+//! 数据来源：core 的 `delete_many(ids, delete_file)`。
+//! 消费方：卡片右键菜单、批量条、删除确认对话框。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::duplicates::*;
 use super::refresh::*;
-use super::status::*;
 use super::*;
 
 impl App {
@@ -85,7 +82,6 @@ impl App {
                             slot.clear();
                         }
                         refresh_all_async(Arc::clone(&inner), weak.clone());
-                        refresh_missing_text_of(&inner, &weak);
                     }
                     Err(error) => {
                         ui.set_toast_text(SharedString::from(crate::tr!("删除失败：{}", error)));
@@ -103,21 +99,6 @@ impl App {
         }
         if let Ok(mut slot) = self.inner.delete_targets.lock() {
             slot.clear();
-        }
-    }
-
-    /// 清理缺失记录（LIB-18：磁盘上没有文件的记录直接删）。
-    pub(super) fn purge_missing(self: &Rc<Self>) {
-        let Some(store) = self.inner.store() else {
-            return;
-        };
-        match store.purge_missing() {
-            Ok(count) => {
-                set_toast(&self.ui, crate::tr!("已清理 {} 条缺失记录", count));
-                refresh_all_async(Arc::clone(&self.inner), self.ui.clone());
-                refresh_missing_text_of(&self.inner, &self.ui);
-            }
-            Err(error) => set_toast(&self.ui, crate::tr!("清理失败：{}", error)),
         }
     }
 }

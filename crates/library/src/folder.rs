@@ -35,8 +35,6 @@ pub struct ViewCounts {
     pub in_progress: u32,
     pub highly_rated: u32,
     pub recent: u32,
-    /// 磁盘上已消失的记录数（与 `count_missing` 同源，便于一次取齐）。
-    pub missing: u32,
     /// 收藏数（系统默认列表 favorites，见 LIB-17）。
     pub favorites: u32,
 }
@@ -211,7 +209,6 @@ impl LibraryStore {
             in_progress: count("ci.has_been_opened = 1 AND ci.read = 0")?,
             highly_rated: count("ci.rating >= 4")?,
             recent: count("c.added >= strftime('%s','now') - 7*86400")?,
-            missing: count("c.missing = 1")?,
             favorites: favorites as u32,
         })
     }
@@ -377,7 +374,6 @@ mod tests {
         assert_eq!(counts.in_progress, 1);
         assert_eq!(counts.highly_rated, 1);
         assert_eq!(counts.recent, 2);
-        assert_eq!(counts.missing, 0);
     }
 
     #[test]

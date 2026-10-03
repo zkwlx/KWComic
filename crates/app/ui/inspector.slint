@@ -189,7 +189,6 @@ export component Inspector inherits Rectangle {
                 spacing: 6px;
                 if (root.detail.favorite): Chip { text: @tr("收藏"); tint: #ff7a8a; }
                 if (root.detail.read): Chip { text: @tr("已读"); tint: Theme.success; }
-                if (root.detail.missing): Chip { text: @tr("文件缺失"); tint: Theme.danger; }
                 if (root.detail.has-metadata): Chip { text: "ComicInfo"; tint: Theme.accent; }
             }
 

@@ -169,13 +169,11 @@ fn scans_browses_orders_and_rescans_a_library() {
         "强制重扫不应产生重复记录"
     );
 
-    // 缺失 → 清理
+    // 缺失 → 自动删除记录（2026-10-03：不再以「缺失」形态留在库里）
     std::fs::remove_file(dir.path().join("连载/第二卷.cbz")).expect("删文件");
-    let missing = scan_library(&store, ScanOptions::default()).expect("再扫");
-    assert_eq!(missing.missing, 1);
-    assert_eq!(store.count_missing().expect("缺失计数"), 1);
-    assert_eq!(store.purge_missing().expect("清理缺失"), 1);
-    assert_eq!(store.count_missing().expect("缺失计数"), 0);
+    let pruned = scan_library(&store, ScanOptions::default()).expect("再扫");
+    assert_eq!(pruned.removed, 1, "删掉的那本记录应被清理");
+    assert_eq!(store.list_comics(0).expect("列表").len(), 3, "其余三本仍在");
 
     // ComicInfo 20 字段映射（M3-4）：新字段可被搜索语法命中
     let by_penciller = store

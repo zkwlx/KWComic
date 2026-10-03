@@ -77,8 +77,8 @@ pub struct ScanSummary {
     pub updated: u32,
     pub skipped: u32,
     pub failed: u32,
-    /// 本次扫描中发现磁盘上已不存在的漫画数量（标记 missing）。
-    pub missing: u32,
+    /// 本次扫描中因磁盘上已不存在而**删除记录**的漫画数量（`docs/05` LIB-03）。
+    pub removed: u32,
     /// 枚举阶段读失败的目录项数量（>0 时本次不做缺失判定，见 `scan_library`）。
     pub walk_errors: u32,
     /// 本次扫描跳过的 PDF 数量（`docs/04` 第 10 节：PDF 需要 pdfium 渲染，暂不入库）。
@@ -256,7 +256,7 @@ pub fn scan_library(
         candidates.is_empty() && store.counts().map(|c| c.comics > 0).unwrap_or(false);
     if !summary.cancelled && walk_errors == 0 && !enumerating_zero_files {
         crate::folder::sync_folders(store, &seen_directories)?;
-        summary.missing = mark_missing(store, &seen_paths)?;
+        summary.removed = prune_unseen(store, &seen_paths)?;
     } else {
         tracing::info!(
             scanned = seen_paths.len(),
@@ -349,7 +349,7 @@ fn ingest_all(
 /// 强制重扫单本漫画：忽略 `size` / `mtime` 是否变化，按磁盘现状刷新页数、元数据与封面。
 ///
 /// 适用场景：文件内容被替换但时间戳未变（见 `docs/05` LIB-03 的更新语义）。
-/// 文件已不在磁盘时标记 `missing` 并返回 `NotFound`。
+/// 文件已不在磁盘时**删除记录**并返回 `NotFound`（用户删除 / 重命名后不再留在库里）。
 pub fn rescan_comic(
     store: &LibraryStore,
     comic_id: i64,
@@ -368,7 +368,7 @@ pub fn rescan_comic(
     let absolute = store.root().join(&relative);
     if !absolute.exists() {
         let connection = store.connection()?;
-        connection.execute("UPDATE comic SET missing = 1 WHERE id = ?1", [comic_id])?;
+        connection.execute("DELETE FROM comic WHERE id = ?1", [comic_id])?;
         return Err(LibraryError::NotFound(relative));
     }
     crate::ingest::refresh_from_disk(store, &absolute, comic_id, comic_info_id, pdfium_library)?;
@@ -376,28 +376,78 @@ pub fn rescan_comic(
     Ok(())
 }
 
-/// 把磁盘上已不存在的漫画标记为 missing（不删除记录，见 docs/05 LIB-03）。
-fn mark_missing(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, LibraryError> {
+/// 删除磁盘上已不存在的记录（漫画 + 目录），并清掉孤儿 `comic_info` 与它们的封面缓存。
+///
+/// 2026-10-03（用户要求）：缺失的漫画 / 目录通常是用户自己删除或重命名，不再以「缺失」形态
+/// 留在库里展示 —— 扫描时直接删记录（文件早在扫描前就没了，这里不碰磁盘上的任何文件）。
+/// 只在**枚举成功**后调用（库目录不可访问时直接报错返回，不会走到这里，见 `docs/05` LIB-03）。
+fn prune_unseen(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, LibraryError> {
     let connection = store.connection()?;
-    // 一条事务里「全部置 1 → 见到的置 0」：中途崩掉不会留下半套缺失标记
     let transaction = connection
         .unchecked_transaction()
         .map_err(|err| LibraryError::Database(err.to_string()))?;
-    transaction.execute("UPDATE comic SET missing = 1", [])?;
+
+    // 1) 目录：磁盘上已不存在的行删掉
+    let mut gone_folders: Vec<i64> = Vec::new();
     {
-        let mut statement = transaction.prepare("UPDATE comic SET missing = 0 WHERE path = ?1")?;
-        for path in seen_paths {
-            statement.execute([path])?;
+        let mut statement = transaction.prepare("SELECT id, path FROM folder")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, path) = row?;
+            if !store.root().join(&path).is_dir() {
+                gone_folders.push(id);
+            }
         }
     }
+    for id in &gone_folders {
+        transaction.execute("DELETE FROM folder WHERE id = ?1", [id])?;
+    }
+
+    // 2) 漫画：不在本次枚举结果里的行删掉
+    let seen: std::collections::HashSet<&str> = seen_paths.iter().map(String::as_str).collect();
+    let mut gone_comics: Vec<i64> = Vec::new();
+    {
+        let mut statement = transaction.prepare("SELECT id, path FROM comic")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, path) = row?;
+            if !seen.contains(path.as_str()) {
+                gone_comics.push(id);
+            }
+        }
+    }
+    for id in &gone_comics {
+        transaction.execute("DELETE FROM comic WHERE id = ?1", [id])?;
+    }
+
+    // 3) 孤儿 comic_info（没有任何漫画引用）连同封面缓存一起清掉
+    let mut orphan_hashes: Vec<String> = Vec::new();
+    {
+        let mut statement = transaction.prepare(
+            "SELECT hash FROM comic_info WHERE id NOT IN (SELECT comic_info_id FROM comic)",
+        )?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            orphan_hashes.push(row?);
+        }
+    }
+    transaction.execute(
+        "DELETE FROM comic_info WHERE id NOT IN (SELECT comic_info_id FROM comic)",
+        [],
+    )?;
     transaction
         .commit()
         .map_err(|err| LibraryError::Database(err.to_string()))?;
-    let count: i64 =
-        connection.query_row("SELECT COUNT(*) FROM comic WHERE missing = 1", [], |row| {
-            row.get(0)
-        })?;
-    Ok(count as u32)
+
+    // 封面文件是缓存：删失败只记日志，不影响扫描结果
+    for hash in &orphan_hashes {
+        crate::cover::remove_all_versions(&store.cover_dir(), hash);
+    }
+    Ok(gone_comics.len() as u32)
 }
 
 #[cfg(test)]
@@ -542,17 +592,16 @@ mod tests {
         );
     }
 
-    /// 库目录当前不可访问（外接盘没挂上 / 被临时移走）时：扫描要报错，且**不得**把整库标记成
-    /// 缺失——这是 2026-10-03 用户反馈「偶现漫画缺失、文件其实存在」的根因场景。
+    /// 库目录当前不可访问（外接盘没挂上 / 被临时移走）时：扫描要报错，且**不得**删掉任何记录
+    /// ——这是 2026-10-03 用户反馈「偶现漫画缺失、文件其实存在」的根因场景。
     #[test]
-    fn unreadable_library_root_does_not_mark_everything_missing() {
+    fn unreadable_library_root_does_not_prune_records() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
         write_cbz(dir.path(), "书.cbz", 2);
         scan_library(&store, ScanOptions::default()).expect("首扫");
         let comics = store.list_comics(10).expect("列表");
         assert_eq!(comics.len(), 1);
-        assert!(!comics[0].missing, "首扫后不该是缺失");
 
         // 模拟「盘没挂上」：把库目录临时移走，再扫一次
         let moved = dir.path().with_extension("moved");
@@ -561,8 +610,8 @@ mod tests {
         assert!(result.is_err(), "库目录不可访问时应报错，而不是当成功");
         let comics = store.list_comics(10).expect("列表");
         assert!(
-            !comics[0].missing,
-            "一次失败的扫描不能把书标记成缺失（用户看到的就是「偶现缺失」）"
+            !comics.is_empty(),
+            "一次失败的扫描不能把记录删掉（用户看到的就是「偶现缺失」）"
         );
         std::fs::rename(&moved, dir.path()).expect("移回库目录");
     }
@@ -644,14 +693,11 @@ mod tests {
         std::fs::remove_file(&path).expect("删除文件");
         let summary = scan_library(&store, ScanOptions::default()).expect("重扫");
 
-        assert_eq!(summary.missing, 1, "应识别 1 个缺失文件");
+        assert_eq!(summary.removed, 1, "应删除 1 条缺失记录");
         let comics = store.list_comics(0).expect("列表");
-        assert_eq!(
-            comics.iter().filter(|comic| comic.missing).count(),
-            1,
-            "缺失应标记在记录上"
-        );
-        assert_eq!(store.counts().expect("计数").comics, 2, "记录保留以便恢复");
+        assert_eq!(comics.len(), 1, "只保留还在磁盘上的那一本");
+        assert_eq!(store.counts().expect("计数").comics, 1);
+        assert!(comics[0].path.ends_with("kept.cbz"));
     }
 
     #[test]
@@ -778,12 +824,12 @@ mod tests {
         .expect("取消扫描");
         assert!(summary.cancelled, "应标记为已取消");
         assert_eq!(summary.added, 0, "取消后不应继续入库");
-        assert_eq!(summary.missing, 0, "取消时不执行 missing 标记");
+        assert_eq!(summary.removed, 0, "取消时不清理记录");
         assert!(cancel.load(Ordering::Relaxed));
     }
 
     #[test]
-    fn force_rescan_marks_missing_when_file_is_gone() {
+    fn force_rescan_deletes_record_when_file_is_gone() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
         let path = write_cbz(dir.path(), "gone.cbz", 2);
@@ -794,8 +840,8 @@ mod tests {
         let error = rescan_comic(&store, comic_id, None).expect_err("应报缺失");
         assert!(matches!(error, LibraryError::NotFound(_)), "{error:?}");
         assert!(
-            store.list_comics(0).expect("列表")[0].missing,
-            "缺失应标记到记录上"
+            store.list_comics(0).expect("列表").is_empty(),
+            "文件没了就该把记录删掉（不再以「缺失」留在库里）"
         );
     }
 }

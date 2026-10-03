@@ -306,7 +306,6 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
                     rating: data.rating as f32,
                     read: data.read,
                     favorite: data.favorite,
-                    missing: data.missing,
                 });
                 ui.set_has_selection(true);
                 ui.set_selected_id(data.id as i32);
@@ -392,6 +391,5 @@ pub(super) fn build_detail(inner: &Arc<Inner>, comic_id: i64) -> Option<DetailDa
         rating: row.rating,
         read: row.read,
         favorite: row.favorite,
-        missing: row.missing,
     })
 }

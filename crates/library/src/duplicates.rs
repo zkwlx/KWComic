@@ -39,7 +39,6 @@ pub struct DuplicateCopy {
     pub read: bool,
     pub current_page: u32,
     pub last_time_opened: Option<i64>,
-    pub missing: bool,
     /// 默认保留项（最近打开优先，其次路径最短）。
     pub suggested_keeper: bool,
 }

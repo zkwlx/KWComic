@@ -161,7 +161,6 @@ export component AppWindow inherits Window {
     in-out property <bool> duplicates-include-ignored: false;
     in-out property <string> duplicates-confirm: "";
     in-out property <string> duplicates-confirm-hash: "";
-    in-out property <string> duplicates-missing-text: "";
     in-out property <bool> show-delete-confirm: false;
     in-out property <string> delete-confirm-text: "";
     /// 维护（GAP-P1-5，LIB-30）
@@ -332,7 +331,6 @@ export component AppWindow inherits Window {
     callback cancel-delete-duplicates();
     callback toggle-duplicate-ignore(string);
     callback export-duplicates();
-    callback purge-missing();
     callback close-duplicates();
     callback request-delete-comics(int);
     callback request-delete-selection();
@@ -539,6 +537,8 @@ export component AppWindow inherits Window {
             show-sidebar <=> root.show-sidebar;
             show-inspector <=> root.show-inspector;
             multi-select <=> root.multi-select;
+            can-go-back: root.can-go-back;
+            can-go-forward: root.can-go-forward;
             available-width: root.toolbar-width;
             open-library => { root.open-library(); }
             create-library => { root.create-library(); }
@@ -551,6 +551,8 @@ export component AppWindow inherits Window {
             toggle-multi-select => { root.toggle-multi-select(); }
             open-more-menu => { root.show-toolbar-menu = !root.show-toolbar-menu; }
             open-sort-menu => { root.show-sort-menu = !root.show-sort-menu; }
+            go-back => { root.go-back(); }
+            go-forward => { root.go-forward(); }
         }
 
         // ── 批量条（多选模式，GAP-P1-2） ──
@@ -805,7 +807,6 @@ export component AppWindow inherits Window {
             duplicates-include-ignored <=> root.duplicates-include-ignored;
             duplicates-confirm <=> root.duplicates-confirm;
             duplicates-confirm-hash <=> root.duplicates-confirm-hash;
-            duplicates-missing-text <=> root.duplicates-missing-text;
             show-delete-confirm <=> root.show-delete-confirm;
             delete-confirm-text <=> root.delete-confirm-text;
             refresh-duplicates => { root.refresh-duplicates(); }
@@ -816,7 +817,6 @@ export component AppWindow inherits Window {
             cancel-delete-duplicates => { root.cancel-delete-duplicates(); }
             toggle-duplicate-ignore(hash) => { root.toggle-duplicate-ignore(hash); }
             export-duplicates => { root.export-duplicates(); }
-            purge-missing => { root.purge-missing(); }
             close-duplicates => { root.close-duplicates(); }
             confirm-delete-comics(delete-file) => { root.confirm-delete-comics(delete-file); }
             cancel-delete-comics => { root.cancel-delete-comics(); }
@@ -945,19 +945,6 @@ export component AppWindow inherits Window {
             }
             if (root.toolbar-width < 1180px): MenuDivider {}
 
-            MenuItem {
-                icon: "chevron-left";
-                text: @tr("后退");
-                enabled: root.can-go-back;
-                clicked => { root.show-toolbar-menu = false; root.go-back(); }
-            }
-            MenuItem {
-                icon: "chevron-right";
-                text: @tr("前进");
-                enabled: root.can-go-forward;
-                clicked => { root.show-toolbar-menu = false; root.go-forward(); }
-            }
-            MenuDivider {}
             MenuItem {
                 icon: "stats";
                 text: @tr("统计");

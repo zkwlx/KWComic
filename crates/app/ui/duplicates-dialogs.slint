@@ -1,8 +1,8 @@
 // 重复文件管理与删除对话框（GAP-P1-4）：
 // 「重复文件管理」（LIB-29：一眼看清重复组 / 目录 / 新旧，选保留、勾删除、忽略、导出 CSV、
-// 清理缺失）与删除确认（LIB-18）。
+// 与删除确认（LIB-18）。
 //
-// 数据来源：comic-library-core 的 duplicate_* / delete_many / purge_missing；属性和回调由 AppWindow 转发。
+// 数据来源：comic-library-core 的 duplicate_* / delete_many；属性和回调由 AppWindow 转发。
 
 import { CheckBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -153,7 +153,6 @@ component DuplicateRow inherits Rectangle {
                     if (root.item.suggested): Chip { text: @tr("推荐保留"); tint: Theme.accent; }
                     if (root.item.newest): Chip { text: @tr("最新入库"); tint: Theme.success; }
                     if (root.item.oldest): Chip { text: @tr("最旧入库"); tint: Theme.warning; }
-                    if (root.item.missing): Chip { text: @tr("缺失"); tint: Theme.danger; }
                     if (root.item.read): Chip { text: @tr("已读"); tint: Theme.text-2; }
                 }
                 HorizontalLayout {
@@ -198,9 +197,6 @@ export component LibraryDuplicatesDialogs inherits Rectangle {
     /// 非空 = 正在确认「删除选中副本」（内容为确认文案）
     in-out property <string> duplicates-confirm: "";
     in-out property <string> duplicates-confirm-hash: "";
-    /// 「清理缺失记录（N 条）」；空串 = 没有缺失记录
-    in-out property <string> duplicates-missing-text: "";
-
     in-out property <bool> show-delete-confirm: false;
     in-out property <string> delete-confirm-text: "";
 
@@ -212,7 +208,6 @@ export component LibraryDuplicatesDialogs inherits Rectangle {
     callback cancel-delete-duplicates();
     callback toggle-duplicate-ignore(string);
     callback export-duplicates();
-    callback purge-missing();
     callback close-duplicates();
     callback confirm-delete-comics(bool);
     callback cancel-delete-comics();
@@ -354,10 +349,6 @@ export component LibraryDuplicatesDialogs inherits Rectangle {
                         text: @tr("包含已忽略");
                         checked <=> root.duplicates-include-ignored;
                         toggled => { root.refresh-duplicates(); }
-                    }
-                    if (root.duplicates-missing-text != ""): ToolButton {
-                        text: root.duplicates-missing-text;
-                        clicked => { root.purge-missing(); }
                     }
                     Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
                     Text {

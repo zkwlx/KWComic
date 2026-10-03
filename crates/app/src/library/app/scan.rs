@@ -124,13 +124,13 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         }
         // 探针：建库首扫 / 手动扫描的总耗时（`docs/12` GAP-P3-3；正常启动时这一行不执行）
         if crate::common::perf::enabled() {
-            let (added, updated, skipped, failed, missing, total) = match &summary {
+            let (added, updated, skipped, failed, removed, total) = match &summary {
                 Ok(summary) => (
                     summary.added,
                     summary.updated,
                     summary.skipped,
                     summary.failed,
-                    summary.missing,
+                    summary.removed,
                     summary.added + summary.updated + summary.skipped + summary.failed,
                 ),
                 Err(_) => (0, 0, 0, 0, 0, 0),
@@ -145,7 +145,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                     ("updated".to_string(), f64::from(updated)),
                     ("skipped".to_string(), f64::from(skipped)),
                     ("failed".to_string(), f64::from(failed)),
-                    ("missing".to_string(), f64::from(missing)),
+                    ("removed".to_string(), f64::from(removed)),
                     (
                         "rss_mb".to_string(),
                         crate::common::perf::rss_mb().unwrap_or(0.0),
@@ -156,12 +156,12 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         let (message, changed) = match summary {
             Ok(summary) => (
                 crate::tr!(
-                    "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}{}",
+                    "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 移除 {}{}{}",
                     summary.added,
                     summary.updated,
                     summary.skipped,
                     summary.failed,
-                    summary.missing,
+                    summary.removed,
                     // PDF 暂不入库（docs/04 第 10 节）：说清楚，别让用户以为文件丢了
                     if summary.skipped_pdf > 0 {
                         crate::tr!(" · 跳过 {} 个 PDF（缺少 pdfium）", summary.skipped_pdf)
@@ -174,7 +174,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                         ""
                     },
                 ),
-                summary.added > 0 || summary.updated > 0 || summary.missing > 0,
+                summary.added > 0 || summary.updated > 0 || summary.removed > 0,
             ),
             Err(error) => (crate::tr!("扫描失败：{}", error), true),
         };

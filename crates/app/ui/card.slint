@@ -99,7 +99,7 @@ export component ComicCard inherits Rectangle {
             image-fit: cover;
         }
 
-        // 顶部角标：收藏 / 缺失
+        // 顶部角标：收藏
         if (root.data.favorite): Rectangle {
             x: 4px;
             y: 4px;
@@ -115,22 +115,6 @@ export component ComicCard inherits Rectangle {
                 tint: #ff7a8a;
             }
         }
-        if (root.data.missing): Rectangle {
-            x: parent.width - 46px;
-            y: 4px;
-            width: 42px;
-            height: 18px;
-            border-radius: 9px;
-            background: Theme.danger.transparentize(0.25);
-            Text {
-                text: @tr("缺失");
-                color: #ffffff;
-                font-size: 10px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-
         // 阅读进度：底部细条 + 已读勾
         if (root.data.progress > 0): Rectangle {
             x: 0;

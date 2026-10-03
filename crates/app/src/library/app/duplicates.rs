@@ -69,7 +69,6 @@ impl App {
                         ui.set_duplicates_rows(ModelRc::new(VecModel::from(model)));
                         ui.set_duplicates_summary(SharedString::from(summary));
                         ui.set_duplicates_status(SharedString::default());
-                        refresh_missing_text_of(&inner, &weak);
                     }
                     Err(error) => {
                         ui.set_duplicates_status(SharedString::from(crate::tr!(
@@ -257,7 +256,6 @@ impl App {
                         }
                         ui.set_duplicates_status(SharedString::from(text));
                         refresh_all_async(Arc::clone(&inner), weak.clone());
-                        refresh_missing_text_of(&inner, &weak);
                     }
                     Err(error) => {
                         ui.set_duplicates_status(SharedString::from(crate::tr!(
@@ -338,25 +336,6 @@ impl App {
     }
 }
 
-/// 后台线程里刷新「清理缺失记录（N 条）」按钮文案。
-pub(super) fn refresh_missing_text_of(inner: &Arc<Inner>, weak: &slint::Weak<AppWindow>) {
-    let Some(store) = inner.store() else {
-        return;
-    };
-    let missing = store.count_missing().unwrap_or(0);
-    let text = if missing == 0 {
-        String::new()
-    } else {
-        crate::tr!("清理缺失记录（{} 条）", missing,)
-    };
-    let weak = weak.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = weak.upgrade() {
-            ui.set_duplicates_missing_text(SharedString::from(text));
-        }
-    });
-}
-
 /// 重复项 / 删除确认对话框的 Slint 回调接线（由 `App::wire` 调用）。
 pub(super) fn wire_duplicates(ui: &AppWindow, app: &Rc<App>) {
     let this = Rc::clone(app);
@@ -387,9 +366,6 @@ pub(super) fn wire_duplicates(ui: &AppWindow, app: &Rc<App>) {
 
     let this = Rc::clone(app);
     ui.on_export_duplicates(move || this.export_duplicates());
-
-    let this = Rc::clone(app);
-    ui.on_purge_missing(move || this.purge_missing());
 
     let this = Rc::clone(app);
     ui.on_close_duplicates(move || {

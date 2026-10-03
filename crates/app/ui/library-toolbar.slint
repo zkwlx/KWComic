@@ -155,6 +155,9 @@ export component LibraryToolbar inherits Rectangle {
     /// 不能在组件内部用 `root.width` 自己算宽度——那会形成
     /// 「自己的宽度 → 子控件宽度 → 布局 preferred → 自己的宽度」的绑定循环。
     in property <length> available-width: 1280px;
+    /// 导航历史是否可后退 / 可前进（由 AppWindow 透传，决定工具栏两个按钮的可用态）
+    in property <bool> can-go-back: false;
+    in property <bool> can-go-forward: false;
 
     callback open-library();
     callback create-library();
@@ -171,6 +174,9 @@ export component LibraryToolbar inherits Rectangle {
     callback open-more-menu();
     /// 打开「排序」下拉（自绘 MenuPopup，和右键菜单同一套样式；见 app.slint）
     callback open-sort-menu();
+    /// 导航历史（此前在「更多 ▾」里，2026-10-03 用户要求挪到工具栏上）
+    callback go-back();
+    callback go-forward();
 
     /// 搜索框是否聚焦：AppWindow 的键盘作用域要据此避让（不得抢输入框按键）。
     out property <bool> search-focused: search_input.has-focus;
@@ -253,6 +259,18 @@ export component LibraryToolbar inherits Rectangle {
             primary: true;
             enabled: root.has-library && !root.scanning;
             clicked => { root.scan-library(); }
+        }
+        ToolButton {
+            text: @tr("后退");
+            icon: "chevron-left";
+            enabled: root.can-go-back;
+            clicked => { root.go-back(); }
+        }
+        ToolButton {
+            text: @tr("前进");
+            icon: "chevron-right";
+            enabled: root.can-go-forward;
+            clicked => { root.go-forward(); }
         }
 
         Rectangle {

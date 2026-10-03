@@ -210,7 +210,6 @@ impl LibraryStore {
                  path           TEXT NOT NULL UNIQUE,
                  size_bytes     INTEGER NOT NULL DEFAULT 0,
                  mtime          INTEGER NOT NULL DEFAULT 0,
-                 missing        INTEGER NOT NULL DEFAULT 0,
                  added          INTEGER NOT NULL
              );
              CREATE INDEX IF NOT EXISTS comic_info_idx ON comic(comic_info_id);",

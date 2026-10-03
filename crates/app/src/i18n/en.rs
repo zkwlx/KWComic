@@ -169,8 +169,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("高评分", "Highly rated"),
     ("{} 页", "{} pages"),
     (
-        "{} · 共 {} 部 · 未读 {} · 在读 {} · 收藏 {} · 缺失 {} · 目录 {}",
-        "{} · {} comics · {} unread · {} in progress · {} favorites · {} missing · {} folders",
+        "{} · 共 {} 部 · 未读 {} · 在读 {} · 收藏 {} · 目录 {}",
+        "{} · {} comics · {} unread · {} in progress · {} favorites · {} folders",
     ),
     ("{}失败：{}", "{} failed: {}"),
     ("{}：正在准备…", "{}: preparing…"),
@@ -413,7 +413,6 @@ static ENTRIES: &[(&str, &str)] = &[
     ("已改名为：{}", "Renamed to: {}"),
     ("已改色：{}", "Recolored: {}"),
     ("已清理 {} 个封面缓存文件", "Cleared {} cover cache files"),
-    ("已清理 {} 条缺失记录", "Cleaned up {} missing records"),
     (
         "已用 {} / 上限 {} · {} 条",
         "Using {} / limit {} · {} entries",
@@ -462,8 +461,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("手动改名", "Manual rename"),
     ("扫描失败：{}", "Scan failed: {}"),
     (
-        "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 缺失 {}{}{}",
-        "Scan finished: added {} · updated {} · skipped {} · failed {} · missing {}{}{}",
+        "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 移除 {}{}{}",
+        "Scan finished: added {} · updated {} · skipped {} · failed {} · removed {}{}{}",
     ),
     (
         " · 跳过 {} 个 PDF（缺少 pdfium）",
@@ -538,12 +537,10 @@ static ENTRIES: &[(&str, &str)] = &[
         "没有未忽略的重复组（已忽略 {} 组，可勾选「包含已忽略」查看）。",
         "No unignored duplicate groups ({} ignored; tick \"Include ignored\" to see them).",
     ),
-    ("清理失败：{}", "Cleanup failed: {}"),
     (
         "清理封面缓存失败：{}",
         "Failed to clear the cover cache: {}",
     ),
-    ("清理缺失记录（{} 条）", "Clean up missing records ({})"),
     ("清空失败：{}", "Clear failed: {}"),
     ("渲染第 {} 页失败：{}", "Failed to render page {}: {}"),
     ("源文件缺失", "Source file missing"),

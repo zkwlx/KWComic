@@ -433,8 +433,8 @@ mod tests {
             let info_id = connection.last_insert_rowid();
             connection
                 .execute(
-                    "INSERT INTO comic (parent_id, comic_info_id, file_name, path, size_bytes, mtime, missing, added)
-                     VALUES (0, ?1, 'other.cbr', 'other.cbr', 1024, 0, 0, 0)",
+                    "INSERT INTO comic (parent_id, comic_info_id, file_name, path, size_bytes, mtime, added)
+                     VALUES (0, ?1, 'other.cbr', 'other.cbr', 1024, 0, 0)",
                     [info_id],
                 )
                 .expect("插入 comic");

@@ -155,7 +155,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 move || {
                     while let Ok(event) = receiver.try_recv() {
                         match event {
-                            OpenEvent::Open(path) => application.open_external_path(path),
+                            OpenEvent::Open(path) => {
+                                // 书库可能刚用过「在访达中显示」（Finder 在最前）：先把阅读器
+                                // 带到前台，否则用户看到的是 Finder 窗口（用户 2026-10-03 反馈）
+                                crate::common::app_activate::bring_to_front();
+                                application.open_external_path(path);
+                            }
                             OpenEvent::Toast(text) => {
                                 if let Some(ui) = weak.upgrade() {
                                     ui.set_toast_text(slint::SharedString::from(text));

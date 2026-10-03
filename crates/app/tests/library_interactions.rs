@@ -321,8 +321,9 @@ fn library_interactions_smoke() {
         ui.get_total_count()
     );
     settle(150);
-    // ✕ 在搜索框右缘（自绘 SearchField：右侧 16px 圆形按钮，1280px 宽下中心约 x=512）
-    click_at(&ui, 512.0, 66.0);
+    // ✕ 在搜索框右缘（自绘 SearchField：右侧 16px 圆形按钮；1280px 宽 + 工具栏多了
+    // 「后退 / 前进」两个按钮后，中心约 x=645）
+    click_at(&ui, 645.0, 66.0);
     assert!(
         wait_until_ui(&ui, Duration::from_secs(10), |ui| {
             ui.get_search_text().is_empty() && ui.get_total_count() == 2

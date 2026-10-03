@@ -117,7 +117,6 @@ CREATE TABLE comic (
     mtime          INTEGER NOT NULL,      -- 文件修改时间（秒）
     added          INTEGER NOT NULL,
     updated        INTEGER NOT NULL,
-    missing        INTEGER NOT NULL DEFAULT 0  -- 1 = 库里有记录但磁盘上找不到
 );
 
 CREATE UNIQUE INDEX comic_path_unique ON comic(path);

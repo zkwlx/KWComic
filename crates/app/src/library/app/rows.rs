@@ -80,21 +80,23 @@ pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool
         favorite: row.favorite,
         rating: row.rating as f32,
         size_text: SharedString::from(util::format_bytes(row.size_bytes)),
-        missing: row.missing,
         selected,
     }
 }
 
-/// 卡片副标题（标题下面那一行）：`页数 · 文件大小 · 阅读进度 · 评分`。
+/// 卡片副标题（标题下面那一行）：`页数 · 阅读进度 · 评分`。
 ///
 /// 2026-09-30（用户反馈）：这些信息原来一份在悬停半透明浮层、一份散在别处，既重复又把封面糊住；
 /// 现在统一成标题下面的一行。系列/期号不再进副标题——标题通常已含，信息面板里有完整元数据。
+///
+/// 2026-10-03（用户反馈「有的漫画名字下方有很多点」）：**体积不再进副标题**——加上进度与评分后
+/// 这一行会被挤到省略号，剩下的「·」分隔符连成一串点；体积在信息面板里，卡片只留最能区分
+/// 漫画的页数 / 进度 / 评分。
 pub(super) fn subtitle_of(row: &ComicRow) -> String {
     let mut parts: Vec<String> = Vec::new();
     if row.page_count > 0 {
         parts.push(crate::tr!("{} 页", row.page_count));
     }
-    parts.push(util::format_bytes(row.size_bytes));
     if row.read {
         parts.push(crate::tr!("已读完").to_string());
     } else if row.page_count > 1 && row.current_page > 1 {
@@ -148,7 +150,6 @@ mod tests {
             rating: 0.0,
             cover_page: 1,
             cover_stamp: 0,
-            missing: false,
             favorite: false,
             size_bytes: 1024,
             added_at: 0,

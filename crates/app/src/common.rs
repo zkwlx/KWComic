@@ -5,6 +5,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod about_panel;
+pub mod app_activate;
 pub mod finder_open;
 pub mod pdfium;
 pub mod perf;

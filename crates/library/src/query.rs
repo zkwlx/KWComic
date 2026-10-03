@@ -27,8 +27,6 @@ pub struct ComicRow {
     pub cover_page: u32,
     /// 封面版本号（界面用 `?v=` 触发缓存失效）。
     pub cover_stamp: i64,
-    /// 文件是否已在磁盘上消失（扫描时标记）。
-    pub missing: bool,
     /// 是否收藏（系统默认列表 favorites）。
     pub favorite: bool,
     /// 文件体积（字节，悬停信息卡用）。
@@ -165,7 +163,7 @@ pub struct SearchQuery {
 const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 0), ci.cover_file,
      COALESCE(ci.title, ''), COALESCE(ci.series, ''), COALESCE(ci.number, ''),
      COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year,
-     ci.read, ci.current_page, ci.rating, ci.cover_page, ci.cover_stamp, c.missing,
+     ci.read, ci.current_page, ci.rating, ci.cover_page, ci.cover_stamp,
      fav.comic_id IS NOT NULL, c.size_bytes, c.added";
 
 fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
@@ -186,10 +184,9 @@ fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
         rating: row.get(13)?,
         cover_page: row.get::<_, i64>(14)? as u32,
         cover_stamp: row.get(15)?,
-        missing: row.get::<_, i64>(16)? != 0,
-        favorite: row.get::<_, i64>(17)? != 0,
-        size_bytes: row.get(18)?,
-        added_at: row.get(19)?,
+        favorite: row.get::<_, i64>(16)? != 0,
+        size_bytes: row.get(17)?,
+        added_at: row.get(18)?,
     })
 }
 

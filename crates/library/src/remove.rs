@@ -53,23 +53,6 @@ impl LibraryStore {
         Ok(affected)
     }
 
-    /// 清理缺失记录（删除 `missing = 1` 的库记录；磁盘上没有文件，因此不涉及文件操作）。
-    pub fn purge_missing(&self) -> Result<u32, LibraryError> {
-        let connection = self.connection()?;
-        let affected = connection.execute("DELETE FROM comic WHERE missing = 1", [])?;
-        Ok(affected as u32)
-    }
-
-    /// 缺失记录数量（界面提示用）。
-    pub fn count_missing(&self) -> Result<u32, LibraryError> {
-        let connection = self.connection()?;
-        let count: i64 =
-            connection.query_row("SELECT COUNT(*) FROM comic WHERE missing = 1", [], |row| {
-                row.get(0)
-            })?;
-        Ok(count as u32)
-    }
-
     /// 漫画在磁盘上的绝对路径（相对库根解析）。
     pub fn comic_absolute_path(&self, comic_id: i64) -> Result<std::path::PathBuf, LibraryError> {
         let connection = self.connection()?;
@@ -148,15 +131,13 @@ mod tests {
         assert_eq!(store.counts().expect("计数").comics, 0);
         assert!(dir.path().join(&comics[0].path).exists(), "文件应保留");
 
-        // 重新扫描后有记录；删除磁盘文件再扫 → missing，可用 purge 清理
+        // 重新扫描后有记录；删除磁盘文件再扫 → 记录被自动清掉（docs/05 LIB-03）
         crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("重扫");
         let files = store.list_comics(0).expect("列表");
         std::fs::remove_file(dir.path().join(&files[0].path)).expect("删文件");
         crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("重扫2");
 
-        assert_eq!(store.count_missing().expect("缺失计数"), 1);
-        assert_eq!(store.purge_missing().expect("清理"), 1);
-        assert_eq!(store.count_missing().expect("缺失计数"), 0);
+        assert_eq!(store.list_comics(0).expect("列表").len(), 1, "另一本仍在");
     }
 
     #[test]

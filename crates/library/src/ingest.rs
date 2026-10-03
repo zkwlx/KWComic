@@ -185,9 +185,17 @@ pub(crate) fn ingest_comic(
         |row| row.get(0),
     )?;
     connection.execute(
-        "INSERT INTO comic (parent_id, comic_info_id, file_name, path, size_bytes, mtime, missing, added)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
-        rusqlite::params![folder_id, comic_info_id, file_name, relative, size_bytes, mtime, now],
+        "INSERT INTO comic (parent_id, comic_info_id, file_name, path, size_bytes, mtime, added)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![
+            folder_id,
+            comic_info_id,
+            file_name,
+            relative,
+            size_bytes,
+            mtime,
+            now
+        ],
     )?;
     Ok(Upsert::Added)
 }
@@ -382,7 +390,7 @@ fn refresh_comic(
         )?;
         tracing::debug!(comic_id, "元数据已被手工编辑，扫描跳过覆盖");
         connection.execute(
-            "UPDATE comic SET size_bytes = ?1, mtime = ?2, missing = 0 WHERE id = ?3",
+            "UPDATE comic SET size_bytes = ?1, mtime = ?2 WHERE id = ?3",
             rusqlite::params![size_bytes, mtime, comic_id],
         )?;
         return Ok(());
@@ -426,7 +434,7 @@ fn refresh_comic(
         ],
     )?;
     connection.execute(
-        "UPDATE comic SET size_bytes = ?1, mtime = ?2, missing = 0 WHERE id = ?3",
+        "UPDATE comic SET size_bytes = ?1, mtime = ?2 WHERE id = ?3",
         rusqlite::params![size_bytes, mtime, comic_id],
     )?;
     tracing::info!(comic_id, pages = page_count, "文件内容变化，已刷新库记录");

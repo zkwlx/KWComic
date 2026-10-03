@@ -124,6 +124,11 @@ pub fn remove_other_versions(dest_dir: &Path, hash: &str, keep: &str) {
     }
 }
 
+/// 删掉某个内容哈希的全部封面版本（记录被清掉时用，见 `docs/05` LIB-03 的自动清理）。
+pub fn remove_all_versions(dest_dir: &Path, hash: &str) {
+    remove_other_versions(dest_dir, hash, "");
+}
+
 /// 用任意图片字节写入封面（自定义封面，见 docs/05 LIB-22）。
 pub fn write_custom_cover(
     dest_dir: &Path,

@@ -332,7 +332,6 @@ struct DetailData {
     rating: f64,
     read: bool,
     favorite: bool,
-    missing: bool,
 }
 
 /// 应用句柄（UI 线程持有；后台线程只拿 `Arc<Inner>` 与 `Weak<AppWindow>`）。

@@ -104,7 +104,6 @@ pub fn rows(
             keeper: false,
             remove: false,
             suggested: false,
-            missing: false,
             read: false,
         });
         for copy in &group.copies {
@@ -131,7 +130,6 @@ pub fn rows(
                 keeper: copy.comic_id == selection.keep_comic_id,
                 remove: selection.remove_comic_ids.contains(&copy.comic_id),
                 suggested: copy.suggested_keeper,
-                missing: copy.missing,
                 read: copy.read,
             });
         }
@@ -330,7 +328,6 @@ mod tests {
             read: false,
             current_page: 0,
             last_time_opened: None,
-            missing: false,
             suggested_keeper: keeper,
         }
     }

@@ -215,6 +215,28 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-03 — 书库四个反馈：卡片副标题、导航按钮、缺失记录自动清理、阅读器前台（0.1.44）
+
+- **背景**（用户 2026-10-03 反馈）：① 有的漫画名字下方「有很多点」；② 前进 / 后退藏在「更多 ▾」里，
+  不方便；③ 缺失的漫画（多半是用户自己删除 / 重命名）还留在库里；④ 用过一次「在访达中显示」后，
+  双击别的漫画像是又在访达里显示了一遍。
+- **实现**：
+  - 卡片副标题去掉**体积**，只留 `页数 · 阅读进度 · 评分`（`subtitle_of`）：加上进度与评分后这行
+    会被挤到省略号，剩下的「·」分隔符连成一串点；体积在信息面板里。
+  - 「后退 / 前进」从「更多 ▾」挪到工具栏（`library-toolbar.slint` 两个按钮 + `can-go-back/forward`
+    可用态），菜单里不再重复。
+  - **缺失即删除**：扫描 `prune_unseen` 删掉磁盘上已不存在的漫画与目录记录，并清理孤儿 `comic_info`
+    与封面缓存；`rescan_comic` 发现文件没了也删记录；库目录不可访问时仍然**一条都不删**（枚举失败
+    直接报错返回）。`comic.missing` 列、卡片「缺失」角标、信息面板「文件缺失」、重复文件管理的
+    「清理缺失记录」按钮与 `purge_missing` / `count_missing` 一并删掉。
+  - 阅读器收到单实例转发请求时用 AppKit 把自己带到前台（新增 `common/app_activate.rs`）：
+    Finder 是最前台应用时也能看到阅读器窗口。
+- **旧数据**：无变化（旧库里的 `comic.missing` 列留着但不再读写，新库不再建这一列；重扫一次即可）。
+- **验证**：单测更新（`rescan_deletes_record_when_file_is_gone`、`unreadable_library_root_does_not_prune_records`、
+  删除计数、重复文件管理不再有「清理缺失」）；`library_interactions` 的搜索 ✕ 点击坐标随新按钮更新
+  （1280px 下 512 → 645）；截图基线按新工具栏重生成；fmt / clippy --workspace --all-targets -D warnings /
+  test --workspace / check-i18n.sh 全绿。版本号 0.1.43 → 0.1.44（`Cargo.lock` 已同步）。
+
 ## 2026-10-03 — PDF 接入第二步：书库扫描入库（页数 + 封面）（0.1.43）
 
 - **背景**（`docs/16` P0 T4）：上一步打通了阅读器，但书库仍在枚举阶段跳过 PDF——用户看不到、

@@ -59,7 +59,6 @@ export struct DuplicateCopyRow {
     remove: bool,
     /// core 的建议保留项（最近打开优先、其次路径最短）
     suggested: bool,
-    missing: bool,
     read: bool,
 }
 
@@ -98,7 +97,6 @@ export struct ComicCardData {
     favorite: bool,
     rating: float,
     size-text: string,
-    missing: bool,
     /// 多选：该卡是否在选中集合里（GAP-P1-2）
     selected: bool,
 }
@@ -127,7 +125,6 @@ export struct ComicDetail {
     rating: float,
     read: bool,
     favorite: bool,
-    missing: bool,
 }
 
 /// 元数据编辑器表单（LIB-20）：数字字段用字符串承载，空串 = 清空，由 Rust 解析校验。
