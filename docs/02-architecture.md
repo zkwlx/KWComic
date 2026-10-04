@@ -26,7 +26,7 @@
 
 | 插件 | 版本 | 用途 |
 |---|---|---|
-| `slint`（`system-tray`） | 1.18.1 | 原生托盘（LIB-35，`docs/12` GAP-P2-1） |
+| `slint` | 1.18.1 | UI 框架（Skia 渲染后端；托盘 feature 已于 2026-10-04 随 LIB-35 移除） |
 | `notify` | 8.2.0 | 库目录文件监听 + 1.5s 去抖（GAP-P2-5） |
 | `tracing` + `tracing-subscriber` | 0.1 / 0.3 | 日志（应用自带级别，不走 `RUST_LOG`） |
 | `rusqlite` + `sha1` | 0.40 / 0.10 | 阅读器磁盘交付缓存索引与键 |

@@ -215,6 +215,27 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-04 — 去掉系统状态栏（托盘）图标：关闭窗口即退出（0.1.49）
+
+- **背景**（用户 2026-10-04）：两个应用在系统状态栏（macOS 菜单栏）留的图标没什么用，去掉。
+  只有书库有托盘（阅读器本来就没有），所以改动集中在书库。
+- **实现**（整体删除，不留半套）：
+  - 删除 `crates/app/ui/tray.slint` 与 `crates/app/src/library/app/tray.rs`（托盘组件、菜单重建、
+    图标生成与接线）。
+  - 关闭书库窗口改为**总是退出**（原来"托盘可用 + `closeToTray`"才隐藏窗口留进程）；
+    "启动时不显示主窗口"（`startHidden`）一并去掉，`library/mod.rs` 的启动分支收敛回
+    「铺满工作区 → show → run」。
+  - 设置模型删掉 `close_to_tray` / `start_hidden` 与 `SettingKey::CloseToTray` / `StartHidden`；
+    设置面板删掉「后台与托盘」区块，对话框高度 470 → 396px（收掉因此露出的空白）。
+  - `crates/app/Cargo.toml` 去掉 Slint 的 `system-tray` feature；`all.slint` 不再 import 托盘组件。
+  - i18n：删掉托盘相关的 `.po` 与 Rust 目录条目（否则 `check-i18n.sh` 的过期条目检查会失败）。
+- **旧数据**：`settings.json` 里的 `closeToTray` / `startHidden` 不再被读取（多余键被忽略，无需手动清理）。
+- **验证**：`library-settings` 截图基线重生成并肉眼复核（无托盘区块、无多余留白）；
+  fmt / clippy --workspace --all-targets -D warnings / test --workspace / check-i18n.sh 全绿。
+  版本号 0.1.48 → 0.1.49（`Cargo.lock` 已同步）。
+- **文档**：`docs/01` LIB-35、`docs/02` Slint 依赖说明、`docs/03` §7.2 设置表、`docs/05` LIB-35、
+  `docs/07`、`docs/08` M6-5、`docs/09` 冒烟清单、`docs/12` §2/§3/GAP-P2-1/§6 均已标注"已移除 / 有意偏离"。
+
 ## 2026-10-04 — PDF 元数据入库：卡片标题 / 搜索能用 PDF 自带的标题与作者（0.1.48）
 
 - **背景**：PDF 扫描此前只拿页数与封面，PDF 自己的 Info 字典（标题 / 作者 / 主题 / 关键词 / 创建日期）

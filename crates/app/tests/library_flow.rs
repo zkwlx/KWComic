@@ -5,7 +5,7 @@
 //!
 //! 覆盖的关键路径：打开库 → 网格行数 → 搜索过滤（含 220ms 防抖）→ 新建/重命名目录
 //! （磁盘 + 侧栏模型 + 视图切换）→ 拖入导入（DataTransfer → 复制 + 静默扫描）→ Esc 关层。
-//! 不碰真实 `HOME`：数据目录与库都在 `tempfile` 里，托盘不创建（thread-local 为空时是 no-op）。
+//! 不碰真实 `HOME`：数据目录与库都在 `tempfile` 里。
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

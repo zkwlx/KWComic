@@ -578,7 +578,7 @@ dependencies = [
  "log",
  "num-rational",
  "num-traits",
- "pastey 0.1.1",
+ "pastey",
  "rayon",
  "thiserror 2.0.20",
  "v_frame",
@@ -1055,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "comic-archive"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "comic-core",
  "encoding_rs",
@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "comic-core"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "dirs",
  "nanoid",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "comic-imaging"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "base64 0.22.1",
  "comic-core",
@@ -1104,7 +1104,7 @@ dependencies = [
 
 [[package]]
 name = "comic-library"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "comic-suite-desktop",
  "slint",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "comic-library-core"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -1134,14 +1134,14 @@ dependencies = [
 
 [[package]]
 name = "comic-reader"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "comic-suite-desktop",
 ]
 
 [[package]]
 name = "comic-reader-core"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "comic-suite-desktop"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -2546,7 +2546,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed2ea15059d70bc31b1a8b1eb4c34f2c5df04cb7e53f36179b43c0261231d646"
 dependencies = [
  "accesskit",
- "async-channel",
  "bitflags 2.13.2",
  "cfg-if",
  "chrono",
@@ -2559,7 +2558,6 @@ dependencies = [
  "icu_normalizer",
  "image",
  "js-sys",
- "ksni",
  "lyon_algorithms",
  "lyon_extra",
  "lyon_geom",
@@ -3170,24 +3168,6 @@ checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
-]
-
-[[package]]
-name = "ksni"
-version = "0.3.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "814b44c24cd2cb236c3b8a41c7f08237b452a8e76ecaa81f1cec40b5b678215b"
-dependencies = [
- "async-executor",
- "async-io",
- "async-lock",
- "futures-channel",
- "futures-lite",
- "futures-util",
- "pastey 0.2.3",
- "serde",
- "task-local",
- "zbus",
 ]
 
 [[package]]
@@ -4280,12 +4260,6 @@ name = "pastey"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35fb2e5f958ec131621fdd531e9fc186ed768cbe395337403ae56c17a74c68ec"
-
-[[package]]
-name = "pastey"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "pdfium-render"
@@ -5664,15 +5638,6 @@ dependencies = [
  "filetime",
  "libc",
  "xattr",
-]
-
-[[package]]
-name = "task-local"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2972044a9e5e448a506a7ff6f0d03b566d8ef4cd6918a58fc59835a0f8666626"
-dependencies = [
- "pin-project-lite",
 ]
 
 [[package]]

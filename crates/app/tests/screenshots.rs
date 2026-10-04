@@ -448,7 +448,7 @@ fn screenshots_match_baseline() {
         ui.set_show_loading(false);
         settle(100);
 
-        // 设置对话框（含 LIB-34 第三方阅读器区块与 i18n/托盘开关）单独留一张基线
+        // 设置对话框（含 LIB-34 第三方阅读器区块与 i18n 开关）单独留一张基线
         ui.set_show_settings(true);
         settle(200);
         let snapshot = ui.window().take_snapshot().expect("设置对话框截图");

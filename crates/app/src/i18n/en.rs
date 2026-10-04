@@ -94,16 +94,6 @@ static ENTRIES: &[(&str, &str)] = &[
         "{} read · {} in progress · {} unread",
     ),
     ("库目录", "Library folder"),
-    ("关闭窗口行为", "Close-button behavior"),
-    (
-        "关闭窗口已改为「隐藏到托盘」",
-        "Closing the window now hides to the tray",
-    ),
-    ("启动显示行为", "Launch visibility"),
-    (
-        "启动隐藏已保存（下次启动生效）",
-        "Launch-hidden saved (takes effect next time)",
-    ),
     ("通过", "Passed"),
     ("未通过", "Failed"),
     (
@@ -262,7 +252,6 @@ static ENTRIES: &[(&str, &str)] = &[
         "{}完成：写出 {} · 跳过 {} · 失败 {}{} → {}",
         "{} finished: wrote {} · skipped {} · failed {}{} → {}",
     ),
-    ("{}已恢复默认", "{} was reset to the default"),
     ("{}必须是整数（收到 {}）", "{} must be an integer (got {})"),
     ("{}：{}/{}（第 {} 页）", "{}: {}/{} (page {})"),
     (

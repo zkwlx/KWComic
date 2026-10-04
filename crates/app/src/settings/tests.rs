@@ -31,8 +31,6 @@ const LEGACY_DEFAULT_JSON: &str = r##"{
   "libraryBackgroundOpacity": 0.35,
   "libraryBackgroundBlur": 24.0,
   "thirdPartyReaderCommand": "",
-  "closeToTray": false,
-  "startHidden": false,
   "serverBind": "127.0.0.1",
   "serverPort": 8737,
   "serverPairingRequired": true,
@@ -198,22 +196,6 @@ fn set_persists_and_reloads() {
     let reloaded = reader_settings(dir.path());
     assert_eq!(reloaded.value().image_scaling, "bilinear");
     assert_eq!(reloaded.value().prefetch_pages, 4);
-}
-
-#[test]
-fn tray_settings_persist_as_flags() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mut settings = reader_settings(dir.path());
-    settings
-        .set(SettingKey::CloseToTray, SettingValue::Flag(true))
-        .expect("写入 closeToTray");
-    settings
-        .set(SettingKey::StartHidden, SettingValue::Flag(true))
-        .expect("写入 startHidden");
-
-    let reloaded = reader_settings(dir.path());
-    assert!(reloaded.value().close_to_tray, "closeToTray 应落盘");
-    assert!(reloaded.value().start_hidden, "startHidden 应落盘");
 }
 
 #[test]

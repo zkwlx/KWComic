@@ -424,12 +424,7 @@ impl App {
         ui.set_settings_path(SharedString::from(
             self.settings.borrow().path().to_string_lossy().to_string(),
         ));
-        // 托盘行为（LIB-35 / GAP-P2-1）：设置面板的「后台与托盘」开关
         let value = self.settings.borrow().value().clone();
-        ui.set_tray_settings(crate::TraySettings {
-            close_to_tray: value.close_to_tray,
-            start_hidden: value.start_hidden,
-        });
         // 第三方阅读器（LIB-34）：模板 + 校验结果 + 右键项是否出现
         ui.set_third_party_template(SharedString::from(value.third_party_reader_command.clone()));
         ui.set_third_party_status(SharedString::from(third_party_status(&value)));
@@ -568,7 +563,6 @@ mod sidebar_tree;
 mod stats;
 mod status;
 mod taxonomy;
-pub(crate) mod tray;
 mod tree_nav;
 mod view;
 mod watch;
@@ -607,8 +601,6 @@ impl App {
                     Err(error) => tracing::warn!(%error, "同步阅读器进度失败"),
                 }
                 refresh_rows_async(Arc::clone(&inner), weak.clone());
-                // 阅读器写了进度 → 托盘的「继续阅读」要跟着变（LIB-35）
-                tray::refresh(&inner);
             }
         });
     }

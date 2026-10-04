@@ -3,7 +3,6 @@
 
 import { AboutSlint, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { TraySettings } from "types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component AppDialogs inherits Rectangle {
@@ -19,13 +18,10 @@ export component AppDialogs inherits Rectangle {
     in-out property <string> app-version: "";
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
-    /// 托盘行为（LIB-35 / GAP-P2-1）
-    in-out property <TraySettings> tray-settings;
 
     callback set-theme-mode(int);
     callback set-language(int);
     callback set-third-party(string);
-    callback set-tray-setting(int, bool);
 
     // 关于对话框：以本应用为主（图标 + 名字 + 版本 + 说明），Slint 归属徽章按
     // docs/11 的 MIG-71 保留但缩小放在底部（用户 2026-10-03：Slint 的图不要喧宾夺主）。
@@ -120,7 +116,8 @@ export component AppDialogs inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 460px;
-            height: 470px;
+            // 高度按内容算：删掉「后台与托盘」区块后收窄（2026-10-04）
+            height: 396px;
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
@@ -181,27 +178,6 @@ export component AppDialogs inherits Rectangle {
                         text: @tr("English");
                         active: root.language-mode == 2;
                         clicked => { root.set-language(2); }
-                    }
-                }
-                Text {
-                    text: @tr("后台与托盘（LIB-35）：托盘可用时生效；没有托盘宿主（部分 Linux 桌面）时按关闭窗口即退出处理。");
-                    font-size: 11px;
-                    color: Theme.text-2;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ToolButton {
-                        icon: root.tray-settings.close-to-tray ? "check" : "";
-                        text: @tr("关闭窗口隐藏到托盘");
-                        active: root.tray-settings.close-to-tray;
-                        clicked => { root.set-tray-setting(0, !root.tray-settings.close-to-tray); }
-                    }
-                    ToolButton {
-                        icon: root.tray-settings.start-hidden ? "check" : "";
-                        text: @tr("启动时不显示窗口");
-                        active: root.tray-settings.start-hidden;
-                        clicked => { root.set-tray-setting(1, !root.tray-settings.start-hidden); }
                     }
                 }
                 Text {

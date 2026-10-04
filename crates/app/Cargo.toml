@@ -16,9 +16,6 @@ slint = { version = "1.18.1", default-features = false, features = [
     "compat-1-2",
     "accessibility",
     "image-default-formats",
-    # 系统托盘（docs/05 LIB-35 / docs/12 GAP-P2-1）：macOS 走 NSStatusBar，
-    # Linux 走 ksni，无托盘宿主时 Slint 内部降级为 dummy（不建图标、不保活事件循环）
-    "system-tray",
 ] }
 comic-core = { path = "../core" }
 comic-archive = { path = "../archive" }

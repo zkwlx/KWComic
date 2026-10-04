@@ -87,7 +87,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 第三方阅读器 | `check_third_party` / `open_third_party` + 命令模板设置 | ✅ 设置面板「第三方阅读器」命令模板（本地校验 + 程序存在性提示）+ 卡片右键「用第三方阅读器打开」（没配模板就不出现），占位符替换与参数数组复用 core 的 `third_party` 模块 | ✅ |
 | 背景图 / 继续阅读 | 封面背景层（LIB-37）+ 继续阅读横幅（LIB-17） | 无 | ❌ |
 | 服务器面板 | `ServerPanel`（绑定/端口/配对/二维码，M7） | 无（`apps/server` 是独立应用，不在桌面迁移范围） | 🟡 见第 4 节 |
-| 托盘 | 打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出 | ✅ 原生系统托盘：图标 + 四项菜单 + `closeToTray`/`startHidden` 两个设置；「暂停自动更新」与主菜单同一份状态（GAP-P2-1） | ✅ |
+| 托盘 | 打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出 | **已移除**（2026-10-04 用户决定不要系统状态栏图标：托盘、两个设置与 `system-tray` feature 整体删除，关闭窗口即退出） | — |
 | 文件监听 | `notify` + 1.5s 去抖 + 自动增量扫描 + 前端刷新 | ✅ `app/watch.rs`（notify 递归 + 1.5s 去抖 + 自动增量扫描，忽略 `.comiclibrarian/` 避免自触发；可暂停）（GAP-P2-5 / GAP-LIB-B） | ✅ |
 | 窗口 | 启动铺满显示器工作区（`apply_work_area`） | ✅ 启动时最大化到工作区（`--windowed` 关；多显示器/缩放交给系统）（GAP-P2-6） | 🟡 用「最大化」等价 |
 | 损坏库处理 | 修复/重建/重新定位对话框 | 打开失败只弹提示 | ❌ |
@@ -131,7 +131,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 快捷键 | 全表 + 用户覆盖 + 冲突检测编辑器 | 裸键走 `KeyBinding`、⌘/⌥ 组合走原生 `MenuBar`（见 R8）；书库 9 项 + 阅读器 22 项（GAP-P0-2）；**用户覆盖与冲突编辑器未做** | 🟡 |
 | 无障碍 | Web 侧 aria 标注 | Slint `accessibility` 已开启，但未加 `accessible-label` | 🟡 |
 | 原生菜单 | 未使用（工具栏在页面内） | ✅ 两个应用都加了 macOS 原生 `MenuBar`（文件/编辑/显示…）；**不是为了对齐 Tauri，而是 ⌘ 组合键在 Slint 下唯一的可用通道**（见 R8） | 🟡 有意偏离 |
-| 托盘 | `tray.rs`（Tauri tray-icon） | ✅ Slint `SystemTrayIcon`（Cargo 打开 `system-tray` feature）：macOS 走 NSStatusBar、Linux 走 ksni，无托盘宿主时 Slint 内部降级（不建图标、不保活事件循环） | ✅ |
+| 托盘 | `tray.rs`（Tauri tray-icon） | **已移除**（2026-10-04）：与 Tauri 版的有意差异，不再常驻后台 | — |
 | 单实例 / 参数转发 | reader open socket + `pending_path` | ✅ 阅读器抢 `reader/open.sock`，第二个实例转发路径后退出；书库 `open_in_reader` socket 优先（GAP-P2-2） | ✅ |
 | 文件关联 | `tauri.conf.json`（实际未声明） | ✅ `package.sh` 给**阅读器**写 `CFBundleDocumentTypes`（cbz/cbr/cb7/cbt/epub/pdf）；双击/「打开方式」的 Apple Event 由 `crates/app/src/common/finder_open.rs` 给 winit 的 `NSApplicationDelegate` 补 `application:openURLs:` 收（`class_addMethod`，全仓唯一一处 `unsafe`）；书库拿到漫画文件转交阅读器、拿到库目录当库打开（GAP-P2-3） | ✅ |
 | 剪贴板 | 未接入 | 无 | 与 Tauri 对齐 |
@@ -191,8 +191,10 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
    **2026-10-04 补充决定**：⌘D 与它依赖的"PDF 文本选择"（`docs/06` READ-23 / READ-27 后半）**不做**——
    全仓库只有文字型 PDF 有文本层（EPUB 只支持图片型固定版式，CBZ/CBR 没有文本），而漫画的对白在图里，
    对应能力其实是 OCR（成本 / 质量不可接受）。留着这条记录是为了下次有人提"补文本选择"时先看结论。
-4. **`ping` / `frontend_log`**：同进程下无意义，`docs/11` 附录 A 已判为删除。
-5. **移动端、Finder QuickLook**：`docs/11` §1.3 明确的非目标。
+4. **系统托盘（LIB-35）**：**2026-10-04 用户决定移除**——书库不再常驻后台，
+   关窗即退出、没有"启动时不显示窗口"；这是相对 Tauri 版与 `docs/05` LIB-35 历史规格的**有意偏离**。
+5. **`ping` / `frontend_log`**：同进程下无意义，`docs/11` 附录 A 已判为删除。
+6. **移动端、Finder QuickLook**：`docs/11` §1.3 明确的非目标。
 
 ---
 
@@ -231,7 +233,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 
 | ID | 任务 | 验收 | 预估 |
 |---|---|---|---|
-| GAP-P2-1 ✅ | 托盘（打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出） | 见 §7.2 记录 | 2–3 天 |
+| GAP-P2-1 | ~~托盘（打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出）~~ **已移除**（2026-10-04） | 曾按 §7.2 记录实现并验证；用户决定去掉状态栏图标，代码 / 设置 / feature 全部删除 | — |
 | GAP-P2-2 ✅ | 单实例 + 参数转发（reader open socket + `pending_path`） | 第二次打开复用同一窗口并跳转 | 1–2 天 |
 | GAP-P2-3 ✅ | 文件关联（cbz/cbr/cb7/cbt/epub/pdf）+ "打开方式" | 见 §7.2 记录：`package.sh` 声明 `CFBundleDocumentTypes`，Apple Event 由 `finder_open.rs` 接；双击/`open -a` 实测进阅读、书库转交阅读器 | 1–2 天 |
 | GAP-P2-4 ✅ | i18n（locale JSON → Translator + `@tr`/属性注入，扩展 `check-i18n.sh` 扫描 `.slint`） | 见 §7.2：`.slint` 全量 `@tr` + en `.po`（308 条）+ Rust 侧 `crate::tr!` + 目录（323 条）+ 语言设置 + `check-i18n.sh` 进 CI；剩余 44 行是多行日志与分类关键词（基线锁住） | 2–3 天 |

@@ -305,7 +305,7 @@ impl App {
         });
     }
 
-    /// 「自动更新」开关（托盘菜单与「文件」菜单共用，GAP-P2-1）：暂停后文件监听不再触发自动扫描。
+    /// 「自动更新」开关（菜单「文件 → 自动更新」）：暂停后文件监听不再触发自动扫描。
     pub(super) fn set_auto_update(self: &Rc<Self>, enabled: bool) {
         self.inner
             .auto_scan_paused
@@ -314,8 +314,6 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_auto_update_enabled(enabled);
         }
-        // 托盘菜单的勾选态与主菜单保持同步（LIB-35）
-        super::tray::set_auto_update(enabled);
         set_toast(
             &self.ui,
             if enabled {

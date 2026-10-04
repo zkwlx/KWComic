@@ -46,7 +46,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            // 启动隐藏 / 关闭到托盘时窗口可能是隐藏的：「关于」是应用级对话框，
+            // 「关于」是应用级对话框：窗口可能还没显示（例如从菜单栏点击），
             // 先把窗口显出来再打开，否则点了菜单什么也看不到。
             if !ui.window().is_visible()
                 && let Err(error) = ui.show()
@@ -68,11 +68,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
 
     let application: Rc<app::App> = app::App::new(&ui, settings, data_root);
 
-    // 系统托盘（docs/05 LIB-35 / docs/12 GAP-P2-1）：必须在 show 之前建好——
-    // 「启动隐藏」与「关闭窗口隐藏到托盘」都依赖它；没有托盘宿主时 Slint 内部降级为
-    // 「没有图标 + 不保活事件循环」，这里按「关闭窗口即退出」处理。
-    // 也要早于 `start()`：打开库之后的刷新会把「继续阅读」写进托盘。
-    let tray_ready = app::tray::setup(&application);
     application.start_progress_listener();
     application.start();
 
@@ -93,30 +88,15 @@ pub fn run() -> Result<(), slint::PlatformError> {
         timer
     });
 
-    // 关闭窗口：closeToTray 且托盘可用 → 默认的「隐藏窗口」（托盘保活进程）；
-    // 否则显式退出事件循环，避免窗口没了进程还挂着。
-    let app_for_close = Rc::clone(&application);
+    // 关闭窗口即退出（用户 2026-10-04：去掉系统状态栏图标 / 托盘功能）。
     ui.window().on_close_requested(move || {
-        if !(tray_ready && app_for_close.close_to_tray()) {
-            tracing::info!("关闭窗口：退出应用");
-            if let Err(error) = slint::quit_event_loop() {
-                tracing::warn!(%error, "退出事件循环失败");
-            }
-        } else {
-            tracing::info!("关闭窗口：隐藏到托盘（tray.closeToTray）");
+        tracing::info!("关闭窗口：退出应用");
+        if let Err(error) = slint::quit_event_loop() {
+            tracing::warn!(%error, "退出事件循环失败");
         }
         slint::CloseRequestResponse::HideWindow
     });
 
-    if tray_ready && application.start_hidden() {
-        // 启动隐藏：不能走 ui.run()（它内部会先 show()）
-        tracing::info!("按设置启动：不显示主窗口，只留托盘（tray.startHidden）");
-        let _probe_timer = crate::common::perf::enabled()
-            .then(|| probe::run(&ui))
-            .flatten();
-        slint::run_event_loop()?;
-        return Ok(());
-    }
     // 先设「铺满工作区」再映射窗口（docs/12 P2-6）：最大化会作为窗口创建属性生效，
     // 窗口第一帧就是工作区尺寸——show 之后再最大化会走 macOS 的 Zoom 动画。
     crate::common::apply_work_area(ui.window());

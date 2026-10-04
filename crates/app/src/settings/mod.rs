@@ -77,8 +77,6 @@ pub struct AppSettings {
     pub library_background_opacity: f64,
     pub library_background_blur: f64,
     pub third_party_reader_command: String,
-    pub close_to_tray: bool,
-    pub start_hidden: bool,
     pub server_bind: String,
     pub server_port: u16,
     pub server_pairing_required: bool,
@@ -116,8 +114,6 @@ impl Default for AppSettings {
             library_background_opacity: 0.35,
             library_background_blur: 24.0,
             third_party_reader_command: String::new(),
-            close_to_tray: false,
-            start_hidden: false,
             server_bind: "127.0.0.1".to_string(),
             server_port: 8737,
             server_pairing_required: true,
@@ -195,15 +191,11 @@ pub enum SettingKey {
     ContinuousMode,
     ThumbnailFlowPreset,
     ThumbnailFlowSoftware,
-    /// 关闭窗口只隐藏到托盘（`tray.closeToTray`；GAP-P2-1）
-    CloseToTray,
-    /// 启动时不显示主窗口（`tray.startHidden`；GAP-P2-1）
-    StartHidden,
     /// 界面语言：`system` / `zh-CN` / `en`（docs/07 §7；重启后生效）
     Language,
     /// 第三方阅读器命令模板（LIB-34；含 `{comic_file_path}` 等占位符）
     ThirdPartyReaderCommand,
-    /// 外部 7z / unrar 后备（`tray.externalArchiveFallback`；内置解压失败时用系统工具）
+    /// 外部 7z / unrar 后备（`externalArchiveFallback`；内置解压失败时用系统工具）
     ExternalArchiveFallback,
     /// 全局默认阅读模式（`view.mode`；单页/双页/连续/平铺）
     ViewMode,
@@ -324,8 +316,6 @@ fn apply_setting(
         (SettingKey::ThumbnailFlowSoftware, SettingValue::Flag(flag)) => {
             settings.thumbnail_flow_software = flag;
         }
-        (SettingKey::CloseToTray, SettingValue::Flag(flag)) => settings.close_to_tray = flag,
-        (SettingKey::StartHidden, SettingValue::Flag(flag)) => settings.start_hidden = flag,
         (SettingKey::Language, SettingValue::Text(text)) => {
             if !matches!(text.as_str(), "system" | "zh-CN" | "en") {
                 return Err(crate::tr!("language 只能是 system / zh-CN / en：{}", text));

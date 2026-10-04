@@ -159,8 +159,6 @@ msgstr "Close"
 msgid "关闭窗口"
 msgstr "Close window"
 
-msgid "关闭窗口隐藏到托盘"
-msgstr "Hide to tray on window close"
 
 msgid "内存预算 {} MB"
 msgstr "Memory budget {} MB"
@@ -255,11 +253,7 @@ msgstr "Only show items that change"
 msgid "右 → 左"
 msgstr "Right → left"
 
-msgid "后台与托盘（LIB-35）：托盘可用时生效；没有托盘宿主（部分 Linux 桌面）时按关闭窗口即退出处理。"
-msgstr "Background & tray (LIB-35): applies when a tray host is available; without one (some Linux desktops) closing the window quits the app."
 
-msgid "启动时不显示窗口"
-msgstr "Start without showing the window"
 
 msgid "图像调整"
 msgstr "Image adjustments"
@@ -351,8 +345,6 @@ msgstr "Restore…"
 msgid "打开"
 msgstr "Open"
 
-msgid "打开书库"
-msgstr "Open library"
 
 msgid "打开库"
 msgstr "Open library"
@@ -664,8 +656,6 @@ msgstr "Pure black"
 msgid "统计"
 msgstr "Statistics"
 
-msgid "继续阅读"
-msgstr "Continue reading"
 
 msgid "维护…"
 msgstr "Maintenance…"
@@ -787,8 +777,6 @@ msgstr "Continuous"
 msgid "连续滚动"
 msgstr "Continuous scrolling"
 
-msgid "退出漫画库"
-msgstr "Quit library"
 
 msgid "适配宽度"
 msgstr "Fit width"
@@ -862,14 +850,10 @@ msgstr "Color:"
 msgid "高度"
 msgstr "Height"
 
-msgid "（暂无在读漫画）"
-msgstr "(no comics in progress)"
 
 msgid "（空）"
 msgstr "(empty)"
 
-msgid "（还没有打开漫画库）"
-msgstr "(no library open yet)"
 
 msgid "标题"
 msgstr "Title"

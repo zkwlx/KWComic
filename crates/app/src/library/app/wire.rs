@@ -13,7 +13,6 @@ use super::refresh::*;
 use super::scan::*;
 use super::sidebar::*;
 use super::sidebar_tree::*;
-use super::tray::*;
 use super::*;
 
 impl App {
@@ -389,8 +388,5 @@ impl App {
 
         // 目录操作 / 拖入导入 / 单本重扫 / 自动更新开关：接线在 app/folders.rs
         wire_folders(ui, self);
-
-        // 托盘行为设置（LIB-35 / GAP-P2-1）：接线在 app/tray.rs
-        wire_tray(ui, self);
     }
 }

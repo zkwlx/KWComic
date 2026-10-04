@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, TraySettings } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -184,8 +184,6 @@ export component AppWindow inherits Window {
     in-out property <string> folder-delete-text: "";
     /// 库目录监听的自动增量扫描开关（菜单「文件 → 自动更新」）
     in-out property <bool> auto-update-enabled: true;
-    /// 托盘行为（LIB-35 / GAP-P2-1）：关闭窗口隐藏到托盘 / 启动不显示主窗口
-    in-out property <TraySettings> tray-settings;
     in-out property <ComicDetail> detail;
     in-out property <bool> has-selection: false;
     /// 信息面板「元数据」分区的展开状态（默认收起；截图回归用同一属性）
@@ -366,8 +364,6 @@ export component AppWindow inherits Window {
     callback set-auto-update(bool);
     /// Esc：关闭最上层浮层 / 多选 / 搜索（顺序在 Rust 里，见 view.rs 的 escape_pressed）
     callback escape-pressed();
-    /// 「后台与托盘」设置开关（0 = closeToTray，1 = startHidden）
-    callback set-tray-setting(int, bool);
 
     init => {
         Theme.dark = root.dark-mode;
@@ -672,13 +668,11 @@ export component AppWindow inherits Window {
         third-party-template <=> root.third-party-template;
         third-party-status <=> root.third-party-status;
         settings-path <=> root.settings-path;
-        tray-settings <=> root.tray-settings;
         show-about <=> root.show-about;
         show-settings <=> root.show-settings;
         set-theme-mode(index) => { root.set-theme-mode(index); }
         set-language(index) => { root.set-language(index); }
         set-third-party(text) => { root.set-third-party(text); }
-        set-tray-setting(kind, enabled) => { root.set-tray-setting(kind, enabled); }
     }
 
         // ── 内容对话框：元数据 / 右键菜单 / 统计 / 封面 / 标签列表（ui/library-dialogs.slint） ──

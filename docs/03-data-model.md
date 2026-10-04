@@ -595,8 +595,6 @@ CREATE TABLE recent_file (
 | `reader.path` | `null` | 阅读器可执行路径（null = 自动探测） |
 | `reader.extraArgs` | `""` | 额外启动参数 |
 | `thirdPartyReader.command` | `""` | 第三方阅读器命令模板（含 `{comic_file_path}` / `{page}`） |
-| `tray.closeToTray` | `false` | 关闭窗口最小化到托盘 |
-| `tray.startInTray` | `false` | 启动时不显示主窗口 |
 | `organize.presets` | `[]` | 用户保存的命名/路径模板预设 |
 | `organize.lastFilenameFormat` | `"{series} {number:000}"` | 上次文件名模板 |
 | `organize.lastPathFormat` | `"{series}/Vol.{volume}"` | 上次路径模板 |
