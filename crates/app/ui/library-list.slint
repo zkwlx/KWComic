@@ -47,6 +47,8 @@ component ListStars inherits Rectangle {
             }
             // 实心覆盖：整颗 / 半颗（裁一半）
             if (root.fill-width(star) > 0px): Rectangle {
+                // 与行内强调条同理：不写 x 会被居中，半星会跑到星星中间
+                x: 0;
                 width: root.fill-width(star);
                 height: 14px;
                 clip: true;
@@ -101,10 +103,17 @@ component LibraryListRow inherits Rectangle {
     private property <int> state: root.data.read ? 2 : (root.started ? 1 : 0);
 
     height: 30px;
+    // 行必须占满列表宽度：Rectangle 在 ListView 的槽里默认按内容的首选宽度收缩，
+    // 选中底色与左侧 2px 强调条会只画在右半边（2026-10-04 用户报「中间一条蓝色竖道」）
+    width: 100%;
+    horizontal-stretch: 1;
     background: touch.has-hover && !root.selected ? Theme.surface-2 : (root.selected ? Theme.accent-soft : transparent);
 
-    // 选中：左侧 2px 强调条（与网格卡片的描边语义一致）
+    // 选中：左侧 2px 强调条（与网格卡片的描边语义一致）。
+    // ⚠️ 必须显式写 x：Slint 里没有 x/y 的绝对定位子元素默认**居中**在父元素里，
+    // 不写就会画到行中间（2026-10-04 用户报「中间一条蓝色竖道」就是这个）。
     if (root.selected): Rectangle {
+        x: 0;
         width: 2px;
         height: parent.height;
         background: Theme.accent;

@@ -11,6 +11,11 @@ use super::*;
 impl App {
     /// 带修饰键的卡片点击（GAP-P1-2）：⌘ 切换、⇧ 范围、多选模式切换、普通点击单选。
     pub(super) fn select_comic_with(self: &Rc<Self>, comic_id: i64, meta: bool, shift: bool) {
+        // Slint 的指针事件在 macOS 上不一定带修饰键（`docs/12` R8）：以 AppKit 当前事件的
+        // 修饰键为准兜底，⌘ 点击 / ⇧ 点击才会真的生效（2026-10-04 用户反馈）。
+        let (os_meta, os_shift) = util::pointer_modifiers();
+        let meta = meta || os_meta;
+        let shift = shift || os_shift;
         let ids: Vec<i64> = self
             .inner
             .results

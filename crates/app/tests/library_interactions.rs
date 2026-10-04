@@ -465,4 +465,54 @@ fn library_interactions_smoke() {
     );
     ui.invoke_set_card_target_width(150.0);
     settle(120);
+
+    // ── 9. macOS 习惯：⌘ 点击切换、⇧ 点击选范围（用户 2026-10-04 反馈）──
+    // 修饰键本身由 AppKit 的当前事件读取（`common::pointer_modifiers`，因为 Slint 1.18 的
+    // 指针事件在 macOS 上不一定带修饰键）；测试后端合成不了「修饰键 + 点击」，
+    // 所以这里直接带 flags 走同一条 Rust 选择链路，验证选择语义。
+    // 用数组（Copy）：下面几个闭包各自按值捕获，避免 Vec 被第一个闭包 move 走
+    let ids: [i32; 3] = {
+        let comics = ui.get_comics();
+        let all: Vec<i32> = (0..comics.row_count())
+            .filter_map(|index| comics.row_data(index))
+            .map(|card| card.id)
+            .filter(|id| *id > 0)
+            .collect();
+        assert!(all.len() >= 3, "前置条件：当前视图里至少 3 部漫画");
+        [all[0], all[1], all[2]]
+    };
+    ui.invoke_select_comic_with(ids[0], false, false);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_selected_count() == 1 && card_selected(ui, ids[0])
+        }),
+        "普通点击应单选"
+    );
+    ui.invoke_select_comic_with(ids[1], true, false);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_selected_count() == 2 && card_selected(ui, ids[0]) && card_selected(ui, ids[1])
+        }),
+        "⌘ 点击应把这一部加入选择（此时已选 {}）",
+        ui.get_selected_count()
+    );
+    ui.invoke_select_comic_with(ids[1], true, false);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_selected_count() == 1 && !card_selected(ui, ids[1])
+        }),
+        "⌘ 再点同一部应把它移出选择"
+    );
+    ui.invoke_select_comic_with(ids[2], false, true);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_selected_count() == 2
+                && !card_selected(ui, ids[0])
+                && card_selected(ui, ids[1])
+                && card_selected(ui, ids[2])
+        }),
+        "⇧ 点击应从锚点（上一次点击项）选到这一部"
+    );
+    ui.invoke_select_comic_with(ids[0], false, false);
+    settle(120);
 }

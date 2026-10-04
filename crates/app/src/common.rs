@@ -563,6 +563,39 @@ pub fn is_pdf(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
 }
 
+/// 当前正在处理的指针事件带的修饰键：`(⌘, ⇧)`。
+///
+/// 为什么要直接问 AppKit：Slint 1.18.1 的 winit 后端在 macOS 上不保证把修饰键带进事件
+/// （`docs/12` R8 是键盘侧的实测；指针事件的 `modifiers` 同样不可靠），而「⌘ 点击切换选择 /
+/// ⇧ 点击选范围」是 macOS 的通用习惯，必须能用。处理点击时我们还跑在 AppKit 的
+/// `-[NSApplication sendEvent:]` 里，`NSApplication.currentEvent()` 就是这次点击的事件。
+///
+/// 非 macOS、不在主线程、或拿不到当前事件（例如测试后端的合成事件）→ `(false, false)`，
+/// 调用方按普通点击处理。
+pub fn pointer_modifiers() -> (bool, bool) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSApplication, NSEventModifierFlags};
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            return (false, false);
+        };
+        let Some(event) = NSApplication::sharedApplication(mtm).currentEvent() else {
+            return (false, false);
+        };
+        let flags = event.modifierFlags();
+        (
+            flags.contains(NSEventModifierFlags::Command),
+            flags.contains(NSEventModifierFlags::Shift),
+        )
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        (false, false)
+    }
+}
+
 /// 用系统默认程序打开文件（PDF 未内嵌渲染时的降级，见 `docs/11` §3.6）。
 pub fn open_externally(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
