@@ -310,7 +310,25 @@ impl App {
                 let show = !ui.get_show_thumbs();
                 ui.set_show_thumbs(show);
                 if show {
+                    // 右侧浮层互斥：同一时刻只开一个（缩略图 / 目录 / 调整 / 文件问题）
+                    ui.set_show_outline(false);
+                    ui.set_show_settings(false);
+                    ui.set_show_problems(false);
                     this.push_thumbs(&ui);
+                }
+            }
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_outline(move || {
+            if let Some(ui) = this.ui.upgrade() {
+                let show = !ui.get_show_outline();
+                ui.set_show_outline(show);
+                if show {
+                    ui.set_show_thumbs(false);
+                    ui.set_show_settings(false);
+                    ui.set_show_problems(false);
+                    push_outline_for(&ui, &this.inner);
                 }
             }
         });
@@ -321,6 +339,8 @@ impl App {
                 let show = !ui.get_show_settings();
                 ui.set_show_settings(show);
                 if show {
+                    ui.set_show_thumbs(false);
+                    ui.set_show_outline(false);
                     ui.set_show_problems(false);
                 }
                 if show {
@@ -337,6 +357,8 @@ impl App {
                 ui.set_show_problems(show);
                 if show {
                     ui.set_show_settings(false);
+                    ui.set_show_thumbs(false);
+                    ui.set_show_outline(false);
                 }
             }
             this.refresh_problems();

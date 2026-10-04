@@ -14,6 +14,7 @@ export component ReaderContextMenu inherits Rectangle {
     in property <bool> has-prev-comic: false;
     in property <bool> has-next-comic: false;
     in property <bool> show-thumbs: false;
+    in property <bool> show-outline: false;
     in property <bool> show-magnifier: false;
     /// 0 = 单页，1 = 双页，2 = 连续滚动，3 = 平铺（与 AppWindow 的 mode-index 同口径）
     in property <int> mode-index: 1;
@@ -32,6 +33,7 @@ export component ReaderContextMenu inherits Rectangle {
     callback open-jump-dialog();
     callback first-page();
     callback toggle-thumbs();
+    callback toggle-outline();
     callback toggle-auto-scroll();
     callback toggle-magnifier();
     callback magnifier-zoom-step(int);
@@ -120,6 +122,13 @@ export component ReaderContextMenu inherits Rectangle {
                 checked: root.show-thumbs;
                 enabled: root.has-comic;
                 activated => { root.toggle-thumbs(); }
+            }
+            MenuItem {
+                title: @tr("目录");
+                checkable: true;
+                checked: root.show-outline;
+                enabled: root.has-comic;
+                activated => { root.toggle-outline(); }
             }
             MenuItem {
                 title: @tr("自动滚动（⇧⌘↓）");

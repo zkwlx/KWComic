@@ -31,6 +31,15 @@ export struct ReaderThumbItem {
     active: bool,
 }
 
+/// 目录（Outline）面板里的一行（`docs/16` P2 / READ-27）。
+export struct ReaderOutlineItem {
+    /// 层级：0 = 顶层（界面按 12px/级 缩进）
+    depth: int,
+    title: string,
+    /// 目标页（1 起）
+    page: int,
+}
+
 /// 书签对话框（READ-17）里的一行。
 export struct ReaderBookmarkItem {
     /// 1 起的书签位

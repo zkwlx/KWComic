@@ -215,6 +215,34 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-04 — PDF 目录（Outline）：右侧目录面板 + 书签跳页（0.1.47）
+
+- **背景**（用户 / `docs/16` P2 前半）：PDF 的书签目录一直读不出来，长文档只能靠页码跳；
+  `docs/06` 里 READ-27 只有 `docs/01` 的总表条目、没有详规。
+- **实现**：
+  - `crates/archive`：`PageSource` 新增 `outline()`（默认空表），`PdfPageSource` 把 pdfium 书签树
+    深度优先展开成 `OutlineEntry { depth, title, page }`（无目的页 / 空标题的项跳过，顶层之外最多
+    再下探 8 层、条目 ≤ 2000 条；打开失败记 warn 并返回空表，不影响阅读）。
+  - `crates/reader`：`SessionManager::outline(session_id)` —— 锁内只取 `Arc<PageSource>`、锁外读，
+    不在会话锁里做 IO。
+  - 阅读器新面板 `ui/reader-outline.slint`（右侧 236px）：书签树按层级缩进（每级 12px）+ 行尾目标页码，
+    点一条跳到该页；空状态「这本没有目录」；工具栏「目录」按钮与菜单「浏览 → 目录」开关，
+    右键菜单同步补上该项（`menu_parity` 用例把两边锁在一起），与缩略图 / 调整 / 问题面板互斥；
+    打开新文件时面板若开着自动刷新。
+  - 线程约束：读目录要重新打开 PDF 文档，放在**后台线程**算（`app/render.rs::push_outline_for`），
+    回投时校验会话未换 + 面板仍开着，过期结果丢弃；读取期间显示「读取目录中…」。
+  - fixture：`fixtures/make-pdf-outline.py`（pypdf）→ `fixtures/sample-comic-toc.pdf`（三级书签共 5 条）。
+- **规格**：`docs/06` 新增 R16 / READ-27 详规（目录已做、文本选择待做）；`docs/07` 补快捷键与组件清单；
+  `docs/16` 进度更新；`docs/08` M6-7 状态更新。
+- **旧数据**：无变化。
+- **验证**：archive 单测 `reads_pdf_outline_when_pdfium_available`（5 条层级 / 页码 + 无目录 PDF 返回空）；
+  reader 单测 `outline_comes_from_pdf_bookmarks_and_is_empty_for_cbz`（CBZ 空表 + 未知会话报错 + PDF 5 条）；
+  截图回归新增 `reader-pdf-outline`（面板排版）并断言点「第三话 归途」跳到第 3 页；顺手删掉 2 条 `.po` 里
+  已被移除界面的过期条目（「文件缺失」「缺失」）——此前 `check-i18n.sh` 一直是失败的，现在全绿；
+  fmt / clippy --workspace --all-targets -D warnings / test --workspace 全绿。
+  版本号 0.1.46 → 0.1.47（`Cargo.lock` 已同步）。
+- **未做**（下一步）：文本层选择 + `⌘D` 系统词典（READ-27 后半 / READ-23）。
+
 ## 2026-10-03 — PDF 体验对齐：各视图模式验证 + 导出支持（0.1.46）
 
 - **背景**（`docs/16` P1）：P0 打通后要确认 PDF 在双页 / 连续 / 平铺 / 放大镜 / 缩略图这些屏划分

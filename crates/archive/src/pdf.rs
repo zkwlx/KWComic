@@ -17,7 +17,7 @@ use pdfium_render::prelude::{PdfDocument, PdfRenderConfig, Pdfium};
 
 use crate::error::ArchiveError;
 use crate::filter::ArchiveFormat;
-use crate::source::{PageMeta, PageSource};
+use crate::source::{OutlineEntry, PageMeta, PageSource};
 
 /// 进程内唯一的 pdfium 绑定（pdfium-render 内部也把 bindings 放在全局，这里再记一次，
 /// 避免重复绑定；**只缓存成功**——失败不缓存，换个路径还能再试）。
@@ -30,6 +30,11 @@ static PDFIUM_INIT: Mutex<()> = Mutex::new(());
 const HINT_DPI: f32 = 288.0;
 /// pdfium 渲染宽度的下限（避免 0 宽导致原生库报错）。
 const MIN_RENDER_WIDTH: u32 = 16;
+/// 目录树的最大下探层数：顶层之外最多再展开这么多层子级
+/// （防止畸形 PDF 的深层嵌套把界面撑爆）。
+const MAX_OUTLINE_DEPTH: u8 = 8;
+/// 目录项数上限（同上：无界列表一律视为 bug）。
+const MAX_OUTLINE_ENTRIES: usize = 2000;
 
 fn pdfium(library: &Path) -> Result<&'static Pdfium, ArchiveError> {
     if let Some(pdfium) = PDFIUM.get() {
@@ -218,6 +223,60 @@ impl PageSource for PdfPageSource {
         );
         Ok(rgba)
     }
+
+    /// 目录（Outline）：pdfium 的**书签树**按深度优先展开，层级记在 `depth` 里。
+    ///
+    /// - 没配目的页（分隔符 / 无效链接）的项跳过；
+    /// - 深度与条目数都有上限（见 `MAX_OUTLINE_DEPTH` / `MAX_OUTLINE_ENTRIES`）；
+    /// - 打开失败（密码变了 / 文件被换）返回空目录并记一条 warn，不影响阅读。
+    fn outline(&self) -> Vec<OutlineEntry> {
+        let Ok(_gate) = self.render_gate.lock() else {
+            return Vec::new();
+        };
+        let Ok(pdfium) = pdfium(&self.library) else {
+            return Vec::new();
+        };
+        let Ok(document) = load_document(pdfium, &self.path, self.password.as_deref()) else {
+            tracing::warn!(path = %self.path.display(), "读 PDF 目录失败（打开文档出错）");
+            return Vec::new();
+        };
+        let mut entries = Vec::new();
+        walk_outline(document.bookmarks().root(), 0, &mut entries);
+        entries.truncate(MAX_OUTLINE_ENTRIES);
+        tracing::debug!(
+            path = %self.path.display(),
+            count = entries.len(),
+            "读出 PDF 目录"
+        );
+        entries
+    }
+}
+
+/// 深度优先展开书签树：`depth` 逐层 +1，超过 [`MAX_OUTLINE_DEPTH`] 不再下探。
+fn walk_outline(
+    first: Option<pdfium_render::prelude::PdfBookmark<'_>>,
+    depth: u8,
+    out: &mut Vec<OutlineEntry>,
+) {
+    let mut current = first;
+    while let Some(node) = current {
+        if out.len() >= MAX_OUTLINE_ENTRIES {
+            return;
+        }
+        let page = node
+            .destination()
+            .and_then(|destination| destination.page_index().ok())
+            .map(|index| index as u32 + 1);
+        if let (Some(title), Some(page)) = (node.title(), page)
+            && !title.trim().is_empty()
+        {
+            out.push(OutlineEntry { depth, title, page });
+        }
+        if depth < MAX_OUTLINE_DEPTH {
+            walk_outline(node.first_child(), depth + 1, out);
+        }
+        current = node.next_sibling();
+    }
 }
 
 #[cfg(test)]
@@ -378,5 +437,36 @@ mod tests {
                 "单页渲染 {elapsed:.1} ms 超出预算（docs/16 P0：≤ 500 ms）"
             );
         }
+    }
+
+    /// 目录（`docs/16` P2 / READ-27）：书签树按层级展开，页码是 1 起的真实目标页。
+    #[test]
+    fn reads_pdf_outline_when_pdfium_available() {
+        let Some(library) = fixture_library() else {
+            eprintln!("没有 pdfium 动态库，跳过 PDF 目录用例");
+            return;
+        };
+        let toc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic-toc.pdf");
+        let source = PdfPageSource::open(&library, &toc, None).expect("打开带目录的 PDF");
+        let outline = source.outline();
+        assert_eq!(outline.len(), 5, "应有 5 条目录项：{outline:?}");
+        assert_eq!(outline[0].title, "第一话 启程");
+        assert_eq!((outline[0].depth, outline[0].page), (0, 1));
+        assert_eq!(outline[1].title, "场景 A");
+        assert_eq!((outline[1].depth, outline[1].page), (1, 1), "子项缩进一级");
+        assert_eq!((outline[2].depth, outline[2].page), (1, 2));
+        assert_eq!(
+            (outline[3].title.as_str(), outline[3].page),
+            ("第二话 迷雾", 2)
+        );
+        assert_eq!(
+            (outline[4].title.as_str(), outline[4].page),
+            ("第三话 归途", 3)
+        );
+
+        // 没目录的 PDF 返回空表（不是报错）
+        let plain = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic.pdf");
+        let source = PdfPageSource::open(&library, &plain, None).expect("打开无目录 PDF");
+        assert!(source.outline().is_empty());
     }
 }

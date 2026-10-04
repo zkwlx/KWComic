@@ -16,7 +16,7 @@ use super::*;
 use comic_reader_core::ProblemKind;
 use slint::SharedPixelBuffer;
 
-use crate::{ReaderBookmarkItem, ReaderProblemItem, ReaderThumbItem};
+use crate::{ReaderBookmarkItem, ReaderOutlineItem, ReaderProblemItem, ReaderThumbItem};
 
 /// 提交当前展开页的渲染（UI 线程）。
 pub(super) fn render_current(ui: &ReaderWindow, inner: &Arc<Inner>) {
@@ -449,6 +449,60 @@ pub(super) fn push_thumbs_for(ui: &ReaderWindow, inner: &Arc<Inner>) {
         })
         .collect();
     ui.set_thumbs(ModelRc::new(VecModel::from(items)));
+}
+
+/// 目录（Outline）面板模型（`docs/16` P2 / `docs/06` READ-27）：打开漫画后推一次即可
+/// （目录不随翻页变化；非 PDF 来源是空表）。
+///
+/// 取目录要**重新打开 PDF 文档**（`PdfPageSource::outline`），是文件 IO + pdfium 调用，
+/// 不能压在 UI 线程（`docs/08` 线程与性能）：先清空并置「读取中」，后台线程算完回投；
+/// 回投时校验面板仍开着且这本书没被换掉，换书后晚到的结果直接丢弃。
+pub(super) fn push_outline_for(ui: &ReaderWindow, inner: &Arc<Inner>) {
+    let session_id = inner
+        .state
+        .lock()
+        .ok()
+        .and_then(|state| state.as_ref().map(|current| current.id.clone()));
+    // 换书瞬间旧目录已经不适用：先清空，避免把上一本的条目当成这一本的
+    ui.set_outline(ModelRc::new(
+        VecModel::from(Vec::<ReaderOutlineItem>::new()),
+    ));
+    let Some(session_id) = session_id else {
+        ui.set_outline_loading(false);
+        return;
+    };
+    ui.set_outline_loading(true);
+    let weak = ui.as_weak();
+    let worker_inner = Arc::clone(inner);
+    std::thread::spawn(move || {
+        let items: Vec<ReaderOutlineItem> = worker_inner
+            .manager
+            .outline(&session_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| ReaderOutlineItem {
+                depth: i32::from(entry.depth),
+                title: SharedString::from(entry.title),
+                page: entry.page as i32,
+            })
+            .collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_show_outline() {
+                return;
+            }
+            let current_id = worker_inner
+                .state
+                .lock()
+                .ok()
+                .and_then(|state| state.as_ref().map(|current| current.id.clone()));
+            if current_id.as_deref() != Some(session_id.as_str()) {
+                return;
+            }
+            ui.set_outline(ModelRc::new(VecModel::from(items)));
+            ui.set_outline_loading(false);
+        });
+    });
 }
 
 /// 组织书签对话框的三格数据（READ-17）：页码、缩略图与状态（空位 / 加载中 / 无效 / 就绪）。

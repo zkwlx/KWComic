@@ -598,6 +598,19 @@ impl SessionManager {
         self.store.clear_recent()
     }
 
+    /// 目录（Outline，`docs/16` P2 / `docs/06` READ-27）：PDF 取 pdfium 书签树，其它格式空表。
+    /// pdfium 读目录要重新打开文档，同样**不在会话锁里做**（`docs/16` D-PDF-3）。
+    pub fn outline(&self, id: &str) -> Result<Vec<comic_archive::OutlineEntry>, ReaderError> {
+        let session = self.session(id)?;
+        let source = {
+            let guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            Arc::clone(&guard.source)
+        };
+        Ok(source.outline())
+    }
+
     /// 逐页尺寸（首次调用时探测并缓存，失败页为 `None`）。
     ///
     /// 探测要逐个读文件头，**不能在持锁时做**（2026-10-02 源码复查 P1-3）：锁内只取走

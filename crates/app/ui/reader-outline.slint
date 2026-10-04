@@ -1,0 +1,77 @@
+// 目录（Outline）面板（`docs/16` P2 / `docs/06` READ-27）：
+// PDF 的书签树按层级缩进列出，点一条跳到它的目标页；没有目录的漫画显示空状态。
+// 属性 / 回调与 AppWindow 同名绑定（AGENTS.md 规模控制：由 ui/reader.slint 拆出）。
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ReaderOutlineItem } from "reader-types.slint";
+
+export component ReaderOutline inherits Rectangle {
+    in-out property <bool> show-outline: false;
+    in-out property <bool> has-comic: false;
+    in-out property <[ReaderOutlineItem]> outline;
+    // 目录要重新打开 PDF 文档，读取在后台线程跑（`docs/08` 线程与性能）：
+    // 结果回来之前显示「读取目录中…」，避免把上一本书的目录或空状态当成结论
+    in-out property <bool> outline-loading: false;
+    callback goto-page(int);
+
+    visible: root.show-outline && root.has-comic;
+    width: 236px;
+    background: Theme.surface;
+
+    Rectangle {
+        x: 0;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border;
+    }
+    Text {
+        x: 12px;
+        y: 8px;
+        text: @tr("目录");
+        font-size: 12px;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    if (root.outline.length == 0): Text {
+        x: 12px;
+        y: 34px;
+        width: parent.width - 24px;
+        text: root.outline-loading ? @tr("读取目录中…") : @tr("这本没有目录");
+        font-size: 11px;
+        color: Theme.text-2;
+        wrap: word-wrap;
+    }
+    ListView {
+        y: 30px;
+        width: 100%;
+        height: parent.height - 30px;
+        for entry in root.outline: Rectangle {
+            height: 26px;
+            background: touch.has-hover ? Theme.surface-2 : transparent;
+            Text {
+                // 层级缩进：每级 12px（顶层从 12px 起）
+                x: 12px + entry.depth * 12px;
+                width: parent.width - 20px - entry.depth * 12px;
+                vertical-alignment: center;
+                text: entry.title;
+                font-size: 11px;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - 40px;
+                width: 32px;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                text: "" + entry.page;
+                font-size: 10px;
+                color: Theme.text-2;
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.goto-page(entry.page); }
+            }
+        }
+    }
+}

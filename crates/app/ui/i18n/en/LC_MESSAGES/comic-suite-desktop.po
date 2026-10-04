@@ -453,9 +453,6 @@ msgstr "File"
 msgid "文件名"
 msgstr "File name"
 
-msgid "文件缺失"
-msgstr "File missing"
-
 msgid "文件问题（"
 msgstr "File problems ("
 
@@ -690,9 +687,6 @@ msgstr "Thumbnails"
 
 msgid "缩略图流"
 msgstr "Thumbnail flow"
-
-msgid "缺失"
-msgstr "Missing"
 
 msgid "背景"
 msgstr "Background"
@@ -1136,6 +1130,15 @@ msgstr "Go to page"
 
 msgid "这个 PDF 有密码"
 msgstr "This PDF is password-protected"
+
+msgid "目录"
+msgstr "Contents"
+
+msgid "这本没有目录"
+msgstr "This comic has no table of contents"
+
+msgid "读取目录中…"
+msgstr "Reading the table of contents…"
 
 msgid "密码"
 msgstr "Password"

@@ -1134,6 +1134,65 @@ fn screenshots_match_baseline() {
             assert_matches_baseline("reader-pdf-thumbnails", &snapshot);
             ui.invoke_toggle_thumbs();
             settle(120);
+
+            // 目录（Outline，docs/16 P2 / READ-27）：PDF 书签树 → 面板列表 → 点击跳页
+            app.open_external_path(PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/sample-comic-toc.pdf"
+            )));
+            let toc_ui = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(30), move || toc_ui.get_has_comic()
+                    && !toc_ui.get_page_loading()),
+                "应打开带目录的 PDF"
+            );
+            ui.invoke_ui_activity();
+            ui.set_show_toolbar(true);
+            ui.invoke_toggle_outline();
+            let outline_ui = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || outline_ui
+                    .get_outline()
+                    .row_count()
+                    == 5),
+                "目录应有 5 条（实际 {}）",
+                ui.get_outline().row_count()
+            );
+            let entries = ui.get_outline();
+            let last = entries.row_data(4).expect("第 5 条目录项");
+            assert_eq!(
+                (last.title.as_str(), last.page, last.depth),
+                ("第三话 归途", 3, 0)
+            );
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("PDF 目录面板截图");
+            assert_matches_baseline("reader-pdf-outline", &snapshot);
+
+            // 点最后一条（第三话 归途 → 第 3 页）：目录面板宽 236px、列表行高 26px；
+            // 实测本窗口（1280×860）首行「第一话 启程」中心在 y=176，行距 26px，
+            // 所以第 5 行中心 = 176 + 4 × 26 = 280
+            let panel_x = ui.window().size().width as f32 - 236.0 + 60.0;
+            let entry_y = 176.0 + 4.0 * 26.0;
+            let position = slint::LogicalPosition::new(panel_x, entry_y);
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerPressed {
+                    position,
+                    button: slint::platform::PointerEventButton::Left,
+                });
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerReleased {
+                    position,
+                    button: slint::platform::PointerEventButton::Left,
+                });
+            let jumped = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || jumped.get_page_index()
+                    == 3),
+                "点目录项应跳到第 3 页（实际 {}）",
+                ui.get_page_index()
+            );
         } else {
             eprintln!("没有 pdfium 动态库，跳过 reader-pdf 截图");
         }

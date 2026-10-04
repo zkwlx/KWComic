@@ -12,9 +12,10 @@ import { ReaderAdjustPanel } from "reader-adjust-panel.slint";
 import { ReaderExportDialog } from "reader-export-dialog.slint";
 import { ReaderJumpDialog } from "reader-jump-dialog.slint";
 import { ReaderPasswordDialog } from "reader-password-dialog.slint";
+import { ReaderOutline } from "reader-outline.slint";
 import { ReaderBookmarksDialog } from "reader-bookmarks-dialog.slint";
 import { ReaderContextMenu } from "reader-context-menu.slint";
-import { ReaderBookmarkItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
+import { ReaderBookmarkItem, ReaderOutlineItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component ReaderWindow inherits Window {
@@ -146,6 +147,11 @@ export component ReaderWindow inherits Window {
     /// 连续模式的滚动位置（Rust 侧跳页时写入）
     in-out property <length> continuous-scroll-y: 0px;
     in-out property <bool> show-thumbs: false;
+    /// 目录（Outline）面板：PDF 有书签树时列出，其它格式显示空状态（docs/16 P2）
+    in-out property <bool> show-outline: false;
+    in-out property <[ReaderOutlineItem]> outline;
+    /// 目录读取中（后台线程在重新打开 PDF 文档）
+    in-out property <bool> outline-loading: false;
     in-out property <bool> show-settings: false;
     in-out property <bool> show-help: false;
     /// 「文件问题」面板（READ-30）
@@ -269,6 +275,7 @@ export component ReaderWindow inherits Window {
     callback toggle-magnifier-edge-ease();
     callback request-thumb(int);
     callback toggle-thumbs();
+    callback toggle-outline();
     callback toggle-settings();
     callback dismiss-toast();
     callback open-folder();
@@ -428,6 +435,13 @@ export component ReaderWindow inherits Window {
                 checked: root.show-thumbs;
                 enabled: root.has-comic;
                 activated => { root.toggle-thumbs(); }
+            }
+            MenuItem {
+                title: @tr("目录");
+                checkable: true;
+                checked: root.show-outline;
+                enabled: root.has-comic;
+                activated => { root.toggle-outline(); }
             }
             MenuItem {
                 title: @tr("自动滚动（⇧⌘↓）");
@@ -835,6 +849,22 @@ export component ReaderWindow inherits Window {
                 goto-page(index) => { root.goto-page(index); }
             }
 
+            // ── 目录（Outline）面板（实现在 ui/reader-outline.slint） ──
+            if (root.show-outline && root.has-comic): ReaderOutline {
+                x: page_area.width - self.width;
+                y: root.show-toolbar ? root.toolbar-height : 0px;
+                height: root.show-toolbar ? (page_area.height - 2 * root.toolbar-height) : page_area.height;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000066;
+                drop-shadow-offset-x: -6px;
+                drop-shadow-offset-y: 0px;
+                show-outline: root.show-outline;
+                has-comic: root.has-comic;
+                outline: root.outline;
+                outline-loading: root.outline-loading;
+                goto-page(page) => { root.goto-page(page); }
+            }
+
             // ── 调整面板（实现在 ui/reader-adjust-panel.slint） ──
             if (root.show-settings && root.has-comic): ReaderAdjustPanel {
                 x: page_area.width - self.width;
@@ -998,6 +1028,7 @@ export component ReaderWindow inherits Window {
                 has-prev-comic: root.has-prev-comic;
                 has-next-comic: root.has-next-comic;
                 show-thumbs: root.show-thumbs;
+                show-outline: root.show-outline;
                 show-magnifier: root.show-magnifier;
                 mode-index: root.mode-index;
                 open-file => { root.open-file(); }
@@ -1012,6 +1043,7 @@ export component ReaderWindow inherits Window {
                 open-jump-dialog => { root.open-jump-dialog(); }
                 first-page => { root.first-page(); }
                 toggle-thumbs => { root.toggle-thumbs(); }
+                toggle-outline => { root.toggle-outline(); }
                 toggle-auto-scroll => { root.toggle-auto-scroll(); }
                 toggle-magnifier => { root.toggle-magnifier(); }
                 magnifier-zoom-step(delta) => { root.magnifier-zoom-step(delta); }
@@ -1042,6 +1074,7 @@ export component ReaderWindow inherits Window {
         fit-index: root.fit-index;
         zoom: root.zoom;
         show-thumbs: root.show-thumbs;
+        show-outline: root.show-outline;
         show-settings: root.show-settings;
         show-problems: root.show-problems;
         show-magnifier: root.show-magnifier;
@@ -1058,6 +1091,7 @@ export component ReaderWindow inherits Window {
         rotate => { root.rotate(); }
         toggle-magnifier => { root.toggle-magnifier(); }
         toggle-thumbs => { root.toggle-thumbs(); }
+        toggle-outline => { root.toggle-outline(); }
         toggle-settings => { root.toggle-settings(); }
         toggle-problems => { root.toggle-problems(); }
         toggle-fullscreen => { root.toggle-fullscreen(); }

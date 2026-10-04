@@ -201,6 +201,48 @@ fn opening_pdf_without_pdfium_reports_clear_error() {
 }
 
 #[test]
+fn outline_comes_from_pdf_bookmarks_and_is_empty_for_cbz() {
+    // CBZ 没有目录概念：返回空表（不是报错），UI 据此显示空状态
+    let fixture = fixture(3);
+    let outline = fixture
+        .manager
+        .outline(&fixture.opened.session_id)
+        .expect("CBZ 目录");
+    assert!(outline.is_empty(), "CBZ 应没有目录：{outline:?}");
+
+    // 未知会话：明确报错，不让 UI 把「查不到会话」误当「没有目录」
+    assert!(matches!(
+        fixture.manager.outline("sess-missing"),
+        Err(ReaderError::SessionNotFound(_))
+    ));
+
+    let Some(library) = crate::test_fixtures::pdfium_library() else {
+        eprintln!("没有 pdfium 动态库，跳过 PDF 目录会话用例");
+        return;
+    };
+    let toc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic-toc.pdf");
+    let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+    let manager = SessionManager::new(store);
+    manager.set_pdfium_library(Some(library));
+    let opened = manager.open(&toc, None).expect("打开带目录的 PDF");
+    let outline = manager.outline(&opened.session_id).expect("读目录");
+    assert_eq!(outline.len(), 5, "应有 5 条目录项：{outline:?}");
+    assert_eq!(
+        (outline[0].title.as_str(), outline[0].depth, outline[0].page),
+        ("第一话 启程", 0, 1)
+    );
+    assert_eq!(
+        (outline[2].title.as_str(), outline[2].depth, outline[2].page),
+        ("场景 B", 1, 2),
+        "子项缩进一级、页码取书签目标页"
+    );
+    assert_eq!(
+        (outline[4].title.as_str(), outline[4].depth, outline[4].page),
+        ("第三话 归途", 0, 3)
+    );
+}
+
+#[test]
 fn unknown_session_reports_not_found() {
     let fixture = fixture(2);
     let err = fixture.manager.summary("sess-missing").expect_err("应报错");

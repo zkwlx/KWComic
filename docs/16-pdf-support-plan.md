@@ -12,7 +12,11 @@
 > **P1 验证（2026-10-03）**：双页 / 连续 / 平铺 / 放大镜 / 缩略图在 PDF 上都验证通过
 > （截图回归新增 `reader-pdf-double` / `-continuous` / `-tile` / `-magnifier` / `-thumbnails`），
 > 导出（READ-22）补上「无字节页」分支；1600 px 渲染实测 2–6 ms/页（预算 500 ms，fixture 内容简单）。
-> P2（目录 / 文本选择）与 P3（三端打包）未开始。
+>
+> **P2 目录（2026-10-04）**：Outline 目录已落地 —— `PageSource::outline()` + pdfium 书签树、
+> `SessionManager::outline()`（锁外读）、右侧「目录」面板（点击跳页、空状态、读取中）；
+> 详规进 `docs/06` READ-27；截图基线 `reader-pdf-outline`。
+> **P2 文本选择（`⌘D` 词典）与 P3（三端打包）未开始。**
 
 ## 1. 为什么 PDF 要单独规划
 
@@ -93,8 +97,9 @@ spike 结论（`docs/12` GAP-P0-6）：`pdfium-render 0.9.4` + bblanchon/pdfium-
 
 ### P2 目录与文本（预估 3–5 天，对应 READ-27）
 
-- 补 `docs/06` 的 READ-27 详规（目录 + 文本选择；当前只有 `docs/01` 总表条目）。
-- Outline 目录跳转；文本层选择 + `⌘D` 系统词典；无文本层页面菜单禁用并说明。
+- ~~补 `docs/06` 的 READ-27 详规~~ ✅（2026-10-04，R16 新增目录 + 文本选择详规）。
+- ~~Outline 目录跳转~~ ✅（2026-10-04：pdfium 书签树 → 右侧目录面板 → 点击跳页；`fixtures/sample-comic-toc.pdf`）。
+- 文本层选择 + `⌘D` 系统词典；无文本层页面菜单禁用并说明。
 - **验收**：`docs/06` READ-23 的词典验收（能定位到选中词）+ 新写的 READ-27 详规验收（目录跳转、文本选择）；
   无文本层页面菜单禁用并说明原因。
 
@@ -123,7 +128,7 @@ spike 结论（`docs/12` GAP-P0-6）：`pdfium-render 0.9.4` + bblanchon/pdfium-
 
 ## 7. 与其它文档、代码的关系
 
-- 规格：`docs/01` FMT-05 / D8（已改为 pdfium）与 READ-27（待补详规）、`docs/04` §10（已重写）、
+- 规格：`docs/01` FMT-05 / D8（已改为 pdfium）与 READ-27（详规已进 `docs/06` R16）、`docs/04` §10（已重写）、
   `docs/06` READ-20（放大镜）与 READ-23（词典）。
 - 现状记录：`docs/12` §5 R1、§7.2 GAP-P0-6（spike 细节、打包清单）。
 - 里程碑：`docs/08` M2-14（Tauri 时代的 pdf.js 计划，已标注被本文件取代）。

@@ -17,6 +17,8 @@ export component ReaderToolbar inherits Rectangle {
     in-out property <int> fit-index: 0;
     in-out property <float> zoom: 1.0;
     in-out property <bool> show-thumbs: false;
+    /// 目录（Outline）面板是否展开（docs/16 P2）
+    in-out property <bool> show-outline: false;
     in-out property <bool> show-settings: false;
     in-out property <bool> show-problems: false;
     in-out property <bool> show-magnifier: false;
@@ -34,6 +36,7 @@ export component ReaderToolbar inherits Rectangle {
     callback rotate();
     callback toggle-magnifier();
     callback toggle-thumbs();
+    callback toggle-outline();
     callback toggle-settings();
     callback toggle-problems();
     callback toggle-fullscreen();
@@ -204,6 +207,13 @@ export component ReaderToolbar inherits Rectangle {
                     active: root.show-thumbs;
                     enabled: root.has-comic;
                     clicked => { root.toggle-thumbs(); }
+                }
+                ToolButton {
+                    text: @tr("目录");
+                    icon: "list";
+                    active: root.show-outline;
+                    enabled: root.has-comic;
+                    clicked => { root.toggle-outline(); }
                 }
                 ToolButton {
                     text: @tr("全屏");

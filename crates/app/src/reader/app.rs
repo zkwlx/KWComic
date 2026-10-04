@@ -70,8 +70,9 @@ use persist::{
     persist_progress_async, persist_rotation, rotation_applied_toast, save_image_options,
 };
 use render::{
-    apply_render, mark_active_thumb, push_bookmarks_for, push_pages_if_continuous, push_problems,
-    push_thumbs_for, render_current, request_continuous_page,
+    apply_render, mark_active_thumb, push_bookmarks_for, push_outline_for,
+    push_pages_if_continuous, push_problems, push_thumbs_for, render_current,
+    request_continuous_page,
 };
 use tile::{
     push_tile_screen, set_tile_start, tile_previous_screen_start, tile_screen, tile_screen_start,
@@ -917,6 +918,9 @@ impl App {
                 push_pages_if_continuous(&ui, &inner, true);
                 if ui.get_show_thumbs() {
                     push_thumbs_for(&ui, &inner);
+                }
+                if ui.get_show_outline() {
+                    push_outline_for(&ui, &inner);
                 }
                 if ui.get_show_problems() {
                     push_problems(&ui, &inner);

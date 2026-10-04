@@ -12,6 +12,16 @@ pub struct PageMeta {
     pub dimension_hint: Option<(u32, u32)>,
 }
 
+/// 目录（Outline / 书签树）里的一项（`docs/16` P2、`docs/06` READ-27）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutlineEntry {
+    /// 层级：0 = 顶层，子项 +1（用于界面缩进）。
+    pub depth: u8,
+    pub title: String,
+    /// 目标页（1 起）。
+    pub page: u32,
+}
+
 /// 统一的页面来源。
 pub trait PageSource: Send + Sync + std::fmt::Debug {
     /// 页数（已应用过滤规则）。
@@ -28,6 +38,11 @@ pub trait PageSource: Send + Sync + std::fmt::Debug {
 
     /// 来源格式。
     fn format(&self) -> ArchiveFormat;
+
+    /// 目录（Outline）：默认没有；PDF 从 pdfium 的书签树读出（`docs/16` P2）。
+    fn outline(&self) -> Vec<OutlineEntry> {
+        Vec::new()
+    }
 
     /// 该来源是否「没有字节页、只能按目标尺寸直接渲染」——目前只有 PDF
     /// （见 `docs/04` 第 2 节与 `docs/16` D-PDF-2）。为 true 时调用方不应调用

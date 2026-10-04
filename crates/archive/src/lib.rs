@@ -35,5 +35,5 @@ pub use open::{open_path, open_path_with_fallback, open_source_with_pdfium};
 pub use pdf::PdfPageSource;
 pub use rar::RarPageSource;
 pub use sevenz::SevenZipPageSource;
-pub use source::{PageMeta, PageSource};
+pub use source::{OutlineEntry, PageMeta, PageSource};
 pub use zip::ZipPageSource;
