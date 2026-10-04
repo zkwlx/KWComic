@@ -1,11 +1,13 @@
-// 阅读器的右键菜单（用户 2026-10-01 要求：把顶部菜单的内容也放进右键弹出菜单）。
+// 阅读器的右键菜单（**精选子集**，用户 2026-10-04）。
 //
-// 内容与 `reader.slint` 里 `MenuBar` 的四个菜单**一一对应**（同一批动作、同一批 enable / check 条件，
-// 顺序也一致），区别只是压平成一份列表 + 分隔线——右键菜单里点开四层子菜单太绕。
-//
-// ⚠️ Slint 的 `MenuBar` 与 `ContextMenuArea` 各自需要声明 `Menu` 树，没法引用同一份定义，
-// 所以这里必然与 `reader.slint` 的菜单有重复——`crates/app/tests/menu_parity.rs` 会比对两边
-// 的标题集合，少一条就会失败（改菜单时两边一起改）。
+// 历史：2026-10-01 用户要求「把顶部菜单的内容也放进右键菜单」，于是做成了与顶部菜单
+// **一一对应**的 34 项平铺清单，由 `crates/app/tests/menu_parity.rs` 守一致性。
+// 2026-10-04 用户反馈「太长了，有的没用、有的没必要放这里」——全屏下右键是找入口的主要方式，
+// 34 项要翻半天。现在的口径改成：
+//   1. 只放**阅读当前这一页 / 这一部**时会用到的动作；
+//   2. 打开文件 / 导出 / 全屏 / 关闭窗口 / 设置 / 帮助这类**不与页面上下文相关**的动作
+//      留在顶部菜单与工具栏（它们在那里有更顺手的入口）；
+//   3. 与顶部菜单**标题逐字一致**（`menu_parity.rs` 校验：不许自造标题、不许再膨胀到 12 项以上）。
 //
 // 数据来源 / 消费方：属性与回调由 `reader.slint` 转发到 `AppWindow`（Rust 侧状态机）。
 
@@ -19,55 +21,24 @@ export component ReaderContextMenu inherits Rectangle {
     /// 0 = 单页，1 = 双页，2 = 连续滚动，3 = 平铺（与 AppWindow 的 mode-index 同口径）
     in property <int> mode-index: 1;
 
-    // ── 文件 ──
-    callback open-file();
-    callback open-folder();
-    callback open-recent();
+    // ── 漫画（换一部）──
     callback open-adjacent(int);
-    callback save-current-page();
-    callback export-all-pages();
-    callback open-export-dialog();
-    callback cancel-export();
-    callback close-window();
-    // ── 浏览 ──
+    // ── 导航（到哪一页 / 用哪种导航）──
     callback open-jump-dialog();
-    callback first-page();
     callback toggle-thumbs();
     callback toggle-outline();
-    callback toggle-auto-scroll();
-    callback toggle-magnifier();
-    callback magnifier-zoom-step(int);
-    callback toggle-toolbar();
-    callback toggle-fullscreen();
+    // ── 这一页怎么显示 ──
     callback set-fit(int);
-    callback fit-reset();
     callback rotate();
-    callback apply-rotation-to-all();
-    // ── 书签 ──
-    callback set-bookmark(int);
+    callback toggle-magnifier();
+    // ── 书签与保存 ──
     callback open-bookmarks-dialog();
-    callback goto-bookmark(int);
-    // ── 设置 ──
-    callback toggle-settings();
-    callback toggle-help();
+    callback save-current-page();
 
     ContextMenuArea {
         enabled: root.has-comic;
         Menu {
-            // ── 文件（对应顶部菜单「文件」） ──
-            MenuItem {
-                title: @tr("打开文件…");
-                activated => { root.open-file(); }
-            }
-            MenuItem {
-                title: @tr("打开文件夹…");
-                activated => { root.open-folder(); }
-            }
-            MenuItem {
-                title: @tr("打开最近一部");
-                activated => { root.open-recent(); }
-            }
-            MenuSeparator {}
+            // ── 上一部 / 下一部：读系列时最常用（⇧⌘←/→ 之外的第二入口）──
             MenuItem {
                 title: @tr("上一部漫画");
                 enabled: root.has-prev-comic;
@@ -78,43 +49,13 @@ export component ReaderContextMenu inherits Rectangle {
                 enabled: root.has-next-comic;
                 activated => { root.open-adjacent(1); }
             }
-            MenuSeparator {}
-            MenuItem {
-                title: @tr("保存当前页…");
-                enabled: root.has-comic;
-                activated => { root.save-current-page(); }
-            }
-            MenuItem {
-                title: @tr("导出全部页…");
-                enabled: root.has-comic;
-                activated => { root.export-all-pages(); }
-            }
-            MenuItem {
-                title: @tr("导出页码范围…");
-                enabled: root.has-comic;
-                activated => { root.open-export-dialog(); }
-            }
-            MenuItem {
-                title: @tr("取消导出");
-                activated => { root.cancel-export(); }
-            }
-            MenuSeparator {}
-            MenuItem {
-                title: @tr("关闭窗口");
-                activated => { root.close-window(); }
-            }
 
-            // ── 浏览（对应顶部菜单「浏览」） ──
+            // ── 导航 ──
             MenuSeparator {}
             MenuItem {
                 title: @tr("跳转到页…");
                 enabled: root.has-comic;
                 activated => { root.open-jump-dialog(); }
-            }
-            MenuItem {
-                title: @tr("跳到首页");
-                enabled: root.has-comic;
-                activated => { root.first-page(); }
             }
             MenuItem {
                 title: @tr("缩略图流");
@@ -130,38 +71,8 @@ export component ReaderContextMenu inherits Rectangle {
                 enabled: root.has-comic;
                 activated => { root.toggle-outline(); }
             }
-            MenuItem {
-                title: @tr("自动滚动（⇧⌘↓）");
-                checkable: true;
-                checked: false;
-                enabled: root.has-comic && root.mode-index == 2;
-                activated => { root.toggle-auto-scroll(); }
-            }
-            MenuItem {
-                title: @tr("放大镜");
-                checkable: true;
-                checked: root.show-magnifier;
-                enabled: root.has-comic && root.mode-index <= 1;
-                activated => { root.toggle-magnifier(); }
-            }
-            MenuItem {
-                title: @tr("放大镜倍数 −");
-                enabled: root.show-magnifier;
-                activated => { root.magnifier-zoom-step(-5); }
-            }
-            MenuItem {
-                title: @tr("放大镜倍数 ＋");
-                enabled: root.show-magnifier;
-                activated => { root.magnifier-zoom-step(5); }
-            }
-            MenuItem {
-                title: @tr("显示/隐藏工具栏");
-                activated => { root.toggle-toolbar(); }
-            }
-            MenuItem {
-                title: @tr("全屏");
-                activated => { root.toggle-fullscreen(); }
-            }
+
+            // ── 这一页怎么显示（适配只留最常用的整页 / 宽度；高度 / 原始 / 重置在工具栏）──
             MenuSeparator {}
             MenuItem {
                 title: @tr("适配整页");
@@ -174,70 +85,29 @@ export component ReaderContextMenu inherits Rectangle {
                 activated => { root.set-fit(1); }
             }
             MenuItem {
-                title: @tr("适配高度");
-                enabled: root.has-comic;
-                activated => { root.set-fit(2); }
-            }
-            MenuItem {
-                title: @tr("原始尺寸");
-                enabled: root.has-comic;
-                activated => { root.set-fit(3); }
-            }
-            MenuItem {
-                title: @tr("重置为适配整页");
-                enabled: root.has-comic;
-                activated => { root.fit-reset(); }
-            }
-            MenuSeparator {}
-            MenuItem {
                 title: @tr("旋转本页（R / ⇧R）");
                 enabled: root.has-comic;
                 activated => { root.rotate(); }
             }
             MenuItem {
-                title: @tr("把旋转应用到全部页");
-                enabled: root.has-comic;
-                activated => { root.apply-rotation-to-all(); }
+                title: @tr("放大镜");
+                checkable: true;
+                checked: root.show-magnifier;
+                enabled: root.has-comic && root.mode-index <= 1;
+                activated => { root.toggle-magnifier(); }
             }
 
-            // ── 书签（对应顶部菜单「书签」） ──
+            // ── 书签与保存（三个「设置书签 N」在 ⌥1/2/3 与书签对话框里，不在这里占三行）──
             MenuSeparator {}
-            MenuItem {
-                title: @tr("设置书签 1");
-                enabled: root.has-comic;
-                activated => { root.set-bookmark(1); }
-            }
-            MenuItem {
-                title: @tr("设置书签 2");
-                enabled: root.has-comic;
-                activated => { root.set-bookmark(2); }
-            }
-            MenuItem {
-                title: @tr("设置书签 3");
-                enabled: root.has-comic;
-                activated => { root.set-bookmark(3); }
-            }
             MenuItem {
                 title: @tr("书签对话框…");
                 enabled: root.has-comic;
                 activated => { root.open-bookmarks-dialog(); }
             }
             MenuItem {
-                title: @tr("跳到书签 1 / 2 / 3（1 · 2 · 3）");
+                title: @tr("保存当前页…");
                 enabled: root.has-comic;
-                activated => { root.goto-bookmark(1); }
-            }
-
-            // ── 设置（对应顶部菜单「设置」） ──
-            MenuSeparator {}
-            MenuItem {
-                title: @tr("调整 / 设置面板");
-                enabled: root.has-comic;
-                activated => { root.toggle-settings(); }
-            }
-            MenuItem {
-                title: @tr("快捷键说明…");
-                activated => { root.toggle-help(); }
+                activated => { root.save-current-page(); }
             }
         }
     }

@@ -1031,33 +1031,15 @@ export component ReaderWindow inherits Window {
                 show-outline: root.show-outline;
                 show-magnifier: root.show-magnifier;
                 mode-index: root.mode-index;
-                open-file => { root.open-file(); }
-                open-folder => { root.open-folder(); }
-                open-recent => { root.open-recent(); }
                 open-adjacent(direction) => { root.open-adjacent(direction); }
-                save-current-page => { root.save-current-page(); }
-                export-all-pages => { root.export-all-pages(); }
-                open-export-dialog => { root.open-export-dialog(); }
-                cancel-export => { root.cancel-export(); }
-                close-window => { root.close-window(); }
                 open-jump-dialog => { root.open-jump-dialog(); }
-                first-page => { root.first-page(); }
                 toggle-thumbs => { root.toggle-thumbs(); }
                 toggle-outline => { root.toggle-outline(); }
-                toggle-auto-scroll => { root.toggle-auto-scroll(); }
                 toggle-magnifier => { root.toggle-magnifier(); }
-                magnifier-zoom-step(delta) => { root.magnifier-zoom-step(delta); }
-                toggle-toolbar => { root.toggle-toolbar(); }
-                toggle-fullscreen => { root.toggle-fullscreen(); }
                 set-fit(index) => { root.set-fit(index); }
-                fit-reset => { root.fit-reset(); }
                 rotate => { root.rotate(); }
-                apply-rotation-to-all => { root.apply-rotation-to-all(); }
-                set-bookmark(slot) => { root.set-bookmark(slot); }
                 open-bookmarks-dialog => { root.open-bookmarks-dialog(); }
-                goto-bookmark(slot) => { root.goto-bookmark(slot); }
-                toggle-settings => { root.toggle-settings(); }
-                toggle-help => { root.toggle-help(); }
+                save-current-page => { root.save-current-page(); }
             }
     }
 

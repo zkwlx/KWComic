@@ -1,8 +1,13 @@
-//! 阅读器：右键菜单必须与顶部菜单一一对应（用户 2026-10-01 要求「顶部菜单的内容也放进右键菜单」）。
+//! 阅读器右键菜单（`reader-context-menu.slint`）与顶部菜单的关系。
 //!
-//! Slint 的 `MenuBar` 与 `ContextMenuArea` 各自需要声明 `Menu` 树，没法引用同一份定义，
-//! 所以两份清单在源码里必然重复。这个测试把两份 `MenuItem` 的标题集合抠出来比对：
-//! 顶部菜单加了新条目、而右键菜单没跟上（或反过来），这里就会失败，提交信息里也会看到。
+//! 历史：2026-10-01 用户要求「顶部菜单的内容也放进右键菜单」，于是做成与顶部菜单
+//! **一一对应**的 34 项平铺清单，由这个测试守一致性。
+//! 2026-10-04 用户反馈「太长了，有的没用、有的没必要放这里」（全屏下右键是找入口的
+//! 主要方式，34 项要翻半天）——口径改成**精选子集**：
+//!
+//! 1. 右键项必须与顶部菜单**同名**（标题逐字一致，避免两处漂移/自造条目）；
+//! 2. 数量有上限（[`CONTEXT_MAX_ITEMS`]）：防止下次又顺手加回去；
+//! 3. 关键项必须在（[`CONTEXT_REQUIRED`]）：导航、目录、适配、旋转、书签、保存、放大镜。
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -12,7 +17,25 @@ use std::collections::BTreeSet;
 const MENU_BAR: &str = include_str!("../ui/reader.slint");
 const CONTEXT_MENU: &str = include_str!("../ui/reader-context-menu.slint");
 
-/// 抠出所有 `MenuItem` 的标题（去重；子菜单自身的标题不算——右键菜单是压平的一份列表）。
+/// 右键菜单上限：留一两项余量，但远超这个数就说明又在往里面塞功能了。
+const CONTEXT_MAX_ITEMS: usize = 12;
+
+/// 必须保留的项（标题与顶部菜单逐字一致）。
+const CONTEXT_REQUIRED: [&str; 11] = [
+    "上一部漫画",
+    "下一部漫画",
+    "跳转到页…",
+    "缩略图流",
+    "目录",
+    "适配整页",
+    "适配宽度",
+    "旋转本页（R / ⇧R）",
+    "放大镜",
+    "书签对话框…",
+    "保存当前页…",
+];
+
+/// 抠出所有 `MenuItem` 的标题（去重；子菜单自身的标题不算）。
 fn menu_titles(source: &str) -> BTreeSet<String> {
     let mut titles = BTreeSet::new();
     let mut in_item = false;
@@ -43,21 +66,34 @@ fn menu_titles(source: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn context_menu_mirrors_the_menu_bar() {
+fn context_menu_is_a_curated_subset_of_the_menu_bar() {
     let top = menu_titles(MENU_BAR);
     let context = menu_titles(CONTEXT_MENU);
     assert!(
         top.len() >= 30,
         "顶部菜单应至少 30 条（抠取失效？实际 {top:?}）"
     );
-    let missing: Vec<&String> = top.difference(&context).collect();
-    let extra: Vec<&String> = context.difference(&top).collect();
+
+    // 1. 不许自造 / 拼错标题：右键项必须是顶部菜单里存在的标题
+    let invented: Vec<&String> = context.difference(&top).collect();
     assert!(
-        missing.is_empty(),
-        "右键菜单缺少顶部菜单里的条目：{missing:?}\n（改顶部菜单时同步 crates/app/ui/reader-context-menu.slint）"
+        invented.is_empty(),
+        "右键菜单出现了顶部菜单没有的条目：{invented:?}\n（标题要与顶部菜单逐字一致）"
     );
+
+    // 2. 不许再膨胀（2026-10-04 用户反馈「太长了」）
     assert!(
-        extra.is_empty(),
-        "右键菜单多出顶部菜单没有的条目：{extra:?}"
+        context.len() <= CONTEXT_MAX_ITEMS,
+        "右键菜单 {} 项，超过上限 {CONTEXT_MAX_ITEMS}：{} —— 与页面上下文无关的动作请留在顶部菜单 / 工具栏",
+        context.len(),
+        context.iter().cloned().collect::<Vec<_>>().join(" / ")
     );
+
+    // 3. 关键项必须在
+    let missing: Vec<&str> = CONTEXT_REQUIRED
+        .iter()
+        .copied()
+        .filter(|title| !context.contains(*title))
+        .collect();
+    assert!(missing.is_empty(), "右键菜单缺少关键项：{missing:?}");
 }
