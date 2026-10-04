@@ -312,6 +312,8 @@ export component ReaderWindow inherits Window {
     callback toggle-fullscreen();
     /// 有用户活动（按键 / 指针移动 / 滚动 / 拖拽）——用于自动隐藏倒计时
     callback ui-activity();
+    /// 全屏顶部 4px 热区被指针碰到（用户 2026-10-04）：临时唤出工具栏
+    callback hot-zone-reached();
     callback set-scaling(int);
     callback set-prefetch(int);
     callback set-memory-budget(int);
@@ -1042,6 +1044,7 @@ export component ReaderWindow inherits Window {
                 open-bookmarks-dialog => { root.open-bookmarks-dialog(); }
                 save-current-page => { root.save-current-page(); }
                 toggle-fullscreen => { root.toggle-fullscreen(); }
+                toggle-toolbar => { root.toggle-toolbar(); }
             }
     }
 
@@ -1096,6 +1099,27 @@ export component ReaderWindow inherits Window {
         prev-page => { root.prev-page(); }
         next-page => { root.next-page(); }
         goto-page(page) => { root.goto-page(page); }
+    }
+
+    // 全屏 + 工具栏收起时，屏幕最顶端留一条 **4px** 热区：指针碰到就临时唤出工具栏
+    // （用户 2026-10-04 要求补回鼠标出口）。声明在页面区 / 工具栏 / 底栏之后 = 叠在它们之上，
+    // 页面自己的 TouchArea 不会把 move 事件吃掉；菜单与对话框声明在更后面，仍然盖住它。
+    // 2026-10-01 去掉的是「整个工具栏高度都能唤出」的宽热区（鼠标随手一划就弹）——
+    // 这条只在全屏且工具栏收起时存在，而且要求指针真的顶到屏幕边缘。
+    if (root.fullscreen && !root.show-toolbar): Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 4px;
+        background: transparent;
+        hot_zone := TouchArea {
+            mouse-cursor: default;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.move) {
+                    root.hot-zone-reached();
+                }
+            }
+        }
     }
 
     // 拖放高亮

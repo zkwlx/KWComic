@@ -6,9 +6,12 @@
 //! - 窗口模式：一直显示；`⌘⇧T` 手动收起后不再自动弹出（要再按一次）；
 //! - 进出全屏都重置：进全屏 = 隐藏，回窗口 = 显示。
 //!
-//! 为什么去掉「鼠标移到顶部唤回」：用户 2026-10-01 要求全屏时不要这两个 bar；
-//! 顶部热区会让鼠标随手一划就把工具栏弹出来。右键菜单（`reader-context-menu.slint`）承担了
-//! 全屏下的大部分入口，所以不需要热区。
+//! 鼠标出口（2026-10-04 用户要求补回）：全屏下工具栏与底栏都不显示，只剩右键菜单能操作，
+//! 鼠标用户没法切换阅读模式。现在有两条鼠标路径：
+//! - 右键菜单里的「显示/隐藏工具栏」（全屏时才列，点一下临时唤出）；
+//! - **屏幕最顶端的 4px 热区**（`reader.slint`）——指针真的顶到边缘才唤出。
+//!   2026-10-01 去掉的是「整个工具栏高度都能唤出」的宽热区（鼠标随手一划就弹），
+//!   这里收窄成 4px，并要求指针确实到达屏幕边缘，避免误触。
 //!
 //! 数据来源：全屏状态、最近一次活动时间、用户的手动操作。
 //! 消费方：`reader::app` 的看门狗与 `⌘⇧T` / `⌃⌘F` 处理函数（Rust 是 `show-toolbar` 的唯一写入方）。
@@ -67,6 +70,14 @@ impl ToolbarVisibility {
             Self::Shown => Self::Hidden,
             Self::Hidden => Self::Shown,
         }
+    }
+
+    /// 全屏顶部 4px 热区被指针碰到：唤出工具栏（只负责显示；隐藏仍交给看门狗的空闲倒计时）。
+    ///
+    /// 与 `on_manual_toggle` 的区别：热区**不会**把已经显示的工具栏收起来——
+    /// 指针在热区里反复移动不该把工具栏切没了。
+    pub fn on_hot_zone(self) -> Self {
+        Self::Shown
     }
 
     /// 进入或退出全屏：进全屏 = 隐藏（不显示顶部工具栏与底部 bar），回窗口 = 显示。
@@ -170,5 +181,19 @@ mod tests {
             "回窗口模式：恢复显示"
         );
         assert!(ToolbarVisibility::default().is_visible());
+    }
+
+    #[test]
+    fn hot_zone_only_reveals() {
+        assert_eq!(
+            ToolbarVisibility::Hidden.on_hot_zone(),
+            ToolbarVisibility::Shown,
+            "热区把隐藏的工具栏唤出来"
+        );
+        assert_eq!(
+            ToolbarVisibility::Shown.on_hot_zone(),
+            ToolbarVisibility::Shown,
+            "已经显示时热区不会把它切没（与手动切换区分开）"
+        );
     }
 }

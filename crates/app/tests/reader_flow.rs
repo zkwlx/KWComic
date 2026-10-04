@@ -873,7 +873,7 @@ fn reader_flow_smoke() {
 
     // ── 全屏不显示顶部工具栏与底部 bar（用户 2026-10-01）──
     // 规则：进全屏即隐藏（顶部 + 底部一起），⌘⇧T / 菜单「显示/隐藏工具栏」可临时唤出，
-    // 回窗口模式自动恢复显示；鼠标移到窗口顶部不再弹出（热区已删）。
+    // 回窗口模式自动恢复显示。
     ui.invoke_toggle_fullscreen();
     assert!(
         wait_until_ui(&ui, Duration::from_secs(5), |ui| {
@@ -893,6 +893,21 @@ fn reader_flow_smoke() {
         wait_until_ui(&ui, Duration::from_secs(5), |ui| !ui.get_show_toolbar()),
         "再按一次重新收起"
     );
+    // 鼠标出口（用户 2026-10-04）：屏幕最顶端的 4px 热区被指针碰到 → 临时唤出工具栏；
+    // 已经显示时再碰到不会把它切没（与 ⌘⇧T 的「切换」语义区分开）。
+    ui.invoke_hot_zone_reached();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_show_toolbar()),
+        "全屏下顶部热区应能唤出工具栏"
+    );
+    ui.invoke_hot_zone_reached();
+    std::thread::sleep(Duration::from_millis(80));
+    assert!(
+        ui.get_show_toolbar(),
+        "热区只负责唤出，重复触发不应把工具栏切没（fullscreen={} show={}）",
+        ui.get_fullscreen(),
+        ui.get_show_toolbar()
+    );
     ui.invoke_toggle_fullscreen();
     assert!(
         wait_until_ui(&ui, Duration::from_secs(5), |ui| {
@@ -900,4 +915,19 @@ fn reader_flow_smoke() {
         }),
         "回窗口模式应恢复显示这两条 bar"
     );
+    // 窗口模式下热区不存在（Slint 里按 fullscreen 条件实例化）：手动收起后不该被它唤起
+    ui.invoke_toggle_toolbar();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| !ui.get_show_toolbar()),
+        "窗口模式手动收起工具栏"
+    );
+    ui.invoke_hot_zone_reached();
+    std::thread::sleep(Duration::from_millis(80));
+    assert!(
+        !ui.get_show_toolbar(),
+        "窗口模式下热区调用应该是空操作（show={}）",
+        ui.get_show_toolbar()
+    );
+    ui.invoke_toggle_toolbar();
+    std::thread::sleep(Duration::from_millis(80));
 }

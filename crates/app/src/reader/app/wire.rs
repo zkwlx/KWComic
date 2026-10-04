@@ -180,6 +180,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_ui_activity(move || this.mark_activity());
 
+        // 全屏顶部热区（用户 2026-10-04）：指针顶到屏幕最上沿时临时唤出工具栏
+        let this = Rc::clone(self);
+        ui.on_hot_zone_reached(move || this.reveal_toolbar_from_hot_zone());
+
         let this = Rc::clone(self);
         ui.on_filters_changed(move || this.apply_filters());
 

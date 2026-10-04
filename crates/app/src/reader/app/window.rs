@@ -121,6 +121,30 @@ impl App {
         tracing::info!(fullscreen = entering, "切换全屏");
     }
 
+    /// 全屏顶部 4px 热区被指针碰到（用户 2026-10-04）：临时唤出工具栏。
+    ///
+    /// 只处理「隐藏 → 显示」，并且只在全屏下生效：窗口模式工具栏本来就常显；
+    /// 显示之后仍由看门狗在空闲 `IDLE_MS` 后自动收起（`note_activity` 从这里起算倒计时）。
+    pub(super) fn reveal_toolbar_from_hot_zone(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if !ui.window().is_fullscreen() || ui.get_show_toolbar() {
+            return;
+        }
+        let next = {
+            let Ok(mut slot) = self.inner.toolbar_watch.lock() else {
+                return;
+            };
+            let next = slot.visibility.on_hot_zone();
+            slot.visibility = next;
+            next
+        };
+        note_activity(&self.inner, &ui);
+        apply_toolbar_visibility(&ui, next);
+        tracing::debug!("顶部热区唤出工具栏");
+    }
+
     /// 系统全屏（绿灯按钮 / 系统 Esc）的同步与落盘：Slint 的 winit 后端会把原生
     /// 全屏状态回写到 `Window::is_fullscreen`，这里把它收进应用状态并落盘，
     /// 这样「退出全屏后关掉阅读器，下次打开」不会又弹回全屏。

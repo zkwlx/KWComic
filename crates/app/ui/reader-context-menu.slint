@@ -39,6 +39,8 @@ export component ReaderContextMenu inherits Rectangle {
     callback save-current-page();
     /// 全屏开关（全屏下点它退出回窗口模式）
     callback toggle-fullscreen();
+    /// 显示 / 隐藏工具栏（全屏下列出：点一下把工具栏临时唤出来，空闲 2s 再自动收起）
+    callback toggle-toolbar();
 
     ContextMenuArea {
         enabled: root.has-comic;
@@ -49,6 +51,10 @@ export component ReaderContextMenu inherits Rectangle {
                 checkable: true;
                 checked: true;
                 activated => { root.toggle-fullscreen(); }
+            }
+            if (root.fullscreen): MenuItem {
+                title: @tr("显示/隐藏工具栏");
+                activated => { root.toggle-toolbar(); }
             }
             if (root.fullscreen): MenuSeparator {}
 
