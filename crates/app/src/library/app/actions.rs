@@ -38,7 +38,7 @@ impl App {
             return;
         }
         let id = comic_id as i64;
-        let Some(key) = cover_key(&self.inner, id, CoverKind::Card) else {
+        let Some(key) = cover_key(&self.inner, id, self.inner.card_cover_kind()) else {
             return;
         };
         if COVER_CACHE.with(|cache| cache.borrow().get(&key).is_some()) {

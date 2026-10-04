@@ -76,6 +76,8 @@ pub struct AppSettings {
     pub library_background_from_cover: bool,
     pub library_background_opacity: f64,
     pub library_background_blur: f64,
+    /// 网格缩略图的目标宽度（逻辑像素，110–260；用户 2026-10-04 的缩略图滑块）
+    pub library_card_target_width: f32,
     pub third_party_reader_command: String,
     pub server_bind: String,
     pub server_port: u16,
@@ -113,6 +115,7 @@ impl Default for AppSettings {
             library_background_from_cover: false,
             library_background_opacity: 0.35,
             library_background_blur: 24.0,
+            library_card_target_width: 150.0,
             third_party_reader_command: String::new(),
             server_bind: "127.0.0.1".to_string(),
             server_port: 8737,
@@ -195,6 +198,8 @@ pub enum SettingKey {
     Language,
     /// 第三方阅读器命令模板（LIB-34；含 `{comic_file_path}` 等占位符）
     ThirdPartyReaderCommand,
+    /// 网格缩略图目标宽度（110–260 逻辑像素）
+    LibraryCardTargetWidth,
     /// 外部 7z / unrar 后备（`externalArchiveFallback`；内置解压失败时用系统工具）
     ExternalArchiveFallback,
     /// 全局默认阅读模式（`view.mode`；单页/双页/连续/平铺）
@@ -332,6 +337,9 @@ fn apply_setting(
         }
         (SettingKey::ExternalArchiveFallback, SettingValue::Flag(flag)) => {
             settings.external_archive_fallback = flag;
+        }
+        (SettingKey::LibraryCardTargetWidth, SettingValue::Number(value)) => {
+            settings.library_card_target_width = value as f32;
         }
         (SettingKey::ViewMode, SettingValue::Text(text)) => {
             parse_view_mode(&text)?;

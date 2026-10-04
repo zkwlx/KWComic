@@ -1214,3 +1214,22 @@ msgstr "{} / {}"
 
 msgid "— / {}"
 msgstr "— / {}"
+
+# ── 缩略图大小滑块（用户 2026-10-04）──
+msgid "缩略图大小"
+msgstr "Thumbnail size"
+
+msgid "{} px（网格列数会跟着变）"
+msgstr "{} px (grid columns follow)"
+
+msgid "小"
+msgstr "Small"
+
+msgid "标准"
+msgstr "Default"
+
+msgid "大"
+msgstr "Large"
+
+msgid "特大"
+msgstr "Extra large"

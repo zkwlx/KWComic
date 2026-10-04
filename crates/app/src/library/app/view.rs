@@ -204,12 +204,52 @@ impl App {
         let content = (width - sidebar - inspector - 14.0).max(420.0);
         let gap = 14.0f32;
         let padding = 32.0f32;
-        let columns = (((content - padding + gap) / (150.0 + gap)).floor() as i32).clamp(3, 10);
+        // 缩略图大小（用户 2026-10-04）：目标宽度来自滑块，列数按它铺满一行
+        let target = ui
+            .get_card_target_width()
+            .clamp(CARD_TARGET_MIN, CARD_TARGET_MAX);
+        let columns = (((content - padding + gap) / (target + gap)).floor() as i32).clamp(3, 10);
         let card_width =
             ((content - padding - gap * (columns - 1) as f32) / columns as f32).max(120.0);
         ui.set_columns(columns);
         ui.set_card_width(card_width);
+        // 封面交付档跟着**实际**卡片宽度走（不是滑块目标值）：Retina 下按需取图，
+        // 换档只多几种缓存条目（`covers::card_cover_width` 量化到 5 档）。
+        if let Ok(mut slot) = self.inner.card_cover_kind.lock() {
+            *slot = CoverKind::Card(card_cover_width(card_width, ui.window().scale_factor()));
+        }
         rebuild_rows(&ui);
+    }
+
+    /// 缩略图大小滑块（用户 2026-10-04）：改卡片目标宽度 → 重排网格 + 落设置。
+    ///
+    /// 拖动过程中只重排（列数 / 卡片宽度 / 封面档），不重新请求封面——松手时由
+    /// `refresh_card_covers` 让可见卡片按新档重新解码（否则拖一次会发几十批解码请求）。
+    pub(super) fn set_card_target_width(self: &Rc<Self>, width: f32) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let width = width.clamp(CARD_TARGET_MIN, CARD_TARGET_MAX);
+        ui.set_card_target_width(width);
+        if let Err(error) = self.settings.borrow_mut().set(
+            SettingKey::LibraryCardTargetWidth,
+            SettingValue::Number(f64::from(width)),
+        ) {
+            tracing::warn!(%error, "保存缩略图大小失败");
+        }
+        self.layout_changed(ui.get_toolbar_width());
+    }
+
+    /// 松手后让可见卡片按新档重新解码封面。
+    ///
+    /// 走 `cover-generation`：每一张已实例化的卡片（= 屏幕上可见的那些）收到变化后重新
+    /// `request-cover`，`apply_cover` 会**就地**替换模型里的图——不重建整个模型，所以滚动
+    /// 位置与选中状态都不动，旧图一直显示到新图到货（不会闪一下占位符）。
+    pub(super) fn refresh_card_covers(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_cover_generation(ui.get_cover_generation().wrapping_add(1));
     }
 
     /// 采集当前视图状态（LIB-38）。

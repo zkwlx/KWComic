@@ -1,7 +1,7 @@
 // 书库应用主窗口（docs/07 第 2 节的布局）：工具栏 + 侧栏 + 网格 + 信息面板 + 状态条。
 // 数据全部由 Rust 侧（comic-library-core）提供，见 src/app.rs。
 
-import { AboutSlint, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
 import { ComicRow } from "card.slint";
@@ -15,7 +15,7 @@ import { LibraryBatchBar } from "library-batch-bar.slint";
 import { LibraryStatusBar } from "library-status-bar.slint";
 import { LibraryLoading } from "library-loading.slint";
 import { LibraryToast } from "library-toast.slint";
-import { MenuDivider, MenuItem, MenuPopup } from "menu.slint";
+import { MenuDivider, MenuItem, MenuPopup, MenuSectionTitle } from "menu.slint";
 import { LibraryContentDialogs } from "library-dialogs.slint";
 import { LibraryLifecycleDialogs } from "library-lifecycle-dialogs.slint";
 import { LibraryFolderDialogs } from "folder-dialogs.slint";
@@ -197,6 +197,12 @@ export component AppWindow inherits Window {
     in-out property <bool> show-inspector: true;
     /// 视图模式：0 = 网格（默认），1 = 列表（用户 2026-10-04；⌘1 / ⌘2 与「显示」菜单切换）
     in-out property <int> view-mode: 0;
+    /// 网格缩略图的目标宽度（逻辑像素；用户 2026-10-04 的缩略图滑块）
+    in-out property <float> card-target-width: 150;
+    /// 缩略图大小弹出面板
+    in-out property <bool> show-thumb-size-menu: false;
+    /// 封面代际：滑块松手后 +1，让屏幕上的卡片按新尺寸重新请求封面
+    in-out property <int> cover-generation: 0;
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
     /// 元数据编辑器（LIB-20）：表单 + 状态提示 + 防误删确认
@@ -269,6 +275,9 @@ export component AppWindow inherits Window {
     callback select-comic-with(int, bool, bool);
     /// 列表模式的键盘导航（↑↓ / Home / End / Return；Rust 侧改选中项）
     callback list-key-nav(string);
+    /// 缩略图大小（拖动中：重排网格；松手：按新档重新解码可见封面）
+    callback set-card-target-width(float);
+    callback refresh-card-covers();
     callback toggle-multi-select();
     callback select-all-view();
     callback clear-selection();
@@ -556,6 +565,8 @@ export component AppWindow inherits Window {
             show-inspector <=> root.show-inspector;
             multi-select <=> root.multi-select;
             view-mode: root.view-mode;
+            card-target-width: root.card-target-width;
+            show-thumb-size-menu <=> root.show-thumb-size-menu;
             can-go-back: root.can-go-back;
             can-go-forward: root.can-go-forward;
             available-width: root.toolbar-width;
@@ -571,6 +582,13 @@ export component AppWindow inherits Window {
             set-view-mode(mode) => { root.view-mode = mode; }
             open-more-menu => { root.show-toolbar-menu = !root.show-toolbar-menu; }
             open-sort-menu => { root.show-sort-menu = !root.show-sort-menu; }
+            open-thumb-size-menu => {
+                root.show-thumb-size-menu = !root.show-thumb-size-menu;
+                if (root.show-thumb-size-menu) {
+                    root.show-toolbar-menu = false;
+                    root.show-sort-menu = false;
+                }
+            }
             go-back => { root.go-back(); }
             go-forward => { root.go-forward(); }
         }
@@ -594,6 +612,7 @@ export component AppWindow inherits Window {
             show-inspector <=> root.show-inspector;
             view-mode: root.view-mode;
             selected-index: root.selected-index;
+            cover-generation: root.cover-generation;
             sort-index: root.sort-index;
             sort-ascending: root.sort-ascending;
             sidebar-width <=> root.sidebar-width;
@@ -945,6 +964,71 @@ export component AppWindow inherits Window {
             }
         }
 
+        // ── 缩略图大小（用户 2026-10-04）：工具栏按钮锚定的浮层，拖动即时重排网格；
+        // 复用 MenuPopup 的面板样式（阴影 / 圆角 / 边框 / 夹进窗口） ──
+        MenuPopup {
+            show: root.show-thumb-size-menu;
+            // 按钮在工具栏右组：浮层按右缘对齐（与「更多 ▾」同一处理，窄窗口也不会跑出边界）
+            align-right: true;
+            anchor-y: Theme.toolbar-height + 6px;
+            panel-min-width: 236px;
+            dismissed => { root.show-thumb-size-menu = false; }
+
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                Text {
+                    text: @tr("缩略图大小");
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: @tr("{} px（网格列数会跟着变）", Math.round(root.card-target-width));
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    horizontal-alignment: center;
+                }
+                thumb-size-slider := Slider {
+                    minimum: 110;
+                    maximum: 260;
+                    step: 10;
+                    value <=> root.card-target-width;
+                    // 拖动中：只重排（列数 / 卡片宽度）；松手：让可见卡片按新档重新解码封面
+                    changed(value) => { root.set-card-target-width(value); }
+                    released(value) => {
+                        root.set-card-target-width(value);
+                        root.refresh-card-covers();
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: center;
+                    ToolButton {
+                        text: @tr("小");
+                        active: root.card-target-width <= 125;
+                        clicked => { root.set-card-target-width(110); root.refresh-card-covers(); }
+                    }
+                    ToolButton {
+                        text: @tr("标准");
+                        active: root.card-target-width > 125 && root.card-target-width <= 175;
+                        clicked => { root.set-card-target-width(150); root.refresh-card-covers(); }
+                    }
+                    ToolButton {
+                        text: @tr("大");
+                        active: root.card-target-width > 175 && root.card-target-width <= 225;
+                        clicked => { root.set-card-target-width(200); root.refresh-card-covers(); }
+                    }
+                    ToolButton {
+                        text: @tr("特大");
+                        active: root.card-target-width > 225;
+                        clicked => { root.set-card-target-width(260); root.refresh-card-covers(); }
+                    }
+                }
+            }
+        }
+
         // ── 工具栏「更多 ▾」溢出菜单：低频动作集中在这里，保证单行工具栏在 960px 下也不裁控件。
         // 与右键菜单 / 库切换菜单共用 MenuPopup（用户 2026-10-01：弹出菜单风格统一） ──
         MenuPopup {
@@ -966,6 +1050,28 @@ export component AppWindow inherits Window {
                 text: @tr("列表视图");
                 checked: root.view-mode == 1;
                 clicked => { root.show-toolbar-menu = false; root.view-mode = 1; }
+            }
+            // 窄窗口放不下滑块：给四档预设（宽窗口用工具栏的缩略图按钮 + 浮层滑块）
+            if (root.toolbar-width < 1180px): MenuSectionTitle { text: @tr("缩略图大小"); }
+            if (root.toolbar-width < 1180px): MenuItem {
+                text: @tr("小");
+                checked: root.card-target-width <= 125;
+                clicked => { root.show-toolbar-menu = false; root.set-card-target-width(110); root.refresh-card-covers(); }
+            }
+            if (root.toolbar-width < 1180px): MenuItem {
+                text: @tr("标准");
+                checked: root.card-target-width > 125 && root.card-target-width <= 175;
+                clicked => { root.show-toolbar-menu = false; root.set-card-target-width(150); root.refresh-card-covers(); }
+            }
+            if (root.toolbar-width < 1180px): MenuItem {
+                text: @tr("大");
+                checked: root.card-target-width > 175 && root.card-target-width <= 225;
+                clicked => { root.show-toolbar-menu = false; root.set-card-target-width(200); root.refresh-card-covers(); }
+            }
+            if (root.toolbar-width < 1180px): MenuItem {
+                text: @tr("特大");
+                checked: root.card-target-width > 225;
+                clicked => { root.show-toolbar-menu = false; root.set-card-target-width(260); root.refresh-card-covers(); }
             }
             if (root.toolbar-width < 1180px): MenuDivider {}
             if (root.toolbar-width < 1180px): MenuItem {

@@ -153,6 +153,10 @@ export component LibraryToolbar inherits Rectangle {
     in-out property <bool> multi-select: false;
     /// 视图模式：0 = 网格，1 = 列表（用户 2026-10-04）
     in-out property <int> view-mode: 0;
+    /// 网格缩略图目标宽度（逻辑像素）
+    in-out property <float> card-target-width: 150;
+    /// 缩略图大小浮层是否展开（app.slint 持有面板本身）
+    in-out property <bool> show-thumb-size-menu: false;
     /// 窗口（内容区）宽度：由 AppWindow 传入。
     /// 不能在组件内部用 `root.width` 自己算宽度——那会形成
     /// 「自己的宽度 → 子控件宽度 → 布局 preferred → 自己的宽度」的绑定循环。
@@ -174,6 +178,8 @@ export component LibraryToolbar inherits Rectangle {
     callback toggle-multi-select();
     /// 切到网格（0）/ 列表（1）视图
     callback set-view-mode(int);
+    /// 打开 / 关闭缩略图大小浮层
+    callback open-thumb-size-menu();
     /// 打开「更多 ▾」溢出菜单（菜单本体在 app.slint 的浮层里，保证不被窗口宽度裁剪）
     callback open-more-menu();
     /// 打开「排序」下拉（自绘 MenuPopup，和右键菜单同一套样式；见 app.slint）
@@ -359,6 +365,13 @@ export component LibraryToolbar inherits Rectangle {
             active: root.view-mode == 1;
             enabled: root.has-library;
             clicked => { root.set-view-mode(1); }
+        }
+        // 缩略图大小（用户 2026-10-04）：图标按钮打开浮层滑块；窄窗口走「更多 ▾」的四档预设
+        if (root.available-width >= 1180px): thumb_size := ToolButton {
+            icon: "zoom";
+            active: root.show-thumb-size-menu;
+            enabled: root.has-library && root.view-mode == 0;
+            clicked => { root.open-thumb-size-menu(); }
         }
 
         Rectangle {

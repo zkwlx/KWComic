@@ -17,10 +17,14 @@ use comic_library_core::cover::{cover_relative_path, extract_cover_at};
 /// 两种尺寸**分开解码、分开缓存**：详情栏的封面框是整栏宽的 2:3（约 292×438 逻辑像素，
 /// Retina 2x 下 ~584×876 物理像素），把 256×384 的卡片封面直接放大到那里会发糊
 /// （用户 2026-10-03 反馈）。
+///
+/// `Card(w)` 里的 `w` 是**量化后的交付宽度**（见 [`card_cover_width`]）：卡片尺寸可调
+/// （用户 2026-10-04 的缩略图滑块），但缓存条目不能按像素级宽度膨胀——按档取整后，
+/// 同一档只解码一次，拖动滑块最多多出几档缓存。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CoverKind {
-    /// 网格卡片（2:3）：160px 卡片在 Retina 下的预算。
-    Card,
+    /// 网格卡片（2:3）：交付宽度按卡片逻辑宽度 × 屏幕像素比量化。
+    Card(u32),
     /// 信息面板详情（2:3）：整栏宽大图 + Retina 余量。
     Detail,
 }
@@ -29,10 +33,27 @@ impl CoverKind {
     /// 目标尺寸（`FitMode::Contain`，保持原图宽高比；只做上限约束）。
     pub fn target(self) -> (u32, u32) {
         match self {
-            CoverKind::Card => (256, 384),
+            // 卡片封面一律 2:3（`card.slint` 的封面框就是 root.width * 1.5）
+            CoverKind::Card(width) => (width, (width * 3).div_ceil(2)),
             CoverKind::Detail => (512, 768),
         }
     }
+}
+
+/// 卡片封面的交付宽度：把「卡片逻辑宽度 × 屏幕像素比」量化到固定档位。
+///
+/// - 档位是**磁盘封面源图（512×768，见 `comic_library_core::cover::COVER_WIDTH`）以内的
+///   等比采样**：再大只是把源图放大，没有信息量，所以上限就是 512；
+/// - 取「不小于所需像素的最小档」：卡片在 Retina 下按 2× 像素显示，交付不足会糊
+///   （此前固定 256×384，150px 卡片在 2x 下需要 300px —— 已经偏软，这次一起修正）；
+/// - 量化保证缓存键有限：滑块 16 档 → 最多 5 种封面档位。
+pub fn card_cover_width(card_target_width: f32, scale_factor: f32) -> u32 {
+    const PRESETS: [u32; 5] = [192, 256, 320, 384, 512];
+    let needed = (card_target_width.max(1.0) * scale_factor.max(1.0)).ceil() as u32;
+    PRESETS
+        .into_iter()
+        .find(|preset| *preset >= needed)
+        .unwrap_or(512)
 }
 
 /// 封面缓存与请求的键：漫画 id 只在单个库内唯一（每个库有独立的
@@ -149,4 +170,39 @@ fn load(store: &LibraryStore, key: &CoverKey) -> Option<CoverReady> {
         height: image.height(),
         pixels: image.into_raw(),
     })
+}
+
+#[cfg(test)]
+mod card_cover_width_tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::card_cover_width;
+
+    #[test]
+    fn quantizes_to_the_smallest_sufficient_preset() {
+        // 默认档（150px 卡片）在 2x 下需要 300px → 取 320 档（此前固定 256，偏软）
+        assert_eq!(card_cover_width(150.0, 2.0), 320);
+        // 1x 屏幕：150px 只需要 150 → 192 档就够
+        assert_eq!(card_cover_width(150.0, 1.0), 192);
+        assert_eq!(card_cover_width(96.0, 1.0), 192, "最小档保底");
+        assert_eq!(
+            card_cover_width(260.0, 2.0),
+            512,
+            "520 超过源图宽度 → 封顶 512"
+        );
+        assert_eq!(card_cover_width(192.0, 2.0), 384, "恰好命中档位");
+        assert_eq!(card_cover_width(200.0, 2.0), 512, "400 超过 384 → 取 512");
+    }
+
+    #[test]
+    fn stays_within_the_disk_cover_source() {
+        // 磁盘封面源图是 512×768（comic_library_core::cover）：交付宽度不该超过它
+        for target in [110.0, 150.0, 200.0, 260.0] {
+            for scale in [1.0, 2.0, 3.0] {
+                let width = card_cover_width(target, scale);
+                assert!(width <= 512, "{target}px @{scale}x → {width}");
+            }
+        }
+    }
 }

@@ -21,7 +21,7 @@ use comic_library_core::{
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 
 use crate::common as util;
-use crate::library::covers::{CoverKey, CoverKind, CoverReady, CoverService};
+use crate::library::covers::{CoverKey, CoverKind, CoverReady, CoverService, card_cover_width};
 use crate::library::meta_form::{form_from_detail, patch_from_form};
 use crate::library::preference;
 use crate::library::selection::{apply_click, select_all};
@@ -53,6 +53,12 @@ const COVER_WORKERS: usize = 4;
 /// 封面内存缓存预算（LRU，按字节淘汰）：卡片 256×384 ≈ 384 KB、详情 512×768 ≈ 1.5 MB，
 /// 两种尺寸并存时按条数淘汰会不均匀，所以统一按字节算（≈ 150 张卡片，或 26 张详情）。
 const COVER_CACHE_BUDGET: usize = 64 * 1024 * 1024;
+/// 网格缩略图的默认 / 最小 / 最大目标宽度（逻辑像素；用户 2026-10-04 的缩略图滑块）。
+/// 最小 110 保证窄窗口下仍能排 3 列，最大 260 与磁盘封面源图（512×768）匹配：
+/// 260 × 2x = 520 略超 512，交付端封顶在 512（见 `covers::card_cover_width`）。
+pub(super) const CARD_TARGET_DEFAULT: f32 = 150.0;
+pub(super) const CARD_TARGET_MIN: f32 = 110.0;
+pub(super) const CARD_TARGET_MAX: f32 = 260.0;
 /// 导航历史上限（LIB-38：最多 50 层）
 const NAV_STACK_LIMIT: usize = 50;
 const SIDEBAR_WIDTH: f32 = 236.0;
@@ -138,8 +144,8 @@ mod cover_cache_tests {
     #[test]
     fn cover_cache_does_not_share_between_libraries() {
         let mut cache = CoverCache::default();
-        let library_a = key("/comics/a", 1, CoverKind::Card);
-        let library_b = key("/comics/b", 1, CoverKind::Card);
+        let library_a = key("/comics/a", 1, CoverKind::Card(320));
+        let library_b = key("/comics/b", 1, CoverKind::Card(320));
         cache.insert(library_a.clone(), Image::default());
         assert!(cache.get(&library_a).is_some());
         assert!(
@@ -153,7 +159,7 @@ mod cover_cache_tests {
     #[test]
     fn cover_cache_keeps_card_and_detail_apart() {
         let mut cache = CoverCache::default();
-        let card = key("/comics/a", 7, CoverKind::Card);
+        let card = key("/comics/a", 7, CoverKind::Card(320));
         let detail = key("/comics/a", 7, CoverKind::Detail);
         cache.insert(card.clone(), Image::default());
         assert!(cache.get(&card).is_some());
@@ -269,6 +275,10 @@ struct Inner {
     tree_cursor: Mutex<Option<String>>,
     card_index: Mutex<HashMap<i64, usize>>,
     pending_covers: Mutex<HashSet<CoverKey>>,
+    /// 当前卡片封面的交付档（`CoverKind::Card(宽度)`）：唯一写入方是 `layout_changed`
+    /// （按「实际卡片宽度 × 屏幕像素比」量化）；`rows` 建模型、`actions::request_cover`、
+    /// `refresh` 换封面后失效缓存都读它。
+    card_cover_kind: Mutex<CoverKind>,
     covers: CoverService,
     scan_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// 库目录文件监听的停止标记（GAP-P2-5；换库时停掉上一个）
@@ -307,6 +317,14 @@ struct Inner {
 impl Inner {
     fn store(&self) -> Option<Arc<LibraryStore>> {
         self.store.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    /// 当前卡片封面交付档（见字段注释；读不到锁时退回默认档，不 panic）。
+    pub(super) fn card_cover_kind(&self) -> CoverKind {
+        self.card_cover_kind
+            .lock()
+            .map(|kind| *kind)
+            .unwrap_or(CoverKind::Card(card_cover_width(CARD_TARGET_DEFAULT, 2.0)))
     }
 }
 
@@ -377,6 +395,10 @@ impl App {
             tree_cursor: Mutex::new(None),
             card_index: Mutex::new(HashMap::new()),
             pending_covers: Mutex::new(HashSet::new()),
+            card_cover_kind: Mutex::new(CoverKind::Card(card_cover_width(
+                settings.value().library_card_target_width,
+                ui.window().scale_factor(),
+            ))),
             covers,
             scan_cancel: Mutex::new(None),
             watch_cancel: Mutex::new(None),
@@ -425,6 +447,8 @@ impl App {
             self.settings.borrow().path().to_string_lossy().to_string(),
         ));
         let value = self.settings.borrow().value().clone();
+        // 缩略图大小（用户 2026-10-04）：滑块初值来自设置，列数与卡片宽度由 `layout_changed` 算
+        ui.set_card_target_width(value.library_card_target_width);
         // 第三方阅读器（LIB-34）：模板 + 校验结果 + 右键项是否出现
         ui.set_third_party_template(SharedString::from(value.third_party_reader_command.clone()));
         ui.set_third_party_status(SharedString::from(third_party_status(&value)));

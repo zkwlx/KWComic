@@ -54,8 +54,19 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
             "历史键 {key} 必须保留且默认值不变"
         );
     }
-    // 2026-09-29 起按 docs/03 §7.1 增加阅读偏好键；除这几个之外不允许再漂移。
-    assert_eq!(our_keys.len(), legacy_keys.len() + 4, "新增键只能是这四个");
+    // 2026-09-29 起按 docs/03 §7.1 增加阅读偏好键；2026-10-04 增加 libraryCardTargetWidth
+    // （缩略图大小滑块）。除这几个之外不允许再漂移。
+    assert_eq!(
+        our_keys.len(),
+        legacy_keys.len() + 5,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth"
+    );
+    assert_eq!(
+        our_keys
+            .get("libraryCardTargetWidth")
+            .and_then(|value| value.as_f64()),
+        Some(150.0)
+    );
     assert_eq!(
         our_keys.get("viewMode").and_then(|value| value.as_str()),
         Some("double")

@@ -23,7 +23,7 @@ pub(super) fn refresh_after_cover_change(
     comic_id: i64,
 ) {
     // 卡片图与详情大图都要失效（换封面页 / 自定义 / 重置后两张图都变了）
-    for kind in [CoverKind::Card, CoverKind::Detail] {
+    for kind in [inner.card_cover_kind(), CoverKind::Detail] {
         if let Some(key) = cover_key(&inner, comic_id, kind) {
             COVER_CACHE.with(|cache| cache.borrow_mut().remove(&key));
         }
@@ -185,7 +185,7 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
     }
     // 探针：首屏封面全部解码交付的时刻（用户看到「封面墙上线」的墙钟时间）。
     // 只数卡片图——详情大图是同一部漫画的第二份解码，不该算进「首屏封面」。
-    if crate::common::perf::enabled() && ready.key.kind == CoverKind::Card {
+    if crate::common::perf::enabled() && matches!(ready.key.kind, CoverKind::Card(_)) {
         let delivered = PROBE_COVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         if delivered == 1 {
             crate::common::perf::milestone("library", "covers_first", &[]);
@@ -215,7 +215,7 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
         store_cover(current_key, image.clone());
         let Some(ui) = weak.upgrade() else { return };
         match ready.key.kind {
-            CoverKind::Card => {
+            CoverKind::Card(_) => {
                 let index = inner
                     .card_index
                     .lock()
@@ -273,7 +273,7 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
                 let detail_cover = cached_cover(&inner, data.id, CoverKind::Detail);
                 let cover = detail_cover
                     .clone()
-                    .or_else(|| cached_cover(&inner, data.id, CoverKind::Card));
+                    .or_else(|| cached_cover(&inner, data.id, inner.card_cover_kind()));
                 let has_cover = cover.is_some();
                 if detail_cover.is_none() {
                     request_cover_now(&inner, data.id, CoverKind::Detail);

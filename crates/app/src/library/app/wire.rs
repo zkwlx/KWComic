@@ -376,6 +376,13 @@ impl App {
         let this = Rc::clone(self);
         ui.on_layout_changed(move |width| this.layout_changed(width));
 
+        // 缩略图大小（用户 2026-10-04）：拖动中重排网格；松手后按新档重新解码可见封面
+        let this = Rc::clone(self);
+        ui.on_set_card_target_width(move |width| this.set_card_target_width(width));
+
+        let this = Rc::clone(self);
+        ui.on_refresh_card_covers(move || this.refresh_card_covers());
+
         let this = Rc::clone(self);
         ui.on_dismiss_toast(move || {
             if let Some(ui) = this.ui.upgrade() {

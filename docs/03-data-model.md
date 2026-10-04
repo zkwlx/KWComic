@@ -474,6 +474,18 @@ v2.0 支持逐页信息。`ComicPageInfo` 属性：`Image`（序号，0 起）�
 
 `coverStamp = max(last_time_cover_set, last_time_metadata_set, custom_cover.added_at)`，作为 `cover://` URL 的 `v` 参数实现缓存自动失效。
 
+**交付尺寸分档（2026-10-04，配合缩略图大小滑块）**
+
+- **磁盘源图固定 512×768**：`extract_cover_at` 一次生成，卡片与详情都从它解码
+  （详情本身就是 512×768，够整栏宽 + Retina；再大没有信息量）。
+- **卡片交付档跟着卡片宽度走**：`covers::card_cover_width(卡片逻辑宽, 屏幕像素比)` 把
+  「卡片宽 × 像素比」量化到 **192 / 256 / 320 / 384 / 512** 五档（取不小于所需像素的最小档，
+  上限就是源图宽度）。滑块 16 档 → 最多 5 种封面档，缓存键 `(库根, comic id, 档位)` 因此有界。
+- **内存缓存按字节 LRU**（预算 64 MB，`app.rs::COVER_CACHE_BUDGET`）：档位调大后单张更大、
+  缓存条数自然变少；换档只让**屏幕上的卡片**重新解码（`cover-generation`），不重建模型、
+  不丢滚动位置，旧图显示到新图到货。
+- 因此**不需要**为滑块调磁盘缓存尺寸；需要的话（例如将来支持 >260px 卡片）应先提高源图宽度。
+
 ---
 
 ## 6. 阅读器独立状态库
@@ -595,6 +607,7 @@ CREATE TABLE recent_file (
 | `reader.path` | `null` | 阅读器可执行路径（null = 自动探测） |
 | `reader.extraArgs` | `""` | 额外启动参数 |
 | `thirdPartyReader.command` | `""` | 第三方阅读器命令模板（含 `{comic_file_path}` / `{page}`） |
+| `libraryCardTargetWidth` | `150` | 网格缩略图目标宽度（110–260 逻辑像素；列数按它铺满一行） |
 | `organize.presets` | `[]` | 用户保存的命名/路径模板预设 |
 | `organize.lastFilenameFormat` | `"{series} {number:000}"` | 上次文件名模板 |
 | `organize.lastPathFormat` | `"{series}/Vol.{volume}"` | 上次路径模板 |

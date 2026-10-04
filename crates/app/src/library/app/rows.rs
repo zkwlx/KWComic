@@ -31,7 +31,7 @@ pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>)
             index.insert(row.id, position);
             card_from_row(
                 row,
-                cached_cover(inner, row.id, CoverKind::Card),
+                cached_cover(inner, row.id, inner.card_cover_kind()),
                 selected.contains(&row.id),
             )
         })

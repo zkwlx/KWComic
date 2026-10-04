@@ -485,6 +485,21 @@ fn screenshots_match_baseline() {
         ui.set_show_sort_menu(false);
         settle(80);
 
+        // 缩略图大小浮层（用户 2026-10-04）：滑块 + 四档预设，锚在工具栏右侧
+        ui.set_show_thumb_size_menu(true);
+        settle(150);
+        let snapshot = ui.window().take_snapshot().expect("缩略图大小浮层截图");
+        assert_matches_baseline("library-thumb-size", &snapshot);
+        ui.set_show_thumb_size_menu(false);
+        ui.invoke_set_card_target_width(220.0);
+        ui.invoke_refresh_card_covers();
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("大缩略图截图");
+        assert_matches_baseline("library-cards-large", &snapshot);
+        ui.invoke_set_card_target_width(150.0);
+        ui.invoke_refresh_card_covers();
+        settle(200);
+
         // 统计对话框（2026-10-01 重做视觉）：KPI 卡片 + 阅读进度分段条 + 分布 / 趋势 / 榜单
         // 阅读排行需要真账本：先按生产链路（阅读器状态库 → 对账）造几笔阅读记录
         seed_reading_ledger(

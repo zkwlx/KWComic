@@ -12,6 +12,8 @@ export component ComicCard inherits Rectangle {
     in property <bool> multi-select: false;
     /// 阅读列表视图（LIB-16）：卡片底部显示 ◀/▶ 调整列表顺序
     in property <bool> list-mode: false;
+    /// 封面代际（缩略图大小变化时 +1）：变化后按新尺寸重新请求封面
+    in property <int> cover-generation: 0;
 
     /// `meta` = ⌘/Ctrl 点击（切换）；`shift` = ⇧ 点击（范围）
     callback activate(bool, bool);
@@ -42,6 +44,13 @@ export component ComicCard inherits Rectangle {
 
     // ListView 只为可视范围内的行创建实例 → init 就是「懒加载封面」的触发点
     init => {
+        if (root.data.id > 0) {
+            root.request-cover(root.data.id);
+        }
+    }
+    // 缩略图大小变了（用户 2026-10-04）：同一张卡片按新档重新请求封面。
+    // 旧图会一直显示到新图到货（`apply_cover` 就地替换），所以不会闪占位符。
+    changed cover-generation => {
         if (root.data.id > 0) {
             root.request-cover(root.data.id);
         }
@@ -378,6 +387,8 @@ export component ComicRow inherits HorizontalLayout {
     in property <int> selected-id: -1;
     in property <bool> multi-select: false;
     in property <bool> list-mode: false;
+    /// 封面代际（缩略图大小变化时 +1）：变化后按新尺寸重新请求封面
+    in property <int> cover-generation: 0;
 
     callback activate(int, bool, bool);
     callback open-comic(int);
@@ -407,6 +418,7 @@ export component ComicRow inherits HorizontalLayout {
         selected: root.items[root.row-index * root.columns + slot].selected;
         multi-select: root.multi-select;
         list-mode: root.list-mode;
+        cover-generation: root.cover-generation;
         move-in-list(id, delta) => { root.move-in-list(id, delta); }
         cover-step(id, delta) => { root.cover-step(id, delta); }
         activate(meta, shift) => { root.activate(root.items[root.row-index * root.columns + slot].id, meta, shift); }

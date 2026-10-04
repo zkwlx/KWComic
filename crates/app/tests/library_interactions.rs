@@ -210,7 +210,8 @@ fn library_interactions_smoke() {
         "选中要把卡片模型里的 selected 打开（此前程序化选中只更新信息面板，卡片没有任何选中效果）"
     );
     // 封面尺寸适配（用户 2026-10-03）：详情栏要**大图**（512×768 预算），
-    // 网格卡片仍用**小图**（256×384）——不能把卡片封面直接放大给详情栏（会糊）。
+    // 网格卡片用**按卡片宽度量化的档位**（2026-10-04 起跟着缩略图滑块走）——
+    // 不能把卡片封面直接放大给详情栏（会糊）。
     assert!(
         wait_until_ui(&ui, Duration::from_secs(10), |ui| ui
             .get_detail()
@@ -221,15 +222,24 @@ fn library_interactions_smoke() {
         "详情栏应拿到 512×768 预算的大封面，实际 {:?}",
         ui.get_detail().cover.size()
     );
+    // 卡片封面的档位：按「实际卡片宽度 × 屏幕像素比」量化到 192/256/320/384/512，
+    // 且**不小于**卡片需要的物理像素（不然 Retina 下会糊）
+    let presets = [192u32, 256, 320, 384, 512];
+    let card_width = ui.get_card_width();
+    let scale = ui.window().scale_factor();
     assert!(
         wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
             let comics = ui.get_comics();
             (0..comics.row_count())
                 .filter_map(|index| comics.row_data(index))
                 .find(|card| card.id == first_id)
-                .is_some_and(|card| card.cover.size().width == 256)
+                .is_some_and(|card| {
+                    let width = card.cover.size().width;
+                    presets.contains(&width) && (width as f32) + 0.5 >= card_width * scale
+                })
         }),
-        "网格卡片应仍用小尺寸封面（256×384）"
+        "卡片封面应是量化档位且覆盖卡片像素（卡片宽 {card_width}、像素比 {scale}），实际 {:?}",
+        ui.get_comics().row_data(0).map(|card| card.cover.size())
     );
     ui.invoke_set_rating(first_id, 4.0);
     assert!(
@@ -425,5 +435,34 @@ fn library_interactions_smoke() {
     ui.invoke_sort_changed(0);
     settle(120);
     ui.set_view_mode(0);
+    settle(120);
+
+    // ── 8. 缩略图大小滑块（用户 2026-10-04）──
+    let width_before = ui.get_card_width();
+    ui.set_show_thumb_size_menu(true);
+    settle(120);
+    ui.invoke_set_card_target_width(260.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_card_width() > width_before + 20.0
+        }),
+        "调大缩略图后卡片宽度应变大（{width_before} → {}）",
+        ui.get_card_width()
+    );
+    let generation_before = ui.get_cover_generation();
+    ui.invoke_refresh_card_covers();
+    assert!(
+        ui.get_cover_generation() > generation_before,
+        "松手后封面代际应 +1（屏幕上的卡片按新档重新请求封面）"
+    );
+    ui.set_show_thumb_size_menu(false);
+    // 落盘：同一份 data_root 重新读设置应拿到新值
+    let reloaded = Settings::load(AppScope::Library, &data_root);
+    assert!(
+        (reloaded.value().library_card_target_width - 260.0).abs() < 0.01,
+        "缩略图大小应落盘，实际 {}",
+        reloaded.value().library_card_target_width
+    );
+    ui.invoke_set_card_target_width(150.0);
     settle(120);
 }
