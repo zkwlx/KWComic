@@ -1030,6 +1030,7 @@ export component ReaderWindow inherits Window {
                 show-thumbs: root.show-thumbs;
                 show-outline: root.show-outline;
                 show-magnifier: root.show-magnifier;
+                fullscreen: root.fullscreen;
                 mode-index: root.mode-index;
                 open-adjacent(direction) => { root.open-adjacent(direction); }
                 open-jump-dialog => { root.open-jump-dialog(); }
@@ -1040,6 +1041,7 @@ export component ReaderWindow inherits Window {
                 rotate => { root.rotate(); }
                 open-bookmarks-dialog => { root.open-bookmarks-dialog(); }
                 save-current-page => { root.save-current-page(); }
+                toggle-fullscreen => { root.toggle-fullscreen(); }
             }
     }
 

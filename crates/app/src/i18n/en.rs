@@ -690,7 +690,7 @@ static ENTRIES: &[(&str, &str)] = &[
     ("第 {}–{} 页 · 共 {} 页", "Pages {}–{} of {}"),
     ("自动滚动已暂停", "Auto-scroll paused"),
     (
-        "全屏下不显示工具栏与底栏：右键打开菜单，⌘⇧T 可临时唤出",
+        "全屏下不显示工具栏与底栏：右键菜单可退出全屏，⌘⇧T 临时唤出工具栏",
         "Full screen hides the toolbar and bottom bar: right-click for the menu, or press ⌘⇧T to summon them",
     ),
     (

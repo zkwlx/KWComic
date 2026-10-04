@@ -41,11 +41,12 @@ fn menu_titles(source: &str) -> BTreeSet<String> {
     let mut in_item = false;
     for line in source.lines() {
         let line = line.trim();
-        if line == "MenuItem {" {
+        // 条件实例化写成 `if (cond): MenuItem {`，所以按后缀判断（2026-10-04：全屏出口那一项）
+        if line.ends_with("MenuItem {") {
             in_item = true;
             continue;
         }
-        if line == "Menu {" || line == "MenuSeparator {}" {
+        if line.ends_with("Menu {") || line.contains("MenuSeparator {}") {
             // 子菜单 / 分隔线：后面跟的 title 属于子菜单，不是菜单项
             in_item = false;
             continue;

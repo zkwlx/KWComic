@@ -100,7 +100,7 @@ impl App {
         if fullscreen {
             set_status_toast(
                 &self.ui,
-                crate::tr!("全屏下不显示工具栏与底栏：右键打开菜单，⌘⇧T 可临时唤出"),
+                crate::tr!("全屏下不显示工具栏与底栏：右键菜单可退出全屏，⌘⇧T 临时唤出工具栏"),
             );
         }
         // 全屏状态落盘：下次启动按设置恢复（display.fullscreenOnStart）。

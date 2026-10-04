@@ -18,6 +18,9 @@ export component ReaderContextMenu inherits Rectangle {
     in property <bool> show-thumbs: false;
     in property <bool> show-outline: false;
     in property <bool> show-magnifier: false;
+    /// 当前是否全屏：全屏下顶部工具栏与底栏都不显示，右键菜单是鼠标唯一的出口，
+    /// 因此只在这种情况下多给一项「全屏」（勾选态，点它退出）。
+    in property <bool> fullscreen: false;
     /// 0 = 单页，1 = 双页，2 = 连续滚动，3 = 平铺（与 AppWindow 的 mode-index 同口径）
     in property <int> mode-index: 1;
 
@@ -34,10 +37,21 @@ export component ReaderContextMenu inherits Rectangle {
     // ── 书签与保存 ──
     callback open-bookmarks-dialog();
     callback save-current-page();
+    /// 全屏开关（全屏下点它退出回窗口模式）
+    callback toggle-fullscreen();
 
     ContextMenuArea {
         enabled: root.has-comic;
         Menu {
+            // ── 全屏出口（只在全屏时出现；2026-10-04 用户反馈「全屏里除了快捷键没法切换」）──
+            if (root.fullscreen): MenuItem {
+                title: @tr("全屏");
+                checkable: true;
+                checked: true;
+                activated => { root.toggle-fullscreen(); }
+            }
+            if (root.fullscreen): MenuSeparator {}
+
             // ── 上一部 / 下一部：读系列时最常用（⇧⌘←/→ 之外的第二入口）──
             MenuItem {
                 title: @tr("上一部漫画");
