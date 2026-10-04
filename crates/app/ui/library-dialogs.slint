@@ -484,7 +484,9 @@ export component LibraryContentDialogs inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(parent.width - 48px, 960px);
-            height: min(parent.height - 32px, 790px);
+            // 高度贴合内容（头部 56 + 底部 48 + 内容自然高度）：固定 790px 会在内容只有
+            // ~690px 时在底部留一大片空白（2026-10-04 用户反馈）；窗口不够高时才滚动。
+            height: min(parent.height - 32px, stats-content.preferred-height + 104px);
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
@@ -551,7 +553,7 @@ export component LibraryContentDialogs inherits Rectangle {
                 // ── 主体（滚动）──
                 ScrollView {
                     vertical-stretch: 1;
-                    VerticalLayout {
+                    stats-content := VerticalLayout {
                         padding: 16px;
                         spacing: 10px;
 
@@ -654,46 +656,53 @@ export component LibraryContentDialogs inherits Rectangle {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
                                 StatsSection { title: @tr("阅读进度"); }
-                                Rectangle {
-                                    height: 8px;
-                                    border-radius: 4px;
-                                    background: Theme.surface-3;
-                                    clip: true;
-                                    Rectangle {
-                                        x: 0px;
-                                        width: parent.width * root.stats-read-share;
-                                        height: parent.height;
-                                        background: Theme.success;
-                                    }
-                                    Rectangle {
-                                        x: parent.width * root.stats-read-share;
-                                        width: parent.width * root.stats-progress-share;
-                                        height: parent.height;
-                                        background: Theme.accent;
-                                    }
-                                }
-                                HorizontalLayout {
+                                // 进度条 + 图例在剩余空间里垂直居中：右栏是柱状图（更高），
+                                // 左栏若顶对齐会在下方留一块空白（2026-10-04 用户反馈）
+                                VerticalLayout {
+                                    vertical-stretch: 1;
+                                    alignment: center;
                                     spacing: 12px;
-                                    alignment: start;
-                                    for row in root.stats-reading: HorizontalLayout {
-                                        spacing: 4px;
-                                        cross-axis-alignment: center;
+                                    Rectangle {
+                                        height: 10px;
+                                        border-radius: 5px;
+                                        background: Theme.surface-3;
+                                        clip: true;
                                         Rectangle {
-                                            width: 8px;
-                                            height: 8px;
-                                            border-radius: 4px;
-                                            background: row.label == @tr("已读")
-                                                ? Theme.success
-                                                : (row.label == @tr("在读") ? Theme.accent : Theme.surface-3);
+                                            x: 0px;
+                                            width: parent.width * root.stats-read-share;
+                                            height: parent.height;
+                                            background: Theme.success;
                                         }
-                                        Text {
-                                            text: row.value-text;
-                                            font-size: 10px;
-                                            color: Theme.text-2;
-                                            vertical-alignment: center;
+                                        Rectangle {
+                                            x: parent.width * root.stats-read-share;
+                                            width: parent.width * root.stats-progress-share;
+                                            height: parent.height;
+                                            background: Theme.accent;
                                         }
                                     }
-                                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        alignment: start;
+                                        for row in root.stats-reading: HorizontalLayout {
+                                            spacing: 4px;
+                                            cross-axis-alignment: center;
+                                            Rectangle {
+                                                width: 8px;
+                                                height: 8px;
+                                                border-radius: 4px;
+                                                background: row.label == @tr("已读")
+                                                    ? Theme.success
+                                                    : (row.label == @tr("在读") ? Theme.accent : Theme.surface-3);
+                                            }
+                                            Text {
+                                                text: row.value-text;
+                                                font-size: 10px;
+                                                color: Theme.text-2;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                                    }
                                 }
                             }
                             VerticalLayout {

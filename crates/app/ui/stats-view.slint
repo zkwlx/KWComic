@@ -16,7 +16,9 @@ export component StatsCard inherits Rectangle {
     in property <StatsKpiRow> data;
 
     horizontal-stretch: 1;
-    height: 62px;
+    // 高度要装得下三行（标签 10px + 数值 20px + 注释 10px + 上下 10px 内边距）：
+    // 62px 会把第一行标签挤出卡片外（2026-10-04 用户反馈「文字跑到组件外面」）
+    height: 78px;
     border-radius: Theme.radius;
     background: Theme.surface-2;
     border-width: 1px;
@@ -26,13 +28,14 @@ export component StatsCard inherits Rectangle {
         padding: 10px;
         padding-left: 12px;
         padding-right: 12px;
-        spacing: 1px;
+        spacing: 2px;
         Text {
             min-width: 0px;
             text: root.data.label;
             font-size: 10px;
             color: Theme.text-2;
             overflow: elide;
+            vertical-alignment: center;
         }
         Text {
             min-width: 0px;
@@ -41,6 +44,7 @@ export component StatsCard inherits Rectangle {
             font-weight: 600;
             color: Theme.text;
             overflow: elide;
+            vertical-alignment: center;
         }
         Text {
             min-width: 0px;
@@ -48,6 +52,7 @@ export component StatsCard inherits Rectangle {
             font-size: 10px;
             color: Theme.text-2;
             overflow: elide;
+            vertical-alignment: center;
         }
     }
 }
@@ -211,11 +216,16 @@ export component StatsColumns inherits Rectangle {
     /// 刻度可以向柱子两侧各溢出多少：30 天图里一列只有 ~15px，容不下「09-02」。
     /// 溢出按「首尾贴边、中间居中」摆放，所以既不会互相压，也不会被裁掉。
     private property <length> label-bleed: 8px;
-    /// 柱宽：平分可用宽度但有 32px 上限（桶少时靠左排成一面小旗，桶多时刚好铺满）。
-    private property <length> column-width: min(
-        32px,
-        (self.width - self.gap * (root.rows.length - 1)) / max(1, root.rows.length),
-    );
+    /// 每个桶占的横向槽位：可用宽度平分。
+    /// 桶多（30 天）时槽位就是柱宽，图铺满整栏；桶少（评分 5 档 / 年代）时柱子
+    /// **居中在各自的槽里**，整栏均分——此前柱子挤在左边、右边留一大片空白，
+    /// 末位刻度还跑到栏的最右边（2026-10-04 用户反馈「空白非常大」）。
+    private property <length> slot-width: (self.width - root.gap * (root.rows.length - 1))
+        / max(1, root.rows.length);
+    /// 柱宽：槽位内取宽，但有 32px 上限（桶少时柱子不会胖成一整块）。
+    private property <length> column-width: min(32px, max(6px, root.slot-width));
+    /// 柱子在自己槽位里的居中偏移。
+    private property <length> column-offset: (root.slot-width - root.column-width) / 2;
 
     height: root.chart-height + (root.empty ? 0px : root.label-height);
     clip: true;
@@ -244,7 +254,7 @@ export component StatsColumns inherits Rectangle {
             height: 100%;
             background: transparent;
             for row[index] in root.rows: Rectangle {
-                x: index * (root.column-width + root.gap);
+                x: index * (root.slot-width + root.gap) + root.column-offset;
                 width: root.column-width;
                 height: 100%;
                 background: transparent;
@@ -269,18 +279,17 @@ export component StatsColumns inherits Rectangle {
         clip: true;
         for row[index] in root.rows: Text {
             width: root.column-width + 2 * root.label-bleed;
-            x: index == 0
-                ? 0px
-                : (index == root.rows.length - 1
-                    ? parent.width - self.width
-                    : index * (root.column-width + root.gap) + root.column-width / 2 - self.width / 2);
+            // 刻度对准自己的槽位中心，并夹在栏内：此前首 / 末位分别左、右贴边，
+            // 末位刻度会跑到离柱子很远的栏边缘（2026-10-04 用户反馈）。
+            x: min(
+                max(0px, index * (root.slot-width + root.gap) + root.slot-width / 2 - self.width / 2),
+                parent.width - self.width,
+            );
             height: 100%;
             text: row.show-label ? row.label : "";
             font-size: 9px;
             color: Theme.text-2;
-            horizontal-alignment: index == 0
-                ? left
-                : (index == root.rows.length - 1 ? right : center);
+            horizontal-alignment: center;
             overflow: elide;
         }
     }
