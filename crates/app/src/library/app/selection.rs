@@ -80,11 +80,21 @@ impl App {
         match primary {
             Some(id) => {
                 ui.set_selected_id(id as i32);
+                // 列表模式要把选中行滚进视口：把主选中项在当前结果里的下标一起写进 UI
+                let index = self
+                    .inner
+                    .card_index
+                    .lock()
+                    .ok()
+                    .and_then(|index| index.get(&id).copied())
+                    .map_or(-1, |position| position as i32);
+                ui.set_selected_index(index);
                 ui.set_has_selection(true);
                 refresh_detail_async(Arc::clone(&self.inner), self.ui.clone(), id);
             }
             None => {
                 ui.set_selected_id(-1);
+                ui.set_selected_index(-1);
                 ui.set_has_selection(false);
             }
         }

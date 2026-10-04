@@ -365,4 +365,65 @@ fn library_interactions_smoke() {
     assert!(ui.get_show_context_menu(), "右键应同时弹出上下文菜单");
     ui.set_show_context_menu(false);
     settle(100);
+
+    // ── 7. 列表模式（用户 2026-10-04 选定「右侧预览」方案）──
+    // 回到「全部漫画」，让列表顺序确定（4 部，按文件名）
+    ui.invoke_select_item(SharedString::from("folder:all"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_total_count() == 4),
+        "切回全部漫画后应有 4 部"
+    );
+    ui.set_view_mode(1);
+    settle(150);
+    assert_eq!(ui.get_view_mode(), 1, "应切到列表视图");
+
+    // 点第一行（列表在工具栏 52 + 面包屑 32 + 表头 26 之后；基线 library-list 实测首行中心 y=165）
+    click_at(&ui, 500.0, 165.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_has_selection() && ui.get_selected_index() == 0
+        }),
+        "点列表第一行应选中它（selected_id={} index={}）",
+        ui.get_selected_id(),
+        ui.get_selected_index()
+    );
+
+    // ↑↓ / Home / End：选中项跟着移动，且 selected-index 同步（列表据此把行滚进视口）
+    ui.invoke_list_key_nav(SharedString::from("down"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_selected_index() == 1
+        }),
+        "↓ 应把选中移到第二行（index={}）",
+        ui.get_selected_index()
+    );
+    let second_list_id = ui.get_selected_id();
+    ui.invoke_list_key_nav(SharedString::from("end"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_selected_index() == ui.get_total_count() - 1
+        }),
+        "End 应选中最后一行（index={}）",
+        ui.get_selected_index()
+    );
+    ui.invoke_list_key_nav(SharedString::from("home"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_selected_index() == 0 && ui.get_selected_id() != second_list_id
+        }),
+        "Home 应回到第一行"
+    );
+
+    // 表头排序：点「评分」列（列宽 84/62/66/52：评分列的 x 区间约 754–816，表头中心 y=135）
+    // → 走同一条 sort-changed（工具栏排序下拉的标签也要跟着变）
+    click_at(&ui, 770.0, 135.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_sort_index() == 7),
+        "列表表头点「评分」应把排序键切到评分（sort-index={}）",
+        ui.get_sort_index()
+    );
+    ui.invoke_sort_changed(0);
+    settle(120);
+    ui.set_view_mode(0);
+    settle(120);
 }

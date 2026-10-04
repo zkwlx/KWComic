@@ -195,6 +195,8 @@ export component AppWindow inherits Window {
     in-out property <string> scan-text: "";
     in-out property <bool> show-sidebar: true;
     in-out property <bool> show-inspector: true;
+    /// 视图模式：0 = 网格（默认），1 = 列表（用户 2026-10-04；⌘1 / ⌘2 与「显示」菜单切换）
+    in-out property <int> view-mode: 0;
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
     /// 元数据编辑器（LIB-20）：表单 + 状态提示 + 防误删确认
@@ -224,6 +226,8 @@ export component AppWindow inherits Window {
     in-out property <string> search-text: "";
     in-out property <int> sort-index: 0;
     in-out property <bool> sort-ascending: true;
+    /// 主选中项在当前查询结果里的下标（-1 = 没选中；列表模式滚动到选中行用）
+    in-out property <int> selected-index: -1;
 
     // ── 回调（Rust 侧实现）──
     callback open-library();
@@ -263,6 +267,8 @@ export component AppWindow inherits Window {
     callback go-back();
     callback go-forward();
     callback select-comic-with(int, bool, bool);
+    /// 列表模式的键盘导航（↑↓ / Home / End / Return；Rust 侧改选中项）
+    callback list-key-nav(string);
     callback toggle-multi-select();
     callback select-all-view();
     callback clear-selection();
@@ -481,6 +487,22 @@ export component AppWindow inherits Window {
         Menu {
             title: @tr("显示");
             MenuItem {
+                title: @tr("网格视图");
+                shortcut: @keys(Control + "1");
+                checkable: true;
+                checked: root.view-mode == 0;
+                enabled: root.has-library;
+                activated => { root.view-mode = 0; }
+            }
+            MenuItem {
+                title: @tr("列表视图");
+                shortcut: @keys(Control + "2");
+                checkable: true;
+                checked: root.view-mode == 1;
+                enabled: root.has-library;
+                activated => { root.view-mode = 1; }
+            }
+            MenuItem {
                 title: @tr("侧边栏");
                 shortcut: @keys(Alt + Control + S);
                 checkable: true;
@@ -533,6 +555,7 @@ export component AppWindow inherits Window {
             show-sidebar <=> root.show-sidebar;
             show-inspector <=> root.show-inspector;
             multi-select <=> root.multi-select;
+            view-mode: root.view-mode;
             can-go-back: root.can-go-back;
             can-go-forward: root.can-go-forward;
             available-width: root.toolbar-width;
@@ -545,6 +568,7 @@ export component AppWindow inherits Window {
             open-search-help => { root.show-search-help = true; }
             toggle-sort-direction => { root.toggle-sort-direction(); }
             toggle-multi-select => { root.toggle-multi-select(); }
+            set-view-mode(mode) => { root.view-mode = mode; }
             open-more-menu => { root.show-toolbar-menu = !root.show-toolbar-menu; }
             open-sort-menu => { root.show-sort-menu = !root.show-sort-menu; }
             go-back => { root.go-back(); }
@@ -568,6 +592,10 @@ export component AppWindow inherits Window {
             has-library: root.has-library;
             show-sidebar <=> root.show-sidebar;
             show-inspector <=> root.show-inspector;
+            view-mode: root.view-mode;
+            selected-index: root.selected-index;
+            sort-index: root.sort-index;
+            sort-ascending: root.sort-ascending;
             sidebar-width <=> root.sidebar-width;
             multi-select: root.multi-select;
             has-selection: root.has-selection;
@@ -623,6 +651,8 @@ export component AppWindow inherits Window {
             clear-cover-cache => { root.clear-cover-cache(); }
             layout-changed(width) => { root.layout-changed(width); }
             move-in-list(id, delta) => { root.move-in-list(id, delta); }
+            list-key-nav(action) => { root.list-key-nav(action); }
+            sort-by(key) => { root.sort-changed(key); }
             cover-step(id, delta) => { root.cover-step(id, delta); }
             resize-sidebar(width) => {
                 root.sidebar-width = Math.min(420px, Math.max(180px, width));
@@ -925,6 +955,19 @@ export component AppWindow inherits Window {
             dismissed => { root.show-toolbar-menu = false; }
 
             // 窄窗口下「侧栏 / 信息」收进这里（宽窗口时它们直接显示在工具栏上）
+            if (root.toolbar-width < 1180px): MenuItem {
+                icon: "grid";
+                text: @tr("网格视图");
+                checked: root.view-mode == 0;
+                clicked => { root.show-toolbar-menu = false; root.view-mode = 0; }
+            }
+            if (root.toolbar-width < 1180px): MenuItem {
+                icon: "list";
+                text: @tr("列表视图");
+                checked: root.view-mode == 1;
+                clicked => { root.show-toolbar-menu = false; root.view-mode = 1; }
+            }
+            if (root.toolbar-width < 1180px): MenuDivider {}
             if (root.toolbar-width < 1180px): MenuItem {
                 icon: "sidebar";
                 text: @tr("侧栏");

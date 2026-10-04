@@ -1,0 +1,413 @@
+// 书库「列表模式」（用户 2026-10-04 选定方案「右侧预览」；docs/05 LIB-08）：
+// 每行一部漫画的文本信息（名称 / 当前页 / 总页 / 评分 / 大小 / 阅读状态），
+// 选中项的封面与详情继续由右侧信息面板展示。
+//
+// 与网格共用 `comics` 模型（`ComicCardData`，见 library-body.slint），因此选择 / 打开 /
+// 右键菜单 / 多选 / 阅读列表排序的语义与卡片完全一致；键盘 ↑↓/Home/End 只在点过列表后生效
+// （与侧栏目录树的同一套 FocusScope 模式，互不抢键）。
+//
+// 数据来源：`AppWindow.comics`（Rust 侧 query 结果）。
+// 唯一写入方：本文件只读模型；选择 / 打开由父组件回调交给 Rust（app/selection.rs）。
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ComicCardData, Consts } from "types.slint";
+
+/// 评分星条（半星按 0.5 档）：实心 / 半星 / 空心三态。
+component ListStars inherits Rectangle {
+    in property <float> rating: 0;
+
+    width: 62px;
+    height: 14px;
+
+    /// 每颗星的填充宽度：整颗 12px、半颗 6px、空心 0（0.5 档；4.4 与 4.5 同档）。
+    pure function fill-width(star: int) -> length {
+        if (star <= root.rating) {
+            return 12px;
+        }
+        if (star - root.rating <= 0.5) {
+            return 6px;
+        }
+        return 0px;
+    }
+
+    HorizontalLayout {
+        spacing: 0px;
+        for star in Consts.stars: Rectangle {
+            width: 12px;
+            height: 14px;
+            // 空心底
+            Text {
+                text: "★";
+                font-size: 10px;
+                color: Theme.text-2;
+                opacity: 0.35;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+            }
+            // 实心覆盖：整颗 / 半颗（裁一半）
+            if (root.fill-width(star) > 0px): Rectangle {
+                width: root.fill-width(star);
+                height: 14px;
+                clip: true;
+                Text {
+                    text: "★";
+                    font-size: 10px;
+                    color: Theme.warning;
+                    horizontal-alignment: left;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+/// 阅读状态胶囊：0 = 未读，1 = 在读，2 = 已读。
+component ListStateChip inherits Rectangle {
+    in property <int> state: 0;
+
+    height: 18px;
+    width: 40px;
+    border-radius: 9px;
+    background: root.state == 1 ? Theme.accent-soft : Theme.surface-2;
+    Text {
+        text: root.state == 2 ? @tr("已读") : (root.state == 1 ? @tr("在读") : @tr("未读"));
+        font-size: 10px;
+        color: root.state == 2 ? Theme.success : (root.state == 1 ? Theme.accent : Theme.text-2);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+/// 一行漫画：列宽与表头一一对应（改列宽时两处一起改）。
+component LibraryListRow inherits Rectangle {
+    in property <ComicCardData> data;
+    in property <bool> selected: false;
+    in property <bool> multi-select: false;
+    /// 阅读列表视图（LIB-16）：行尾显示上移 / 下移
+    in property <bool> list-mode: false;
+
+    callback activate(bool, bool);
+    callback open-comic();
+    callback context-menu(int, length, length);
+    callback move-in-list(int, int);
+    /// 点行时把键盘焦点交给列表（↑↓ 才生效）
+    callback focus-list();
+
+    property <bool> click-meta: false;
+    property <bool> click-shift: false;
+    // 未读（没真正翻过页）不显示进度：current_page 默认就是 1（用户 2026-10-03 反馈）
+    private property <bool> started: root.data.read || root.data.current-page > 1;
+    private property <int> state: root.data.read ? 2 : (root.started ? 1 : 0);
+
+    height: 30px;
+    background: touch.has-hover && !root.selected ? Theme.surface-2 : (root.selected ? Theme.accent-soft : transparent);
+
+    // 选中：左侧 2px 强调条（与网格卡片的描边语义一致）
+    if (root.selected): Rectangle {
+        width: 2px;
+        height: parent.height;
+        background: Theme.accent;
+    }
+
+    // 整行点击 / 双击 / 右键。声明在内容之前 = 在行尾「上移 / 下移」按钮**之下**，
+    // 否则会盖住那两个按钮（与 card.slint 的 card-touch / cover-step-bar 同一处理）。
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.click-meta = event.modifiers.meta;
+                root.click-shift = event.modifiers.shift;
+                if (event.button == PointerEventButton.right) {
+                    root.focus-list();
+                    // 右键先把这一项选中（已选中则保持不动），与卡片一致（用户 2026-10-03）
+                    if (!root.selected) {
+                        root.activate(false, false);
+                    }
+                    root.context-menu(
+                        root.data.id,
+                        touch.absolute-position.x + touch.mouse-x,
+                        touch.absolute-position.y + touch.mouse-y,
+                    );
+                }
+            }
+        }
+        clicked => {
+            root.focus-list();
+            root.activate(root.click-meta, root.click-shift);
+        }
+        double-clicked => { root.open-comic(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        // 名称
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.title;
+            font-size: 12px;
+            color: Theme.text;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // 当前 / 总页（未读显示「— / 总数」，且进度轨不填充）。
+        // 列宽用外层 Rectangle 固定：Slint 布局里 Text / 嵌套布局的显式宽度不稳（同工具栏的已知问题）
+        Rectangle {
+            width: 84px;
+            VerticalLayout {
+                spacing: 2px;
+                alignment: center;
+                Text {
+                    text: root.started ? @tr("{} / {}", root.data.current-page, root.data.page-count)
+                                       : @tr("— / {}", root.data.page-count);
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    horizontal-alignment: right;
+                }
+                Rectangle {
+                    height: 3px;
+                    border-radius: 2px;
+                    background: Theme.surface-3;
+                    Rectangle {
+                        width: parent.width * root.data.progress;
+                        height: parent.height;
+                        border-radius: 2px;
+                        background: Theme.accent;
+                    }
+                }
+            }
+        }
+        // 评分
+        Rectangle {
+            width: 62px;
+            if (root.data.rating > 0.01): ListStars { rating: root.data.rating; }
+            if (root.data.rating <= 0.01): Text {
+                text: "—";
+                font-size: 11px;
+                color: Theme.text-2;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+            }
+        }
+        // 大小
+        Rectangle {
+            width: 66px;
+            Text {
+                text: root.data.size-text;
+                font-size: 11px;
+                color: Theme.text-2;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        // 阅读状态
+        Rectangle {
+            width: 52px;
+            HorizontalLayout {
+                alignment: center;
+                ListStateChip { state: root.state; }
+            }
+        }
+        // 阅读列表：上移 / 下移（LIB-16）
+        if (root.list-mode): Rectangle {
+            width: 44px;
+            HorizontalLayout {
+                spacing: 2px;
+                alignment: center;
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 4px;
+                    background: up-touch.has-hover ? Theme.surface-3 : transparent;
+                    Text {
+                        text: "▲";
+                        font-size: 9px;
+                        color: Theme.text-2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    up-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.move-in-list(root.data.id, -1); }
+                    }
+                }
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 4px;
+                    background: down-touch.has-hover ? Theme.surface-3 : transparent;
+                    Text {
+                        text: "▼";
+                        font-size: 9px;
+                        color: Theme.text-2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    down-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.move-in-list(root.data.id, 1); }
+                    }
+                }
+            }
+        }
+    }
+
+}
+
+export component LibraryListView inherits Rectangle {
+    in property <[ComicCardData]> items;
+    in property <int> selected-id: -1;
+    /// 主选中项在 `items` 里的下标（-1 = 没有选中）：Rust 随选择一起写入，
+    /// 变化时把该行滚进视口（键盘 ↑↓ 移动后不用再回投一次）。
+    in property <int> selected-index: -1;
+    in property <bool> multi-select: false;
+    in property <bool> list-mode: false;
+    /// 当前排序键与方向（表头显示 ▲▼；键值见 types.slint 的 Consts.sort-options）
+    in property <int> sort-index: 0;
+    in property <bool> sort-ascending: true;
+    /// 滚动位置（与网格共用 AppWindow 的同一份状态，导航栈回退时恢复）
+    in-out property <length> scroll-y: 0px;
+
+    callback activate(int, bool, bool);
+    callback open-comic(int);
+    callback context-menu(int, length, length);
+    callback move-in-list(int, int);
+    callback sort-by(int);
+    /// 键盘导航：↑↓ / Home / End 移动选中，Return 打开（Rust 侧改选中项）
+    callback key-nav(string);
+
+    private property <length> row-height: 30px;
+
+    // 键盘焦点作用域：点过某一行之后 ↑↓/Home/End 才生效（与侧栏目录树同一套模式）。
+    // 声明在列表之前：FocusScope 不处理指针事件，避免盖住行点击。
+    list-keys := FocusScope {
+        KeyBinding { keys: @keys(UpArrow); activated => { root.key-nav("up"); } }
+        KeyBinding { keys: @keys(DownArrow); activated => { root.key-nav("down"); } }
+        KeyBinding { keys: @keys(Home); activated => { root.key-nav("home"); } }
+        KeyBinding { keys: @keys(End); activated => { root.key-nav("end"); } }
+        KeyBinding { keys: @keys(Return); activated => { root.key-nav("open"); } }
+    }
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // ── 表头：点列名切换排序（键值与工具栏排序下拉一致） ──
+        Rectangle {
+            height: 26px;
+            background: Theme.surface;
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    Text {
+                        width: 100%;
+                        text: @tr("名称") + (root.sort-index == 1 ? (root.sort-ascending ? " ▲" : " ▼") : "");
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.sort-by(1); } }
+                }
+                Rectangle {
+                    width: 84px;
+                    Text {
+                        width: 100%;
+                        text: @tr("当前 / 总页") + (root.sort-index == 8 ? (root.sort-ascending ? " ▲" : " ▼") : "");
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.sort-by(8); } }
+                }
+                Rectangle {
+                    width: 62px;
+                    Text {
+                        width: 100%;
+                        text: @tr("评分") + (root.sort-index == 7 ? (root.sort-ascending ? " ▲" : " ▼") : "");
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.sort-by(7); } }
+                }
+                Rectangle {
+                    width: 66px;
+                    Text {
+                        width: 100%;
+                        text: @tr("大小") + (root.sort-index == 9 ? (root.sort-ascending ? " ▲" : " ▼") : "");
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.sort-by(9); } }
+                }
+                Rectangle {
+                    width: 52px;
+                    Text {
+                        width: 100%;
+                        text: @tr("状态");
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                if (root.list-mode): Rectangle {
+                    width: 44px;
+                    height: 1px;
+                    background: transparent;
+                }
+            }
+        }
+
+        // ── 行列表（ListView 虚拟化：与网格一样只为可视行创建元素） ──
+        list := ListView {
+            vertical-stretch: 1;
+            content-y <=> root.scroll-y;
+            for entry in root.items: LibraryListRow {
+                data: entry;
+                selected: entry.id == root.selected-id || entry.selected;
+                multi-select: root.multi-select;
+                list-mode: root.list-mode;
+                activate(meta, shift) => { root.activate(entry.id, meta, shift); }
+                open-comic => { root.open-comic(entry.id); }
+                context-menu(id, x, y) => { root.context-menu(id, x, y); }
+                move-in-list(id, delta) => { root.move-in-list(id, delta); }
+                focus-list => { list-keys.focus(); }
+            }
+        }
+    }
+
+    /// 把第 `index` 行滚进视口（选中项变化时调用；行高固定，只滚最小距离）。
+    public function reveal(index: int) {
+        if (index < 0) {
+            return;
+        }
+        if (list.content-y + index * root.row-height < 0px) {
+            list.content-y = list.content-y - (list.content-y + index * root.row-height);
+        }
+        if (list.content-y + index * root.row-height + root.row-height > list.height) {
+            list.content-y = list.content-y
+                - (list.content-y + index * root.row-height + root.row-height - list.height);
+        }
+    }
+
+    // 选中项一变就把那一行滚进视口（点行时本就在视口内 → 空操作）
+    changed selected-index => { root.reveal(root.selected-index); }
+}

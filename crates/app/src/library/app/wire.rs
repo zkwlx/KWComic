@@ -10,6 +10,7 @@ use super::folders::*;
 use super::maintenance::*;
 use super::organize::*;
 use super::refresh::*;
+use super::rows::*;
 use super::scan::*;
 use super::sidebar::*;
 use super::sidebar_tree::*;
@@ -336,6 +337,12 @@ impl App {
         let this = Rc::clone(self);
         ui.on_sidebar_key_nav(move |action| {
             folder_key_nav(&this, action.as_str());
+        });
+
+        // 列表模式键盘导航（用户 2026-10-04）：↑↓ / Home / End 移动选中，回车打开
+        let this = Rc::clone(self);
+        ui.on_list_key_nav(move |action| {
+            list_key_nav(&this, action.as_str());
         });
 
         // 面包屑点击跳转（LIB-09）

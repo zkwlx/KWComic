@@ -1180,3 +1180,37 @@ msgstr "No duplicate files to handle."
 
 msgid "点左侧圆圈选「保留」，勾选「删除」标记要清理的副本；删除会移到废纸篓（可恢复）。"
 msgstr "Click the circle to keep a copy; tick Delete to mark others for cleanup. Deleted files go to the Trash (recoverable)."
+
+# ── 书库列表模式（用户 2026-10-04）──
+msgid "网格"
+msgstr "Grid"
+
+msgid "列表"
+msgstr "List"
+
+msgid "网格视图"
+msgstr "Grid view"
+
+msgid "列表视图"
+msgstr "List view"
+
+msgid "名称"
+msgstr "Name"
+
+msgid "当前 / 总页"
+msgstr "Page / Total"
+
+msgid "大小"
+msgstr "Size"
+
+msgid "状态"
+msgstr "Status"
+
+msgid "未读"
+msgstr "Unread"
+
+msgid "{} / {}"
+msgstr "{} / {}"
+
+msgid "— / {}"
+msgstr "— / {}"

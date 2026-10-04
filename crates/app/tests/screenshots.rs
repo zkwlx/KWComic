@@ -210,6 +210,19 @@ fn seed_reading_ledger(library_root: &Path, data_root: &Path, plan: &[(i64, i64,
         .expect("账本对账");
 }
 
+/// 按标题前缀取漫画 id。
+///
+/// 不能硬编码 id：扫描入库用的是 8 个 worker 并发写库，自增 id 的顺序**不确定**
+/// （2026-10-04 实测同一份 fixture 两次跑出不同的 id 归属，`library-context-menu` 基线因此飘了 19%）。
+fn comic_id_by_title(ui: &AppWindow, prefix: &str) -> i32 {
+    let comics = ui.get_comics();
+    (0..comics.row_count())
+        .filter_map(|index| comics.row_data(index))
+        .find(|card| card.title.starts_with(prefix))
+        .map(|card| card.id)
+        .unwrap_or_else(|| panic!("fixture 里应有标题以 {prefix} 开头的漫画"))
+}
+
 /// 把实际截图与基线比对；`UPDATE_SCREENSHOTS=1` 时只写基线。
 fn assert_matches_baseline(name: &str, snapshot: &SharedPixelBuffer<slint::Rgba8Pixel>) {
     let baseline_path = Path::new(BASELINE_DIR).join(format!("{name}.png"));
@@ -362,11 +375,70 @@ fn screenshots_match_baseline() {
             });
         settle(120);
 
+        // 列表模式（用户 2026-10-04 选定的「右侧预览」方案）：文本列 + 选中项封面在右栏。
+        // 列：名称 / 当前 / 总页 / 评分 / 大小 / 状态；选中行左侧 2px 强调条。
+        // 基线要同时覆盖「在读 / 已读 / 有评分 / 未读」四种状态（fixture 默认全是未读）。
+        let list_target = {
+            let store = LibraryStore::open(&library_root).expect("打开库");
+            let comics = store.list_comics(10).expect("列表");
+            let id_of = |prefix: &str| {
+                comics
+                    .iter()
+                    .find(|row| row.file_name.starts_with(prefix))
+                    .map(|row| row.id)
+                    .expect("fixture 漫画")
+            };
+            let (started, read, rated) = (id_of("样书 000"), id_of("样书 002"), id_of("样书 001"));
+            store.set_progress(started, 2, false).expect("在读");
+            store.set_rating(started, 4.0).expect("评分");
+            store.set_read(read, true).expect("已读");
+            store.set_rating(rated, 3.5).expect("评分");
+            started as i32
+        };
+        ui.invoke_sort_changed(ui.get_sort_index());
+        let seeded_ui = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                let model = seeded_ui.get_comics();
+                (0..model.row_count())
+                    .filter_map(|index| model.row_data(index))
+                    .any(|card| card.read)
+            }),
+            "写库后列表模型应刷新出「已读」状态"
+        );
+        ui.set_view_mode(1);
+        ui.invoke_select_comic_with(list_target, false, false);
+        let list_ui = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || list_ui.get_selected_id()
+                == list_target
+                && list_ui.get_detail().id == list_target
+                && list_ui.get_detail().has_cover),
+            "列表模式选中后，右侧信息面板应带封面就绪"
+        );
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("列表模式截图");
+        assert_matches_baseline("library-list", &snapshot);
+        ui.set_view_mode(0);
+        // 复位到一个确定的选中（右键菜单场景会再显式选一次，这里只是别把列表的选中带过去）
+        ui.invoke_select_comic_with(comic_id_by_title(&ui, "样书 001"), false, false);
+        settle(150);
+
         // 卡片右键菜单（2026-09-29 重做）：固定图标槽 / 分组标题 / 危险色 / 超高时滚动
-        ui.set_context_menu_id(1);
+        let menu_id = comic_id_by_title(&ui, "样书 001");
+        ui.invoke_select_comic_with(menu_id, false, false);
+        let menu_ui = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || menu_ui.get_selected_id()
+                == menu_id
+                && menu_ui.get_detail().id == menu_id
+                && menu_ui.get_detail().has_cover),
+            "右键菜单场景的前置选中应就绪"
+        );
+        ui.set_context_menu_id(menu_id);
         ui.set_context_menu_x(180.0);
         ui.set_context_menu_y(120.0);
-        ui.invoke_context_menu_opened(1);
+        ui.invoke_context_menu_opened(menu_id);
         ui.set_show_context_menu(true);
         settle(200);
         let snapshot = ui.window().take_snapshot().expect("右键菜单截图");
@@ -998,6 +1070,9 @@ fn screenshots_match_baseline() {
             settle(250);
             ui.set_toast_text("".into());
             settle(120);
+            // 清一次可能又被后台回投点亮（2026-10-04 实测：截图撞上「sample-comic.pdf · 共 3 页」
+            // 的打开提示，差异 0.57% 超过阈值）：截图前再清一次，且不再进事件循环。
+            ui.set_toast_text("".into());
             let snapshot = ui.window().take_snapshot().expect("PDF 截图");
             assert_matches_baseline("reader-pdf", &snapshot);
 

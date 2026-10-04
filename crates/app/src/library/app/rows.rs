@@ -1,4 +1,5 @@
-//! 书库应用状态机（由 `library/app.rs` 拆出的模块，行为不变）：网格模型构造（行 / 卡片 / 副标题）
+//! 书库应用状态机（由 `library/app.rs` 拆出的模块，行为不变）：网格 / 列表模型构造
+//! （行 / 卡片 / 副标题）与列表模式的键盘导航。
 //!
 //! 拆分原因：`app.rs` 已超 800 行冻结线（AGENTS.md 规模控制），只能拆不能加。
 
@@ -123,6 +124,51 @@ pub(super) fn rebuild_rows(ui: &AppWindow) {
     let rows = comics.div_ceil(columns);
     let model: Vec<i32> = (0..rows as i32).collect();
     ui.set_rows(ModelRc::new(VecModel::from(model)));
+}
+
+/// 列表模式键盘导航（用户 2026-10-04）：↑↓ / Home / End 移动选中，Return 打开。
+///
+/// 与侧栏目录树同一套口径：选区只在 Rust 侧改（单一写入方），这里按当前查询结果的顺序
+/// 找下一项，再走 `apply_selection`。键盘移动是「聚焦」语义——多选模式下也整段替换选择，
+/// 不逐项切换（否则每按一次 ↑↓ 都会把上一项取消掉）。
+pub(super) fn list_key_nav(app: &Rc<App>, action: &str) {
+    let Some(ui) = app.ui.upgrade() else {
+        return;
+    };
+    if action == "open" {
+        let selected = ui.get_selected_id();
+        if selected >= 0 {
+            app.open_comic(selected);
+        }
+        return;
+    }
+    let ids: Vec<i64> = app
+        .inner
+        .results
+        .lock()
+        .map(|rows| rows.iter().map(|row| row.id).collect())
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return;
+    }
+    let current = ids
+        .iter()
+        .position(|id| *id == i64::from(ui.get_selected_id()));
+    let target = match action {
+        "up" => current.map_or(0, |index| index.saturating_sub(1)),
+        "down" => current.map_or(0, |index| (index + 1).min(ids.len() - 1)),
+        "home" => 0,
+        "end" => ids.len() - 1,
+        other => {
+            tracing::debug!(action = other, "未知的列表键盘动作");
+            return;
+        }
+    };
+    if let Ok(mut slot) = app.inner.selection_anchor.lock() {
+        *slot = Some(target);
+    }
+    let primary = ids[target];
+    app.apply_selection(HashSet::from([primary]), Some(primary));
 }
 
 #[cfg(test)]

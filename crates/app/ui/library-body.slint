@@ -5,6 +5,7 @@ import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ComicCardData, ComicDetail, CrumbItem, SidebarItem } from "types.slint";
 import { ComicRow } from "card.slint";
+import { LibraryListView } from "library-list.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
 import { CrumbButton, ToolButton } from "widgets.slint";
@@ -26,6 +27,12 @@ export component LibraryBody inherits HorizontalLayout {
     in-out property <int> selected-id: -1;
     in-out property <int> columns: 5;
     in-out property <length> card-width: 160px;
+    /// 视图模式：0 = 网格（默认），1 = 列表（用户 2026-10-04）
+    in-out property <int> view-mode: 0;
+    /// 主选中项在当前结果里的下标（列表模式滚动到选中行用）
+    in-out property <int> selected-index: -1;
+    in-out property <int> sort-index: 0;
+    in-out property <bool> sort-ascending: true;
     /// 网格滚动位置（LIB-38 导航栈保存/恢复它）
     in-out property <length> grid-scroll-y: 0px;
     /// 侧栏统一行模型 + 键盘游标 + 面包屑（LIB-09）
@@ -76,6 +83,10 @@ export component LibraryBody inherits HorizontalLayout {
     callback clear-cover-cache();
     callback layout-changed(length);
     callback move-in-list(int, int);
+    /// 列表模式的键盘导航（↑↓/Home/End/Return，Rust 侧改选中项）
+    callback list-key-nav(string);
+    /// 列表表头点列排序（键值与工具栏排序下拉一致）
+    callback sort-by(int);
     /// 卡片封面翻页（◀ / ▶，LIB-07）
     callback cover-step(int, int);
     callback resize-sidebar(length);
@@ -172,7 +183,7 @@ export component LibraryBody inherits HorizontalLayout {
                     }
 
                     // 封面网格（ListView 虚拟化：只为可视行创建元素 → 封面懒加载）
-                    if (root.total-count > 0): ListView {
+                    if (root.total-count > 0 && root.view-mode == 0): ListView {
                         vertical-stretch: 1;
                         content-y <=> root.grid-scroll-y;
                         for row in root.rows: ComicRow {
@@ -199,6 +210,31 @@ export component LibraryBody inherits HorizontalLayout {
                                 root.show-context-menu = true;
                                 root.context-menu-opened(id);
                             }
+                        }
+                    }
+
+                    // 列表模式（用户 2026-10-04「右侧预览」方案）：文本列 + 右栏信息面板的封面
+                    if (root.total-count > 0 && root.view-mode == 1): LibraryListView {
+                        vertical-stretch: 1;
+                        items: root.comics;
+                        selected-id: root.selected-id;
+                        selected-index: root.selected-index;
+                        multi-select: root.multi-select;
+                        list-mode: root.current-list-id > 0;
+                        sort-index: root.sort-index;
+                        sort-ascending: root.sort-ascending;
+                        scroll-y <=> root.grid-scroll-y;
+                        activate(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
+                        open-comic(id) => { root.open-comic(id); }
+                        move-in-list(id, delta) => { root.move-in-list(id, delta); }
+                        key-nav(action) => { root.list-key-nav(action); }
+                        sort-by(key) => { root.sort-by(key); }
+                        context-menu(id, x, y) => {
+                            root.context-menu-id = id;
+                            root.context-menu-x = x;
+                            root.context-menu-y = y;
+                            root.show-context-menu = true;
+                            root.context-menu-opened(id);
                         }
                     }
 
