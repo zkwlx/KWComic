@@ -22,6 +22,24 @@ pub struct OutlineEntry {
     pub page: u32,
 }
 
+/// 文件自带的元数据（目前只有 PDF 的 Info 字典；`docs/03` 第 4 节）。
+///
+/// 字段缺失一律是空串 / `None`——由上层决定怎么用（`crate::library` 侧把缺的字段
+/// 补进 `comic_info`，ComicInfo.xml 优先，见 `docs/05` LIB-02 的入库规则）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceMetadata {
+    /// 文档标题（PDF `/Title`）。
+    pub title: String,
+    /// 作者（PDF `/Author`）。
+    pub author: String,
+    /// 主题 / 描述（PDF `/Subject`）。
+    pub subject: String,
+    /// 关键词（PDF `/Keywords`，原文，分隔符不归一）。
+    pub keywords: String,
+    /// 创建年份（从 PDF `/CreationDate` 解出；解不出 = `None`）。
+    pub year: Option<i64>,
+}
+
 /// 统一的页面来源。
 pub trait PageSource: Send + Sync + std::fmt::Debug {
     /// 页数（已应用过滤规则）。
@@ -42,6 +60,11 @@ pub trait PageSource: Send + Sync + std::fmt::Debug {
     /// 目录（Outline）：默认没有；PDF 从 pdfium 的书签树读出（`docs/16` P2）。
     fn outline(&self) -> Vec<OutlineEntry> {
         Vec::new()
+    }
+
+    /// 文件自带的元数据（PDF Info 字典）：默认没有（`docs/03` 第 4 节）。
+    fn metadata(&self) -> SourceMetadata {
+        SourceMetadata::default()
     }
 
     /// 该来源是否「没有字节页、只能按目标尺寸直接渲染」——目前只有 PDF

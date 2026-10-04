@@ -13,9 +13,15 @@
 > （截图回归新增 `reader-pdf-double` / `-continuous` / `-tile` / `-magnifier` / `-thumbnails`），
 > 导出（READ-22）补上「无字节页」分支；1600 px 渲染实测 2–6 ms/页（预算 500 ms，fixture 内容简单）。
 >
+> **P0 T4 补强（2026-10-04）**：书库扫描 PDF 时一并把 **Info 字典入库**
+> （`/Title`→`title`、`/Author`→`writer`、`/Subject`→`summary`、`/Keywords`→`genre`、
+> `/CreationDate` 的年份→`year`；`PageSource::metadata()` + `metadata::merge_source_metadata`，
+> ComicInfo.xml 优先、只补空字段，见 `docs/03` §4.4）。
+>
 > **P2 目录（2026-10-04）**：Outline 目录已落地 —— `PageSource::outline()` + pdfium 书签树、
 > `SessionManager::outline()`（锁外读）、右侧「目录」面板（点击跳页、空状态、读取中）；
 > 详规进 `docs/06` READ-27；截图基线 `reader-pdf-outline`。
+>
 > **P2 文本选择（`⌘D` 词典）：2026-10-04 决定不做**（只有文字型 PDF 有文本层，与漫画定位不符，
 > 见 `docs/06` READ-23 / `docs/12` §6）。P3（三端打包）未开始，但**PDF 打包属于"分发才需要"**：
 > 不带 `libpdfium.dylib` 的安装包会让 PDF 静默退化成"用系统程序打开"。

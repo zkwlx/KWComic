@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use image::RgbaImage;
-use pdfium_render::prelude::{PdfDocument, PdfRenderConfig, Pdfium};
+use pdfium_render::prelude::{PdfDocument, PdfDocumentMetadataTagType, PdfRenderConfig, Pdfium};
 
 use crate::error::ArchiveError;
 use crate::filter::ArchiveFormat;
-use crate::source::{OutlineEntry, PageMeta, PageSource};
+use crate::source::{OutlineEntry, PageMeta, PageSource, SourceMetadata};
 
 /// 进程内唯一的 pdfium 绑定（pdfium-render 内部也把 bindings 放在全局，这里再记一次，
 /// 避免重复绑定；**只缓存成功**——失败不缓存，换个路径还能再试）。
@@ -250,6 +250,53 @@ impl PageSource for PdfPageSource {
         );
         entries
     }
+
+    /// 元数据（`docs/03` 第 4 节）：pdfium 的 Info 字典（`/Title`、`/Author`、`/Subject`、
+    /// `/Keywords`、`/CreationDate`）。
+    ///
+    /// - 缺失字段留空（不编造）；
+    /// - 打开失败（文件被换 / 密码变了）返回空元数据并记 warn，不影响入库的其它字段；
+    /// - 日期只取年份：`D:YYYY…` 的 `YYYY`（非法 / 越界 → `None`），月日与 XMP 日期不做解析。
+    fn metadata(&self) -> SourceMetadata {
+        let Ok(_gate) = self.render_gate.lock() else {
+            return SourceMetadata::default();
+        };
+        let Ok(pdfium) = pdfium(&self.library) else {
+            return SourceMetadata::default();
+        };
+        let Ok(document) = load_document(pdfium, &self.path, self.password.as_deref()) else {
+            tracing::warn!(path = %self.path.display(), "读 PDF 元数据失败（打开文档出错）");
+            return SourceMetadata::default();
+        };
+        let metadata = document.metadata();
+        let tag = |kind: PdfDocumentMetadataTagType| {
+            metadata
+                .get(kind)
+                .map(|tag| tag.value().trim().to_string())
+                .unwrap_or_default()
+        };
+        SourceMetadata {
+            title: tag(PdfDocumentMetadataTagType::Title),
+            author: tag(PdfDocumentMetadataTagType::Author),
+            subject: tag(PdfDocumentMetadataTagType::Subject),
+            keywords: tag(PdfDocumentMetadataTagType::Keywords),
+            year: parse_pdf_date_year(&tag(PdfDocumentMetadataTagType::CreationDate)),
+        }
+    }
+}
+
+/// 从 PDF 日期字符串里取年份：标准写法是 `D:YYYYMMDDHHmmSS±HH'mm'`，也容忍缺 `D:` 前缀。
+///
+/// 只做"前四位是数字且在合理区间"的判断——PDF 日期本身写法混乱（还有 XMP 的 ISO 形式），
+/// 解析失败按"没有"处理，不猜。
+fn parse_pdf_date_year(raw: &str) -> Option<i64> {
+    let digits = raw.trim().strip_prefix("D:").unwrap_or(raw.trim());
+    let year_part = digits.get(0..4)?;
+    if !year_part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let year = year_part.parse::<i64>().ok()?;
+    (1000..=2999).contains(&year).then_some(year)
 }
 
 /// 深度优先展开书签树：`depth` 逐层 +1，超过 [`MAX_OUTLINE_DEPTH`] 不再下探。
@@ -468,5 +515,46 @@ mod tests {
         let plain = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic.pdf");
         let source = PdfPageSource::open(&library, &plain, None).expect("打开无目录 PDF");
         assert!(source.outline().is_empty());
+    }
+
+    /// 元数据（`docs/03` 第 4 节）：读 PDF Info 字典（title / author / subject / keywords /
+    /// creation date 的年份）；没有 Info 的文件返回空元数据（不是报错）。
+    #[test]
+    fn reads_pdf_info_metadata_when_pdfium_available() {
+        let Some(library) = fixture_library() else {
+            eprintln!("没有 pdfium 动态库，跳过 PDF 元数据用例");
+            return;
+        };
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic.pdf");
+        let source = PdfPageSource::open(&library, &sample, None).expect("打开带元数据的 PDF");
+        let metadata = source.metadata();
+        assert_eq!(metadata.title, "星落纪年 第7话", "UTF-16BE 标题应正确解码");
+        assert_eq!(metadata.author, "KWComic Demo");
+        assert_eq!(metadata.subject, "PDF 样例：3 页色条");
+        assert_eq!(metadata.keywords, "demo, sample, pdf");
+        assert_eq!(metadata.year, Some(2023), "CreationDate 取年份");
+
+        // 没有 Info 字典：空元数据（`write_minimal_pdf` 只拼了页与内容流）
+        let dir = tempfile::tempdir().expect("tempdir");
+        let plain = dir.path().join("plain.pdf");
+        write_minimal_pdf(&plain, 2);
+        let source = PdfPageSource::open(&library, &plain, None).expect("打开无元数据 PDF");
+        assert_eq!(source.metadata(), crate::source::SourceMetadata::default());
+    }
+
+    /// PDF 日期解析：标准 `D:YYYY…`、缺前缀、非法 / 越界都按"没有"处理。
+    #[test]
+    fn parses_pdf_date_year() {
+        assert_eq!(
+            super::parse_pdf_date_year("D:20231005120000+08'00'"),
+            Some(2023)
+        );
+        assert_eq!(super::parse_pdf_date_year("  2023  "), Some(2023));
+        assert_eq!(super::parse_pdf_date_year("D:19991231"), Some(1999));
+        assert_eq!(super::parse_pdf_date_year(""), None);
+        assert_eq!(super::parse_pdf_date_year("D:20"), None);
+        assert_eq!(super::parse_pdf_date_year("D:abcd0501"), None);
+        assert_eq!(super::parse_pdf_date_year("D:0202"), None, "越界年份不猜");
+        assert_eq!(super::parse_pdf_date_year("D:3020"), None);
     }
 }

@@ -92,7 +92,9 @@
   见 `docs/16` P0），识别漫画文件与"图片目录"；产出待处理清单写入内存队列，
    按路径排序（稳定顺序）。
 2. **入库**：对每个文件计算哈希（`sha1(前512KB)+size`）→ 查重 → 新建/更新 `comic` 与 `folder` 记录 → 读 `num_pages`（页数需要读压缩包目录，成本可控）。
-3. **元数据**：解析 `ComicInfo.xml`（若存在）；否则用文件名启发式预填 `series`/`number`（P1，见 LIB-20 的"文件名解析"）。
+3. **元数据**：解析 `ComicInfo.xml`（若存在）；PDF 再读内嵌 Info 字典
+   （`/Title`、`/Author`、`/Subject`、`/Keywords`、`/CreationDate` → `title`/`writer`/`summary`/`genre`/`year`，
+   **ComicInfo.xml 优先、只补空字段**，见 `docs/03` §4.4，2026-10-04）；否则用文件名启发式预填 `series`/`number`（P1，见 LIB-20 的"文件名解析"）。
 4. **封面**：解码 `cover_page` 页 → 缩放 512×768（内适配）→ 写缩略图；失败不影响入库，记入 `scan_error`。
 
 **数据与接口**：`scan_start` / `scan_cancel` / `scan_status` / `scan_resume`；事件 `cs://scan/progress`、`cs://scan/finished`；`scan_error` 表。

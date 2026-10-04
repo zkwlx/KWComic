@@ -510,6 +510,32 @@ mod tests {
             store.cover_dir().join(&cover).is_file(),
             "封面文件应落盘：{cover}"
         );
+
+        // 元数据（`docs/03` 第 4 节）：PDF Info 字典进库（title / writer / summary / genre / year）
+        let connection = store.connection().expect("连接");
+        let (title, writer, summary, genre, year): (String, String, String, String, Option<i64>) =
+            connection
+                .query_row(
+                    "SELECT info.title, info.writer, info.summary, info.genre, info.year
+                   FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+                  WHERE c.file_name = 'sample-comic.pdf'",
+                    [],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
+                    },
+                )
+                .expect("查 PDF 元数据");
+        assert_eq!(title, "星落纪年 第7话");
+        assert_eq!(writer, "KWComic Demo");
+        assert_eq!(summary, "PDF 样例：3 页色条");
+        assert_eq!(genre, "demo, sample, pdf");
+        assert_eq!(year, Some(2023));
     }
 
     fn write_cbz(dir: &Path, name: &str, pages: u32) -> std::path::PathBuf {

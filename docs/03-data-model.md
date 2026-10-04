@@ -439,6 +439,28 @@ v2.0 支持逐页信息。`ComicPageInfo` 属性：`Image`（序号，0 起）�
 - 写回前检查：文件可写、剩余空间 ≥ 文件大小 × 1.2；任一不满足则中止并保持原文件不变。
 - CBR / CB7 / CBT：不支持原地写回。按设置 `metadata.writeback_mode` 处理：`sidecar`（同目录写 `同名.xml`）或 `skip`（仅存库内），默认 `sidecar`。
 
+### 4.4 文件内嵌元数据（PDF Info 字典，2026-10-04）
+
+没有 `ComicInfo.xml` 的格式由"文件自带的元数据"补位，目前只有 PDF 的 Info 字典
+（pdfium `FPDF_GetMetaText`）：
+
+| PDF Info | DB 列 | 规则 |
+|---|---|---|
+| `/Title` | `title` | 空白不写入；进库后就是卡片标题（与 ComicInfo.xml 的 `Title` 同一条路） |
+| `/Author` | `writer` | 多作者按原文保留，不拆分 |
+| `/Subject` | `summary` | |
+| `/Keywords` | `genre` | 原文保留（逗号 / 分号分隔不归一），与 ComicInfo 的 `Genre` 同列 |
+| `/CreationDate` | `year` | 只取 `D:YYYY…` 的年份；解不出 = 空（月日 / XMP 日期不解析） |
+
+规则：
+
+- **ComicInfo.xml 优先**：只有目标列为空（含"只有空白"）时才用内嵌元数据补位
+  （`metadata::merge_source_metadata`，唯一调用方是 `ingest` 的两条入库路径）。
+- 用户手工编辑过的记录（`comic_info.edited = 1`）在扫描刷新时整个元数据块不被覆盖（LIB-20）。
+- 缺 pdfium / 打开失败 / 没有 Info 字典：字段留空并记一条日志，**不阻断入库**；
+  CBZ / CBR / EPUB 没有内嵌元数据，这一步是空操作。
+- 解码：pdfium 返回 UTF-16LE 字符串，中文标题直接可用（fixture `sample-comic.pdf` 即中文标题）。
+
 ---
 
 ## 5. 封面系统

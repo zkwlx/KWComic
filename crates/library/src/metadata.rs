@@ -1,10 +1,13 @@
-//! ComicInfo.xml 解析（见 `docs/03` 第 4 节）。
+//! ComicInfo.xml 解析 + 文件自带元数据的合并（见 `docs/03` 第 4 节）。
 //!
-//! 数据来源：压缩包内的 `ComicInfo.xml`（ComicRack 标准，v2.0 字段子集）。
+//! 数据来源：压缩包内的 `ComicInfo.xml`（ComicRack 标准，v2.0 字段子集）与文件内嵌元数据
+//! （目前只有 PDF 的 Info 字典，经 `comic_archive::PageSource::metadata()`）。
 //! 唯一写入方：`scan::scan_library` 调用本模块，把结果写入 `comic_info` 的元数据列。
 //! 消费方：`query::search_library` 与书库应用的信息面板。
 
 use std::path::Path;
+
+use comic_archive::SourceMetadata;
 
 /// 关注的元数据子集（空字符串表示缺失；共 20 个字段，见 `docs/08` M3-4 的黄金样本）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -43,6 +46,33 @@ impl ComicMetadata {
 pub fn read_metadata(comic_path: &Path) -> Option<ComicMetadata> {
     let xml = read_comic_info_xml(comic_path)?;
     parse_comic_info(&xml)
+}
+
+/// 把文件自带的元数据（PDF Info 字典）并进解析结果：**ComicInfo.xml 优先**。
+///
+/// ComicInfo.xml 是显式、可编辑的元数据（用户在书库里改的就是它），文件内嵌信息只在字段为空的
+/// 时候补位——CBZ / CBR / EPUB 没有内嵌元数据，`source` 是默认值，这个函数是空操作。
+/// 字段映射见 `docs/03` 第 4 节：`/Title`→`title`、`/Author`→`writer`、`/Subject`→`summary`、
+/// `/Keywords`→`genre`、`/CreationDate` 的年份→`year`。
+pub fn merge_source_metadata(target: &mut ComicMetadata, source: &SourceMetadata) {
+    fill_if_empty(&mut target.title, &source.title);
+    fill_if_empty(&mut target.writer, &source.author);
+    fill_if_empty(&mut target.summary, &source.subject);
+    fill_if_empty(&mut target.genre, &source.keywords);
+    if target.year.is_none() {
+        target.year = source.year;
+    }
+}
+
+/// 目标为空（或只有空白）时用来源值覆盖；来源本身也是空白就什么都不做。
+fn fill_if_empty(target: &mut String, source: &str) {
+    if !target.trim().is_empty() {
+        return;
+    }
+    let value = source.trim();
+    if !value.is_empty() {
+        *target = value.to_string();
+    }
 }
 
 /// 仅解析 XML 文本（便于单测）。
@@ -207,6 +237,66 @@ mod tests {
         writer.write_all(b"data").expect("写入");
         writer.finish().expect("收尾");
         assert!(read_metadata(&path).is_none());
+    }
+
+    /// PDF 内嵌元数据：空字段补位、ComicInfo.xml 已有的字段不被覆盖（`docs/03` 第 4 节）。
+    #[test]
+    fn source_metadata_fills_only_empty_fields() {
+        let source = SourceMetadata {
+            title: "  星落纪年 第7话  ".to_string(),
+            author: "KWComic Demo".to_string(),
+            subject: "PDF 样例".to_string(),
+            keywords: "demo, sample".to_string(),
+            year: Some(2023),
+        };
+
+        // 没有 ComicInfo.xml：全部来自内嵌元数据（值会被裁剪空白）
+        let mut empty = ComicMetadata::default();
+        merge_source_metadata(&mut empty, &source);
+        assert_eq!(empty.title, "星落纪年 第7话");
+        assert_eq!(empty.writer, "KWComic Demo");
+        assert_eq!(empty.summary, "PDF 样例");
+        assert_eq!(empty.genre, "demo, sample");
+        assert_eq!(empty.year, Some(2023));
+
+        // ComicInfo.xml 已有 title / writer / year：不被内嵌元数据覆盖，空字段照常补位
+        let mut explicit = ComicMetadata {
+            title: "手工标题".to_string(),
+            writer: "手工作者".to_string(),
+            year: Some(1999),
+            ..ComicMetadata::default()
+        };
+        merge_source_metadata(&mut explicit, &source);
+        assert_eq!(explicit.title, "手工标题");
+        assert_eq!(explicit.writer, "手工作者");
+        assert_eq!(explicit.year, Some(1999));
+        assert_eq!(explicit.summary, "PDF 样例", "空字段应被补位");
+        assert_eq!(explicit.genre, "demo, sample");
+
+        // 空白目标视为空：只写了空格的字段也会被补上
+        let mut blank = ComicMetadata {
+            title: "   ".to_string(),
+            ..ComicMetadata::default()
+        };
+        merge_source_metadata(&mut blank, &source);
+        assert_eq!(blank.title, "星落纪年 第7话");
+    }
+
+    /// 内嵌元数据全空时是空操作（CBZ / CBR / EPUB 走的路径）。
+    #[test]
+    fn empty_source_metadata_leaves_target_untouched() {
+        let mut target = ComicMetadata {
+            title: "只有标题".to_string(),
+            ..ComicMetadata::default()
+        };
+        merge_source_metadata(&mut target, &SourceMetadata::default());
+        assert_eq!(
+            target,
+            ComicMetadata {
+                title: "只有标题".to_string(),
+                ..ComicMetadata::default()
+            }
+        );
     }
 }
 

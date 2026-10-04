@@ -11,7 +11,7 @@ use comic_core::clock::Clock;
 
 use crate::cover::{cover_relative_path, extract_cover_at};
 use crate::error::LibraryError;
-use crate::metadata::read_metadata;
+use crate::metadata::{merge_source_metadata, read_metadata};
 use crate::store::LibraryStore;
 
 /// 单次入库的结果。
@@ -83,9 +83,9 @@ pub(crate) fn ingest_comic(
     }
 
     let hash = content_hash(path)?;
-    let page_count = {
+    let (page_count, source_metadata) = {
         let source = comic_archive::open_source_with_pdfium(path, pdfium_library, None)?;
-        source.page_count() as u32
+        (source.page_count() as u32, source.metadata())
     };
 
     // 首次入库：第 0 版封面；失败时记录 attempts（≥3 后由扫描跳过，见 LIB-07）
@@ -103,7 +103,9 @@ pub(crate) fn ingest_comic(
         None
     };
 
-    let metadata = read_metadata(path).unwrap_or_default();
+    // 文件内嵌元数据（PDF Info 字典）补 ComicInfo.xml 的空字段（`docs/03` 第 4 节）
+    let mut metadata = read_metadata(path).unwrap_or_default();
+    merge_source_metadata(&mut metadata, &source_metadata);
     let folder_id = {
         let connection = store.connection()?;
         let parent = relative
@@ -307,11 +309,12 @@ fn refresh_comic(
         pdfium_library,
     } = request;
     let hash = content_hash(path)?;
-    let page_count = {
+    let (page_count, source_metadata) = {
         let source = comic_archive::open_source_with_pdfium(path, pdfium_library, None)?;
-        source.page_count() as u32
+        (source.page_count() as u32, source.metadata())
     };
-    let metadata = read_metadata(path).unwrap_or_default();
+    let mut metadata = read_metadata(path).unwrap_or_default();
+    merge_source_metadata(&mut metadata, &source_metadata);
 
     let (cover_page, cover_stamp, cover_attempts): (u32, i64, i64) = {
         let connection = store.connection()?;

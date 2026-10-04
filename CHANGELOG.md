@@ -215,6 +215,30 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-04 — PDF 元数据入库：卡片标题 / 搜索能用 PDF 自带的标题与作者（0.1.48）
+
+- **背景**：PDF 扫描此前只拿页数与封面，PDF 自己的 Info 字典（标题 / 作者 / 主题 / 关键词 / 创建日期）
+  一直是丢的——卡片显示文件名、搜索搜不到作者，系列识别也没有线索。
+- **实现**：
+  - `crates/archive`：`PageSource::metadata()`（默认空），`PdfPageSource` 读 pdfium 的 Info 字典
+    （`/Title`、`/Author`、`/Subject`、`/Keywords`、`/CreationDate` 的年份；缺字段留空，
+    文件被换 / 密码变化时记一条 warn 返回空表，不影响入库的其它字段）。
+  - `crates/library`：`metadata::merge_source_metadata` 把内嵌元数据补进 ComicInfo.xml 的结果
+    ——**ComicInfo.xml 优先**，只有空（含"只有空白"）的字段才补位；首扫与"文件变化后刷新"
+    两条入库路径都接上。CBZ / CBR / EPUB 没有内嵌元数据，这一步是空操作。
+  - 字段映射：`/Title`→`title`（卡片标题，与 ComicInfo.xml 的 Title 同一条路）、`/Author`→`writer`、
+    `/Subject`→`summary`、`/Keywords`→`genre`、`/CreationDate` 的年份→`year`（详见 `docs/03` §4.4）。
+  - fixture：`fixtures/make-pdf-sample.py` 生成带 Info 字典的 `sample-comic.pdf`（中文标题走 UTF-16BE，
+    顺带验证解码），locked / toc 两个衍生 fixture 一并重生成。
+- **旧数据**：无 schema 变化。已有 PDF 的元数据要靠一次强制重扫（单本"重新扫描"或"重新扫描全部"）
+  才会补——增量扫描按 size/mtime 跳过未变化的文件。
+- **验证**：archive 单测 `reads_pdf_info_metadata_when_pdfium_available`（中文标题 / 作者 / 主题 /
+  关键词 / 年份，且无 Info 的 PDF 返回空元数据）与 `parses_pdf_date_year`；library 单测
+  `source_metadata_fills_only_empty_fields` / `empty_source_metadata_leaves_target_untouched`，
+  并在 `ingests_pdf_when_pdfium_available` 里断言 PDF 的 title/writer/summary/genre/year 真进了库；
+  fmt / clippy --workspace --all-targets -D warnings / test --workspace / check-i18n.sh 全绿。
+  版本号 0.1.47 → 0.1.48（`Cargo.lock` 已同步）。
+
 ## 2026-10-04 — 范围决定：PDF 文本选择与 ⌘D 系统词典不做
 
 - **背景**（用户 2026-10-04 提问）：`docs/16` P2 剩下的「文本层选择 + `⌘D` 词典」还值不值得做。
