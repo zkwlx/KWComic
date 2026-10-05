@@ -46,6 +46,7 @@
 | [`14-tauri-retirement.md`](./14-tauri-retirement.md) | **Tauri / TS 资产退役清理清单与执行记录**（逐项删除清单、依赖收敛、执行批次与验收断言） | 所有人 |
 | [`15-code-health-refactor.md`](./15-code-health-refactor.md) | **代码健康度体检与重构清单**（R1–R15：死代码 / 半迁移、模块化、概念两处家、并发与错误处理；含证据命令、批次与验收标准） | 所有人 / 执行重构的 AI 代理 |
 | [`16-pdf-support-plan.md`](./16-pdf-support-plan.md) | **PDF 支持工作规划**（pdfium：现状盘点、设计决策、P0–P3 分期任务与验收、打包/签名/许可风险） | 所有人 / 接手 PDF 的 AI 代理 |
+| [`17-reference-feature-gap.md`](./17-reference-feature-gap.md) | **对标开源漫画应用的能力差距梳理**（Komga/Kavita/Calibre/Mihon/YACReader 等；分三档列出未做功能、证据与建议顺序，**不改变规格**） | 所有人 / 排期的产品决策 |
 | [`appendix-a-yacreader-inventory.md`](./appendix-a-yacreader-inventory.md) | YACReader 源码功能盘点与证据（表结构、模块、字符串清单、变更日志要点） | 需要追溯需求来源时 |
 
 ---
