@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use comic_imaging::{
     Filters, FitMode, ResizeAlgorithm, Rotation, apply_filters, apply_rotation, compose_horizontal,
-    fit_size, resize_to,
+    compose_spread_maximized, fit_size, resize_to,
 };
 use comic_reader_core::{ProblemKind, ReaderSession, decode_page_bytes, layout::ReadingDirection};
 use image::RgbaImage;

@@ -1064,6 +1064,37 @@ fn screenshots_match_baseline() {
         assert_matches_baseline("reader-landscape", &snapshot);
         ui.invoke_set_mode(0);
 
+        // 场景 1z：双页里两页尺寸不同（用户 2026-10-05）——短页也要尽量大、两页都撑满高度。
+        // 此前是「先拼成一张再整体 contain」，700×900 那页只能跟着 800×1200 一起缩，
+        // 屏幕下方留一大块空白。
+        let mixed_comic = temp.path().join("混排双页 001.cbz");
+        // 3 页：封面单页（1 独立成屏），第 2–3 页组成跨页（尺寸不同）
+        write_cbz_with_sizes(&mixed_comic, &[(800, 1200), (700, 900), (800, 1200)]);
+        app.open_external_path(mixed_comic);
+        let mixed = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || mixed.get_page_count() == 3),
+            "混排双页漫画应打开"
+        );
+        ui.invoke_set_mode(1);
+        ui.invoke_goto_page(2);
+        let mixed_settled = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                mixed_settled.get_page_display_height() > 300.0 && !mixed_settled.get_page_loading()
+            }),
+            "混排双页应渲染完成（显示尺寸 {}×{}）",
+            ui.get_page_display_width(),
+            ui.get_page_display_height()
+        );
+        ui.invoke_ui_activity();
+        ui.set_show_toolbar(true);
+        ui.set_toast_text("".into());
+        let _ = ui.window().take_snapshot();
+        let snapshot = ui.window().take_snapshot().expect("混排双页截图");
+        assert_matches_baseline("reader-double-mixed", &snapshot);
+        ui.invoke_set_mode(0);
+
         // 场景 2x：PDF（docs/16 P0）——pdfium 按目标宽度渲染的一页（含底栏页码与进度）
         if pdfium_library.is_some() {
             app.open_external_path(PathBuf::from(concat!(

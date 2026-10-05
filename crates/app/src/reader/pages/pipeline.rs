@@ -109,6 +109,21 @@ pub(super) fn render(
     }
 
     // 3. 双页合成（RTL 时第一页在右）
+    //
+    // 「适应页面」（默认）走**两页各自尽量大**的合成（用户 2026-10-05）：比例不同的两页
+    // 各自撑满视口，短页不再被长页拖着一起缩；排不下时该函数内部退回整体等比（不裁切）。
+    // 其它适配方式（宽度 / 高度 / 原始）保持原行为：先按源尺寸拼好，再由下面第 5 步统一缩放。
+    let scale = job.spec.scale_limited();
+    let zoom = job.spec.zoom.clamp(0.25, 8.0);
+    let spread_maximized = job.pages.len() == 2 && matches!(job.spec.fit, FitMode::Contain);
+    let spread_target = (
+        (job.spec.viewport.0.max(32.0) * zoom * scale)
+            .round()
+            .max(1.0) as u32,
+        (job.spec.viewport.1.max(32.0) * zoom * scale)
+            .round()
+            .max(1.0) as u32,
+    );
     let mut images = images.into_iter();
     let composed: RgbaImage = match (images.next(), images.next()) {
         // 单页：解码缓存里只有这一份引用时直接拿走，省掉整页拷贝（4000×6000 一页 ≈ 4ms / 96 MB）
@@ -119,6 +134,28 @@ pub(super) fn render(
         (Some(first), Some(second)) => {
             let gap = (job.spec.scale_limited() * 8.0).round().max(1.0) as u32;
             match direction {
+                ReadingDirection::LeftToRight if spread_maximized => compose_spread_maximized(
+                    &first,
+                    &second,
+                    gap,
+                    spread_target,
+                    job.spec.algorithm,
+                )
+                .map_err(|error| RenderFailure::Page {
+                    page: job.pages.first().copied().unwrap_or(1),
+                    message: crate::tr!("双页合成失败：{}", error),
+                })?,
+                ReadingDirection::RightToLeft if spread_maximized => compose_spread_maximized(
+                    &second,
+                    &first,
+                    gap,
+                    spread_target,
+                    job.spec.algorithm,
+                )
+                .map_err(|error| RenderFailure::Page {
+                    page: job.pages.first().copied().unwrap_or(1),
+                    message: crate::tr!("双页合成失败：{}", error),
+                })?,
                 ReadingDirection::LeftToRight => {
                     compose_horizontal(&first, Some(&second), gap, [0, 0, 0])
                 }
@@ -142,7 +179,11 @@ pub(super) fn render(
     // 5. 目标尺寸（逻辑尺寸 × 设备像素比，再做像素预算裁剪）
     let viewport = (job.spec.viewport.0.max(32.0), job.spec.viewport.1.max(32.0));
     let zoom = job.spec.zoom.clamp(0.25, 8.0);
-    let display = if job.continuous {
+    let display = if spread_maximized {
+        // 双页最大化时合成尺寸已经是「按视口算好的结果」：直接换算逻辑尺寸，
+        // 不能再 fit 一次（否则会把刚算好的两页比例关系又拉回整体缩放）
+        (image.width() as f32 / scale, image.height() as f32 / scale)
+    } else if job.continuous {
         // 连续滚动：按宽度适配，高度按原图比例
         let width = viewport.0;
         let height = width * (image.height() as f32 / image.width().max(1) as f32);
@@ -183,12 +224,17 @@ pub(super) fn render(
         )
     };
     let resize_started = Instant::now();
-    let image = resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
-        RenderFailure::Page {
-            page: job.pages.first().copied().unwrap_or(1),
-            message: crate::tr!("缩放失败：{}", error),
-        }
-    })?;
+    let image = if (image.width(), image.height()) == (width, height) {
+        // 尺寸已经对上（双页最大化路径、或预算没触发裁剪）：省掉一次同样尺寸的重采样
+        image
+    } else {
+        resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
+            RenderFailure::Page {
+                page: job.pages.first().copied().unwrap_or(1),
+                message: crate::tr!("缩放失败：{}", error),
+            }
+        })?
+    };
     let resize_ms = resize_started.elapsed().as_secs_f64() * 1000.0;
     if let Some(stats) = stats {
         stats.push(RenderSample {

@@ -15,7 +15,7 @@ pub mod pipeline;
 pub mod resize;
 
 pub use cache::{ByteLru, CacheStats};
-pub use compose::compose_horizontal;
+pub use compose::{compose_horizontal, compose_spread_maximized};
 pub use decode::{
     DecodedImage, ImagingError, MAX_DIMENSION, MAX_PIXELS, MAX_TALL_DIMENSION, decode, decode_wide,
     decode_with_max_dimension, prewarm_native_codecs, probe_dimensions,

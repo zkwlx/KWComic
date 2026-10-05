@@ -121,6 +121,13 @@
 > 其余模式（单页 / 连续 / 平铺）的排版不受它影响。
 > **仍未做**（`docs/12` R11 第②步）：`page_index` 表与 `is_double_page` 落库、手动标记跨页状态、文件名启发式（`1011.jpg`）与 ComicInfo `Pages` 元数据、展开顺延的写回。
 
+> **缩放规则（2026-10-05 用户反馈）**：两页**各自**按视口做 contain——比例不同的两页缩放不同，
+> 能撑满高度的都撑满，短页不再被长页拖着一起缩、屏幕下方留一大块黑边；两页按各自缩放
+> **排不下**时退回整体等比缩放（等于原来的 contain 行为，绝不裁切），高度不同的页在画布里垂直居中。
+> 只在「适应页面」（默认）下生效，适应宽度 / 高度 / 原始保持原行为。实现是
+> `comic_imaging::compose_spread_maximized`（应用管线 `crates/app/src/reader/pages/pipeline.rs` 调用；
+> reader-core 的 `render_spread*` 仓储里没有调用方）。截图基线 `reader-double-mixed`（700×900 + 800×1200）。
+
 **数据与接口**：`comic://spread/<key>/<left>/<right>?w=&h=&q=`；页面配对计算在 Rust 侧（共享 `PageLayout` 逻辑，前端不重复实现）。
 
 **边界与错误**
