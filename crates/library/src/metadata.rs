@@ -75,6 +75,20 @@ fn fill_if_empty(target: &mut String, source: &str) {
     }
 }
 
+/// ComicInfo / 文件内嵌信息都没给的 `series` / `number` / `volume`，用文件名启发式补
+/// （`docs/05` LIB-03 第 3 步）。
+///
+/// 只补空字段；文件名里没有编号 token 时什么都不做（见 [`crate::filename_metadata`]）。
+pub fn apply_filename_hints(target: &mut ComicMetadata, file_name: &str) {
+    let hints = crate::filename_metadata::parse_filename_metadata(file_name);
+    if hints.series.is_empty() {
+        return;
+    }
+    fill_if_empty(&mut target.series, &hints.series);
+    fill_if_empty(&mut target.number, &hints.number);
+    fill_if_empty(&mut target.volume, &hints.volume);
+}
+
 /// 仅解析 XML 文本（便于单测）。
 pub fn parse_comic_info(xml: &str) -> Option<ComicMetadata> {
     let mut metadata = ComicMetadata::default();
@@ -186,6 +200,23 @@ mod tests {
         assert_eq!(metadata.genre, "科幻");
         assert_eq!(metadata.summary, "主角在轨道站醒来。");
         assert!(!metadata.is_empty());
+    }
+
+    #[test]
+    fn filename_hints_only_fill_empty_fields() {
+        let mut metadata = ComicMetadata {
+            series: "已有系列".to_string(),
+            ..ComicMetadata::default()
+        };
+        apply_filename_hints(&mut metadata, "[汉化组] 夜航西飞 第12话.cbz");
+        assert_eq!(metadata.series, "已有系列", "已有值不能被文件名覆盖");
+        assert_eq!(metadata.number, "12", "空的期号应被补上");
+
+        let mut empty = ComicMetadata::default();
+        apply_filename_hints(&mut empty, "[汉化组] 夜航西飞 第12话.cbz");
+        assert_eq!(empty.series, "夜航西飞");
+        assert_eq!(empty.number, "12");
+        assert_eq!(empty.volume, "");
     }
 
     #[test]

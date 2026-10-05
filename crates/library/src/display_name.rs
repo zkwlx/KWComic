@@ -35,29 +35,41 @@ const PART_MARKER_UNITS: [&str; 6] = ["巻", "卷", "話", "话", "册", "冊"];
 /// 见模块头注释。
 pub fn display_name_from_file(file_name: &str) -> String {
     let stem = strip_extension(file_name);
+    clean_groups(&stem).unwrap_or(stem)
+}
+
+/// 去掉首尾连续的括号组并折叠空白；结果过短或被括号组吃光时返回 `None`。
+///
+/// `display_name_from_file` 与文件名解析（`filename_metadata`）共用的一份规则。
+pub fn clean_groups(raw: &str) -> Option<String> {
+    clean_groups_with_min(raw, MIN_DISPLAY_NAME_CHARS)
+}
+
+/// 同 [`clean_groups`]，但自定义最短长度（文件名解析里 2 个汉字的系列名也认）。
+pub(crate) fn clean_groups_with_min(raw: &str, min_chars: usize) -> Option<String> {
     let mut start = 0usize;
-    let mut end = stem.len();
-    while let Some(next) = skip_group_forward(&stem, start) {
+    let mut end = raw.len();
+    while let Some(next) = skip_group_forward(raw, start) {
         start = next;
     }
     if start > end {
-        return stem;
+        return None;
     }
-    while let Some((group_start, content)) = trailing_group(&stem[..end]) {
-        if is_part_marker(&stem[content]) {
+    while let Some((group_start, content)) = trailing_group(&raw[..end]) {
+        if is_part_marker(&raw[content]) {
             break;
         }
         end = group_start;
     }
     if start >= end {
         // 首尾括号组把整串吃光了（例如 "[A] [B]"）：退回原名，别越界切片
-        return stem;
+        return None;
     }
-    let cleaned = collapse_whitespace(&stem[start..end]);
-    if cleaned.chars().count() < MIN_DISPLAY_NAME_CHARS {
-        stem
+    let cleaned = collapse_whitespace(&raw[start..end]);
+    if cleaned.chars().count() < min_chars {
+        None
     } else {
-        cleaned
+        Some(cleaned)
     }
 }
 

@@ -95,6 +95,11 @@
 3. **元数据**：解析 `ComicInfo.xml`（若存在）；PDF 再读内嵌 Info 字典
    （`/Title`、`/Author`、`/Subject`、`/Keywords`、`/CreationDate` → `title`/`writer`/`summary`/`genre`/`year`，
    **ComicInfo.xml 优先、只补空字段**，见 `docs/03` §4.4，2026-10-04）；否则用文件名启发式预填 `series`/`number`（P1，见 LIB-20 的"文件名解析"）。
+   **文件名启发式已落地（2026-10-05，0.1.66）**：`crates/library/src/filename_metadata.rs` 识别
+   `第03巻`（→ volume）/`第12話·第5期·第3回`（→ number）/`v03`/`Vol.2`/`volume 3`（→ volume）/
+   `#7`（→ number）/结尾独立数字（→ number，`19xx`·`20xx` 视为年份跳过），系列名用与卡片标题同一套
+   括号组清洗（`[汉化组] 夜航西飞 第12话` → series=夜航西飞、number=12）；**没有编号 token 就什么都不填**，
+   避免把每个文件名都变成系列名；只在文件内元数据为空的字段上补（`apply_filename_hints`）。
 4. **封面**：解码 `cover_page` 页 → 缩放 512×768（内适配）→ 写缩略图；失败不影响入库，记入 `scan_error`。
 
 **数据与接口**：`scan_start` / `scan_cancel` / `scan_status` / `scan_resume`；事件 `cs://scan/progress`、`cs://scan/finished`；`scan_error` 表。

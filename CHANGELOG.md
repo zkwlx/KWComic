@@ -215,6 +215,27 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-05 — 文件名启发式：扫描时预填系列 / 期号 / 卷（0.1.66）
+
+- **背景**（`docs/17` 第一梯队 #7 拆出的 #7b）：`docs/05` LIB-03 第 3 步写了「没有 ComicInfo 时
+  用文件名启发式预填 `series`/`number`」，但扫描阶段只把文件名用于显示标题，
+  `[汉化组] 夜航西飞 第12话.cbz` 这类文件在库里没有系列与期号，整理/重命名模板也用不上。
+- **实现**：新增 `crates/library/src/filename_metadata.rs`：
+  - 识别 `第03巻`（→ volume）、`第12話 / 第5期 / 第3回`（→ number）、`v03` / `Vol.2` / `volume 3`
+    （→ volume）、`#7`（→ number）、结尾独立数字（→ number；`19xx`/`20xx` 视为年份跳过）；
+    全角数字也认（`第０３巻`）；
+  - 系列名 = 去掉编号 token 后再走与卡片标题同一套括号组清洗
+    （`[はたけのお肉 (みな本)] 猫のペット 第03巻 (COMIC1☆13)` → series=猫のペット、volume=3）；
+  - **没有编号 token 就什么都不填**（避免把每个文件名都变成系列名），且只补
+    ComicInfo / PDF 内嵌信息为空的字段（`apply_filename_hints`），调用点在入库与刷新两条路径；
+  - 用户手工编辑过的记录照旧不覆盖（`edited = 1` 的保护不变）。
+- **旧数据**：已有库不会自动重扫；下次「更新库」时未编辑过的记录会补上（想立刻生效就手动更新库）。
+- **验证**：`filename_metadata` 单测 7 条（巻/話/v/Vol/#/结尾数字/全角/年份跳过/纯数字文件名）、
+  `metadata::filename_hints_only_fill_empty_fields` 断言「只补空字段」、`scan` 集成断言
+  （`[汉化组] 夜航西飞 第12话.cbz` 入库后 series=夜航西飞、number=12；无编号的文件保持为空）；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace` / `check-i18n.sh` 全绿。
+  版本号 0.1.65 → 0.1.66（`Cargo.lock` 已同步）。
+
 ## 2026-10-05 — 智能列表（保存的搜索，0.1.65）
 
 - **背景**（`docs/17` 对标梳理第一梯队第 4 项）：搜索语法（`docs/05` LIB-10）早就完整，

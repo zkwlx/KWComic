@@ -14,6 +14,7 @@ pub mod display_name;
 pub mod duplicates;
 pub mod error;
 pub mod favorites;
+pub mod filename_metadata;
 pub mod folder;
 pub mod folder_ops;
 pub mod import;

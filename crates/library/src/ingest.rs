@@ -11,7 +11,7 @@ use comic_core::clock::Clock;
 
 use crate::cover::{cover_relative_path, extract_cover_at};
 use crate::error::LibraryError;
-use crate::metadata::{merge_source_metadata, read_metadata};
+use crate::metadata::{apply_filename_hints, merge_source_metadata, read_metadata};
 use crate::store::LibraryStore;
 
 /// 单次入库的结果。
@@ -103,9 +103,16 @@ pub(crate) fn ingest_comic(
         None
     };
 
-    // 文件内嵌元数据（PDF Info 字典）补 ComicInfo.xml 的空字段（`docs/03` 第 4 节）
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("未命名")
+        .to_string();
+    // 文件内嵌元数据（PDF Info 字典）补 ComicInfo.xml 的空字段（`docs/03` 第 4 节）；
+    // 都空着的 series / number / volume 再用文件名启发式补（`docs/05` LIB-03 第 3 步）
     let mut metadata = read_metadata(path).unwrap_or_default();
     merge_source_metadata(&mut metadata, &source_metadata);
+    apply_filename_hints(&mut metadata, &file_name);
     let folder_id = {
         let connection = store.connection()?;
         let parent = relative
@@ -115,11 +122,6 @@ pub(crate) fn ingest_comic(
         crate::folder::ensure_folder(&connection, parent)?
     };
 
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("未命名")
-        .to_string();
     let now = comic_core::clock::SystemClock.now_unix();
 
     let connection = store.connection()?;
@@ -315,6 +317,11 @@ fn refresh_comic(
     };
     let mut metadata = read_metadata(path).unwrap_or_default();
     merge_source_metadata(&mut metadata, &source_metadata);
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("未命名");
+    apply_filename_hints(&mut metadata, file_name);
 
     let (cover_page, cover_stamp, cover_attempts): (u32, i64, i64) = {
         let connection = store.connection()?;

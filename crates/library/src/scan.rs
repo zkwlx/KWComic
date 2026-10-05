@@ -575,6 +575,31 @@ mod tests {
         assert_eq!(store.counts().expect("计数").comics, 2);
     }
 
+    /// 文件名启发式（docs/05 LIB-03 第 3 步）：没有 ComicInfo 时用 `[组] 系列 第N话` 预填 series/number。
+    #[test]
+    fn scans_fill_series_and_number_from_filename() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_cbz(dir.path(), "[汉化组] 夜航西飞 第12话.cbz", 2);
+        write_cbz(dir.path(), "没有编号的名字.cbz", 1);
+
+        scan_library(&store, ScanOptions::default()).expect("扫描失败");
+        let comics = store.list_comics(0).expect("列表");
+        let parsed = comics
+            .iter()
+            .find(|row| row.file_name.contains("夜航西飞"))
+            .expect("应入库");
+        assert_eq!(parsed.series, "夜航西飞", "系列来自文件名");
+        assert_eq!(parsed.number, "12", "期号来自「第12话」");
+
+        let plain = comics
+            .iter()
+            .find(|row| row.file_name.contains("没有编号"))
+            .expect("应入库");
+        assert_eq!(plain.series, "", "没有编号 token 时不该猜系列名");
+        assert_eq!(plain.number, "");
+    }
+
     #[test]
     fn skips_appledouble_hidden_macosx_and_pdf_entries() {
         use std::sync::{Arc, Mutex};
