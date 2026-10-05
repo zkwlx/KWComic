@@ -15,16 +15,56 @@ const OPEN_REQUEST_PREFIX: &str = "CS-OPEN 1 ";
 /// 等待阅读器回报版本的超时：超时按「老版本（不回包）」处理，不让书库卡住。
 const VERSION_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(400);
 
-/// 打开请求：路径 + 发送方（书库）版本；老书库不带版本 → `sender_version = None`。
+/// 打开请求：路径 + 发送方（书库）版本 + 书库当前视图的顺序（队列）。
+///
+/// 队列让阅读器的「上一部 / 下一部」按用户看到的**网格顺序**走，而不是阅读器自己按
+/// 同目录文件名重排（用户 2026-10-05 反馈：切下一部与书库网格顺序对不上）。
+/// 老书库不带版本也不带队列 → `sender_version = None`、`queue` 为空（阅读器按目录兜底）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenRequest {
     pub path: PathBuf,
     pub sender_version: Option<String>,
+    /// 书库网格顺序里的**绝对路径**（含当前这本）；空 = 没给（老书库 / Finder 打开 / 独立使用）。
+    pub queue: Vec<PathBuf>,
 }
 
 /// 阅读器监听的本机 socket 路径（每个用户一份，位于应用数据目录内）。
 pub fn reader_open_socket_path(data_root: &Path) -> PathBuf {
     data_root.join("reader").join("open.sock")
+}
+
+/// 队列文件的路径：书库**拉起新阅读器进程**时走它——命令行塞不下几千条路径。
+pub fn reader_open_queue_path(data_root: &Path) -> PathBuf {
+    data_root.join("reader").join("open-queue.txt")
+}
+
+/// 原子写队列（临时文件 + rename），返回文件路径。
+pub fn write_open_queue(data_root: &Path, queue: &[PathBuf]) -> std::io::Result<PathBuf> {
+    let path = reader_open_queue_path(data_root);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut body = String::new();
+    for item in queue {
+        body.push_str(&item.to_string_lossy());
+        body.push('\n');
+    }
+    let temporary = path.with_file_name("open-queue.txt.tmp");
+    std::fs::write(&temporary, body)?;
+    std::fs::rename(&temporary, &path)?;
+    Ok(path)
+}
+
+/// 读队列文件（阅读器 `--queue-file`）；文件缺失 / 读不动时返回空表（按目录兜底）。
+pub fn read_open_queue(path: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// 书库监听“阅读进度已更新”通知的 socket 路径（阅读器 → 书库，见 M3 门槛 300 ms）。
@@ -87,6 +127,7 @@ pub fn send_open_request(
     socket_path: &Path,
     comic_path: &Path,
     sender_version: &str,
+    queue: &[PathBuf],
 ) -> std::io::Result<Option<String>> {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
@@ -97,6 +138,17 @@ pub fn send_open_request(
     stream.write_all(b"\n")?;
     stream.write_all(comic_path.to_string_lossy().as_bytes())?;
     stream.write_all(b"\n")?;
+    // 队列（可选）：路径之后一行一个绝对路径，读到 EOF 为止。
+    // 写失败**不算请求失败**——老阅读器只读前两行就断开，写队列会吃到 EPIPE；
+    // 回包（版本）是它在读之前就写好的，仍能读出来（只是没有队列，退回目录兜底）。
+    for item in queue {
+        if stream.write_all(item.to_string_lossy().as_bytes()).is_err() {
+            break;
+        }
+        if stream.write_all(b"\n").is_err() {
+            break;
+        }
+    }
     stream.flush()?;
 
     // 等阅读器回报版本；超时/空回包都按「老版本」处理（不阻塞书库）
@@ -117,6 +169,7 @@ pub fn send_open_request(
     _socket_path: &Path,
     _comic_path: &Path,
     _sender_version: &str,
+    _queue: &[PathBuf],
 ) -> std::io::Result<Option<String>> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
@@ -181,32 +234,50 @@ pub fn read_open_request(
         ));
     }
     let first = first.trim_end_matches(['\n', '\r']);
-    let (path, sender_version) = match first.strip_prefix(OPEN_REQUEST_PREFIX) {
-        Some(version) => {
-            let mut second = String::new();
-            if reader.read_line(&mut second)? == 0 {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::UnexpectedEof,
-                    "打开请求缺少路径",
-                ));
-            }
-            (
-                second.trim_end_matches(['\n', '\r']).to_string(),
-                Some(version.trim().to_string()),
-            )
+    let Some(version) = first.strip_prefix(OPEN_REQUEST_PREFIX) else {
+        // 老书库：整行就是路径，没有版本也没有队列——**不能**在这里继续读到 EOF：
+        // 老书库发完这一行可能还开着连接（2026-10-05 实测会把读取线程挂住）。
+        if first.is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "打开请求缺少路径",
+            ));
         }
-        // 老书库：整行就是路径
-        None => (first.to_string(), None),
+        return Ok(OpenRequest {
+            path: PathBuf::from(first),
+            sender_version: None,
+            queue: Vec::new(),
+        });
     };
+    let mut second = String::new();
+    if reader.read_line(&mut second)? == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "打开请求缺少路径",
+        ));
+    }
+    let path = second.trim_end_matches(['\n', '\r']).to_string();
     if path.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "打开请求缺少路径",
         ));
     }
+    // 队列（可选）：剩下的每一行都是一个绝对路径，读到 EOF 为止。
+    // 新书库读完回包就会断开，所以这里能正常收尾；没有队列的老新书库（0.1.57 之前）
+    // 发完两行不关也只会等到 400ms 回包超时后断开，同样会 EOF。
+    let mut queue = Vec::new();
+    for line in reader.lines() {
+        let line = line?;
+        let trimmed = line.trim_end_matches(['\n', '\r']);
+        if !trimmed.is_empty() {
+            queue.push(PathBuf::from(trimmed));
+        }
+    }
     Ok(OpenRequest {
         path: PathBuf::from(path),
-        sender_version: sender_version.filter(|version| !version.is_empty()),
+        sender_version: Some(version.trim().to_string()).filter(|text| !text.is_empty()),
+        queue,
     })
 }
 
@@ -227,7 +298,7 @@ mod tests {
             read_open_request(&mut stream).expect("读取请求")
         });
 
-        let reply = send_open_request(&socket, Path::new("/comics/星落 01.cbz"), "0.1.0")
+        let reply = send_open_request(&socket, Path::new("/comics/星落 01.cbz"), "0.1.0", &[])
             .expect("发送")
             .expect("应拿到阅读器版本");
         assert_eq!(reply, "0.2.0");
@@ -258,6 +329,54 @@ mod tests {
         let request = handle.join().expect("线程");
         assert_eq!(request.path, PathBuf::from("/comics/legacy.cbz"));
         assert_eq!(request.sender_version, None, "老书库没有版本信息");
+        assert!(request.queue.is_empty(), "老书库没有队列");
+    }
+
+    /// 新协议带**书库网格顺序**：路径之后的每一行都是一个绝对路径（用户 2026-10-05）。
+    #[cfg(unix)]
+    #[test]
+    fn sends_and_receives_queue_with_the_request() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let socket = reader_open_socket_path(dir.path());
+        let listener = bind_open_listener(&socket).expect("监听");
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("接受连接");
+            write_open_version_reply(&mut stream, "0.2.0").expect("回包版本");
+            read_open_request(&mut stream).expect("读取请求")
+        });
+        let queue = vec![
+            PathBuf::from("/comics/星落 01.cbz"),
+            PathBuf::from("/comics/星落 02.cbz"),
+            PathBuf::from("/comics/星落 03.cbz"),
+        ];
+        let reply = send_open_request(&socket, Path::new("/comics/星落 02.cbz"), "0.1.0", &queue)
+            .expect("发送")
+            .expect("应拿到阅读器版本");
+        assert_eq!(reply, "0.2.0");
+        let received = handle.join().expect("线程");
+        assert_eq!(received.path, PathBuf::from("/comics/星落 02.cbz"));
+        assert_eq!(received.queue, queue, "队列要按原顺序原样传到阅读器");
+    }
+
+    /// 拉起新进程时的队列文件：原子写入（不留临时文件）+ 按行读回。
+    #[test]
+    fn queue_file_round_trips_without_leaving_temp_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let queue = vec![
+            PathBuf::from("/comics/a.cbz"),
+            PathBuf::from("/comics/带空格 的书.cbz"),
+        ];
+        let path = write_open_queue(dir.path(), &queue).expect("写队列");
+        assert!(path.is_file(), "队列文件应落盘：{}", path.display());
+        assert_eq!(read_open_queue(&path), queue);
+        assert!(
+            !path.with_file_name("open-queue.txt.tmp").exists(),
+            "原子写入不应留下临时文件"
+        );
+        // 相同数据再写一次（覆盖）也要是同样的结果
+        let again = write_open_queue(dir.path(), &queue).expect("重写队列");
+        assert_eq!(read_open_queue(&again), queue);
+        assert!(read_open_queue(&dir.path().join("不存在.txt")).is_empty());
     }
 
     /// 老阅读器不回包：`Ok(None)`，书库据此提示「可能是旧版本」。
@@ -279,7 +398,8 @@ mod tests {
             let _ = reader.read_line(&mut path);
             assert!(header.starts_with(OPEN_REQUEST_PREFIX));
         });
-        let reply = send_open_request(&socket, Path::new("/comics/a.cbz"), "0.1.0").expect("发送");
+        let reply =
+            send_open_request(&socket, Path::new("/comics/a.cbz"), "0.1.0", &[]).expect("发送");
         assert_eq!(reply, None, "没有回包 → 版本未知");
         handle.join().expect("线程");
     }
@@ -289,7 +409,7 @@ mod tests {
     fn send_without_listener_fails_so_caller_can_fall_back() {
         let dir = tempfile::tempdir().expect("tempdir");
         let socket = reader_open_socket_path(dir.path());
-        assert!(send_open_request(&socket, Path::new("/comics/a.cbz"), "0.1.0").is_err());
+        assert!(send_open_request(&socket, Path::new("/comics/a.cbz"), "0.1.0", &[]).is_err());
     }
 
     #[cfg(unix)]

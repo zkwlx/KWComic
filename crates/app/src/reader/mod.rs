@@ -69,10 +69,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         Err(error) => {
             // 已有一个阅读器在跑：把本次要打开的路径转给它，然后本进程直接退出
             if let Some(path) = app::cli_path() {
+                // 队列（书库当前网格顺序）一起转过去：否则正在跑的那个实例会按自己的目录兜底
+                let queue = app::cli_queue();
                 match comic_core::open_channel::send_open_request(
                     &socket_path,
                     &path,
                     crate::APP_VERSION,
+                    &queue,
                 ) {
                     Ok(reply_version) => {
                         // 版本不一致由**接收方**（正在运行的阅读器）提示用户——它才知道对端版本；
@@ -133,7 +136,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                             version_notice_for_sender(request.sender_version.as_deref())
                                 .into_iter()
                                 .map(OpenEvent::Toast)
-                                .chain(std::iter::once(OpenEvent::Open(request.path)))
+                                .chain(std::iter::once(OpenEvent::Open {
+                                    path: request.path,
+                                    queue: request.queue,
+                                }))
                                 .collect();
                         for event in events {
                             if sender.send(event).is_err() {
@@ -155,11 +161,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 move || {
                     while let Ok(event) = receiver.try_recv() {
                         match event {
-                            OpenEvent::Open(path) => {
+                            OpenEvent::Open { path, queue } => {
                                 // 书库可能刚用过「在访达中显示」（Finder 在最前）：先把阅读器
                                 // 带到前台，否则用户看到的是 Finder 窗口（用户 2026-10-03 反馈）
                                 crate::common::app_activate::bring_to_front();
-                                application.open_external_path(path);
+                                application.open_external_path_with_queue(path, queue);
                             }
                             OpenEvent::Toast(text) => {
                                 if let Some(ui) = weak.upgrade() {
@@ -207,8 +213,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 /// 监听线程 → UI 线程的事件。
 enum OpenEvent {
-    /// 打开这本漫画（书库转发进来的单实例请求）。
-    Open(std::path::PathBuf),
+    /// 打开这本漫画（书库转发进来的单实例请求）；`queue` = 书库当前网格顺序（可为空）。
+    Open {
+        path: std::path::PathBuf,
+        queue: Vec<std::path::PathBuf>,
+    },
     /// 需要给用户看的提示（版本不一致 / 对端版本未知）。
     Toast(String),
 }

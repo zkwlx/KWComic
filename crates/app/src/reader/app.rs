@@ -59,8 +59,8 @@ mod window;
 mod wire;
 
 use auto_scroll::DEFAULT_AUTO_SCROLL_SPEED;
-pub use cli::cli_path;
 use cli::parse_arguments;
+pub use cli::{cli_path, cli_queue};
 use clock::{
     READING_CLOCK_TICK, ReadingClock, flush_reading_seconds, load_recents_async,
     switch_reading_session,
@@ -321,6 +321,8 @@ struct OpenRequest {
     path: PathBuf,
     start_page: Option<u32>,
     mode: Option<ViewMode>,
+    /// 书库当前网格顺序（绝对路径；`None` = 没给 → 按同目录兜底）。用户 2026-10-05。
+    queue: Option<Vec<PathBuf>>,
     /// 加密 PDF 的用户密码（`None` = 未加密，或还没要到）。
     password: Option<String>,
 }
@@ -571,10 +573,18 @@ impl App {
 
     /// 启动：命令行给了路径就打开，否则显示最近打开列表。
     pub fn start(self: &Rc<Self>) {
-        let (path, start_page, mode) = parse_arguments();
+        let (path, start_page, mode, _queue_file) = parse_arguments();
         if let Some(path) = path {
             tracing::info!(path = %path.display(), "从命令行打开漫画");
-            self.open_path(path, start_page, mode);
+            // 书库拉起本进程时给的网格顺序（`--queue-file`）；没有就是空表 → 按目录兜底
+            let queue = cli_queue();
+            self.request_open(OpenRequest {
+                path,
+                start_page,
+                mode,
+                queue: (!queue.is_empty()).then_some(queue),
+                password: None,
+            });
         } else {
             self.load_recents();
         }
@@ -584,6 +594,19 @@ impl App {
     pub fn open_external_path(self: &Rc<Self>, path: PathBuf) {
         tracing::info!(path = %path.display(), "外部打开：切换到这本漫画");
         self.open_path(path, None, None);
+    }
+
+    /// 外部投递 + **书库当前网格顺序**（单实例转发的打开请求带队列，用户 2026-10-05）：
+    /// 「上一部 / 下一部」据此走，与用户在书库里看到的那份顺序一致。
+    pub fn open_external_path_with_queue(self: &Rc<Self>, path: PathBuf, queue: Vec<PathBuf>) {
+        tracing::info!(path = %path.display(), queue = queue.len(), "外部打开（带书库队列）");
+        self.request_open(OpenRequest {
+            path,
+            start_page: None,
+            mode: None,
+            queue: (!queue.is_empty()).then_some(queue),
+            password: None,
+        });
     }
 
     fn current(&self) -> Option<Current> {
@@ -644,6 +667,7 @@ impl App {
             path,
             start_page,
             mode,
+            queue: None,
             password: None,
         });
     }
@@ -656,6 +680,7 @@ impl App {
             path,
             start_page,
             mode,
+            queue,
             password,
         } = request.clone();
         let path = path.canonicalize().unwrap_or(path);
@@ -676,60 +701,61 @@ impl App {
         set_status_toast(&weak, crate::tr!("正在打开 {}…", path.display()));
         std::thread::spawn(move || {
             let open_started = Instant::now();
-            let opened =
-                match inner
-                    .manager
-                    .open_with_queue(&path, start_page, None, password.as_deref())
-                {
-                    Ok(opened) => opened,
-                    Err(error) => {
-                        if util::is_pdf(&path) {
-                            if matches!(
-                                error,
-                                comic_reader_core::ReaderError::Archive(
-                                    comic_archive::ArchiveError::Encrypted
-                                )
-                            ) {
-                                // 加密 PDF：先要密码（docs/16 P0 T3），不要降级到系统程序。
-                                // 请求（含上一次试过的密码）留给确认回调重开；密码不对时换提示文案。
-                                let retried = request.password.is_some();
-                                if let Ok(mut slot) = inner.pending_locked_open.lock() {
-                                    *slot = Some(request.clone());
-                                }
-                                let file_name = path
-                                    .file_name()
-                                    .and_then(|name| name.to_str())
-                                    .unwrap_or_default()
-                                    .to_string();
-                                let weak = weak.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    let Some(ui) = weak.upgrade() else { return };
-                                    ui.set_password_file_name(slint::SharedString::from(file_name));
-                                    ui.set_password_status(slint::SharedString::from(if retried {
-                                        crate::tr!("密码不正确，再试一次")
-                                    } else {
-                                        String::new()
-                                    }));
-                                    ui.set_password_text(slint::SharedString::default());
-                                    ui.set_show_password_dialog(true);
-                                    ui.invoke_focus_password_input();
-                                });
-                                return;
+            let opened = match inner.manager.open_with_queue(
+                &path,
+                start_page,
+                queue.as_deref(),
+                password.as_deref(),
+            ) {
+                Ok(opened) => opened,
+                Err(error) => {
+                    if util::is_pdf(&path) {
+                        if matches!(
+                            error,
+                            comic_reader_core::ReaderError::Archive(
+                                comic_archive::ArchiveError::Encrypted
+                            )
+                        ) {
+                            // 加密 PDF：先要密码（docs/16 P0 T3），不要降级到系统程序。
+                            // 请求（含上一次试过的密码）留给确认回调重开；密码不对时换提示文案。
+                            let retried = request.password.is_some();
+                            if let Ok(mut slot) = inner.pending_locked_open.lock() {
+                                *slot = Some(request.clone());
                             }
-                            // 降级：如实说明打不开的原因，然后交给系统 PDF 程序（docs/16 P0 T3）
-                            let message = match util::open_externally(&path) {
-                                Ok(()) => crate::tr!("PDF 打不开：{}；已用系统程序打开", error),
-                                Err(open_error) => {
-                                    crate::tr!("PDF 打不开：{}；{}", error, open_error)
-                                }
-                            };
-                            toast_async(&weak, message);
+                            let file_name = path
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let weak = weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                let Some(ui) = weak.upgrade() else { return };
+                                ui.set_password_file_name(slint::SharedString::from(file_name));
+                                ui.set_password_status(slint::SharedString::from(if retried {
+                                    crate::tr!("密码不正确，再试一次")
+                                } else {
+                                    String::new()
+                                }));
+                                ui.set_password_text(slint::SharedString::default());
+                                ui.set_show_password_dialog(true);
+                                ui.invoke_focus_password_input();
+                            });
                             return;
                         }
-                        toast_async(&weak, crate::tr!("打开失败：{}", error));
+                        // 降级：如实说明打不开的原因，然后交给系统 PDF 程序（docs/16 P0 T3）
+                        let message = match util::open_externally(&path) {
+                            Ok(()) => crate::tr!("PDF 打不开：{}；已用系统程序打开", error),
+                            Err(open_error) => {
+                                crate::tr!("PDF 打不开：{}；{}", error, open_error)
+                            }
+                        };
+                        toast_async(&weak, message);
                         return;
                     }
-                };
+                    toast_async(&weak, crate::tr!("打开失败：{}", error));
+                    return;
+                }
+            };
             // 探针：打开会话（哈希 + 开归档 + 读状态库 + 建阅读队列）的耗时
             if crate::common::perf::enabled() {
                 crate::common::perf::milestone(

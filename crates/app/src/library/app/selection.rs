@@ -247,6 +247,26 @@ impl App {
     /// 把一组 id 按**当前网格顺序**排好（整理预览、按当前顺序分配期号都要按视图顺序）。
     ///
     /// 选中集合本身是无序的 `HashSet`，直接遍历会得到任意顺序——编号会因此写错。
+    /// 当前视图的顺序 → **绝对路径**列表（阅读器队列用；用户 2026-10-05）。
+    ///
+    /// 顺序就是网格查询结果（用户选的排序与筛选都在里面）；路径由库根 + `comic.path`（相对）
+    /// 拼出，不再逐条查库——5000 部也不慢。
+    pub(super) fn view_order_paths(&self) -> Vec<PathBuf> {
+        let root = self.inner.library.lock().ok().and_then(|library| {
+            library
+                .as_ref()
+                .map(|library| PathBuf::from(&library.root_path))
+        });
+        let Some(root) = root else {
+            return Vec::new();
+        };
+        self.inner
+            .results
+            .lock()
+            .map(|rows| rows.iter().map(|row| root.join(&row.path)).collect())
+            .unwrap_or_default()
+    }
+
     pub(super) fn ids_in_view_order(&self, ids: &[i64]) -> Vec<i64> {
         let order: HashMap<i64, usize> = self
             .inner

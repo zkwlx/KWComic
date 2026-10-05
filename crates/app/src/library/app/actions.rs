@@ -144,19 +144,24 @@ impl App {
         let Ok(path) = store.comic_absolute_path(comic_id as i64) else {
             return;
         };
+        // 队列 = 当前视图的顺序（`inner.results` 就是网格查询结果，按用户选的排序）：
+        // 阅读器的「上一部 / 下一部」据此走，而不是它自己按同目录文件名重排（用户 2026-10-05）。
+        let queue = self.view_order_paths();
         let weak = self.ui.clone();
         let data_root = self.inner.data_root.clone();
-        std::thread::spawn(move || match util::open_in_reader(&data_root, &path) {
-            Ok(notice) => {
-                set_status(&weak, crate::tr!("已用阅读器打开：{}", path.display()));
-                // 书库与阅读器版本不一致（或对端没回报版本）：状态条之外再给一条轻提示
-                if let Some(notice) = notice {
-                    toast_async(&weak, notice);
+        std::thread::spawn(move || {
+            match util::open_in_reader_with_queue(&data_root, &path, &queue) {
+                Ok(notice) => {
+                    set_status(&weak, crate::tr!("已用阅读器打开：{}", path.display()));
+                    // 书库与阅读器版本不一致（或对端没回报版本）：状态条之外再给一条轻提示
+                    if let Some(notice) = notice {
+                        toast_async(&weak, notice);
+                    }
                 }
-            }
-            Err(error) => {
-                util::reveal_in_finder(&path);
-                toast_async(&weak, crate::tr!("{}；已在访达中显示该文件", error));
+                Err(error) => {
+                    util::reveal_in_finder(&path);
+                    toast_async(&weak, crate::tr!("{}；已在访达中显示该文件", error));
+                }
             }
         });
     }

@@ -447,10 +447,24 @@ pub fn find_reader_binary() -> Option<PathBuf> {
 /// `data_root` 由调用方注入（书库的 `Inner` 持有）：socket 路径与拉起阅读器时传下去的
 /// `CS_DATA_ROOT` 都用它，两个进程因此指向同一份数据（集成测试用临时目录）。
 pub fn open_in_reader(data_root: &Path, path: &Path) -> Result<Option<String>, String> {
+    open_in_reader_with_queue(data_root, path, &[])
+}
+
+/// 同 [`open_in_reader`]，但带上**书库当前网格顺序**（用户 2026-10-05：切上一部 / 下一部
+/// 要按用户看到的那份顺序走，而不是阅读器按同目录文件名重排）。
+///
+/// 队列走两条路：已有阅读器在跑 → 跟着 socket 请求一起发过去；
+/// 没有 → 写进 `<data>/reader/open-queue.txt`（原子替换）并给新进程 `--queue-file`。
+pub fn open_in_reader_with_queue(
+    data_root: &Path,
+    path: &Path,
+    queue: &[std::path::PathBuf],
+) -> Result<Option<String>, String> {
     // 单实例优先（docs/12 P2-2）：已有阅读器在监听打开通道时，直接把路径转发过去，
     // 复用同一个窗口；连不上才回退到拉起新进程。
     let socket_path = comic_core::open_channel::reader_open_socket_path(data_root);
-    match comic_core::open_channel::send_open_request(&socket_path, path, crate::APP_VERSION) {
+    match comic_core::open_channel::send_open_request(&socket_path, path, crate::APP_VERSION, queue)
+    {
         Ok(remote_version) => {
             tracing::info!(
                 path = %path.display(),
@@ -471,24 +485,30 @@ pub fn open_in_reader(data_root: &Path, path: &Path) -> Result<Option<String>, S
         tracing::warn!("{message}");
         return Err(message.to_string());
     };
+    // 拉起新进程：队列放命令行太长（几千条路径），落文件后传 `--queue-file`
+    let queue_file = (!queue.is_empty())
+        .then(|| comic_core::open_channel::write_open_queue(data_root, queue).ok())
+        .flatten();
     // 拉起了哪一个二进制要留痕：dev 书库曾经命中 target/ 里旧的正式包，排查时全靠日志
     tracing::info!(
         binary = %binary.display(),
         from_env = std::env::var("CS_READER_BIN").is_ok(),
         "拉起阅读器"
     );
-    std::process::Command::new(binary)
+    let mut command = std::process::Command::new(binary);
+    command
         .arg(path)
         // 阅读器启动时据此比对版本（两个应用必须同版本；不一致时阅读器会提示）
         .env(LAUNCHER_VERSION_ENV, crate::APP_VERSION)
         // 同一份数据目录（含单实例 socket / 阅读状态库）
-        .env("CS_DATA_ROOT", data_root)
-        .spawn()
-        .map(|_| None)
-        .map_err(|error| {
-            tracing::warn!(%error, "拉起阅读器失败");
-            crate::tr!("拉起阅读器失败：{}", error,)
-        })
+        .env("CS_DATA_ROOT", data_root);
+    if let Some(queue_file) = queue_file.as_ref() {
+        command.arg("--queue-file").arg(queue_file);
+    }
+    command.spawn().map(|_| None).map_err(|error| {
+        tracing::warn!(%error, "拉起阅读器失败");
+        crate::tr!("拉起阅读器失败：{}", error,)
+    })
 }
 
 /// 书库侧：转发给运行中的阅读器之后，根据对端回报的版本决定要不要提示用户。
