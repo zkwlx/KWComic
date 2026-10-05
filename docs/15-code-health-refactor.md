@@ -4,7 +4,7 @@
 > 已完成的条目在原文下补「执行结果」小节；执行时按 §4 的批次逐项做，每批跑完门禁再进下一批；
 > 每项改动都要遵守 `AGENTS.md` 的「定义 → 初始化 → 唯一写入方 → 消费方 → 验证」五角色链条和提交规范。
 >
-> 进度：R1 ✅（0.1.61）、R8 ✅（0.1.61）、R16 ✅（0.1.61）、R2 ⏳（计划 0.1.62）。
+> 进度：R1 ✅（0.1.61）、R8 ✅（0.1.61）、R16 ✅（0.1.61）、R2 ✅（0.1.62，选「上收」）。
 >
 > 盘点日期：2026-10-01（Apple M4 Pro / macOS 15.8，release 构建）。复现命令见 §7。
 > 范围：`crates/{core,archive,imaging,library,reader,app}` + `apps/{library,reader}` +
@@ -114,6 +114,25 @@ rg -n "ByteLru|CacheStats" crates apps --glob '*.rs'                         # �
 解码 / 缩放数字；`crates/app/tests/reader_flow.rs` 与截图回归全绿；`docs/04` 与代码一致。
 
 **风险**：本轮最大的一项（涉及阅读器核心路径），务必先补 / 保留 `reader_flow` 集成测试再动。
+
+**执行结果（2026-10-05，0.1.62，选「上收」）**
+
+- 删除 `crates/reader/src/render.rs`（807 行：解码缓存 / 瓦片 / 双页 / 交付计划 + 自测）——
+  逐符号 `rg` 确认除 `lib.rs` 的 re-export 外零消费方；其中唯一活着的是 `decode_page_bytes`
+  （解码 + EXIF 定向），移到新的 `crates/reader/src/decode.rs`（附 2 条单测），
+  `crates/app/src/reader/pages/pipeline.rs` 继续用它。
+- 删除 `crates/imaging/src/{pipeline,cache}.rs`：`pipeline::render/plan_delivery/DeliveryMode/RenderOutcome`
+  只有 criterion bench 一个消费方；`ByteLru/CacheStats` 连 bench 都没有（app 有自己的
+  `common::ByteLruCache` 与 `disk_cache`）。`imaging` 现在只提供**零件**
+  （decode / filters / resize / compose / encode）。
+- `crates/imaging/benches/render.rs` 改成直接组合 `decode → fit_size → resize_to → encode_image`
+  测同一批场景（基准名 `render_4000x6000_to_1600x2400` 等保持不变，便于和历史
+  `bench-results/` 对比；`passthrough_*` 换成 `probe_dimensions_4000x6000`）。
+- 文档同步：`docs/04` §6/§7.4/§8.2（交付语义 + 缓存路径 + 基准命令）、`docs/06`（双页说明）、
+  `docs/08`（M2-7 行）、`docs/12` R3 改指向应用层切片交付。
+- **验证**：`cargo check --workspace --all-targets`（含 bench）、`fmt`、`clippy -D warnings`、
+  `test --workspace`、`check-i18n.sh` 全绿；应用侧渲染路径未改（本来就只走
+  `app/src/reader/pages`），`reader_flow` 与截图基线保持通过。
 
 ### R3 `crates/app/src/common.rs` 是杂物间
 

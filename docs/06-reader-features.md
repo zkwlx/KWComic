@@ -126,7 +126,8 @@
 > **排不下**时退回整体等比缩放（等于原来的 contain 行为，绝不裁切），高度不同的页在画布里垂直居中。
 > 只在「适应页面」（默认）下生效，适应宽度 / 高度 / 原始保持原行为。实现是
 > `comic_imaging::compose_spread_maximized`（应用管线 `crates/app/src/reader/pages/pipeline.rs` 调用；
-> reader-core 的 `render_spread*` 仓储里没有调用方）。截图基线 `reader-double-mixed`（700×900 + 800×1200）。
+> reader-core 里那套并行的 `render_spread*` 实现已删除，见 `docs/15` R2）。
+> 截图基线 `reader-double-mixed`（700×900 + 800×1200）。
 
 **数据与接口**：`comic://spread/<key>/<left>/<right>?w=&h=&q=`；页面配对计算在 Rust 侧（共享 `PageLayout` 逻辑，前端不重复实现）。
 

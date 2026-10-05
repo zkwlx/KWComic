@@ -263,7 +263,13 @@ EPUB 解析为页清单后交给同一套图像管线（见第 11 节）。
 
 ---
 
-## 6. 交付给 WebView 的四种模式
+## 6. 交付的四种模式
+
+> **Slint 版（2026-10-05）**：这四种模式由**唯一一条**应用层管线实现——
+> `crates/app/src/reader/pages.rs`（调度 / 内存缓存 / 磁盘缓存）+
+> `crates/app/src/reader/pages/pipeline.rs`（读页 → 解码 → 合成 → 滤镜 / 旋转 → 缩放 → 像素预算）。
+> `comic-reader-core::render`（整文件）与 `comic-imaging::{pipeline, cache}` 这两套并行的渲染实现
+> 已删除，见 `docs/15` R2。下面的表格描述交付语义；「WebView / URL / DOM」等措辞是 Tauri 期的历史表述。
 
 > 原则：**只交付"够用"的像素**。把 4000×6000 原图塞进 WebView 是性能事故的根源。
 
@@ -285,7 +291,8 @@ EPUB 解析为页清单后交给同一套图像管线（见第 11 节）。
 > （`imageio` crate），实测 2659×1846：纯 Rust 53ms → ImageIO ~25ms；它的默认质量对应
 > PSNR 约 44dB（比我们的 q88 高），体积约大 10%。ImageIO 不暴露质量参数，所以
 > **q≠88 的路径（拖动预览 q60、瓦片 q92）继续用纯 Rust 编码器**，质量参数语义不变。
-> 首次调用同样有框架初始化开销，由 `comic_desktop::prewarm_image_codecs()` 在启动时付掉。
+> 首次调用同样有框架初始化开销，由 `comic_imaging::prewarm_native_codecs()` 在两个应用启动时
+> （后台线程）付掉。
 
 > `image` crate 的 WebP **编码器仅支持无损**；lossy WebP 需引入 `webp` crate（vendored libwebp 编译）。
 > **M4-11 结论（实测见 `bench-results/imaging-encoding.json`）**：WebP 已启用为**显式选项**
@@ -356,9 +363,11 @@ EPUB 解析为页清单后交给同一套图像管线（见第 11 节）。
 目的：**第二次打开同一本书、翻回看过的页不再重新解码**。内存交付缓存只活在进程里，
 冷启动就全空；磁盘缓存把交付过的字节留在磁盘上，命中时与内存命中一样是「读文件 + 回包」。
 
-- **位置**：`~/Library/Caches/KWComic/reader/pages/<sha1 前 2 位>/<sha1>`（系统缓存目录，
-  磁盘紧张时被系统清理也不会坏事）；索引是同目录的 SQLite `page-cache.db`。
-- **键**：`comic://` URL 的规范缓存键（含内容哈希、页、目标尺寸、滤镜、质量、缩放算法），
+- **位置**：`~/Library/Caches/KWComic/reader/rgba/pages/<sha1 前 2 位>/<sha1>`（系统缓存目录，
+  磁盘紧张时被系统清理也不会坏事）；索引是 `reader/rgba/page-cache.db`。
+  交付的是**未编码的 RGBA**（不做 JPEG 往返，见 `docs/11` §3.3）；旧版编码字节格式在
+  `reader/pages/`，两种格式互不兼容，直接删旧目录即可。
+- **键**：渲染键 `RenderKey` 的规范摘要（含内容哈希、页、目标像素、滤镜、旋转、缩放算法），
   文件名取它的 sha1。文件内容变了哈希就变，旧条目不会再命中，最后由 LRU 淘汰。
 - **写入**：渲染成功后交给后台线程落盘（先写 `.tmp` 再原子改名），渲染路径只做一次 channel send。
 - **读取**：内存交付缓存未命中时读磁盘；命中即回填内存缓存并跳过解码/缩放/编码。
@@ -392,8 +401,9 @@ EPUB 解析为页清单后交给同一套图像管线（见第 11 节）。
 
 - `fixtures/` 提供确定性样本：`small.cbz`（20 页 800×1200 JPEG）、`large.cbz`（200 页 4000×6000 JPEG，约 300 MB，脚本生成，不进 git）、`lineart.cbz`（PNG 线稿）、`sample.cbr`、`sample.cb7`、`sample.pdf`、`corrupt.cbz`（截断）、`encrypted.cbz`。
 - `scripts/make-fixtures.sh` 用 ImageMagick（若存在）或 Rust 小工具生成大样本。
-- `cargo bench -p imaging` 覆盖解码、缩放、编码、双页合成、瓦片裁剪、滤镜。
-- `scripts/bench-e2e.sh` 用 WebdriverIO 打开大文件，采样帧率、页面耗时与内存，结果写入 `bench-results/*.json`。
+- `cargo bench -p comic-imaging --bench render` 覆盖 4K 页的解码 / 缩放 / 编码与页头探测；
+  `--bench encoding` 覆盖三种交付格式的编码耗时。
+- `scripts/perf.sh` 跑应用级探针（打开、首屏、翻页耗时与内存），结果写入 `bench-results/`。
 - CI：每个 PR 跑微基准（不含 300 MB 样本）；每日定时跑完整基准并归档结果。
 
 ### 8.3 回归门禁

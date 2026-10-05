@@ -1,20 +1,17 @@
-//! 图像管线：解码 → 滤镜 → 旋转 → 缩放 → 编码（见 `docs/04` 第 5–7 节）。
+//! 图像工具：解码 / 滤镜 / 旋转 / 缩放 / 合成 / 编码（见 `docs/04` 第 5–7 节）。
 //!
-//! 设计要点：
-//! - 只交付"够用"的像素：屏幕适配走 `resize`，放大走 `tile`，双页走 `spread`，无需变换时 `passthrough`；
-//! - 长生命周期缓存只存**编码后的字节**，全分辨率位图用完即释放（一张 4K 页 = 96 MB）。
+//! 设计要点：只提供**零件**（单步操作），"一页怎么变成交付像素"的编排在
+//! `crates/app/src/reader/pages/` 的交付管线里（唯一一条渲染路径，见 `docs/15` R2）。
+//! 长生命周期缓存只存**编码后的字节**，全分辨率位图用完即释放（一张 4K 页 = 96 MB）。
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-pub mod cache;
 pub mod compose;
 pub mod decode;
 pub mod encode;
 pub mod filters;
-pub mod pipeline;
 pub mod resize;
 
-pub use cache::{ByteLru, CacheStats};
 pub use compose::{compose_horizontal, compose_spread_maximized};
 pub use decode::{
     DecodedImage, ImagingError, MAX_DIMENSION, MAX_PIXELS, MAX_TALL_DIMENSION, decode, decode_wide,
@@ -22,5 +19,4 @@ pub use decode::{
 };
 pub use encode::{OutputFormat, choose_format, encode_image, has_alpha};
 pub use filters::{Filters, Rotation, apply_filters, apply_rotation};
-pub use pipeline::{DeliveryMode, RenderOptions, RenderOutcome, plan_delivery, render};
 pub use resize::{FitMode, ResizeAlgorithm, fit_size, resize_to};

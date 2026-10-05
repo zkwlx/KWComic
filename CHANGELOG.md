@@ -215,6 +215,29 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-05 — 代码体检执行（二）：渲染管线收敛到唯一一条（0.1.62）
+
+- **背景**（`docs/15` R2，接 0.1.61 的零消费方审计）：渲染有**三份**实现——真正在跑的
+  `app/src/reader/pages`、reader-core 的 `render.rs`（807 行、全仓无消费方）、
+  imaging 的 `pipeline`/`cache`（只有 bench 在用；`ByteLru` 连 bench 都没有）。
+  选「上收」：承认应用层管线是唯一实现，其余删掉。
+- **实现**：
+  - 删除 `crates/reader/src/render.rs`；其中唯一活着的 `decode_page_bytes`（解码 + EXIF 定向）
+    移到新的 `crates/reader/src/decode.rs`（补 2 条单测），应用管线继续调用；
+  - 删除 `crates/imaging/src/{pipeline,cache}.rs` 与对应 re-export；imaging 只留零件
+    （decode / filters / resize / compose / encode）；
+  - `crates/imaging/benches/render.rs` 改为直接组合 `decode → fit_size → resize_to →
+    encode_image`，基准名保持不变（`render_4000x6000_to_1600x2400` 等），历史
+    `bench-results/` 数字仍可对比；`passthrough_*` 换成 `probe_dimensions_4000x6000`；
+  - 同时删除只服务旧管线的 `reader::problems::{note_problem_by_key, is_page_skipped}`。
+- **文档**：`docs/04` §6/§7.4/§8.2、`docs/06`、`docs/08`（M2-7 行）、`docs/12` R3 同步为
+  「唯一管线在 app，切片交付待补」；`docs/15` R2 标记完成。
+- **旧数据**：无变化（磁盘交付缓存路径与格式见 0.1.61）。
+- **验证**：`cargo check --workspace --all-targets`（含 bench）/ `fmt` / `clippy --workspace
+  --all-targets -- -D warnings` / `test --workspace` / `check-i18n.sh` 全绿；
+  `reader_flow`、`library_flow` 与截图回归保持通过（应用渲染路径未改）。
+  版本号 0.1.61 → 0.1.62（`Cargo.lock` 已同步）。
+
 ## 2026-10-05 — 代码体检执行（一）：R1 接线 + 零消费方清理 + R8 原子写（0.1.61）
 
 - **背景**（用户 2026-10-05）：要求完整审查源码里「没有调用方」的函数 / 类型，该删的删、该接的接。

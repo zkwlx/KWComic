@@ -151,7 +151,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 |---|---|---|---|---|
 | R1 | **PDF 无 WebView 可用** | `comic-reader-core::open_source` 对 `.pdf` 返回 `RawOnlySource`（页数 0），Tauri 侧靠 `comic://raw` + WebView 原生查看器渲染 | 高（迁移后直接少一个格式） | ✅ 方案已验证（GAP-P0-6 spike，见 §7.2）：`pdfium-render 0.9.4` + bblanchon 预编译 `libpdfium.dylib` 动态加载 + 按页渲染到 RGBA；**尚未做**：会话集成与三端打包（macOS 已验，Windows/Linux + 签名/公证待办） |
 | R2 | **Skia 运行时整窗换主题局部不重绘** | 实测：切到浅色后 `Theme.bg` 已是 `#f7f7f8`，但只有部分区域重绘；`Window::request_redraw()` 只能补一部分；启动时定主题则完全正常 | 中（影响 `docs/11` §3.5/§3.7 主题落地） | 列为迁移 spike 第一项；先按"启动时选择 + 跟随系统"落地，运行时切换另立项 |
-| R3 | 大图/长条缺瓦片交付 | 原型用"像素预算裁剪"（单页 16M 像素 / 连续 6M）替代切片 | 中（超高分辨率页放大后不如 Tauri 版清晰） | 补 `render_tile_from_image` 路径 + 视口切片缓存 |
+| R3 | 大图/长条缺瓦片交付 | 应用管线用"像素预算裁剪"（单页 16M 像素 / 连续 6M）替代切片；reader-core 的旧 `render_tile*` 已随 `docs/15` R2 删除 | 中（超高分辨率页放大后不如 Tauri 版清晰） | 需要时在应用管线（`reader/pages/pipeline.rs`）补视口切片交付 + 切片缓存 |
 | R4 | 设置与 i18n 基础设施缺失 | 原型无 settings 读写、文案硬编码 | 中高（后续每个功能都要返工） | 先做 GAP-P0-1 / GAP-P2-4 |
 | R5 | 20,000 项库未验证 | 原型一次查询建全量模型，未做滑动窗口 | 中（`docs/11` §10.2 门槛未达） | 补滑动窗口 model + 按 `docs/11` §10.4 协议测冷启动/滚动帧时间 |
 | R6 | 无障碍标注缺失 | Slint accessibility 已开，但未标注 | 低（`docs/08` M8-8 已决定不专项） | 随手标注关键元素即可 |
