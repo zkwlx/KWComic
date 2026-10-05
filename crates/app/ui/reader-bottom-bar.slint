@@ -45,7 +45,10 @@ export component ReaderBottomBar inherits Rectangle {
                 padding-left: 10px;
                 padding-right: 10px;
                 spacing: 8px;
-                alignment: center;
+                // ⚠️ 不要写 `alignment: center`：它会让子元素都按 preferred 尺寸居中打包，
+                // 进度条（horizontal-stretch: 1）于是塌成最小宽度——滑块手柄（蓝圆点）被挤到
+                // 「▶」按钮上，看起来像"中间有个歪掉的蓝点"（用户 2026-10-05 反馈）。
+                // 默认的 start 对齐 + 进度条 stretch 才能让滑杆拉满整条 bar。
 
                 ToolButton {
                     icon: "chevron-left";
