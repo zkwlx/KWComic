@@ -29,7 +29,7 @@ use crate::library::stats_view;
 use crate::settings::{SettingKey, SettingValue, Settings};
 use crate::{
     AppWindow, BackupRow, ComicCardData, ComicDetail, CrumbItem, LibraryEntryItem, NumberRow,
-    OrganizeRow, SidebarItem, TaxoItem,
+    OnDeckRow, OrganizeRow, SidebarItem, TaxoItem,
 };
 
 /// 排序下拉的顺序（与 types.slint 的 `Consts.sort-options` 一一对应）。
@@ -314,6 +314,8 @@ struct Inner {
     pending_scroll: Mutex<Option<f32>>,
     /// Comic Vine 向导的会话状态（LIB-24；打开对话框时重建）
     comicvine: Mutex<comicvine::ComicVineState>,
+    /// 「继续阅读」横幅当前展示的漫画 id（顺序与 `ui.on-deck` 模型一致；封面回投按它定位）
+    on_deck: Mutex<Vec<i64>>,
 }
 
 impl Inner {
@@ -441,6 +443,7 @@ impl App {
             nav: Mutex::new(crate::library::nav_stack::NavStack::new(NAV_STACK_LIMIT)),
             pending_scroll: Mutex::new(None),
             comicvine: Mutex::new(comicvine::ComicVineState::default()),
+            on_deck: Mutex::new(Vec::new()),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -604,6 +607,7 @@ mod lifecycle;
 mod maintenance;
 mod metadata;
 mod numbers;
+mod on_deck;
 mod organize;
 mod refresh;
 mod rows;

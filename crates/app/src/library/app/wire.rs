@@ -84,6 +84,16 @@ impl App {
         let this = Rc::clone(self);
         ui.on_open_comicvine(move |comic_id| this.open_comicvine(comic_id as i64));
 
+        // ── 「继续阅读」横幅（LIB-17） ──
+        let this = Rc::clone(self);
+        ui.on_continue_reading(move |comic_id| this.continue_reading(comic_id as i64));
+
+        let this = Rc::clone(self);
+        ui.on_hide_on_deck(move || this.hide_on_deck());
+
+        let this = Rc::clone(self);
+        ui.on_toggle_on_deck(move || this.toggle_on_deck());
+
         let this = Rc::clone(self);
         ui.on_close_comicvine(move || this.close_comicvine());
 

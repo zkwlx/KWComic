@@ -135,6 +135,8 @@ pub(super) fn refresh_rows_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>
 /// 重新读取库信息 / 目录树 / 标签 / 视图计数。
 pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
     refresh_rows_async(Arc::clone(&inner), weak.clone());
+    // 「继续阅读」横幅（LIB-17）跟着整库刷新走：打开库 / 扫描 / 进度写回后都会经过这里
+    super::on_deck::refresh_on_deck(Arc::clone(&inner), weak.clone());
     std::thread::spawn(move || {
         let Some(store) = inner.store() else { return };
         let mut info = store.info().ok();
@@ -249,6 +251,24 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
                     detail.cover = image;
                     detail.has_cover = true;
                     ui.set_detail(detail);
+                }
+            }
+            // 「继续阅读」横幅（LIB-17）：按 id 就地更新对应那一格
+            CoverKind::Banner => {
+                let index = inner
+                    .on_deck
+                    .lock()
+                    .ok()
+                    .and_then(|ids| ids.iter().position(|id| *id == comic_id));
+                if let Some(index) = index {
+                    let model = ui.get_on_deck();
+                    if let Some(mut row) = model.row_data(index)
+                        && row.id == comic_id as i32
+                    {
+                        row.cover = image;
+                        row.has_cover = true;
+                        model.set_row_data(index, row);
+                    }
                 }
             }
         }

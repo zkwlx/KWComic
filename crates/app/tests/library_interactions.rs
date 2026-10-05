@@ -515,4 +515,101 @@ fn library_interactions_smoke() {
     );
     ui.invoke_select_comic_with(ids[0], false, false);
     settle(120);
+
+    // ── 4. 「继续阅读」横幅（LIB-17 / On Deck）──
+    // 造一本 3 页的漫画（其余 fixture 只有 1 页：读到最后一页会自动算「已读」，进不了横幅）
+    write_cbz_pages(&library_root.join("继续阅读 001.cbz"), 3);
+    ui.invoke_scan_library();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| ui.get_total_count() == 5),
+        "扫描后应有 5 部"
+    );
+    let on_deck_id = {
+        let store = LibraryStore::open(&library_root).expect("打开库");
+        let comics = store.list_comics(0).expect("列表");
+        let id = comics
+            .iter()
+            .find(|row| row.file_name == "继续阅读 001.cbz")
+            .expect("新漫画应入库")
+            .id;
+        // 模拟「阅读器读到第 2 页后关掉书库」：直接写进度，然后重新打开库
+        store.set_progress(id, 2, false).expect("写进度");
+        id
+    };
+    ui.invoke_switch_library(SharedString::from(
+        library_root.to_string_lossy().to_string(),
+    ));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_on_deck_visible() && ui.get_on_deck().row_count() == 1
+        }),
+        "重新打开库后，横幅应列出这一部（实际 {} 条）",
+        ui.get_on_deck().row_count()
+    );
+    let entry = ui.get_on_deck().row_data(0).expect("横幅条目");
+    assert_eq!(entry.id, on_deck_id as i32, "横幅应指向在读的那一部");
+    assert!(
+        entry.progress_text.contains("第 2 / 3 页"),
+        "横幅应显示进度：{}",
+        entry.progress_text
+    );
+    assert!(
+        (entry.progress - 2.0 / 3.0).abs() < 0.01,
+        "进度条长度应约 2/3"
+    );
+
+    // × 关闭：模型清空 + 状态写进库内设置（每库独立）
+    ui.invoke_hide_on_deck();
+    settle(120);
+    assert_eq!(ui.get_on_deck().row_count(), 0, "关闭后横幅应清空");
+    assert!(!ui.get_on_deck_visible(), "关闭后开关应为假");
+    {
+        let store = LibraryStore::open(&library_root).expect("打开库");
+        assert_eq!(
+            store
+                .setting("continueReadingHidden")
+                .expect("读设置")
+                .as_deref(),
+            Some("1"),
+            "关闭状态应落库"
+        );
+    }
+
+    // 「显示 → 继续阅读横幅」再打开：状态复位 + 条目回来
+    ui.invoke_toggle_on_deck();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_on_deck_visible() && ui.get_on_deck().row_count() == 1
+        }),
+        "菜单再打开后横幅应恢复"
+    );
+    {
+        let store = LibraryStore::open(&library_root).expect("打开库");
+        assert_eq!(
+            store
+                .setting("continueReadingHidden")
+                .expect("读设置")
+                .as_deref(),
+            Some("0"),
+            "重新打开应写回 0"
+        );
+    }
+}
+
+/// 写一本 `pages` 页的 CBZ（横幅场景需要「读了一部分」的漫画）。
+fn write_cbz_pages(path: &Path, pages: u32) {
+    let file = std::fs::File::create(path).expect("创建 CBZ");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    for page in 1..=pages {
+        writer
+            .start_file(format!("{page:03}.png"), options)
+            .expect("写条目");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(800, 1200, image::Rgba([120, 90, 40, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编码 PNG");
+        writer.write_all(&png).expect("写图片");
+    }
+    writer.finish().expect("收尾");
 }

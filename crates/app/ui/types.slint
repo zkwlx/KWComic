@@ -296,6 +296,18 @@ export global Consts {
     ];
 }
 
+/// 「继续阅读」横幅（LIB-17 / On Deck）里的一格。
+export struct OnDeckRow {
+    id: int,
+    title: string,
+    /// 进度条长度 0–1
+    progress: float,
+    /// 「第 N / M 页」
+    progress_text: string,
+    cover: image,
+    has_cover: bool,
+}
+
 /// Comic Vine 三步向导（LIB-24）里的一行卷搜索结果。
 export struct ComicVineVolumeRow {
     index: int,

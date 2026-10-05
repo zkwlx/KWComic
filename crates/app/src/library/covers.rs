@@ -27,6 +27,8 @@ pub enum CoverKind {
     Card(u32),
     /// 信息面板详情（2:3）：整栏宽大图 + Retina 余量。
     Detail,
+    /// 「继续阅读」横幅（LIB-17）：小图（2:3，Retina 余量已含在尺寸里）。
+    Banner,
 }
 
 impl CoverKind {
@@ -36,6 +38,8 @@ impl CoverKind {
             // 卡片封面一律 2:3（`card.slint` 的封面框就是 root.width * 1.5）
             CoverKind::Card(width) => (width, (width * 3).div_ceil(2)),
             CoverKind::Detail => (512, 768),
+            // 横幅里每本只占 ~56×84 逻辑像素；交付 112×168 在 2x 屏上刚好够
+            CoverKind::Banner => (112, 168),
         }
     }
 }

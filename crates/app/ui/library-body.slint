@@ -3,7 +3,7 @@
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ComicCardData, ComicDetail, CrumbItem, SidebarItem } from "types.slint";
+import { ComicCardData, ComicDetail, CrumbItem, OnDeckRow, SidebarItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { LibraryListView } from "library-list.slint";
 import { Sidebar } from "sidebar.slint";
@@ -33,6 +33,11 @@ export component LibraryBody inherits HorizontalLayout {
     in-out property <int> selected-index: -1;
     /// 封面代际：缩略图大小松手后 +1，屏幕上的卡片据此按新档重新请求封面（不重建模型）
     in-out property <int> cover-generation: 0;
+    /// 「继续阅读」横幅（LIB-17）：开关 + 最近在读的条目（最多 3 条）
+    in-out property <bool> on-deck-visible: true;
+    in-out property <[OnDeckRow]> on-deck;
+    callback continue-reading(int);
+    callback hide-on-deck();
     in-out property <int> sort-index: 0;
     in-out property <bool> sort-ascending: true;
     /// 网格滚动位置（LIB-38 导航栈保存/恢复它）
@@ -180,6 +185,99 @@ export component LibraryBody inherits HorizontalLayout {
                                 font-size: 11px;
                                 color: Theme.accent;
                                 vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // 「继续阅读」横幅（LIB-17 / On Deck）：最近在读的 3 部，点击直接续读。
+                    // 可关闭（× 或「显示 → 继续阅读横幅」），状态按库保存在库内设置里。
+                    if (root.on-deck-visible && root.on-deck.length > 0): Rectangle {
+                        height: 96px;
+                        border-radius: Theme.radius;
+                        background: Theme.surface-2.transparentize(0.35);
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                padding-right: 2px;
+                                spacing: 2px;
+                                alignment: center;
+                                Text {
+                                    text: @tr("继续阅读");
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: @tr("按最近打开排序");
+                                    font-size: 9px;
+                                    color: Theme.text-2;
+                                    wrap: no-wrap;
+                                }
+                            }
+                            for entry in root.on-deck: Rectangle {
+                                horizontal-stretch: 1;
+                                height: 72px;
+                                border-radius: Theme.radius-s;
+                                background: entry-touch.has-hover ? Theme.surface-3 : Theme.surface;
+                                entry-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.continue-reading(entry.id); }
+                                }
+                                HorizontalLayout {
+                                    padding: 6px;
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    // 封面（2:3，小图；还没解码好时先占位）
+                                    Rectangle {
+                                        width: 40px;
+                                        height: 60px;
+                                        border-radius: Theme.radius-s;
+                                        background: Theme.surface-3;
+                                        clip: true;
+                                        if (entry.has-cover): Image {
+                                            width: 100%;
+                                            height: 100%;
+                                            source: entry.cover;
+                                            image-fit: cover;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 3px;
+                                        alignment: center;
+                                        Text {
+                                            text: entry.title;
+                                            font-size: 11px;
+                                            color: Theme.text;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: entry.progress-text;
+                                            font-size: 9px;
+                                            color: Theme.text-2;
+                                        }
+                                        Rectangle {
+                                            height: 3px;
+                                            border-radius: 2px;
+                                            background: Theme.surface-3;
+                                            Rectangle {
+                                                width: parent.width * entry.progress;
+                                                height: parent.height;
+                                                border-radius: 2px;
+                                                background: Theme.accent;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            ToolButton {
+                                text: "✕";
+                                compact: true;
+                                clicked => { root.hide-on-deck(); }
                             }
                         }
                     }

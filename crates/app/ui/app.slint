@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -219,6 +219,9 @@ export component AppWindow inherits Window {
     in-out property <bool> show-thumb-size-menu: false;
     /// 封面代际：滑块松手后 +1，让屏幕上的卡片按新尺寸重新请求封面
     in-out property <int> cover-generation: 0;
+    /// 「继续阅读」横幅（LIB-17）：开关（按库持久化）+ 最近在读的条目
+    in-out property <bool> on-deck-visible: true;
+    in-out property <[OnDeckRow]> on-deck;
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
     /// 元数据编辑器（LIB-20）：表单 + 状态提示 + 防误删确认
@@ -350,6 +353,10 @@ export component AppWindow inherits Window {
     callback undo-numbers();
     callback undo-last-numbers();
     callback close-numbers();
+    /// 「继续阅读」横幅（LIB-17）
+    callback continue-reading(int);
+    callback hide-on-deck();
+    callback toggle-on-deck();
     /// Comic Vine 三步向导（LIB-24）
     callback open-comicvine(int);
     callback close-comicvine();
@@ -555,6 +562,12 @@ export component AppWindow inherits Window {
                 checked: root.show-inspector;
                 activated => { root.show-inspector = !root.show-inspector; }
             }
+            MenuItem {
+                title: @tr("继续阅读横幅");
+                checkable: true;
+                checked: root.on-deck-visible;
+                activated => { root.toggle-on-deck(); }
+            }
         }
     }
 
@@ -643,6 +656,8 @@ export component AppWindow inherits Window {
             view-mode: root.view-mode;
             selected-index: root.selected-index;
             cover-generation: root.cover-generation;
+            on-deck-visible <=> root.on-deck-visible;
+            on-deck: root.on-deck;
             sort-index: root.sort-index;
             sort-ascending: root.sort-ascending;
             sidebar-width <=> root.sidebar-width;
@@ -687,6 +702,8 @@ export component AppWindow inherits Window {
             select-crumb(key) => { root.select-crumb(key); }
             select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
             request-cover(id) => { root.request-cover(id); }
+            continue-reading(id) => { root.continue-reading(id); }
+            hide-on-deck => { root.hide-on-deck(); }
             open-comic(id) => { root.open-comic(id); }
             edit-metadata(id) => { root.edit-metadata(id); }
             toggle-favorite(id) => { root.toggle-favorite(id); }

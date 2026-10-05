@@ -215,6 +215,28 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-05 — 「继续阅读」横幅（On Deck，0.1.64）
+
+- **背景**（`docs/17` 对标梳理第一梯队第 3 项）：`docs/05` LIB-17 写了「继续阅读…顶部横幅
+  （可关闭）展示最近 3 部，点击直接续读」，YACReader / Komga / Kavita 的首页也都有这个入口；
+  Slint 版此前只有侧栏的「继续阅读」默认列表，没有横幅。
+- **实现**：
+  - core 新增 `LibraryStore::continue_reading(limit)`（已打开未读完、按最近打开倒序，
+    带单测）；横幅取前 3 部。
+  - 网格/列表上方新增横幅：每格显示封面（新增 `CoverKind::Banner` 112×168，独立档位）、
+    标题、`第 N / M 页` 与进度条，点击直接交给阅读器续读（阅读器按记录页码打开）。
+  - 右侧 `✕` 关闭，状态写库内设置 `continueReadingHidden`（每库独立）；「显示 → 继续阅读横幅」
+    菜单可再打开（checkable，跟着当前状态）。
+  - 横幅在 `refresh_all_async` 里刷新（打开库 / 扫描 / 进度写回后都会经过），封面回投
+    按 id 就地替换那一格。
+- **旧数据**：无变化（新增库内设置键，缺省 = 显示）。
+- **验证**：`library_interactions` 新增横幅场景（写进度 → 重新打开库 → 断言条目/进度文案/进度条；
+  `✕` 关闭后模型清空且 `continueReadingHidden=1`；菜单再开后恢复并写回 `0`）；
+  `continue_reading_lists_only_unfinished_comics` 单测覆盖查询；`library-inspector` /
+  `library-list` 等基线本地重生成（横幅出现在有在读漫画的场景）并肉眼确认；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `check-i18n.sh` 全绿。
+  版本号 0.1.63 → 0.1.64（`Cargo.lock` 已同步）。
+
 ## 2026-10-05 — Comic Vine 抓取接线：三步向导（0.1.63）
 
 - **背景**（`docs/17` 对标梳理第一梯队第 1 项）：Comic Vine 的 core 实现与测试 2026-09-26 就在

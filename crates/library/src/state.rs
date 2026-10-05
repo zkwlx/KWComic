@@ -97,6 +97,22 @@ impl LibraryStore {
         Ok(())
     }
 
+    /// 「继续阅读」（LIB-17 的顶部横幅）：已打开但没读完的漫画，按最近打开倒序取前 `limit` 部。
+    ///
+    /// `limit = 0` 表示不限制（与 [`crate::query::SearchQuery::limit`] 同口径）。
+    pub fn continue_reading(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<crate::query::ComicRow>, LibraryError> {
+        self.search(&crate::query::SearchQuery {
+            filter: crate::query::LibraryFilter::InProgress,
+            sort: crate::query::SortKey::LastOpened,
+            direction: crate::query::SortDirection::Desc,
+            limit,
+            ..crate::query::SearchQuery::default()
+        })
+    }
+
     /// 设置评分（0–5，允许半星）；0 表示未评分。
     pub fn set_rating(&self, comic_id: i64, rating: f64) -> Result<(), LibraryError> {
         if !(0.0..=5.0).contains(&rating) {
@@ -362,6 +378,33 @@ mod tests {
         let state = store.reading_state(comic).expect("状态");
         assert!(!state.read);
         assert_eq!(state.current_page, 3, "未读不应清空进度");
+    }
+
+    /// LIB-17 顶部横幅的数据源：只列「在读」，可限制条数。
+    #[test]
+    fn continue_reading_lists_only_unfinished_comics() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "a.cbz", 6);
+        write_cbz(dir.path(), "b.cbz", 8);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comics = store.list_comics(10).expect("列表");
+        let id_of = |name: &str| {
+            comics
+                .iter()
+                .find(|row| row.file_name == name)
+                .expect("存在")
+                .id
+        };
+        store.set_progress(id_of("a.cbz"), 2, false).expect("进度");
+        store.set_progress(id_of("b.cbz"), 3, false).expect("进度");
+        store.set_read(id_of("b.cbz"), true).expect("读完");
+
+        let rows = store.continue_reading(10).expect("继续阅读");
+        assert_eq!(rows.len(), 1, "已读的不再出现在继续阅读里");
+        assert_eq!(rows[0].id, id_of("a.cbz"));
+        assert_eq!(rows[0].current_page, 2);
+
+        assert_eq!(store.continue_reading(0).expect("不限条数").len(), 1);
     }
 
     #[test]

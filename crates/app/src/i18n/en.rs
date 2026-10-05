@@ -822,6 +822,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("选一卷，然后进入期号匹配", "Pick a volume to match issues"),
     ("（无元数据）", "(no metadata)"),
+    // ── 「继续阅读」横幅（LIB-17）──
+    ("第 {} / {} 页", "Page {} / {}"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

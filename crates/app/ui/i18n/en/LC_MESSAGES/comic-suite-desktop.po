@@ -1235,6 +1235,15 @@ msgid "特大"
 msgstr "Extra large"
 
 # ── Comic Vine 三步向导（LIB-24）──
+msgid "继续阅读"
+msgstr "Continue reading"
+
+msgid "按最近打开排序"
+msgstr "Sorted by recently opened"
+
+msgid "继续阅读横幅"
+msgstr "Continue reading banner"
+
 msgid "从 Comic Vine 获取…"
 msgstr "Fetch from Comic Vine…"
 
