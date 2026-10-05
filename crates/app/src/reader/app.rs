@@ -394,12 +394,9 @@ impl App {
         let disk_cache = {
             let capacity_mb = settings.value().page_cache_mb;
             // 交付的是未编码 RGBA（与历史版本编码格式不同，见 disk_cache 模块头）
-            let cache_dir = cache_root.join("reader").join("rgba");
-            match DiskPageCache::open(
-                &cache_dir.join("page-cache.db"),
-                &cache_dir.join("pages"),
-                u64::from(capacity_mb) * 1024 * 1024,
-            ) {
+            let cache_dir = comic_core::paths::reader_page_cache_dir(&cache_root);
+            let cache_db = comic_core::paths::reader_page_cache_db_path(&cache_root);
+            match DiskPageCache::open(&cache_db, &cache_dir, u64::from(capacity_mb) * 1024 * 1024) {
                 Ok(cache) => {
                     let stats = cache.stats();
                     tracing::info!(

@@ -215,6 +215,37 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-05 — 代码体检执行（一）：R1 接线 + 零消费方清理 + R8 原子写（0.1.61）
+
+- **背景**（用户 2026-10-05）：要求完整审查源码里「没有调用方」的函数 / 类型，该删的删、该接的接。
+  处理清单与完整审计口径见 `docs/15` 的 R1 / R8 / R16。
+- **接线（建好但没接线的抽象）**：
+  - panic 兜底：`comic_core::panic::install_panic_hook()` 现在在共用 `common::init_logging()` 里
+    安装（subscriber 之后），panic 会进应用日志；
+  - 图像预热：`comic_imaging::prewarm_native_codecs()` 由两个应用启动时各起一条后台线程调用
+    （有损 WebP 首次初始化约 0.9 s，不占启动关键路径）；
+  - 阅读器磁盘交付缓存路径两处漂移：统一用 `core::paths::reader_page_cache_dir/_db_path`，
+    口径收敛为 `<缓存根>/reader/rgba/{pages,page-cache.db}`；
+  - 每日首次自动备份（`docs/03` §8.2 / LIB-30 写明「打开库时每日首次自动备份」，全仓此前
+    没有调用方）：挂到 `open_library_at` 的独立后台线程，失败只记日志、不阻塞使用。
+- **删除（零消费方符号 / 抽象）**：`core::logging`（两个应用各有 `init_logging`；core 随之去掉
+  `tracing-subscriber`/`tracing-appender` 依赖）、`core::i18n` 与 `ErrorCode::message_key()`
+  （UI 文案走 `crate::tr!`）、`core::paths::ipc_socket_path`（Tauri 期遗留）、
+  `core::settings::{with_fs, SettingsStoreWithFs}` 与 `Fs` trait、`library::{search_count,
+  bump_cover_attempts, comic_file_and_hash}`、`library::cover::extract_cover`（只剩 bench 一个
+  消费方的兼容薄壳，bench 改调 `extract_cover_at`）、`reader::problems::error_page`、
+  `reader::test_fixtures::write_raw`、空操作函数 `ToolbarVisibility::on_activity`；
+  `SessionManager::open_at` 是纯测试入口，收成 `#[cfg(test)]`。
+- **原子写（R8）**：封面提取 / 自定义封面、ComicInfo 的 sidecar 写回与「导出到目录」两处，
+  从裸 `std::fs::write` 改走 `core::fs::write_atomic`（先写 `.cs-tmp` 再 rename），
+  崩溃不再留下截断的半成品。
+- **旧数据**：阅读器旧页缓存 `~/Library/Caches/KWComic/reader/pages/` 作废（格式不同），
+  直接删目录重建；其余无变化。
+- **验证**：`cargo check --workspace --all-targets` / `fmt --check` / `clippy --workspace
+  --all-targets -- -D warnings` / `test --workspace` / `check-i18n.sh` 全绿；
+  `docs/15` R16 记录完整的零消费方扫描结果与「文档在册、故意保留」清单。
+  版本号 0.1.60 → 0.1.61（`Cargo.lock` 已同步）。
+
 ## 2026-10-05 — 双页：两页各自尽量大、都撑满高度（0.1.60）
 
 - **背景**（用户 2026-10-05）：双页碰到比例不同的两页时，短的那页显示得小小一块——

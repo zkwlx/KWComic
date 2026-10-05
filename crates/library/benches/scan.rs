@@ -8,7 +8,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use comic_library_core::{LibraryStore, ScanOptions, extract_cover, scan_library};
+use comic_library_core::{LibraryStore, ScanOptions, cover::extract_cover_at, scan_library};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
@@ -77,7 +77,8 @@ fn bench_covers(c: &mut Criterion) {
             let source = dir.path().join(format!("{:05}.cbz", index % covers));
             index += 1;
             black_box(
-                extract_cover(&source, &cache, &format!("bench-{index}"), None).expect("封面"),
+                extract_cover_at(&source, &cache, &format!("bench-{index}"), 1, 0, None)
+                    .expect("封面"),
             )
         })
     });

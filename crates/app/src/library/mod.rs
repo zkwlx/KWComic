@@ -29,6 +29,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     comic_core::paths::migrate_legacy_app_dirs();
     crate::common::init_logging();
     crate::common::select_backend()?;
+    // 图像框架预热（有损 WebP 解码器首次初始化约 0.9 s）：放后台线程，别占启动关键路径。
+    std::thread::spawn(comic_imaging::prewarm_native_codecs);
 
     // Finder 双击 / 「打开方式」（docs/12 P2-3）：必须在 select_backend 之后装——
     // 那时 winit 才把 NSApplicationDelegate 挂到 NSApplication 上。

@@ -66,21 +66,8 @@ pub fn extract_cover_at(
     let encoded = encode_image(&image, OutputFormat::Jpeg, COVER_QUALITY)?;
 
     let dest = cover_path(dest_dir, hash, cover_stamp);
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&dest, encoded)?;
+    comic_core::fs::write_atomic(&dest, &encoded)?;
     Ok(dest)
-}
-
-/// 兼容旧调用：默认取第 1 页、第 0 版封面。
-pub fn extract_cover(
-    comic_path: &Path,
-    dest_dir: &Path,
-    hash: &str,
-    pdfium_library: Option<&Path>,
-) -> Result<PathBuf, LibraryError> {
-    extract_cover_at(comic_path, dest_dir, hash, 1, 0, pdfium_library)
 }
 
 /// 封面文件路径：按哈希前 2 位分桶 + 版本号命名（LIB-07）。
@@ -148,10 +135,7 @@ pub fn write_custom_cover(
     }
     let encoded = encode_image(&image, OutputFormat::Jpeg, COVER_QUALITY)?;
     let dest = cover_path(dest_dir, hash, cover_stamp);
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&dest, encoded)?;
+    comic_core::fs::write_atomic(&dest, &encoded)?;
     Ok(dest)
 }
 
@@ -186,7 +170,7 @@ mod tests {
         let comic = write_cbz(dir.path(), "a.cbz", 1200, 1800);
         let thumbs = dir.path().join("thumbs");
 
-        let cover = extract_cover(&comic, &thumbs, "abc:123", None).expect("提取封面失败");
+        let cover = extract_cover_at(&comic, &thumbs, "abc:123", 1, 0, None).expect("提取封面失败");
 
         assert!(cover.exists(), "封面文件应存在");
         assert_eq!(
@@ -220,7 +204,7 @@ mod tests {
         let comic = write_cbz(dir.path(), "small.cbz", 100, 150);
         let thumbs = dir.path().join("thumbs");
 
-        let cover = extract_cover(&comic, &thumbs, "small", None).expect("提取封面失败");
+        let cover = extract_cover_at(&comic, &thumbs, "small", 1, 0, None).expect("提取封面失败");
         let decoded = decode(&std::fs::read(&cover).expect("读封面")).expect("解码封面");
         assert!(
             decoded.image.width() <= 100 && decoded.image.height() <= 150,
@@ -233,10 +217,12 @@ mod tests {
     #[test]
     fn missing_comic_reports_error() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let err = extract_cover(
+        let err = extract_cover_at(
             Path::new("/definitely/missing.cbz"),
             &dir.path().join("t"),
             "h",
+            1,
+            0,
             None,
         )
         .expect_err("应报错");

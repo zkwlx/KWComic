@@ -91,6 +91,8 @@ pub fn init_logging() {
             .with_writer(writer)
             .with_ansi(false)
             .try_init();
+        // panic 兜底（docs/02 §4.4）：装完 subscriber 再装 hook，panic 才会写进应用日志。
+        comic_core::panic::install_panic_hook();
         if let Some(error) = open_error {
             tracing::warn!(log = %log_path.display(), %error, "日志文件打不开，只写 stderr");
         }

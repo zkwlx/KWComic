@@ -7,7 +7,6 @@ use serde::de::DeserializeOwned;
 
 use crate::clock::Clock;
 use crate::error::AppError;
-use crate::fs::{Fs, RealFs};
 
 /// 设置类型必须可序列化、可反序列化并带默认值；`validate` 用于语义校验。
 pub trait SettingsSpec: Serialize + DeserializeOwned + Default {
@@ -33,12 +32,6 @@ pub struct LoadOutcome<T> {
     pub status: LoadStatus,
 }
 
-impl<T> LoadOutcome<T> {
-    pub fn is_recovered(&self) -> bool {
-        matches!(self.status, LoadStatus::Recovered { .. })
-    }
-}
-
 /// 单个应用设置文件的读写器。
 pub struct SettingsStore {
     path: PathBuf,
@@ -55,8 +48,7 @@ impl SettingsStore {
 
     /// 读取设置；文件缺失或损坏时返回默认值，并保证磁盘状态可继续使用。
     pub fn load<T: SettingsSpec>(&self) -> Result<LoadOutcome<T>, AppError> {
-        let fs = RealFs;
-        if !fs.exists(&self.path) {
+        if !self.path.exists() {
             let value = T::default();
             self.save(&value)?;
             return Ok(LoadOutcome {
@@ -65,7 +57,7 @@ impl SettingsStore {
             });
         }
 
-        let bytes = fs.read(&self.path)?;
+        let bytes = std::fs::read(&self.path)?;
         match serde_json::from_slice::<T>(&bytes) {
             Ok(value) => match value.validate() {
                 Ok(()) => Ok(LoadOutcome {
@@ -81,7 +73,7 @@ impl SettingsStore {
     /// 原子保存设置（先写临时文件再 rename）。
     pub fn save<T: SettingsSpec>(&self, value: &T) -> Result<(), AppError> {
         let bytes = to_pretty_json(value)?;
-        RealFs.write_atomic(&self.path, &bytes)?;
+        crate::fs::write_atomic(&self.path, &bytes)?;
         Ok(())
     }
 
@@ -97,31 +89,10 @@ impl SettingsStore {
             status: LoadStatus::Recovered { backup_path },
         })
     }
-
-    /// 读取时使用的底层文件系统（测试可注入替身）。
-    pub fn with_fs(self, fs: std::sync::Arc<dyn Fs>) -> SettingsStoreWithFs {
-        SettingsStoreWithFs { store: self, fs }
-    }
-}
-
-/// 带注入文件系统的设置读写器。
-pub struct SettingsStoreWithFs {
-    store: SettingsStore,
-    fs: std::sync::Arc<dyn Fs>,
-}
-
-impl SettingsStoreWithFs {
-    pub fn fs(&self) -> &std::sync::Arc<dyn Fs> {
-        &self.fs
-    }
-
-    pub fn path(&self) -> &Path {
-        self.store.path()
-    }
 }
 
 /// 备份文件名：`<原名>.corrupt-<unix秒>.json`。
-pub fn corrupt_backup_path(path: &Path, now_unix: i64) -> PathBuf {
+fn corrupt_backup_path(path: &Path, now_unix: i64) -> PathBuf {
     let mut os = path.as_os_str().to_os_string();
     os.push(format!(".corrupt-{now_unix}.json"));
     PathBuf::from(os)
@@ -145,7 +116,7 @@ fn unique_backup_path(path: &Path, now_unix: i64) -> PathBuf {
 }
 
 /// 供派生使用的辅助：把设置序列化为带缩进的 JSON 字节。
-pub fn to_pretty_json<T: Serialize>(value: &T) -> Result<Vec<u8>, AppError> {
+fn to_pretty_json<T: Serialize>(value: &T) -> Result<Vec<u8>, AppError> {
     let mut bytes = serde_json::to_vec_pretty(value)?;
     bytes.push(b'\n');
     Ok(bytes)
@@ -253,7 +224,10 @@ mod tests {
         std::fs::write(store.path(), br#"{"language":"en","prefetchPages":99}"#).expect("写入失败");
 
         let outcome = store.load::<ExampleSettings>().expect("加载失败");
-        assert!(outcome.is_recovered(), "非法值应触发恢复流程");
+        assert!(
+            matches!(outcome.status, LoadStatus::Recovered { .. }),
+            "非法值应触发恢复流程"
+        );
         assert_eq!(outcome.value.prefetch_pages, 2);
     }
 
@@ -298,13 +272,5 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
         assert_eq!(names, vec!["settings.json".to_string()]);
-    }
-
-    #[test]
-    fn with_fs_exposes_injected_filesystem() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let store = store(dir.path()).with_fs(std::sync::Arc::new(RealFs));
-        assert_eq!(store.path(), dir.path().join("reader/settings.json"));
-        assert!(store.fs().exists(dir.path().parent().expect("parent")));
     }
 }

@@ -308,6 +308,23 @@ impl App {
             });
 
             tracing::info!(path = %store.root().display(), "库已打开");
+            // 每日首次打开自动备份（docs/03 §8.2 / LIB-30）：独立线程做，不拖慢打开与首屏查询；
+            // 同一天重复打开直接跳过（`lastAutoBackupDay`），失败只记日志。
+            // 新建库不备份（还没有内容，且首扫在途），它的第一次自动备份留给下次打开。
+            if !create {
+                let backup_store = Arc::clone(&store);
+                std::thread::spawn(move || {
+                    match backup_store.maybe_auto_backup(util::now_unix()) {
+                        Ok(Some(entry)) => {
+                            tracing::info!(backup = %entry.file_path, "已完成每日首次自动备份");
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            tracing::warn!(%error, "自动备份失败（不阻塞使用）");
+                        }
+                    }
+                });
+            }
             // 打开库时先把阅读器的进度与阅读账本对进来（docs/03 第 6 节）：阅读器运行时
             // 书库可能没开着，通知会丢；这里补一次对账，统计面板的阅读排行才有数据。
             let reader_state_db = comic_core::paths::reader_state_db_path(&inner.data_root);

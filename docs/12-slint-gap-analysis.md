@@ -1329,7 +1329,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 69 | `library_maintenance_rebuild` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
 | 70 | `library_maintenance_diagnose` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
 | 71 | `library_maintenance_repair_path` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
-| 72 | `library_maintenance_restore_path` | 维护 | 🟡 | 恢复走已打开库的 `restore_backup`；损坏库启动向导未做 |
+| 72 | `library_maintenance_restore_path` | 维护 | 🟡 | 恢复走已打开库的 `restore_backup`；损坏库启动向导未做（core 的 `maintenance::restore_library` 已就绪、暂无调用方，见 `docs/15` R16） |
 | 73 | `library_export_ydb` | YDB | n/a | **已移除**（2026-09-29 决定不做，命令与 core 实现一并删除） |
 | 74 | `library_ydb_preview` | YDB | n/a | 同上 |
 | 75 | `library_ydb_import` | YDB | n/a | 同上 |

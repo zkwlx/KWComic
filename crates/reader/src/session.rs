@@ -232,7 +232,8 @@ impl SessionManager {
             .map(Path::to_path_buf))
     }
 
-    /// 打开漫画（显式时间戳，便于测试）。
+    /// 打开漫画（显式时间戳）：只在测试里用，生产路径走 [`SessionManager::open`]。
+    #[cfg(test)]
     pub fn open_at(
         &self,
         path: impl AsRef<Path>,

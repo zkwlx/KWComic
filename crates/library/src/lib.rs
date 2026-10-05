@@ -40,7 +40,6 @@ pub use assign_numbers::{
     AssignNumbersPreview, AssignNumbersSummary,
 };
 pub use comicvine::{ComicVineClient, ComicVinePolicy, IssueHit, VolumeHit};
-pub use cover::extract_cover;
 pub use cover_export::{CoverExportFormat, CoverExportSummary};
 pub use duplicates::{
     DUPLICATE_IGNORES_KEY, DuplicateCopy, DuplicateDeleteSummary, DuplicateGroup, DuplicatesReport,

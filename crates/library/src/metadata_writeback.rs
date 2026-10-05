@@ -77,7 +77,7 @@ impl LibraryStore {
             (path.clone(), true)
         } else {
             let sidecar = sidecar_path(&path);
-            std::fs::write(&sidecar, xml.as_bytes())?;
+            comic_core::fs::write_atomic(&sidecar, xml.as_bytes())?;
             (sidecar, false)
         };
 
@@ -127,7 +127,7 @@ impl LibraryStore {
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_else(|| format!("comic-{comic_id}"));
             let target = dir.join(format!("{file_name}.xml"));
-            std::fs::write(&target, comicinfo_xml(&detail).as_bytes())?;
+            comic_core::fs::write_atomic(&target, comicinfo_xml(&detail).as_bytes())?;
             written += 1;
         }
         tracing::info!(written, dir = %dir.display(), "已导出 ComicInfo.xml");

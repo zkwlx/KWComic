@@ -63,12 +63,3 @@ fn page_image(page: u32, width: u32, height: u32) -> image::RgbImage {
     }
     image::DynamicImage::ImageRgba8(rgba).to_rgb8()
 }
-
-/// 把任意字节写成文件（用于非漫画文件测试）。
-#[allow(dead_code)]
-pub fn write_raw(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
-    let path = dir.join(name);
-    let mut file = std::fs::File::create(&path).expect("创建文件");
-    file.write_all(bytes).expect("写入");
-    path
-}

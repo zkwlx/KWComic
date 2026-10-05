@@ -1049,7 +1049,8 @@ UI：信息面板「第三方阅读器」区块（模板输入 + 占位符提示
 - **备份**：`backup_now(kind)` 走 SQLite Online Backup API（不阻塞读写），文件写
   `.kwcomic/backups/<YYYY-MM-DDTHH-MM-SS>.db`，登记 `backup_history` 并按类型保留
   （自动 5 / 手动 10 / 迁移前 3，超出删文件 + 删记录）；打开库时每日首次自动备份
-  （`library_settings.lastAutoBackupDay`）。
+  （`library_settings.lastAutoBackupDay`；2026-10-05 修复：Slint 版此前漏接线，现已挂到
+  `open_library_at` 的独立后台线程）。
 - **恢复**：`restore_backup` 先校验备份（可打开 + `quick_check` + 含 `library_info`），
   `wal_checkpoint(TRUNCATE)` 有活跃写入时报错，当前库先复制到 `.kwcomic/recovery/<时间戳>.db`，
   再用 Online Backup API 覆盖当前连接（连接保持可用），最后补跑迁移。

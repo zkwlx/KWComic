@@ -246,6 +246,12 @@ state_*      state_get_progress / state_set_progress / state_set_bookmark / stat
 
 ### 4.4 错误协议
 
+> **Slint 版（2026-10-05）**：Tauri/IPC 退役后错误不再带 `message_key`——领域错误由
+> `comic_core::error::AppError` 表示，`AppError::code()` 给出稳定的 `ErrorCode` 供分支；
+> 用户文案由 UI 层用 `crate::tr!` 生成（`core::i18n` 的 `errors.*` key 表与
+> `ErrorCode::message_key()` 已删除）。下面这段 IpcError 结构是 Tauri 期的历史描述，
+> 保留作对照（见 `docs/14`）。
+
 所有命令返回 `Result<T, IpcError>`，`IpcError` 结构：
 
 ```rust
@@ -260,7 +266,8 @@ pub struct IpcError {
 
 错误码至少覆盖：`NotFound`、`PermissionDenied`、`ArchiveCorrupt`、`ArchiveEncrypted`、`UnsupportedFormat`、`DatabaseBusy`、`DatabaseCorrupt`、`JobConflict`、`JobCancelled`、`OutOfMemory`、`NetworkError`、`InvalidInput`、`Internal`。
 
-**规则**：命令内禁止 `unwrap()`/`expect()`（测试除外）；panic 会被兜底捕获并转成 `Internal` + 日志（见 `core::panic_hook`）。
+**规则**：命令内禁止 `unwrap()`/`expect()`（测试除外）；panic 由
+`core::panic::install_panic_hook()` 兜底写日志（两个应用在 `init_logging()` 里安装一次）。
 
 ---
 
@@ -446,7 +453,8 @@ pub struct JobContext {
 ## 12. 可测试性设计
 
 - 所有"重活"都在 `crates/*` 中，可在没有 Tauri 的情况下用 `cargo test` / `cargo bench` 测试。
-- 文件系统与时钟通过 trait 注入（`Fs`、`Clock`），测试用临时目录与固定时钟。
+- 时钟通过 `core::clock::Clock` trait 注入（测试用固定时钟）；派生数据的写入统一走
+  `core::fs::write_atomic`（先写 `.cs-tmp` 再 rename），测试用临时目录。
 - 前端通过 `web/packages/ipc/client.ts` 这一唯一入口访问后端：浏览器测试用 mock client（`client.mock.ts`）驱动，无需启动 Tauri。
 - 图像管线的正确性用**黄金样本 + 指标阈值**（PSNR/SSIM）断言，而非逐像素比较。
 - 提供 `dev-harness` 模式：`VITE_IPC_MOCK=1 pnpm dev` 可在浏览器里跑完整 UI，用 `fixtures/` 数据。

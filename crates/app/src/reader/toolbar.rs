@@ -48,11 +48,6 @@ impl ToolbarVisibility {
         matches!(self, Self::Shown)
     }
 
-    /// 用户活动（按键 / 鼠标移动 / 滚动 / 点击 / 拖拽）：只重置空闲倒计时，不改显隐。
-    pub fn on_activity(self) -> Self {
-        self
-    }
-
     /// 看门狗每 tick 调一次：全屏下**用户临时唤出的**工具栏空闲后再次收起。
     ///
     /// 窗口模式永不自动收起（那里的「隐藏」是用户手动按 `⌘⇧T` 的结果，要手动恢复）。
@@ -144,19 +139,6 @@ mod tests {
             ToolbarVisibility::Hidden.tick(true, 10_000),
             ToolbarVisibility::Hidden,
             "已经隐藏时 tick 不会把状态改回去"
-        );
-    }
-
-    #[test]
-    fn activity_only_resets_the_timer() {
-        assert_eq!(
-            ToolbarVisibility::Hidden.on_activity(),
-            ToolbarVisibility::Hidden,
-            "按键 / 鼠标移动不会把工具栏弹出来"
-        );
-        assert_eq!(
-            ToolbarVisibility::Shown.on_activity(),
-            ToolbarVisibility::Shown
         );
     }
 

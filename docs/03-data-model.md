@@ -36,18 +36,19 @@
 ├── reader/
 │   ├── settings.json        # 阅读器应用设置
 │   ├── reader-state.db      # 独立文件阅读状态（无库时）
-│   ├── windows.json         # 窗口状态（window-state 插件）
-│   └── ipc-reader.sock
+│   ├── open.sock            # 书库 → 阅读器的打开通道（`open_channel`；另有 open-queue.txt 队列文件）
+│   └── …
 ├── library/
 │   ├── settings.json        # 书库应用设置
 │   ├── libraries.json       # 已知库清单（uuid → 根路径、名称、最后打开时间）
-│   └── ipc-library.sock
+│   ├── progress.sock        # 阅读器 → 书库的进度通知
+│   └── …
 └── logs/
-    ├── reader.log
-    └── library.log
+    └── app.log              # 两个应用共用；开发检出里写到仓库 target/app.log
 ```
 
-缓存目录（可被系统清理）：`~/Library/Caches/com.zak.comicsuite.reader/`。
+缓存目录（可被系统清理）：`~/Library/Caches/KWComic/`（阅读器磁盘交付缓存在 `reader/rgba/`，
+旧版 `reader/pages/` 编码格式已废弃，可整目录删除重建）。
 
 ---
 

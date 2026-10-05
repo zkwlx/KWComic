@@ -1,8 +1,10 @@
 # 15 代码健康度体检与重构清单
 
-> **状态：待执行。** 本文只列「哪里有结构性问题、建议怎么改、怎么验收」，**不包含任何改动动作**。
-> 执行时按 §4 的批次逐项做，每批跑完门禁再进下一批；每项改动都要遵守 `AGENTS.md` 的
-> 「定义 → 初始化 → 唯一写入方 → 消费方 → 验证」五角色链条和提交规范。
+> **状态：执行中（2026-10-05 起按批次落地）。** 本文只列「哪里有结构性问题、建议怎么改、怎么验收」，
+> 已完成的条目在原文下补「执行结果」小节；执行时按 §4 的批次逐项做，每批跑完门禁再进下一批；
+> 每项改动都要遵守 `AGENTS.md` 的「定义 → 初始化 → 唯一写入方 → 消费方 → 验证」五角色链条和提交规范。
+>
+> 进度：R1 ✅（0.1.61）、R8 ✅（0.1.61）、R16 ✅（0.1.61）、R2 ⏳（计划 0.1.62）。
 >
 > 盘点日期：2026-10-01（Apple M4 Pro / macOS 15.8，release 构建）。复现命令见 §7。
 > 范围：`crates/{core,archive,imaging,library,reader,app}` + `apps/{library,reader}` +
@@ -33,6 +35,7 @@
 | R13 | Slint 主题 token 没走干净（`#00000099` 遮罩散落 9 个文件、card / reader 硬编码色） | UI 规范 | 小 | 低 | P2 |
 | R14 | `comic-suite-desktop` 的 lint 收紧靠人手（10 个模块没有 `#![deny(...)]`） | 门禁 | 小 | 低 | P2 |
 | R15 | 文档漂移（`docs/10` 仍指向已退役的 `web/packages`；settings 注释指向已删除的 `crates/desktop`） | 文档 | 小 | 低 | P3 |
+| R16 | 全量「零消费方符号」审计：完全零引用 12 个 / 仅测试引用 26 个 / 同文件内使用但对外 `pub` 141 个 | 死代码 / 公开面 | 中 | 低 | P1 |
 
 **不要动**的清单见 §3（依赖方向、`unsafe`、`#[ignore]`、`println!` 等经核查是合规的）。
 
@@ -61,6 +64,21 @@ rg -n "message_key" crates apps --glob '*.rs'                        # 只有定
 | `core::i18n::keys::ERR_*` + `ErrorCode::message_key()` | `crates/core/src/i18n.rs`、`error.rs:29` | key 表与映射都在，但没有调用方，UI 仍走中文 `tr!` | **二选一**：接到错误展示链路（`AppError` → key → 文案），或删掉 key 表并把 `docs/02` §4.4 的口径改成「错误文案直接用中文」 |
 
 **验收**：每个符号要么有真实消费方 + 测试，要么被删除且文档同步；上面几条 `rg` 不再出现「只有定义」。
+
+**执行结果（2026-10-05，0.1.61）**
+
+- **接线**：`install_panic_hook` 在两个应用共用的 `common::init_logging()` 里安装（subscriber 之后）；
+  `prewarm_native_codecs` 在两个应用入口各起一条后台线程（不占启动关键路径）；
+  两个应用改用 `comic_core::paths::reader_page_cache_dir/_db_path`，助手同步改成实际口径
+  `<cache_root>/reader/rgba/{pages,page-cache.db}`（旧 `reader/pages/` 缓存直接作废：**旧页缓存需要重建**）。
+- **删除**：`core::logging`（两个应用各有 `common::init_logging`，模块内只有 `LogGuard`/`init` 自测，
+  顺手去掉 core 的 `tracing-subscriber`/`tracing-appender` 依赖）；`core::i18n` 整个模块与
+  `ErrorCode::message_key()`（UI 文案走 `crate::tr!`，`docs/02` §4.4 已改口径）；
+  `core::paths::ipc_socket_path`（Tauri 期遗留，现行 socket 在 `core::open_channel`）；
+  `core::settings::{with_fs, SettingsStoreWithFs, LoadOutcome::is_recovered}` 与 `Fs` trait
+  （没有注入方；`core::fs` 只留 `write_atomic` 自由函数）。
+- **验证**：`rg -n "install_panic_hook|prewarm_native_codecs|reader_page_cache_dir|message_key" crates apps`
+  不再出现「只有定义 + 自测」；`cargo test --workspace` 全绿。
 
 ### R2 渲染管线有三份，只有一份是活的
 
@@ -238,6 +256,13 @@ rg -n "std::fs::write" crates/library/src crates/app/src crates/reader/src | gre
 **建议**：复用 `core::fs::RealFs::write_atomic`（同时解决 R1 里 `Fs` 没接线的问题）；
 封面路径的原子改名注意分桶目录要先 `create_dir_all`（助手已处理）。
 
+**执行结果（2026-10-05，0.1.61）**
+
+- `crates/library/src/cover.rs` 的两处封面写入（提取 / 自定义封面）改走 `comic_core::fs::write_atomic`
+  （助手自己建父目录 + 写 `.cs-tmp` 再 rename），不再裸 `std::fs::write`。
+- `crates/library/src/metadata_writeback.rs` 的 sidecar 写回与「导出到目录」两处同样改走 `write_atomic`。
+- `extract_cover`（「兼容旧调用」薄壳，唯一消费方是 bench）删除；bench 直接调 `extract_cover_at`。
+
 ### R9 错误被抹平
 
 **现状（证据）**
@@ -354,6 +379,43 @@ rg -n "web/packages|crates/desktop" docs crates/app/src --glob '*.md' --glob '*.
 
 ---
 
+### R16 全量「零消费方符号」审计（2026-10-05）
+
+**现状（证据）**：对 1255 个 `pub` 声明做「token 引用」扫描，引用按
+生产 / 集成测试 / bench / `pub use` re-export / 同文件 分类（脚本见 §7 末），结果：
+
+| 类别 | 数量 | 处理 |
+|---|---|---|
+| 完全零引用（含只 re-export 无消费方） | 12 | 删除 11 / 接线 1 |
+| 只有测试或 bench 引用 | 26 | 删除 2 / 收可见性 1 / 接线 2 / 保留 21（测试夹具或文档在册待接线） |
+| 同文件内使用但对外 re-export | 23 | 保留（re-export 是 crate 公共面，多为跨 crate 测试在用） |
+| 同文件内使用、无 re-export（`pub`） | 141 | 登记 R16b：收紧为私有/`pub(crate)`，纯机械、编译器验证 |
+
+- **删除（完全零引用）**：`library::{search_count, bump_cover_attempts, comic_file_and_hash}`、
+  `reader::{problems::error_page, test_fixtures::write_raw}`、`core::{i18n, logging}`、
+  `core::paths::ipc_socket_path`、`core::settings::{with_fs, SettingsStoreWithFs}`、
+  `app::reader::toolbar::ToolbarVisibility::on_activity`（空操作函数）、`library::cover::extract_cover`
+  （只剩 bench 一个消费方的兼容薄壳，bench 改调 `extract_cover_at`）。
+- **接线**：`library::maintenance::maybe_auto_backup`——docs/03 §8.2 与 docs/05 LIB-30
+  写明「打开库时每日首次自动备份」，但全仓没有调用方；现在挂在 `library/app/lifecycle.rs` 的
+  `open_library_at`（独立线程、失败只记日志，不拖慢打开）。
+- **收可见性**：`reader::SessionManager::open_at` 是「显式时间戳，便于测试」的入口，改成 `#[cfg(test)]`。
+- **随 R2 删除**：`reader::problems::{note_problem_by_key, is_page_skipped}`（旧渲染管线的按 key 入口）。
+- **保留（文档在册的待接线，不是意外死代码）**：
+  `library::comicvine::*`（docs/05 L7；docs/12 IPC 对照表 47–49 ❌）、
+  `library::maintenance::restore_library`（docs/12「损坏库启动向导未做」🟡）、
+  `archive::rar::first_part`（docs/08 M1 遗留：多卷命名推导还没接进打开流程）、
+  `library::organize::RenameRow::with_manual_target`（docs/05 LIB-26「逐行手改目标名」，
+  Slint 版对话框还没有可编辑单元格）、
+  `reader::{SessionManager::clear_recent, ReaderStateStore::clear_recent}`（docs/06 READ-02
+  「清除最近记录」）、`ReaderStateStore::reading_totals`（跨 crate 集成测试断言账本契约）。
+- **保留（测试夹具）**：`core::clock::FixedClock`、`reader::test_fixtures`、
+  `archive::zip::test_support`、`imaging::decode::tests::png_bytes`。
+
+**验收**：复跑 §7 的扫描，不再出现「完全零引用且不在上面保留清单里」的符号。
+`cover_ops` / `metadata_ops` 这类「模块名零引用但 `impl LibraryStore` 方法有消费方」是扫描器的
+已知误报，以逐符号 `rg` 为准。
+
 ## 3. 经核查合规、**不建议动**的部分
 
 | 项 | 证据 | 结论 |
@@ -464,3 +526,10 @@ for f in $(find crates/app/src -name '*.rs'); do grep -q '#!\[deny(clippy::unwra
 # 文档漂移
 rg -n "web/packages|crates/desktop|src-tauri" docs crates/app/src --glob '*.md' --glob '*.rs'
 ```
+
+**零消费方符号扫描（R16 用的脚本）**：对 `git ls-files` 里的 `crates/**` + `apps/**` 收集
+`pub fn/struct/enum/trait/const/static/type/mod` 声明，再按 token 统计每个名字在
+「其它文件的生产代码 / 本文件生产代码 / 集成测试与 bench / `pub use`」里的出现次数，
+输出「完全零引用」「只被测试引用」两类（临时脚本，不随仓库提交；`docs/15` 的 R16 就是它的输出）。
+模块级 `pub mod` 需要人工复核：`cover_ops` / `metadata_ops` 这类 `impl` 方法模块会误报成零引用，
+要按方法名再 `rg` 一遍。

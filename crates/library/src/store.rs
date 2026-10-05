@@ -362,31 +362,6 @@ impl LibraryStore {
             .map_err(|_| LibraryError::NotFound(format!("漫画 {comic_id}")))
     }
 
-    /// 记录一次封面生成失败（供扫描的失败重试上限使用）。
-    pub fn bump_cover_attempts(&self, comic_id: i64) -> Result<i64, LibraryError> {
-        let connection = self.connection()?;
-        connection.execute(
-            "UPDATE comic_info SET cover_attempts = cover_attempts + 1
-             WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?1)",
-            [comic_id],
-        )?;
-        let attempts: i64 = connection.query_row(
-            "SELECT ci.cover_attempts FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
-            [comic_id],
-            |row| row.get(0),
-        )?;
-        Ok(attempts)
-    }
-
-    /// 取漫画文件相对路径与内容哈希（封面相关操作用）。
-    pub fn comic_file_and_hash(
-        &self,
-        comic_id: i64,
-    ) -> Result<(String, String, u32), LibraryError> {
-        let (relative, hash, cover_page, _stamp) = self.comic_cover_state(comic_id)?;
-        Ok((relative, hash, cover_page))
-    }
-
     /// 取封面相关状态：相对路径 / 哈希 / 封面页 / 版本号。
     pub fn comic_cover_state(
         &self,

@@ -95,32 +95,6 @@ impl SessionManager {
         guard.note_problem(page, kind, &error.to_string());
     }
 
-    /// 按会话 key 登记（渲染层只拿到会话键）。
-    pub fn note_problem_by_key(&self, key: &str, page: u32, error: &ReaderError) {
-        let Ok(session) = self.session_by_key(key) else {
-            return;
-        };
-        let Ok(mut guard) = session.lock() else {
-            return;
-        };
-        let kind = problem_kind(error);
-        guard.note_problem(page, kind, &error.to_string());
-    }
-
-    /// 该页是否已被跳过（跳过页交付占位图，见 READ-30）。
-    pub fn is_page_skipped(&self, key: &str, page: u32) -> bool {
-        let Ok(session) = self.session_by_key(key) else {
-            return false;
-        };
-        let Ok(guard) = session.lock() else {
-            return false;
-        };
-        guard
-            .problems()
-            .iter()
-            .any(|item| item.page == page && item.skipped)
-    }
-
     /// 会话的问题清单（面板用）。
     pub fn problems(&self, session_id: &str) -> Result<Vec<PageProblem>, ReaderError> {
         let session = self.session(session_id)?;
@@ -157,16 +131,6 @@ pub fn problem_kind(error: &ReaderError) -> ProblemKind {
         ReaderError::Imaging(comic_imaging::ImagingError::Decode(_)) => ProblemKind::Corrupt,
         ReaderError::Imaging(comic_imaging::ImagingError::TooLarge { .. }) => ProblemKind::Corrupt,
         _ => ProblemKind::Unknown,
-    }
-}
-
-/// 归档错误里的页号（0 起）→ 面板用的 1 起页号。
-pub fn error_page(error: &ReaderError) -> Option<u32> {
-    match error {
-        ReaderError::Archive(ArchiveError::Corrupt {
-            page: Some(index), ..
-        }) => Some((*index as u32).saturating_add(1)),
-        _ => None,
     }
 }
 
@@ -284,8 +248,15 @@ mod tests {
             Some(4),
             "第 3 页也有问题时应跳到第 4 页"
         );
-        assert!(manager.is_page_skipped(&opened.key, 2));
-        assert!(!manager.is_page_skipped(&opened.key, 3), "只跳过指定页");
+        let problems = manager.problems(&opened.session_id).expect("清单");
+        assert!(
+            problems.iter().any(|item| item.page == 2 && item.skipped),
+            "第 2 页应标记为已跳过"
+        );
+        assert!(
+            problems.iter().any(|item| item.page == 3 && !item.skipped),
+            "只跳过指定页：第 3 页仍有问题但未跳过"
+        );
         assert_eq!(
             manager.skip_problem(&opened.session_id, 3).expect("跳过"),
             Some(4)
@@ -297,7 +268,7 @@ mod tests {
             None,
             "最后一页之后没有可读页"
         );
-        manager.note_problem_by_key(&opened.key, 5, &ReaderError::State("x".into()));
+        manager.note_problem(&opened.session_id, 5, &ReaderError::State("x".into()));
         assert_eq!(
             manager.problems(&opened.session_id).expect("清单").len(),
             3,
