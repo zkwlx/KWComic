@@ -187,6 +187,24 @@ fn library_flow_smoke() {
     assert!(ui.get_has_library(), "打开库后 has-library 应为真");
     assert_eq!(ui.get_view_title(), "全部漫画");
 
+    // ── 1.1 每日首次自动备份（docs/03 §8.2 / LIB-30）：打开库的后台线程应落下一份备份 ──
+    let backups_dir = library_root.join(".kwcomic").join("backups");
+    assert!(
+        wait_until(Duration::from_secs(20), move || {
+            std::fs::read_dir(&backups_dir)
+                .map(|entries| {
+                    entries.filter_map(Result::ok).any(|entry| {
+                        entry
+                            .path()
+                            .extension()
+                            .is_some_and(|extension| extension == "db")
+                    })
+                })
+                .unwrap_or(false)
+        }),
+        "打开已有库后应完成每日首次自动备份（.kwcomic/backups/*.db）"
+    );
+
     // ── 2. 搜索过滤（关键词防抖 220ms）──
     ui.invoke_search_changed(SharedString::from("夜航"));
     assert!(

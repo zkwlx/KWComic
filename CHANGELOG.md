@@ -266,7 +266,9 @@
   直接删目录重建；其余无变化。
 - **验证**：`cargo check --workspace --all-targets` / `fmt --check` / `clippy --workspace
   --all-targets -- -D warnings` / `test --workspace` / `check-i18n.sh` 全绿；
-  `docs/15` R16 记录完整的零消费方扫描结果与「文档在册、故意保留」清单。
+  `library_flow` 新增「打开已有库后 `.kwcomic/backups/` 出现自动备份」断言
+  （把接线拆掉会失败，两种状态都实测过）；`docs/15` R16 记录完整的零消费方扫描结果与
+  「文档在册、故意保留」清单。
   版本号 0.1.60 → 0.1.61（`Cargo.lock` 已同步）。
 
 ## 2026-10-05 — 双页：两页各自尽量大、都撑满高度（0.1.60）
