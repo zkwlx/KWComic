@@ -328,7 +328,8 @@ pub(super) fn build_detail(inner: &Arc<Inner>, comic_id: i64) -> Option<DetailDa
     // 元数据以**库内**为准（编辑器写的就是库；docs/12 里「只展示 8 个字段且从文件读」的 🟡 由此收口）
     let metadata = store.metadata_detail(comic_id).ok();
     let title = if row.title.trim().is_empty() {
-        util::strip_extension(&row.file_name)
+        // 与卡片同一套兜底（见 comic_library_core::display_name）：信息面板标题也少点噪声
+        comic_library_core::display_name::display_name_from_file(&row.file_name)
     } else {
         row.title.clone()
     };

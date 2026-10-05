@@ -10,6 +10,7 @@ pub mod comicvine;
 pub mod cover;
 pub mod cover_export;
 pub mod cover_ops;
+pub mod display_name;
 pub mod duplicates;
 pub mod error;
 pub mod favorites;

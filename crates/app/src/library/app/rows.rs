@@ -67,7 +67,9 @@ pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool
     ComicCardData {
         id: row.id as i32,
         title: SharedString::from(if row.title.trim().is_empty() {
-            util::strip_extension(&row.file_name)
+            // 没有元数据标题时用文件名兜底：先洗掉下载工具塞进去的首尾标签
+            // （用户 2026-10-05 反馈「名字第二行还是有…」，见 comic_library_core::display_name）
+            comic_library_core::display_name::display_name_from_file(&row.file_name)
         } else {
             row.title.clone()
         }),
