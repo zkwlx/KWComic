@@ -210,6 +210,8 @@ pub enum SettingKey {
     ReadingDirection,
     /// 封面单独成页（`doublePage.showCoverSingle`）
     ShowCoverSingle,
+    /// Comic Vine API Key（LIB-24；存设置文件，Keychain 仍待补）
+    ComicVineApiKey,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -354,6 +356,9 @@ fn apply_setting(
         }
         (SettingKey::ShowCoverSingle, SettingValue::Flag(flag)) => {
             settings.show_cover_single = flag;
+        }
+        (SettingKey::ComicVineApiKey, SettingValue::Text(text)) => {
+            settings.comic_vine_api_key = text.trim().to_string();
         }
         (key, value) => {
             return Err(format!(

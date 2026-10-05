@@ -124,6 +124,8 @@ export component LibraryContentDialogs inherits Rectangle {
     callback request-delete-comics(int);
     /// 单本重扫（LIB-03）：文件被替换但时间戳没变时用
     callback rescan-comic(int);
+    /// Comic Vine 三步向导（LIB-24）
+    callback open-comicvine(int);
 
     // ── 元数据编辑器（LIB-20）：单条编辑 + 保存/写回/清空 ──
     if (root.show-meta-editor): Rectangle {
@@ -358,6 +360,14 @@ export component LibraryContentDialogs inherits Rectangle {
                         icon: "heart";
                         text: @tr("切换收藏");
                         clicked => { root.toggle-favorite(root.context-menu-id); root.show-context-menu = false; }
+                    }
+
+                    MenuDivider {}
+                    MenuSectionTitle { text: @tr("元数据"); }
+                    MenuItem {
+                        icon: "download";
+                        text: @tr("从 Comic Vine 获取…");
+                        clicked => { root.open-comicvine(root.context-menu-id); root.show-context-menu = false; }
                     }
 
                     MenuDivider {}

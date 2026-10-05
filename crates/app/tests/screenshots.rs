@@ -751,6 +751,29 @@ fn screenshots_match_baseline() {
             ui.invoke_close_duplicates();
             settle(150);
         }
+
+        // ── Comic Vine 三步向导（LIB-24）：没配 Key 时停在「① 配置 Key」，
+        //    这一步不发网络请求，适合做纯视觉基线（②③ 的截图需要 mock 传输） ──
+        {
+            let first = ui
+                .get_comics()
+                .row_data(0)
+                .map(|card| card.id)
+                .expect("网格里应有漫画");
+            ui.invoke_open_comicvine(first);
+            let dialog = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(5), move || {
+                    dialog.get_show_comicvine() && dialog.get_comicvine_step() == "key"
+                }),
+                "未配置 Key 时向导应停在配置步骤"
+            );
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("Comic Vine 向导截图");
+            assert_matches_baseline("library-comicvine", &snapshot);
+            ui.invoke_close_comicvine();
+            settle(150);
+        }
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──

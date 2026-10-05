@@ -80,7 +80,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 编号 | `assign_numbers_*` 4 条 + 对话框 | ✅ 右键「按当前顺序分配期号…」：起始/步长/只处理未编号项 + 冲突预览 + 应用 + 撤销本次 / 撤销上一次（GAP-P1-3） | ✅ |
 | 重复检测 | `duplicates*` 4 条 + 对话框 | ✅ 工具栏「重复」：分组清单 + 保留项/待删勾选 + 删除副本（废纸篓）+ 忽略/取消忽略 + 导出 CSV + 清理缺失（GAP-P1-4） | ✅ |
 | 维护 | `maintenance_*` 9 条 + 对话框（备份/恢复/修复/重建/诊断） | ✅ 「库管理 → 维护…」：立即备份 + 备份列表（恢复/删除）+ 快速/深度检查 + 重建索引 + 体检当前库/任意库目录 + 修复库目录（GAP-P1-5） | ✅ |
-| Comic Vine | 3 条 + 对话框（API Key 设置） | 无 | ❌ |
+| Comic Vine | 3 条 + 对话框（API Key 设置） | ✅ 三步向导（配置 Key → 选卷 → 期号匹配/应用，2026-10-05，0.1.63）；封面缩略图与 `comic_vine_id` 仍待补 | 🟡 |
 | YDB（LIB-31） | 3 条 + 导入导出对话框 | **功能取消（2026-09-29）**：Tauri 版的 3 条命令、core `ydb` 模块、IPC DTO/生成类型、前端对话框已整体删除（见 `docs/05` LIB-31 与 `CHANGELOG.md`） | n/a |
 | 统计 | `library_stats` + 统计对话框 | ✅ 工具栏「统计」对话框（2026-10-01 重做视觉：KPI 卡片 + 分段条 + 柱状图 + 榜单 + 库占用）：总量/页数/体积、阅读状态、库信息（库目录/数据库/封面缓存体积）、评分/出版社/年代分布、最近 30 天、最大 10 部、采样标注；另有「更新库/打开库目录/刷新」（GAP-P1-8） | ✅ |
 | 删除 | 单删 / 批量删 / 清理缺失 / 缺失计数 | ✅ 右键/批量条「删除…」→ 移入废纸篓 或 仅移除记录（二次确认）+ 清理缺失记录（GAP-P1-4） | ✅ |
@@ -1304,9 +1304,9 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 44 | `library_writeback_metadata` | 元数据 | ✅ | 「保存并写回 ComicInfo」（zip 原地 / 其它格式侧车，模式取设置）（GAP-P1-1） |
 | 45 | `library_export_metadata` | 元数据 | ✅ | 「导出 XML…」选目录导出（GAP-P1-1） |
 | 46 | `library_export_covers` | 封面 | ✅ | 右键「导出封面…」（多选时导出整个选中集合）（GAP-P1-6） |
-| 47 | `library_comicvine_search_volumes` | ComicVine | ❌ | |
-| 48 | `library_comicvine_list_issues` | ComicVine | ❌ | |
-| 49 | `library_comicvine_apply` | ComicVine | ❌ | |
+| 47 | `library_comicvine_search_volumes` | ComicVine | ✅ | 三步向导 ②（2026-10-05，0.1.63） |
+| 48 | `library_comicvine_list_issues` | ComicVine | ✅ | 三步向导 ③（期号匹配） |
+| 49 | `library_comicvine_apply` | ComicVine | ✅ | 三步向导 ③（写元数据 + 下载自定义封面；Key 存设置、封面缩略图与 `comic_vine_id` 仍待补） |
 | 50 | `library_organize_preview` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
 | 51 | `library_organize_apply` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |
 | 52 | `library_organize_undo` | 整理 | ✅ | 整理/编号对话框（GAP-P1-3） |

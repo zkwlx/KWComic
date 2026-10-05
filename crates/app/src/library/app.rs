@@ -312,6 +312,8 @@ struct Inner {
     nav: Mutex<crate::library::nav_stack::NavStack>,
     /// 待恢复的网格滚动位置（行模型是异步重建的，刷新完再落这个值）
     pending_scroll: Mutex<Option<f32>>,
+    /// Comic Vine 向导的会话状态（LIB-24；打开对话框时重建）
+    comicvine: Mutex<comicvine::ComicVineState>,
 }
 
 impl Inner {
@@ -358,6 +360,12 @@ pub struct App {
     inner: Arc<Inner>,
     /// 设置只在 UI 线程读写（`App` 是 `Rc`）。
     settings: RefCell<Settings>,
+    /// Comic Vine 传输（LIB-24）：生产 = 系统 `curl`，集成测试注入 mock（依赖注入，不做全局查找）。
+    comicvine_transport: Arc<dyn comic_library_core::comicvine::ComicVineTransport>,
+    /// Comic Vine 客户端缓存：同一 API Key 复用同一个实例——
+    /// 节流（1200 ms）与限流状态是客户端内的字段，每次现建会让 `docs/05` LIB-24 的节流失效。
+    comicvine_client:
+        RefCell<Option<(String, Arc<comic_library_core::comicvine::ComicVineClient>)>>,
 }
 
 impl App {
@@ -365,6 +373,21 @@ impl App {
     ///
     /// `data_root` 由上层注入（`docs/12` 的 P3-1：集成测试用临时目录，不碰真实 HOME 下的数据）。
     pub fn new(ui: &AppWindow, settings: Settings, data_root: PathBuf) -> Rc<Self> {
+        Self::with_comicvine_transport(
+            ui,
+            settings,
+            data_root,
+            Arc::new(comic_library_core::comicvine::CurlTransport),
+        )
+    }
+
+    /// 依赖注入版本：集成测试用 mock 传输驱动 Comic Vine 向导（LIB-24），生产入口走 [`App::new`]。
+    pub fn with_comicvine_transport(
+        ui: &AppWindow,
+        settings: Settings,
+        data_root: PathBuf,
+        comicvine_transport: Arc<dyn comic_library_core::comicvine::ComicVineTransport>,
+    ) -> Rc<Self> {
         let registry_file = comic_core::paths::libraries_registry_path(&data_root);
         let registry = LibraryRegistry::load(&registry_file);
 
@@ -417,6 +440,7 @@ impl App {
             auto_scan_paused: AtomicBool::new(false),
             nav: Mutex::new(crate::library::nav_stack::NavStack::new(NAV_STACK_LIMIT)),
             pending_scroll: Mutex::new(None),
+            comicvine: Mutex::new(comicvine::ComicVineState::default()),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -424,6 +448,8 @@ impl App {
             ui: ui.as_weak(),
             inner,
             settings: RefCell::new(settings),
+            comicvine_transport,
+            comicvine_client: RefCell::new(None),
         });
         app.wire(ui);
         app.apply_settings(ui);
@@ -569,6 +595,7 @@ fn third_party_status(value: &crate::settings::AppSettings) -> String {
 }
 
 mod actions;
+pub(crate) mod comicvine;
 mod covers;
 mod delete;
 mod duplicates;

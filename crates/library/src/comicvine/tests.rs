@@ -32,13 +32,13 @@ impl ComicVineTransport for MockTransport {
             if url.contains(needle.as_str()) {
                 return Ok(TransportResponse {
                     status: *status,
-                    body: body.clone(),
+                    body: body.clone().into_bytes(),
                 });
             }
         }
         Ok(TransportResponse {
             status: 404,
-            body: String::new(),
+            body: Vec::new(),
         })
     }
 }

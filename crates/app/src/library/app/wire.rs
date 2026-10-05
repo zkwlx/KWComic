@@ -80,6 +80,48 @@ impl App {
         let this = Rc::clone(self);
         ui.on_export_metadata(move || this.export_metadata());
 
+        // ── Comic Vine 三步向导（LIB-24） ──
+        let this = Rc::clone(self);
+        ui.on_open_comicvine(move |comic_id| this.open_comicvine(comic_id as i64));
+
+        let this = Rc::clone(self);
+        ui.on_close_comicvine(move || this.close_comicvine());
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_save_key(move |key| this.comicvine_save_key(key.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_search(move |keyword| this.comicvine_search(keyword.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_pick_volume(move |index| this.comicvine_pick_volume(index));
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_back(move || this.comicvine_back_to_volumes());
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_auto_match(move || this.comicvine_auto_match());
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_open_picker(move |row| this.comicvine_open_picker(row));
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_close_picker(move || this.comicvine_close_picker());
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_choose_issue(move |row, index| {
+            this.comicvine_choose_issue(row, index);
+        });
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_set_overwrite(move |flag| this.comicvine_set_overwrite(flag));
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_set_download_cover(move |flag| this.comicvine_set_download_cover(flag));
+
+        let this = Rc::clone(self);
+        ui.on_comicvine_apply(move || this.comicvine_apply());
+
         let this = Rc::clone(self);
         ui.on_select_comic_with(move |comic_id, meta, shift| {
             this.select_comic_with(comic_id as i64, meta, shift);

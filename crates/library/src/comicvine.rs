@@ -13,16 +13,23 @@ use serde::Deserialize;
 
 use crate::error::LibraryError;
 
-/// 传输响应（只需状态码与文本体）。
+/// 传输响应（状态码 + 原始字节；JSON 与封面图共用同一条通道）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransportResponse {
     pub status: u16,
-    pub body: String,
+    pub body: Vec<u8>,
 }
 
 /// HTTP 传输抽象。
 pub trait ComicVineTransport: Send + Sync {
     fn get(&self, url: &str) -> Result<TransportResponse, LibraryError>;
+}
+
+/// 共享传输：`Arc<T>` 也是传输，便于每次请求按当前 API Key 现建客户端（`Box<Arc<dyn …>>`）。
+impl<T: ComicVineTransport + ?Sized> ComicVineTransport for std::sync::Arc<T> {
+    fn get(&self, url: &str) -> Result<TransportResponse, LibraryError> {
+        (**self).get(url)
+    }
 }
 
 /// 睡眠抽象：测试里记录请求的等待时长而不是真的睡。
@@ -233,7 +240,7 @@ impl ComicVineClient {
                 response.status
             )));
         }
-        Ok(response.body.into_bytes())
+        Ok(response.body)
     }
 
     /// 一次 GET：先节流，再按策略重试；420/429 暂停后重试一次。
@@ -252,7 +259,7 @@ impl ComicVineClient {
             match self.transport.get(&url) {
                 Ok(response) if response.status == 200 => {
                     let json: serde_json::Value =
-                        serde_json::from_str(&response.body).map_err(|err| {
+                        serde_json::from_slice(&response.body).map_err(|err| {
                             LibraryError::Invalid(format!("响应不是合法 JSON: {err}"))
                         })?;
                     return Ok(json);
@@ -355,11 +362,18 @@ impl ComicVineTransport for CurlTransport {
                 String::from_utf8_lossy(&output.stderr).trim()
             )));
         }
-        let body = String::from_utf8_lossy(&output.stdout).to_string();
+        // 保留原始字节：同一传输既送 JSON 也送封面图（二进制）。
+        let stdout = output.stdout;
         // 末行是 curl 写出的状态码
-        let (body, status) = match body.rsplit_once('\n') {
-            Some((body, status)) => (body.to_string(), status.trim().parse::<u16>().unwrap_or(0)),
-            None => (body, 0),
+        let (body, status) = match stdout.iter().rposition(|byte| *byte == b'\n') {
+            Some(index) => {
+                let status = String::from_utf8_lossy(&stdout[index + 1..])
+                    .trim()
+                    .parse::<u16>()
+                    .unwrap_or(0);
+                (stdout[..index].to_vec(), status)
+            }
+            None => (stdout, 0),
         };
         Ok(TransportResponse { status, body })
     }

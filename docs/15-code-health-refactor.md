@@ -425,7 +425,8 @@ rg -n "web/packages|crates/desktop" docs crates/app/src --glob '*.md' --glob '*.
 - **复扫补删**：`library::taxonomy::labels_of_comic`（与 `taxonomy_of_comic` 首半段重复，
   只剩测试在调；测试改断言 `taxonomy_of_comic().label_ids`）。
 - **保留（文档在册的待接线，不是意外死代码）**：
-  `library::comicvine::*`（docs/05 L7；docs/12 IPC 对照表 47–49 ❌）、
+  ~~`library::comicvine::*`~~（**已接线：2026-10-05，0.1.63 三步向导，见 `docs/05` LIB-24 的
+  「Slint 版已接线」段；R16 的「零引用」到此清零**）、
   `library::maintenance::restore_library`（docs/12「损坏库启动向导未做」🟡）、
   `archive::rar::first_part`（docs/08 M1 遗留：多卷命名推导还没接进打开流程）、
   `library::organize::RenameRow::with_manual_target`（docs/05 LIB-26「逐行手改目标名」，
@@ -439,8 +440,9 @@ rg -n "web/packages|crates/desktop" docs crates/app/src --glob '*.md' --glob '*.
 `cover_ops` / `metadata_ops` 这类「模块名零引用但 `impl LibraryStore` 方法有消费方」是扫描器的
 已知误报，以逐符号 `rg` 为准。
 
-**收口（2026-10-05，三次提交后复扫）**：1175 个 `pub` 声明里，完全零引用只剩
-`comicvine::{list_issues, fetch_cover}`（文档在册的待做功能，见上）；仅测试引用的 9 个符号
+**收口（2026-10-05，三次提交后复扫；同日 0.1.63 接线 Comic Vine 后「完全零引用」清零）**：
+复扫时 1175 个 `pub` 声明里完全零引用只剩 `comicvine::{list_issues, fetch_cover}`，
+它们随三步向导接线获得了真实消费方；仅测试引用的 9 个符号
 （`comicvine` 3 个、`rar::first_part`、`organize::with_manual_target`、`state::merge_remote_progress`、
 `taxonomy` 测试夹具、`clock::FixedClock::advance`、`state_store::reading_totals`）都在上面的
 「保留」清单里，`SessionManager::open_at` 已加 `#[cfg(test)]`。

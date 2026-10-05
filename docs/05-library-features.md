@@ -283,6 +283,17 @@ Locations / Main Character / Review / Tags / Series Group 等字段尚未入库�
 **仍待补**：Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、
 characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）、拖拽对齐（现为下拉选择）。
 
+**Slint 版已接线（2026-10-05，0.1.63）**：卡片右键 →「元数据 → 从 Comic Vine 获取…」打开三步向导
+（`ui/comicvine-dialogs.slint` + `crates/app/src/library/app/comicvine.rs`）：
+① 配置 Key（存设置键 `comicVineApiKey`，保存后立刻用预填关键词做连通性测试）；
+② 选卷（关键词可改，列出卷名/起始年/出版社/期数）；
+③ 匹配期号（按期号精确匹配 `1` = `001`，缺号按顺序回退；点「匹配」列从期号浮层里改，可选「不写入」；
+「覆盖已有值」默认关、「下载封面为自定义封面」默认开；完成后提示写入本数/字段数/封面数并刷新网格）。
+传输走注入的 `ComicVineTransport`（生产 = 系统 `curl`，集成测试 = mock），节流 1200 ms /
+退避重试 / 420·429 暂停都在 core 客户端里，且**同一 Key 复用同一客户端**（节流跨请求生效）。
+**Slint 版仍待补**：卷/期号列表里的封面缩略图（现在只有文字行）、批量「只匹配未填元数据」、
+Keychain 存储、`comic_vine_id` 与 characters/teams/locations/story arc 字段（依赖全量字段列）。
+
 **边界与错误**
 
 - API Key 无效 → 明确提示并提供重新输入入口。

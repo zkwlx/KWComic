@@ -66,13 +66,7 @@ pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool
     let has_cover = cover.is_some();
     ComicCardData {
         id: row.id as i32,
-        title: SharedString::from(if row.title.trim().is_empty() {
-            // 没有元数据标题时用文件名兜底：先洗掉下载工具塞进去的首尾标签
-            // （用户 2026-10-05 反馈「名字第二行还是有…」，见 comic_library_core::display_name）
-            comic_library_core::display_name::display_name_from_file(&row.file_name)
-        } else {
-            row.title.clone()
-        }),
+        title: SharedString::from(display_title(row)),
         subtitle: SharedString::from(subtitle_of(row)),
         cover: cover.unwrap_or_default(),
         has_cover,
@@ -84,6 +78,18 @@ pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool
         rating: row.rating as f32,
         size_text: SharedString::from(util::format_bytes(row.size_bytes)),
         selected,
+    }
+}
+
+/// 卡片与「从 Comic Vine 获取…」向导共用的标题。
+///
+/// 没有元数据标题时用文件名兜底：先洗掉下载工具塞进去的首尾标签
+/// （用户 2026-10-05 反馈「名字第二行还是有…」，见 `comic_library_core::display_name`）。
+pub(super) fn display_title(row: &ComicRow) -> String {
+    if row.title.trim().is_empty() {
+        comic_library_core::display_name::display_name_from_file(&row.file_name)
+    } else {
+        row.title.clone()
     }
 }
 

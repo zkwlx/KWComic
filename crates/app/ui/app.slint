@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -23,6 +23,7 @@ import { AppDialogs } from "app-dialogs.slint";
 import { LibraryTidyDialogs } from "tidy-dialogs.slint";
 import { LibraryDuplicatesDialogs } from "duplicates-dialogs.slint";
 import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
+import { LibraryComicVineDialogs } from "comicvine-dialogs.slint";
 
 export component AppWindow inherits Window {
     // 用 has-library 判断；不要拿翻译后的显示名做比较（切到英文后对不上）
@@ -189,6 +190,21 @@ export component AppWindow inherits Window {
     /// 信息面板「元数据」分区的展开状态（默认收起；截图回归用同一属性）
     in-out property <bool> inspector-metadata-expanded: false;
 
+    // ── Comic Vine 三步向导（LIB-24）──
+    in-out property <bool> show-comicvine: false;
+    in-out property <string> comicvine-step: "key";
+    in-out property <string> comicvine-status: "";
+    in-out property <bool> comicvine-busy: false;
+    in-out property <string> comicvine-key-text: "";
+    in-out property <string> comicvine-keyword: "";
+    in-out property <[ComicVineVolumeRow]> comicvine-volumes;
+    in-out property <[ComicVineMatchRow]> comicvine-matches;
+    in-out property <[ComicVineIssueRow]> comicvine-issues;
+    in-out property <bool> comicvine-overwrite: false;
+    in-out property <bool> comicvine-download-cover: true;
+    in-out property <bool> comicvine-picker: false;
+    in-out property <int> comicvine-picker-row: -1;
+
     // ── 扫描 / 面板开关 / 搜索排序 ──
     in-out property <bool> scanning: false;
     in-out property <float> scan-progress: 0;
@@ -334,6 +350,20 @@ export component AppWindow inherits Window {
     callback undo-numbers();
     callback undo-last-numbers();
     callback close-numbers();
+    /// Comic Vine 三步向导（LIB-24）
+    callback open-comicvine(int);
+    callback close-comicvine();
+    callback comicvine-save-key(string);
+    callback comicvine-search(string);
+    callback comicvine-pick-volume(int);
+    callback comicvine-back();
+    callback comicvine-auto-match();
+    callback comicvine-open-picker(int);
+    callback comicvine-close-picker();
+    callback comicvine-choose-issue(int, int);
+    callback comicvine-set-overwrite(bool);
+    callback comicvine-set-download-cover(bool);
+    callback comicvine-apply();
     /// 重复项与删除（GAP-P1-4，LIB-29 / LIB-18）
     callback open-duplicates();
     callback refresh-duplicates();
@@ -813,6 +843,38 @@ export component AppWindow inherits Window {
             open-numbers => { root.open-numbers(); }
             request-delete-comics(id) => { root.request-delete-comics(id); }
             rescan-comic(id) => { root.rescan-comic(id); }
+            open-comicvine(id) => { root.open-comicvine(id); }
+        }
+
+        // ── Comic Vine 三步向导（ui/comicvine-dialogs.slint） ──
+        LibraryComicVineDialogs {
+            width: 100%;
+            height: 100%;
+            show-comicvine <=> root.show-comicvine;
+            comicvine-step <=> root.comicvine-step;
+            comicvine-status <=> root.comicvine-status;
+            comicvine-busy <=> root.comicvine-busy;
+            comicvine-key-text <=> root.comicvine-key-text;
+            comicvine-keyword <=> root.comicvine-keyword;
+            comicvine-volumes <=> root.comicvine-volumes;
+            comicvine-matches <=> root.comicvine-matches;
+            comicvine-issues <=> root.comicvine-issues;
+            comicvine-overwrite <=> root.comicvine-overwrite;
+            comicvine-download-cover <=> root.comicvine-download-cover;
+            comicvine-picker <=> root.comicvine-picker;
+            comicvine-picker-row <=> root.comicvine-picker-row;
+            close-comicvine => { root.close-comicvine(); }
+            comicvine-save-key(key) => { root.comicvine-save-key(key); }
+            comicvine-search(keyword) => { root.comicvine-search(keyword); }
+            comicvine-pick-volume(index) => { root.comicvine-pick-volume(index); }
+            comicvine-back => { root.comicvine-back(); }
+            comicvine-auto-match => { root.comicvine-auto-match(); }
+            comicvine-open-picker(row) => { root.comicvine-open-picker(row); }
+            comicvine-close-picker => { root.comicvine-close-picker(); }
+            comicvine-choose-issue(row, index) => { root.comicvine-choose-issue(row, index); }
+            comicvine-set-overwrite(flag) => { root.comicvine-set-overwrite(flag); }
+            comicvine-set-download-cover(flag) => { root.comicvine-set-download-cover(flag); }
+            comicvine-apply => { root.comicvine-apply(); }
         }
 
         // ── 维护对话框（ui/maintenance-dialogs.slint） ──

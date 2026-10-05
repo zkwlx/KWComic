@@ -1233,3 +1233,64 @@ msgstr "Large"
 
 msgid "特大"
 msgstr "Extra large"
+
+# ── Comic Vine 三步向导（LIB-24）──
+msgid "从 Comic Vine 获取…"
+msgstr "Fetch from Comic Vine…"
+
+msgid "从 Comic Vine 获取元数据"
+msgstr "Fetch metadata from Comic Vine"
+
+msgid "① 配置 Key"
+msgstr "① API key"
+
+msgid "② 选择卷"
+msgstr "② Volume"
+
+msgid "③ 匹配期号"
+msgstr "③ Issues"
+
+msgid "Comic Vine 需要免费的 API Key（在 comicvine.com/api 注册）。Key 保存在应用设置里，只在本机请求时使用。"
+msgstr "Comic Vine requires a free API key (register at comicvine.com/api). The key is stored in the app settings and used only for requests from this machine."
+
+msgid "粘贴 API Key"
+msgstr "Paste the API key"
+
+msgid "保存并测试"
+msgstr "Save and test"
+
+msgid "系列关键词"
+msgstr "Series keyword"
+
+msgid "单点选择一卷，进入期号匹配"
+msgstr "Click a volume to match issues"
+
+msgid "选择 ›"
+msgstr "Select ›"
+
+msgid "库中漫画"
+msgstr "Library comics"
+
+msgid "当前"
+msgstr "Current"
+
+msgid "匹配到期号"
+msgstr "Matched issue"
+
+msgid "自动匹配"
+msgstr "Auto-match"
+
+msgid "覆盖已有值"
+msgstr "Overwrite existing values"
+
+msgid "下载封面为自定义封面"
+msgstr "Download covers as custom covers"
+
+msgid "返回选卷"
+msgstr "Back to volumes"
+
+msgid "选择这一本对应的期号"
+msgstr "Pick the issue for this comic"
+
+msgid "不写入（跳过这本）"
+msgstr "Skip (do not write)"

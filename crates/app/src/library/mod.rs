@@ -1,6 +1,7 @@
 //! 书库应用（Slint 版）：启动逻辑 + 状态机。
 
 pub mod app;
+pub mod comicvine_view;
 pub mod covers;
 pub mod duplicates_view;
 pub mod folder_view;

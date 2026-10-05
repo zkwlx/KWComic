@@ -215,6 +215,33 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-05 — Comic Vine 抓取接线：三步向导（0.1.63）
+
+- **背景**（`docs/17` 对标梳理第一梯队第 1 项）：Comic Vine 的 core 实现与测试 2026-09-26 就在
+  （`crates/library/src/comicvine.rs`），但 Slint 版一直没有入口，`docs/12` 命令对照表 47–49
+  记着 ❌；`crates/app/src/library/app/comicvine.rs:196,231` 的 `list_issues` / `fetch_cover`
+  因此长期零引用。
+- **实现**：
+  - 卡片右键新增「元数据 → 从 Comic Vine 获取…」，三步向导 `ui/comicvine-dialogs.slint` +
+    状态机 `crates/app/src/library/app/comicvine.rs`（网络在后台线程、进度/结果回投 UI 线程）：
+    ① **配置 Key**（存设置 `comicVineApiKey`，保存后立刻用预填关键词做连通性测试；空 Key 停在第一步）
+    ② **选卷**（关键词可改，列出卷名/起始年/出版社/期数）
+    ③ **匹配期号**（按期号精确匹配、`1` = `001`、缺号按顺序回退；点「匹配」列在期号浮层里改，
+    含「不写入」；「覆盖已有值」默认关、「下载封面为自定义封面」默认开；完成后提示
+    写入本数 / 字段数 / 封面数并刷新网格）。
+  - 传输依赖注入（生产 = 系统 `curl`，集成测试 = mock）；core 的 `TransportResponse.body`
+    从 `String` 改为 `Vec<u8>`（封面是二进制，JSON 走 `from_slice`），并给 `Arc<T>` 补传输实现，
+    让「同一 Key 复用同一客户端」成立——否则每次现建客户端会让 `docs/05` LIB-24 的
+    1200 ms 节流失效（端到端用例会因此快得不像话，已实测）。
+- **旧数据**：无变化（新增设置键有默认值）。
+- **验证**：新增端到端用例 `crates/app/tests/comicvine_flow.rs`（mock 传输：配置 Key → 搜到 1 卷 →
+  期号自动匹配 → 应用后断言 series/number/title/publisher/year/writer 落库、封面版本号递增、
+  所有请求都带 Key），连跑 3 次稳定；新增截图基线 `library-comicvine`（① 配置 Key 步骤，不发请求）
+  并肉眼确认，含新右键项的 `library-context-menu` 基线本地重生成（截图基线属本地资产、不进 git）；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / `test --workspace`（29 个测试二进制）/
+  `check-i18n.sh`（新增 20 条 `.slint` + 22 条 Rust 译文）全绿。
+  版本号 0.1.62 → 0.1.63（`Cargo.lock` 已同步）。
+
 ## 2026-10-05 — 代码体检执行（二）：渲染管线收敛到唯一一条（0.1.62）
 
 - **背景**（`docs/15` R2，接 0.1.61 的零消费方审计）：渲染有**三份**实现——真正在跑的

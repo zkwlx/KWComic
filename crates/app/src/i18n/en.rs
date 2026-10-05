@@ -775,6 +775,53 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("请输入密码", "Enter the password"),
     ("密码不正确，再试一次", "Wrong password, try again"),
+    // ── Comic Vine 三步向导（LIB-24）──
+    ("{} · {} 期", "{} · {} issues"),
+    ("{} 期", "{} issues"),
+    ("不写入", "Skip"),
+    ("保存 API Key 失败：{}", "Failed to save the API key: {}"),
+    (
+        "完成：写入 {} 本（{} 个字段）",
+        "Done: {} comics updated ({} fields)",
+    ),
+    (
+        "完成：写入 {} 本（{} 个字段），{} 本失败（见日志）",
+        "Done: {} comics updated ({} fields), {} failed (see logs)",
+    ),
+    (
+        "完成：写入 {} 本（{} 个字段），封面 {} 张",
+        "Done: {} comics updated ({} fields), {} covers",
+    ),
+    (
+        "完成：写入 {} 本（{} 个字段），封面 {} 张，{} 本失败（见日志）",
+        "Done: {} comics updated ({} fields), {} covers, {} failed (see logs)",
+    ),
+    (
+        "已按期号自动匹配：点「匹配」列可以改",
+        "Auto-matched by issue number; click the Match column to change it",
+    ),
+    (
+        "Comic Vine 限流，已暂停后重试；结果可能不完整",
+        "Comic Vine rate-limited the request; it was retried after a pause and results may be incomplete",
+    ),
+    ("搜索失败：{}", "Search failed: {}"),
+    ("期数未知", "Issue count unknown"),
+    ("正在搜索卷…", "Searching volumes…"),
+    ("正在读取期号…", "Loading issues…"),
+    (
+        "没有匹配的卷：换个关键词，或直接输入 Volume ID",
+        "No matching volumes: try another keyword or enter a Volume ID",
+    ),
+    ("请输入 Comic Vine API Key", "Enter your Comic Vine API key"),
+    ("请输入系列关键词", "Enter a series keyword"),
+    ("读取期号失败：{}", "Failed to load issues: {}"),
+    ("还没有匹配到任何期号", "No issues matched yet"),
+    (
+        "这一卷没有期号数据，换一卷试试",
+        "This volume has no issue data; try another volume",
+    ),
+    ("选一卷，然后进入期号匹配", "Pick a volume to match issues"),
+    ("（无元数据）", "(no metadata)"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

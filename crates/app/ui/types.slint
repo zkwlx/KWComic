@@ -295,3 +295,37 @@ export global Consts {
         @tr("灰"),
     ];
 }
+
+/// Comic Vine 三步向导（LIB-24）里的一行卷搜索结果。
+export struct ComicVineVolumeRow {
+    index: int,
+    /// `名称（起始年）`
+    title: string,
+    /// `出版社 · N 期`
+    meta: string,
+}
+
+/// Comic Vine 期号列表（选择浮层）里的一行。
+export struct ComicVineIssueRow {
+    index: int,
+    /// `#3`
+    number: string,
+    title: string,
+    date: string,
+    /// 日期 · 标题（列表第二行）
+    summary: string,
+}
+
+/// Comic Vine 匹配表的一行：库中一本漫画 + 选中的期号。
+export struct ComicVineMatchRow {
+    index: int,
+    title: string,
+    /// 当前元数据：`系列 #期号`
+    current: string,
+    /// 选中期号的文案（`#3 · 2024-05-01` 或「不写入」）
+    matched: string,
+    /// 选中期号在期号列表里的下标；`-1` = 不写入
+    matched_index: int,
+    /// 未匹配到任何期号（按钮用次要配色）
+    unmatched: bool,
+}
