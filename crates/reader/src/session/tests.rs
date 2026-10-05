@@ -248,20 +248,6 @@ fn unknown_session_reports_not_found() {
     let err = fixture.manager.summary("sess-missing").expect_err("应报错");
     assert!(matches!(err, ReaderError::SessionNotFound(_)), "{err:?}");
     assert!(fixture.manager.spreads("sess-missing").is_err());
-    assert!(matches!(
-        fixture.manager.session_by_key("f:nonexistent"),
-        Err(ReaderError::SessionNotFound(_))
-    ));
-}
-
-#[test]
-fn session_can_be_resolved_by_comic_key() {
-    let fixture = fixture(4);
-    let key = fixture.opened.key.clone();
-    let session = fixture.manager.session_by_key(&key).expect("按键查找");
-    let guard = session.lock().expect("锁");
-    assert_eq!(guard.page_count, 4);
-    assert_eq!(guard.hash, key.trim_start_matches("f:"));
 }
 
 #[test]

@@ -146,19 +146,6 @@ impl LibraryStore {
         Ok(())
     }
 
-    /// 某漫画已打的标签 id 列表（供界面显示勾选态）。
-    pub fn labels_of_comic(&self, comic_id: i64) -> Result<Vec<i64>, LibraryError> {
-        let connection = self.connection()?;
-        let mut statement =
-            connection.prepare("SELECT label_id FROM comic_label WHERE comic_id = ?1")?;
-        let rows = statement.query_map([comic_id], |row| row.get::<_, i64>(0))?;
-        let mut ids = Vec::new();
-        for row in rows {
-            ids.push(row?);
-        }
-        Ok(ids)
-    }
-
     pub fn create_reading_list(&self, name: &str) -> Result<ReadingList, LibraryError> {
         let name = validate_name(name, "列表")?;
         let connection = self.connection()?;
@@ -441,7 +428,10 @@ mod tests {
             .expect("重复打标签应幂等");
         assert_eq!(store.list_labels().expect("标签列表")[0].comic_count, 1);
         assert_eq!(
-            store.labels_of_comic(comics[0].id).expect("查询"),
+            store
+                .taxonomy_of_comic(comics[0].id)
+                .expect("查询归属")
+                .label_ids,
             vec![label.id]
         );
 
@@ -450,8 +440,9 @@ mod tests {
             .expect("取消标签");
         assert!(
             !store
-                .labels_of_comic(comics[0].id)
-                .expect("查询")
+                .taxonomy_of_comic(comics[0].id)
+                .expect("查询归属")
+                .label_ids
                 .contains(&label.id)
         );
     }

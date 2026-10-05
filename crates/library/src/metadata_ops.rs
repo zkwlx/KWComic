@@ -89,7 +89,7 @@ mod tests {
         assert_eq!(comic.rating, 4.5, "评分应保留");
         assert_eq!(comic.current_page, 3, "进度应保留");
         assert_eq!(
-            store.labels_of_comic(comic_id).expect("标签"),
+            store.taxonomy_of_comic(comic_id).expect("标签").label_ids,
             vec![label.id],
             "标签关系应保留"
         );

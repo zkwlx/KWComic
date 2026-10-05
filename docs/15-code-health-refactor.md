@@ -419,7 +419,11 @@ rg -n "web/packages|crates/desktop" docs crates/app/src --glob '*.md' --glob '*.
   写明「打开库时每日首次自动备份」，但全仓没有调用方；现在挂在 `library/app/lifecycle.rs` 的
   `open_library_at`（独立线程、失败只记日志，不拖慢打开）。
 - **收可见性**：`reader::SessionManager::open_at` 是「显式时间戳，便于测试」的入口，改成 `#[cfg(test)]`。
-- **随 R2 删除**：`reader::problems::{note_problem_by_key, is_page_skipped}`（旧渲染管线的按 key 入口）。
+- **随 R2 删除**：`reader::problems::{note_problem_by_key, is_page_skipped}`（旧渲染管线的按 key 入口）、
+  `reader::SessionManager::session_by_key`（同一套按会话键取会话的入口）、
+  `imaging::encode::OutputFormat::content_type`（旧交付结构的 MIME 字段）。
+- **复扫补删**：`library::taxonomy::labels_of_comic`（与 `taxonomy_of_comic` 首半段重复，
+  只剩测试在调；测试改断言 `taxonomy_of_comic().label_ids`）。
 - **保留（文档在册的待接线，不是意外死代码）**：
   `library::comicvine::*`（docs/05 L7；docs/12 IPC 对照表 47–49 ❌）、
   `library::maintenance::restore_library`（docs/12「损坏库启动向导未做」🟡）、

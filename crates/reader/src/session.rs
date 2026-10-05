@@ -444,26 +444,6 @@ impl SessionManager {
         Ok(summary)
     }
 
-    /// 按会话键查找会话（`f:<hash>` 或 `l:<uuid>:<id>:<hash>`）。
-    pub fn session_by_key(&self, key: &str) -> Result<Arc<Mutex<ReaderSession>>, ReaderError> {
-        let hash =
-            hash_from_key(key).ok_or_else(|| ReaderError::SessionNotFound(key.to_string()))?;
-        let sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| ReaderError::State("会话表锁失效".to_string()))?;
-        sessions
-            .values()
-            .find(|session| {
-                session
-                    .lock()
-                    .map(|guard| guard.hash == hash)
-                    .unwrap_or(false)
-            })
-            .cloned()
-            .ok_or_else(|| ReaderError::SessionNotFound(key.to_string()))
-    }
-
     /// 更新阅读进度并持久化；`page` 会被钳制到有效范围。
     pub fn set_progress(
         &self,

@@ -12,17 +12,6 @@ pub enum OutputFormat {
     Webp,
 }
 
-impl OutputFormat {
-    pub fn content_type(self) -> &'static str {
-        match self {
-            OutputFormat::Jpeg => "image/jpeg",
-            OutputFormat::Png => "image/png",
-            OutputFormat::Webp => "image/webp",
-            OutputFormat::Auto => "application/octet-stream",
-        }
-    }
-}
-
 /// 编码为字节流；`quality` 仅对 JPEG 生效（1..=100）。
 ///
 /// WebP 走 `image` 自带的无损编码（VP8L）：质量参数不参与，属于「评估后启用」的显式选项
