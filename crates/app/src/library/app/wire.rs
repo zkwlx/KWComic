@@ -94,6 +94,19 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_on_deck(move || this.toggle_on_deck());
 
+        // ── 智能列表 / 保存的搜索（docs/17 #4） ──
+        let this = Rc::clone(self);
+        ui.on_open_smart_lists(move || this.open_smart_lists());
+
+        let this = Rc::clone(self);
+        ui.on_close_smart_lists(move || this.close_smart_lists());
+
+        let this = Rc::clone(self);
+        ui.on_save_smart_list(move |name| this.save_smart_list(name.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_delete_smart_list(move |name| this.delete_smart_list(name.to_string()));
+
         let this = Rc::clone(self);
         ui.on_close_comicvine(move || this.close_comicvine());
 

@@ -154,6 +154,18 @@ impl App {
                 query.search_scope_set = true;
             }
         }
+        // 智能列表：把存下来的查询回填搜索框（用户看得见自己点的是什么）
+        if key.starts_with("smart:") {
+            let keyword = self
+                .inner
+                .query
+                .lock()
+                .map(|query| query.keyword.clone())
+                .unwrap_or_default();
+            if let Some(ui) = self.ui.upgrade() {
+                ui.set_search_text(SharedString::from(keyword));
+            }
+        }
         self.move_tree_cursor_to(&key);
         self.push_current_view();
         refresh_rows_async(Arc::clone(&self.inner), self.ui.clone());
@@ -381,6 +393,7 @@ struct ScopeSources {
     folders: Vec<FolderNode>,
     labels: Vec<Label>,
     lists: Vec<ReadingList>,
+    smart_lists: Vec<comic_library_core::SmartList>,
 }
 
 /// 取一份侧栏数据快照（先克隆、再锁 query，保持既有锁顺序）。
@@ -398,6 +411,11 @@ fn scope_sources(inner: &Arc<Inner>) -> ScopeSources {
             .unwrap_or_default(),
         lists: inner
             .lists
+            .lock()
+            .map(|lists| lists.clone())
+            .unwrap_or_default(),
+        smart_lists: inner
+            .smart_lists
             .lock()
             .map(|lists| lists.clone())
             .unwrap_or_default(),
@@ -478,6 +496,18 @@ fn apply_view_key(query: &mut QueryState, key: &str, sources: &ScopeSources) -> 
                     .find(|label| label.id == id)
                     .map(|label| label.name.clone())
                     .unwrap_or_else(|| crate::tr!("标签").to_string());
+            } else if let Some(name) = other.strip_prefix("smart:") {
+                // 智能列表（保存的搜索）：把存下来的查询填进关键词，按全库查
+                // （`search_scope_set = false`，与「输入关键词」同一口径）
+                query.filter = LibraryFilter::All;
+                query.folder_id = None;
+                if let Some(smart) = sources.smart_lists.iter().find(|list| list.name == name) {
+                    query.keyword = smart.query.clone();
+                    query.search_scope_set = false;
+                    title = smart.name.clone();
+                } else {
+                    title = crate::tr!("智能列表").to_string();
+                }
             }
         }
     }

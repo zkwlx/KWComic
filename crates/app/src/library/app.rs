@@ -316,6 +316,8 @@ struct Inner {
     comicvine: Mutex<comicvine::ComicVineState>,
     /// 「继续阅读」横幅当前展示的漫画 id（顺序与 `ui.on-deck` 模型一致；封面回投按它定位）
     on_deck: Mutex<Vec<i64>>,
+    /// 智能列表缓存（保存的搜索，`docs/17` #4）：库内设置是唯一来源，这里只是 UI 线程的快照
+    smart_lists: Mutex<Vec<comic_library_core::SmartList>>,
 }
 
 impl Inner {
@@ -444,6 +446,7 @@ impl App {
             pending_scroll: Mutex::new(None),
             comicvine: Mutex::new(comicvine::ComicVineState::default()),
             on_deck: Mutex::new(Vec::new()),
+            smart_lists: Mutex::new(Vec::new()),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -615,6 +618,7 @@ mod scan;
 mod selection;
 mod sidebar;
 mod sidebar_tree;
+mod smart_lists;
 mod stats;
 mod status;
 mod taxonomy;

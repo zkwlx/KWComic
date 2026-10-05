@@ -1235,6 +1235,39 @@ msgid "特大"
 msgstr "Extra large"
 
 # ── Comic Vine 三步向导（LIB-24）──
+msgid "智能列表"
+msgstr "Smart lists"
+
+msgid "智能列表…"
+msgstr "Smart lists…"
+
+msgid "把搜索语法存成侧栏条目，点一下就回到这个筛选。"
+msgstr "Save search syntax as a sidebar entry; one click brings the filter back."
+
+msgid "当前搜索：{}"
+msgstr "Current search: {}"
+
+msgid "当前搜索：搜索框是空的——先在上面输入查询（例如 rating>=4 AND read:false）"
+msgstr "Current search: the search box is empty — type a query above first (for example rating>=4 AND read:false)"
+
+msgid "给这条智能列表起个名字"
+msgstr "Name this smart list"
+
+msgid "保存当前搜索"
+msgstr "Save current search"
+
+msgid "名称"
+msgstr "Name"
+
+msgid "查询"
+msgstr "Query"
+
+msgid "操作"
+msgstr "Actions"
+
+msgid "还没有保存过智能列表"
+msgstr "No smart lists saved yet"
+
 msgid "继续阅读"
 msgstr "Continue reading"
 

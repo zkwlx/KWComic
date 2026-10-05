@@ -20,6 +20,8 @@ pub(super) const KIND_LABEL: i32 = 1;
 pub(super) const KIND_FOLDER: i32 = 2;
 pub(super) const KIND_SECTION: i32 = 3;
 pub(super) const KIND_LIST: i32 = 4;
+/// 智能列表（保存的搜索；渲染与普通行一致，只是 key 前缀不同）。
+pub(super) const KIND_SMART: i32 = 5;
 /// 目录树每层的缩进（与 `sidebar.slint` 的参考线间距一致）。
 const INDENT_STEP: f32 = 14.0;
 
@@ -143,6 +145,26 @@ fn build_sidebar_rows(inner: &Arc<Inner>) -> Vec<SidebarItem> {
             &list.name,
             list.comic_count,
             active_key == format!("list:{}", list.id),
+        ));
+    }
+
+    // 智能列表分区（保存的搜索；点击 = 把查询填进搜索框）
+    let smart_lists = inner
+        .smart_lists
+        .lock()
+        .map(|lists| lists.clone())
+        .unwrap_or_default();
+    if !smart_lists.is_empty() {
+        rows.push(section_row(crate::tr!("智能列表")));
+    }
+    for smart in &smart_lists {
+        let key = format!("smart:{}", smart.name);
+        rows.push(sidebar_item(
+            KIND_SMART,
+            &key,
+            &smart.name,
+            0,
+            active_key == key,
         ));
     }
 

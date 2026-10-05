@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SidebarItem, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -24,6 +24,7 @@ import { LibraryTidyDialogs } from "tidy-dialogs.slint";
 import { LibraryDuplicatesDialogs } from "duplicates-dialogs.slint";
 import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
 import { LibraryComicVineDialogs } from "comicvine-dialogs.slint";
+import { LibrarySmartListDialogs } from "smartlist-dialogs.slint";
 
 export component AppWindow inherits Window {
     // 用 has-library 判断；不要拿翻译后的显示名做比较（切到英文后对不上）
@@ -222,6 +223,13 @@ export component AppWindow inherits Window {
     /// 「继续阅读」横幅（LIB-17）：开关（按库持久化）+ 最近在读的条目
     in-out property <bool> on-deck-visible: true;
     in-out property <[OnDeckRow]> on-deck;
+
+    // ── 智能列表 / 保存的搜索（docs/17 #4）──
+    in-out property <bool> show-smart-lists: false;
+    in-out property <[SmartListRow]> smart-list-rows;
+    in-out property <string> smart-list-query: "";
+    in-out property <string> smart-list-name: "";
+    in-out property <string> smart-list-status: "";
     in-out property <bool> show-about: false;
     in-out property <bool> show-settings: false;
     /// 元数据编辑器（LIB-20）：表单 + 状态提示 + 防误删确认
@@ -357,6 +365,11 @@ export component AppWindow inherits Window {
     callback continue-reading(int);
     callback hide-on-deck();
     callback toggle-on-deck();
+    /// 智能列表 / 保存的搜索（docs/17 #4）
+    callback open-smart-lists();
+    callback close-smart-lists();
+    callback save-smart-list(string);
+    callback delete-smart-list(string);
     /// Comic Vine 三步向导（LIB-24）
     callback open-comicvine(int);
     callback close-comicvine();
@@ -497,6 +510,11 @@ export component AppWindow inherits Window {
                 title: @tr("清空搜索");
                 enabled: root.search-text != "";
                 activated => { root.clear-search(); }
+            }
+            MenuItem {
+                title: @tr("智能列表…");
+                enabled: root.has-library;
+                activated => { root.open-smart-lists(); }
             }
             MenuSeparator {}
             MenuItem {
@@ -861,6 +879,20 @@ export component AppWindow inherits Window {
             request-delete-comics(id) => { root.request-delete-comics(id); }
             rescan-comic(id) => { root.rescan-comic(id); }
             open-comicvine(id) => { root.open-comicvine(id); }
+        }
+
+        // ── 智能列表 / 保存的搜索（ui/smartlist-dialogs.slint） ──
+        LibrarySmartListDialogs {
+            width: 100%;
+            height: 100%;
+            show-smart-lists <=> root.show-smart-lists;
+            smart-list-rows <=> root.smart-list-rows;
+            smart-list-query <=> root.smart-list-query;
+            smart-list-name <=> root.smart-list-name;
+            smart-list-status <=> root.smart-list-status;
+            close-smart-lists => { root.close-smart-lists(); }
+            save-smart-list(name) => { root.save-smart-list(name); }
+            delete-smart-list(name) => { root.delete-smart-list(name); }
         }
 
         // ── Comic Vine 三步向导（ui/comicvine-dialogs.slint） ──

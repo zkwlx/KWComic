@@ -14,6 +14,7 @@ pub mod preference;
 pub mod probe;
 pub mod search_help;
 pub mod selection;
+pub mod smart_lists_view;
 pub mod stats_view;
 
 use std::rc::Rc;

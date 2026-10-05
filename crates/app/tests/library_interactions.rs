@@ -594,6 +594,74 @@ fn library_interactions_smoke() {
             "重新打开应写回 0"
         );
     }
+
+    // ── 5. 智能列表（保存的搜索，docs/17 #4）──
+    // 输入查询 → 保存 → 侧栏出现条目 → 点条目回到这个筛选 → 删除后消失
+    // 真实界面里搜索框的 LineEdit 会先把文本写进 `search-text` 再回调；测试里两个都写
+    ui.set_search_text(SharedString::from("rating>=4"));
+    ui.invoke_search_changed(SharedString::from("rating>=4"));
+    ui.invoke_open_smart_lists();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_show_smart_lists()),
+        "智能列表对话框应打开"
+    );
+    ui.set_smart_list_name(SharedString::from("高分"));
+    ui.invoke_save_smart_list(SharedString::from("高分"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_smart_list_rows().row_count() == 1
+        }),
+        "保存后应有一条智能列表"
+    );
+    let saved = ui.get_smart_list_rows().row_data(0).expect("智能列表行");
+    assert_eq!(saved.name, "高分");
+    assert_eq!(saved.query, "rating>=4");
+    assert!(
+        sidebar_has_smart(&ui, "高分"),
+        "侧栏应出现「智能列表」分区条目"
+    );
+    ui.invoke_close_smart_lists();
+    settle(80);
+
+    // 点侧栏条目：查询回填搜索框，标题变成智能列表名
+    ui.invoke_search_changed(SharedString::default());
+    settle(120);
+    ui.invoke_select_item(SharedString::from("smart:高分"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_view_title() == "高分" && ui.get_search_text() == "rating>=4"
+        }),
+        "点智能列表应回到保存的筛选（标题 {}，搜索 {}）",
+        ui.get_view_title(),
+        ui.get_search_text()
+    );
+
+    // 删除：对话框里的「删除」按钮 + 侧栏条目一起消失
+    ui.invoke_open_smart_lists();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_show_smart_lists() && ui.get_smart_list_rows().row_count() == 1
+        }),
+        "重新打开对话框应列出这条智能列表"
+    );
+    ui.invoke_delete_smart_list(SharedString::from("高分"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_smart_list_rows().row_count() == 0 && !sidebar_has_smart(ui, "高分")
+        }),
+        "删除后对话框与侧栏都不应再有这条"
+    );
+    ui.invoke_close_smart_lists();
+    settle(80);
+}
+
+/// 侧栏里是否有这条智能列表（key = `smart:<名字>`）。
+fn sidebar_has_smart(ui: &AppWindow, name: &str) -> bool {
+    let expected = format!("smart:{name}");
+    let rows = ui.get_sidebar_rows();
+    (0..rows.row_count())
+        .filter_map(|index| rows.row_data(index))
+        .any(|row| row.key == expected)
 }
 
 /// 写一本 `pages` 页的 CBZ（横幅场景需要「读了一部分」的漫画）。

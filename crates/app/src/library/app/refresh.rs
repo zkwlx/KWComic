@@ -159,6 +159,11 @@ pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>)
         if let Ok(mut slot) = inner.lists.lock() {
             *slot = store.list_reading_lists().unwrap_or_default();
         }
+        if let Ok(lists) = store.smart_lists()
+            && let Ok(mut slot) = inner.smart_lists.lock()
+        {
+            *slot = lists;
+        }
         // 展开状态不在这里初始化：打开库时由 `restore_expanded` 按库设置恢复
         // （LIB-09 的「展开/折叠状态持久化」；这里再兜底会把用户「全部折叠」又展开）。
         let _ = slint::invoke_from_event_loop(move || {

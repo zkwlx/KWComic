@@ -296,6 +296,12 @@ export global Consts {
     ];
 }
 
+/// 智能列表对话框（`ui/smartlist-dialogs.slint`）里的一行：名字 + 查询原文。
+export struct SmartListRow {
+    name: string,
+    query: string,
+}
+
 /// 「继续阅读」横幅（LIB-17 / On Deck）里的一格。
 export struct OnDeckRow {
     id: int,

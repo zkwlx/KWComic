@@ -824,6 +824,15 @@ static ENTRIES: &[(&str, &str)] = &[
     ("（无元数据）", "(no metadata)"),
     // ── 「继续阅读」横幅（LIB-17）──
     ("第 {} / {} 页", "Page {} / {}"),
+    // ── 智能列表 / 保存的搜索（docs/17 #4）──
+    (
+        "先在搜索框输入查询，再保存为智能列表",
+        "Type a query in the search box before saving a smart list",
+    ),
+    ("已保存「{}」", "Saved “{}”"),
+    ("已删除「{}」", "Deleted “{}”"),
+    ("智能列表", "Smart lists"),
+    ("给这条智能列表起个名字", "Name this smart list"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

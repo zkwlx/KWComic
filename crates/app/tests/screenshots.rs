@@ -774,6 +774,24 @@ fn screenshots_match_baseline() {
             ui.invoke_close_comicvine();
             settle(150);
         }
+
+        // ── 智能列表 / 保存的搜索（docs/17 #4）：保存对话框（这里是空列表状态） ──
+        {
+            ui.set_search_text(SharedString::from("rating>=4 AND read:false"));
+            ui.invoke_open_smart_lists();
+            let dialog = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(5), move || dialog
+                    .get_show_smart_lists()),
+                "智能列表对话框应打开"
+            );
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("智能列表截图");
+            assert_matches_baseline("library-smartlists", &snapshot);
+            ui.invoke_close_smart_lists();
+            ui.set_search_text(SharedString::default());
+            settle(150);
+        }
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──
