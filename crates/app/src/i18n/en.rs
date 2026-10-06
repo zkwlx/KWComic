@@ -842,6 +842,7 @@ static ENTRIES: &[(&str, &str)] = &[
         "No Keychain implementation on this platform (falling back to the settings file)",
     ),
     ("锁失效", "lock poisoned"),
+    ("系列", "Series"),
     // ── 网络功能开关（LIB-24 的隐私收尾）──
     (
         "网络功能已在设置里关闭（设置 → 启用网络功能）",

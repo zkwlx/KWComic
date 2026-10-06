@@ -155,7 +155,7 @@ impl App {
             }
         }
         // 智能列表：把存下来的查询回填搜索框（用户看得见自己点的是什么）
-        if key.starts_with("smart:") {
+        if key.starts_with("smart:") || key.starts_with("series:") {
             let keyword = self
                 .inner
                 .query
@@ -394,6 +394,7 @@ struct ScopeSources {
     labels: Vec<Label>,
     lists: Vec<ReadingList>,
     smart_lists: Vec<comic_library_core::SmartList>,
+    series: Vec<comic_library_core::SeriesSummary>,
 }
 
 /// 取一份侧栏数据快照（先克隆、再锁 query，保持既有锁顺序）。
@@ -418,6 +419,11 @@ fn scope_sources(inner: &Arc<Inner>) -> ScopeSources {
             .smart_lists
             .lock()
             .map(|lists| lists.clone())
+            .unwrap_or_default(),
+        series: inner
+            .series
+            .lock()
+            .map(|series| series.clone())
             .unwrap_or_default(),
     }
 }
@@ -496,6 +502,15 @@ fn apply_view_key(query: &mut QueryState, key: &str, sources: &ScopeSources) -> 
                     .find(|label| label.id == id)
                     .map(|label| label.name.clone())
                     .unwrap_or_else(|| crate::tr!("标签").to_string());
+            } else if let Some(name) = other.strip_prefix("series:") {
+                // 系列（docs/17 #2）：等价于在搜索框输入 `series:"名字"`，复用现有网格
+                if sources.series.iter().any(|item| item.name == name) {
+                    query.keyword = format!("series:\"{}\"", escape_query_value(name));
+                    query.search_scope_set = false;
+                    title = name.to_string();
+                } else {
+                    title = crate::tr!("系列").to_string();
+                }
             } else if let Some(name) = other.strip_prefix("smart:") {
                 // 智能列表（保存的搜索）：把存下来的查询填进关键词，按全库查
                 // （`search_scope_set = false`，与「输入关键词」同一口径）
@@ -512,6 +527,11 @@ fn apply_view_key(query: &mut QueryState, key: &str, sources: &ScopeSources) -> 
         }
     }
     title
+}
+
+/// 搜索语法里的引号字符串转义（系列名可能带引号 / 反斜杠）。
+fn escape_query_value(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// 搜索输入防抖 worker（懒启动；装不上返回 `None`，调用方退回「立刻刷新」）。

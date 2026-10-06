@@ -320,6 +320,8 @@ struct Inner {
     smart_lists: Mutex<Vec<comic_library_core::SmartList>>,
     /// Comic Vine API Key 的内存副本（启动时从 Keychain 异步读入；`load_comicvine_key` 是唯一写入方）
     comicvine_api_key: Mutex<String>,
+    /// 系列汇总缓存（docs/17 #2；`refresh_all_async` 是唯一写入方，侧栏直接重建模型）
+    series: Mutex<Vec<comic_library_core::SeriesSummary>>,
 }
 
 impl Inner {
@@ -455,6 +457,7 @@ impl App {
             on_deck: Mutex::new(Vec::new()),
             smart_lists: Mutex::new(Vec::new()),
             comicvine_api_key: Mutex::new(String::new()),
+            series: Mutex::new(Vec::new()),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 

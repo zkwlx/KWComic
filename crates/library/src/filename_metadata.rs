@@ -165,7 +165,8 @@ fn find_trailing_number(stem: &str) -> Option<NumberToken> {
         .last()
         .map(|(index, _)| index)?;
     let digits = &trimmed[start..];
-    let before = trimmed[..start].trim_end();
+    // 注意用**未 trim** 的前缀判断分隔符：`系列 001` 的那个空格就是分隔符
+    let before = &trimmed[..start];
     if !before.is_empty() {
         let last = before.chars().last()?;
         if !matches!(last, ' ' | '-' | '_' | '(' | '[' | '#' | '第') {
@@ -311,6 +312,16 @@ mod tests {
             parse_filename_metadata("City Lights (03).cbz").number,
             "3",
             "括号数字"
+        );
+        assert_eq!(
+            parse_filename_metadata("夜航西飞 001.cbz").number,
+            "1",
+            "空格分隔的结尾补零数字"
+        );
+        assert_eq!(
+            parse_filename_metadata("夜航西飞 001.cbz").series,
+            "夜航西飞",
+            "系列名不含尾随数字"
         );
     }
 
