@@ -359,6 +359,16 @@ impl ReaderStateStore {
         connection.execute("DELETE FROM recent_file", [])?;
         Ok(())
     }
+
+    /// 从最近列表移除一条（`docs/06` READ-02 的「从列表移除」；返回是否真的删了）。
+    ///
+    /// 只删 `recent_file` 的展示记录：阅读状态（进度/书签/账本）留在 `reader_state` 里，
+    /// 下次打开同一本书仍从原页码续读。
+    pub fn remove_recent(&self, hash: &str) -> Result<bool, ReaderError> {
+        let connection = self.connection()?;
+        let removed = connection.execute("DELETE FROM recent_file WHERE hash = ?1", [hash])?;
+        Ok(removed > 0)
+    }
 }
 
 #[cfg(test)]
@@ -467,6 +477,34 @@ mod tests {
         assert!(store.recent(10).expect("最近列表").is_empty());
         assert_eq!(
             store.load("a").expect("读取").expect("存在").current_page,
+            7
+        );
+    }
+
+    /// 单条移除只影响最近列表，进度/账本保留（docs/06 READ-02）。
+    #[test]
+    fn remove_recent_keeps_reader_state() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        store
+            .save("a", Path::new("/comics/a.cbz"), "a.cbz", 10, &state(), 1)
+            .expect("保存");
+        store
+            .save("b", Path::new("/comics/b.cbz"), "b.cbz", 8, &state(), 2)
+            .expect("保存");
+        assert_eq!(store.recent(10).expect("最近").len(), 2);
+
+        assert!(store.remove_recent("a").expect("移除"));
+        assert!(!store.remove_recent("a").expect("再移除"));
+        let recent = store.recent(10).expect("最近");
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].hash, "b");
+        // 进度还在：重新保存一次仍能读到（remove_recent 没碰 reader_state）
+        assert_eq!(
+            store
+                .load("a")
+                .expect("读状态")
+                .expect("应仍在")
+                .current_page,
             7
         );
     }

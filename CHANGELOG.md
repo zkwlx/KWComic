@@ -215,6 +215,18 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 最近列表：单条移除的 core 写入口（0.1.72）
+
+- **背景**（`docs/12` GAP-P2-7 / `docs/06` READ-02）：最近列表支持「从列表移除」，
+  但 core 只有 `recent` / `clear_recent`，界面缺写入口。
+- **实现**：`ReaderStateStore::remove_recent(hash)` + `SessionManager::remove_recent(hash)`
+  （只删 `recent_file` 展示记录，**保留** `reader_state` 的进度 / 书签 / 账本——
+  移除后重新打开同一本书仍从原页码续读）。
+- **仍待补**：阅读器空状态浮层里的「移除」入口与「重新定位」（改路径）——UI 下一批。
+- **验证**：`remove_recent_keeps_reader_state`（两条记录 → 移除其一 → 列表剩一条、
+  另一条进度仍在）；`test -p comic-reader-core` 全绿。
+  版本号 0.1.71 → 0.1.72（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — 系列分区：系列 → 卷 两层导航（0.1.71）
 
 - **背景**（`docs/17` 第一梯队 #2）：Komga/Kavita 的核心导航是「系列 → 卷」；我们此前只有平铺卡片，

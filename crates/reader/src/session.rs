@@ -579,6 +579,11 @@ impl SessionManager {
         self.store.clear_recent()
     }
 
+    /// 从最近列表移除一条（只删展示记录，不动进度/书签；见 `ReaderStateStore::remove_recent`）。
+    pub fn remove_recent(&self, hash: &str) -> Result<bool, ReaderError> {
+        self.store.remove_recent(hash)
+    }
+
     /// 目录（Outline，`docs/16` P2 / `docs/06` READ-27）：PDF 取 pdfium 书签树，其它格式空表。
     /// pdfium 读目录要重新打开文档，同样**不在会话锁里做**（`docs/16` D-PDF-3）。
     pub fn outline(&self, id: &str) -> Result<Vec<comic_archive::OutlineEntry>, ReaderError> {
