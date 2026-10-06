@@ -56,6 +56,8 @@ export struct ReaderRecentItem {
     title: string,
     detail: string,
     path: string,
+    /// 内容哈希（`remove-recent-entry` 用它定位记录）
+    hash: string,
     /// 文件已不在磁盘上（置灰 + 点击提示「重新定位」；GAP-P2-7）
     missing: bool,
 }

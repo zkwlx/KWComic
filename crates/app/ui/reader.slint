@@ -298,6 +298,7 @@ export component ReaderWindow inherits Window {
     callback open-recent();
     /// GAP-P2-7：最近列表条目（缺失项只提示，不打开）
     callback open-recent-entry(string, bool);
+    callback remove-recent-entry(string);
     callback toggle-mode();
     callback toggle-direction();
     callback rotate-by(int);
@@ -781,6 +782,7 @@ export component ReaderWindow inherits Window {
                 recents: root.recents;
                 open-file => { root.open-file(); }
                 open-recent-entry(path, missing) => { root.open-recent-entry(path, missing); }
+            remove-recent-entry(hash) => { root.remove-recent-entry(hash); }
             }
 
             // 加载中 / 错误

@@ -127,6 +127,7 @@ pub(super) fn load_recents_async(inner: Arc<Inner>, weak: slint::Weak<ReaderWind
                         )
                     }),
                     path: SharedString::from(entry.path.to_string_lossy().to_string()),
+                    hash: SharedString::from(entry.hash.clone()),
                     missing,
                 }
             })

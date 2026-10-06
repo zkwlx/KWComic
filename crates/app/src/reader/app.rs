@@ -1555,6 +1555,14 @@ impl App {
 
     /// ⌃⌘O：打开最近一部（状态库里的最近记录）。
     /// 最近列表里的点击入口（GAP-P2-7）：缺失项只提示，不打开。
+    /// 从最近列表移除一条：只删展示记录（进度/书签/账本保留），随后刷新列表。
+    fn remove_recent_entry(self: &Rc<Self>, hash: String) {
+        match self.inner.manager.remove_recent(&hash) {
+            Ok(_) => self.load_recents(),
+            Err(error) => tracing::warn!(%error, hash, "从最近列表移除失败"),
+        }
+    }
+
     fn open_recent_entry(self: &Rc<Self>, path: String, missing: bool) {
         if missing {
             toast_async(

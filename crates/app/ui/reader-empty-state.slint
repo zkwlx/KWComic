@@ -12,6 +12,8 @@ export component ReaderEmptyState inherits VerticalLayout {
     in-out property <[ReaderRecentItem]> recents;
     callback open-file();
     callback open-recent-entry(string, bool);
+    /// 从最近列表移除一条（只删展示记录，进度/书签保留）
+    callback remove-recent-entry(string);
 
     visible: !root.has-comic;
     alignment: center;
@@ -76,6 +78,15 @@ export component ReaderEmptyState inherits VerticalLayout {
                         recent_hover := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { root.open-recent-entry(entry.path, entry.missing); }
+                        }
+                        // 悬停时显示：只从列表移除，不动进度（docs/06 READ-02）
+                        ToolButton {
+                            x: parent.width - self.width - 6px;
+                            y: (parent.height - self.height) / 2;
+                            text: "✕";
+                            compact: true;
+                            opacity: recent_hover.has-hover ? 1.0 : 0.0;
+                            clicked => { root.remove-recent-entry(entry.hash); }
                         }
                     }
                 }

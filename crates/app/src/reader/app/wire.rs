@@ -19,6 +19,12 @@ impl App {
             this.open_recent_entry(path.to_string(), missing);
         });
 
+        // 从最近列表移除一条（只删展示记录；进度/书签保留，docs/06 READ-02）
+        let this = Rc::clone(self);
+        ui.on_remove_recent_entry(move |hash| {
+            this.remove_recent_entry(hash.to_string());
+        });
+
         let this = Rc::clone(self);
         ui.on_dropped_files(move |transfer| this.drop_files(&transfer));
 
