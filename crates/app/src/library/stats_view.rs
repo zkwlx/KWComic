@@ -333,13 +333,33 @@ pub fn rating_chart_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
     rows
 }
 
-/// 排行榜表头右侧的汇总：「全库共 3 小时 12 分 · 128 次」。
+/// 排行榜表头右侧的汇总：「全库共 3 小时 12 分 · 128 次 · 连续 5 天」。
 pub fn reading_total_text(stats: &LibraryStats) -> String {
-    crate::tr!(
+    let base = crate::tr!(
         "全库共 {} · {} 次",
         format_duration(stats.total_reading_seconds),
         crate::common::format_count(stats.total_open_count),
-    )
+    );
+    let streak = reading_streak_days(&stats.recent_days);
+    if streak == 0 {
+        base
+    } else {
+        format!("{base} · {}", crate::tr!("连续 {} 天", streak))
+    }
+}
+
+/// 连续阅读天数：从「今天」往前数 `recent_days` 里连续非零的天数（最多就是窗口长度 30）。
+///
+/// 只统计窗口内（30 天）的连续性：超过窗口的历史不再区分，避免为一行统计多存一张表。
+pub fn reading_streak_days(recent_days: &[StatsBucket]) -> u32 {
+    let mut streak = 0;
+    for bucket in recent_days.iter().rev() {
+        if bucket.count == 0 {
+            break;
+        }
+        streak += 1;
+    }
+    streak
 }
 
 #[cfg(test)]
@@ -420,6 +440,21 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(reading_total_text(&stats), "全库共 2 小时 0 分 · 1,237 次");
+
+        // 连续阅读天数：窗口末尾连续非零才算（中间断了就停）
+        let day = |count: u32| StatsBucket {
+            label: "0".to_string(),
+            count,
+            size_bytes: 0,
+        };
+        assert_eq!(reading_streak_days(&[]), 0);
+        assert_eq!(reading_streak_days(&[day(1), day(0), day(2), day(3)]), 2);
+        assert_eq!(reading_streak_days(&[day(1), day(1)]), 2, "昨天+今天都读了");
+        assert_eq!(
+            reading_streak_days(&[day(1), day(0)]),
+            0,
+            "今天没读就不算连续"
+        );
     }
 
     /// 评分迷你柱：只给「未评分」与整星刻度，半星档留空（高度仍按真实桶归一）。

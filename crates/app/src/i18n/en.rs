@@ -852,6 +852,7 @@ static ENTRIES: &[(&str, &str)] = &[
         "That entry is no longer in the recent list",
     ),
     ("重新定位失败：{}", "Failed to relocate: {}"),
+    ("连续 {} 天", "{} days in a row"),
     // ── 自动扫描（LIB-03）──
     (
         "scanSchedule 只能是 off / interval / daily：{}",
