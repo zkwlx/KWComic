@@ -1559,7 +1559,9 @@ impl App {
     fn remove_recent_entry(self: &Rc<Self>, hash: String) {
         match self.inner.manager.remove_recent(&hash) {
             Ok(_) => self.load_recents(),
-            Err(error) => tracing::warn!(%error, hash, "从最近列表移除失败"),
+            Err(error) => {
+                tracing::warn!(%error, hash, "从最近列表移除失败");
+            }
         }
     }
 

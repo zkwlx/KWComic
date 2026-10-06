@@ -1345,3 +1345,16 @@ msgstr "Pick the issue for this comic"
 
 msgid "不写入（跳过这本）"
 msgstr "Skip (do not write)"
+
+# ── 自动扫描（LIB-03）──
+msgid "打开库时自动更新（静默增量扫描）"
+msgstr "Update the library on open (silent incremental scan)"
+
+msgid "定时扫描"
+msgstr "Scheduled scan"
+
+msgid "每 60 分钟"
+msgstr "Every 60 minutes"
+
+msgid "每天 03:00"
+msgstr "Daily at 03:00"

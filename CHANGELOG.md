@@ -215,6 +215,26 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 启动时更新 + 定时扫描（0.1.74）
+
+- **背景**（`docs/17` 第一梯队 #8）：`docs/05` LIB-03 的触发表里「启动时更新 / 定时 / 每日定时」
+  一直没有实现，只有手动更新与文件监听。
+- **实现**：
+  - 打开已有库后按 `updateOnStartup`（默认开）触发一次**静默增量扫描**（`auto_scan_async`，
+    不弹遮罩、已有扫描在跑时自动跳过）；新建库仍走原来的首扫。
+  - `App::start()` 里装**分钟级看门狗**：`scanSchedule = off / interval / daily`
+    （interval 默认 60 分钟；daily 默认本地 03:00，同一天只触发一次），判定是纯函数
+    `scan_schedule::due_for_scheduled_scan`（带 4 组单测：off / 间隔到期 / 每日到点与去重）。
+    `last_scan_at` 记录启动与定时两类自动扫描的触发时间。
+  - 设置面板新增「打开库时自动更新」勾选与「定时扫描：关闭 / 每 60 分钟 / 每天 03:00」按钮
+    （设置键 `updateOnStartup` / `scanSchedule` / `scanIntervalMinutes` / `scanDailyTime`，
+    带取值范围校验）。
+- **旧数据**：无变化（新键有默认值）。
+- **验证**：`scan_schedule` 单测 4 条；settings 快照测试断言新键（+4 → 共 +10）；
+  `check --workspace --all-targets` / 桌面 lib 测试（139）/ `check-i18n.sh` 全绿。
+- **仍待补**：间隔分钟数与每日时刻暂用默认值，UI 自定义输入留待下一批。
+  版本号 0.1.73 → 0.1.74（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — 最近列表：空状态里的「✕ 移除」（0.1.73）
 
 - **背景**：0.1.72 给了 `remove_recent` 的 core 写入口，但界面还没有地方点。

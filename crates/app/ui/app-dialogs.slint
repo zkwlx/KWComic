@@ -15,6 +15,9 @@ export component AppDialogs inherits Rectangle {
     in-out property <string> third-party-status: "";
     /// 网络功能开关（Comic Vine 抓取；关闭后不发请求）
     in-out property <bool> network-enabled: true;
+    /// 打开库时自动增量扫描 / 定时扫描（docs/05 LIB-03）
+    in-out property <bool> update-on-startup: true;
+    in-out property <string> scan-schedule: "off";
     in-out property <string> settings-path: "";
     /// 产品版本号（书库与阅读器共用；关于对话框展示）
     in-out property <string> app-version: "";
@@ -25,6 +28,8 @@ export component AppDialogs inherits Rectangle {
     callback set-language(int);
     callback set-third-party(string);
     callback set-network-enabled(bool);
+    callback set-update-on-startup(bool);
+    callback set-scan-schedule(string);
 
     // 关于对话框：以本应用为主（图标 + 名字 + 版本 + 说明），Slint 归属徽章按
     // docs/11 的 MIG-71 保留但缩小放在底部（用户 2026-10-03：Slint 的图不要喧宾夺主）。
@@ -214,6 +219,22 @@ export component AppDialogs inherits Rectangle {
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
+                }
+                CheckBox {
+                    text: @tr("打开库时自动更新（静默增量扫描）");
+                    checked: root.update-on-startup;
+                    toggled => { root.set-update-on-startup(self.checked); }
+                }
+                Text {
+                    text: @tr("定时扫描");
+                    font-size: 11px;
+                    color: Theme.text-2;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton { text: @tr("关闭"); active: root.scan-schedule == "off"; clicked => { root.set-scan-schedule("off"); } }
+                    ToolButton { text: @tr("每 60 分钟"); active: root.scan-schedule == "interval"; clicked => { root.set-scan-schedule("interval"); } }
+                    ToolButton { text: @tr("每天 03:00"); active: root.scan-schedule == "daily"; clicked => { root.set-scan-schedule("daily"); } }
                 }
                 Text {
                     text: @tr("设置文件：") + root.settings-path;

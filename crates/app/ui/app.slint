@@ -247,6 +247,10 @@ export component AppWindow inherits Window {
     in-out property <bool> third-party-configured: false;
     /// 网络功能开关（设置面板；关闭后不显示 Comic Vine 入口、不发任何请求）
     in-out property <bool> network-enabled: true;
+    /// 打开库时自动增量扫描（docs/05 LIB-03；默认开）
+    in-out property <bool> update-on-startup: true;
+    /// 定时扫描：off / interval / daily（默认 off）
+    in-out property <string> scan-schedule: "off";
     /// 搜索语法帮助（LIB-10）
     in-out property <bool> show-search-help: false;
     in-out property <[SearchHelpRow]> search-help-rows;
@@ -369,6 +373,9 @@ export component AppWindow inherits Window {
     callback toggle-on-deck();
     /// 网络功能开关
     callback set-network-enabled(bool);
+    /// 自动扫描（LIB-03）
+    callback set-update-on-startup(bool);
+    callback set-scan-schedule(string);
     /// 智能列表 / 保存的搜索（docs/17 #4）
     callback open-smart-lists();
     callback close-smart-lists();
@@ -786,6 +793,8 @@ export component AppWindow inherits Window {
         third-party-template <=> root.third-party-template;
         third-party-status <=> root.third-party-status;
         network-enabled <=> root.network-enabled;
+        update-on-startup <=> root.update-on-startup;
+        scan-schedule <=> root.scan-schedule;
         settings-path <=> root.settings-path;
         show-about <=> root.show-about;
         show-settings <=> root.show-settings;
@@ -793,6 +802,8 @@ export component AppWindow inherits Window {
         set-language(index) => { root.set-language(index); }
         set-third-party(text) => { root.set-third-party(text); }
         set-network-enabled(flag) => { root.set-network-enabled(flag); }
+        set-update-on-startup(flag) => { root.set-update-on-startup(flag); }
+        set-scan-schedule(schedule) => { root.set-scan-schedule(schedule); }
     }
 
         // ── 内容对话框：元数据 / 右键菜单 / 统计 / 封面 / 标签列表（ui/library-dialogs.slint） ──

@@ -205,6 +205,7 @@ impl App {
     }
 
     pub(super) fn open_library_at(self: &Rc<Self>, path: PathBuf, create: bool) {
+        let update_on_startup = self.settings.borrow().value().update_on_startup;
         // 注册表里存绝对路径：相对路径换个工作目录启动就失效了
         let path = path.canonicalize().unwrap_or(path);
         set_status(
@@ -343,6 +344,13 @@ impl App {
                 // 新建库后直接开扫（LIB-02 的首扫）：给一条明确提示，配合加载遮罩说明正在做什么
                 toast_async(&weak, crate::tr!("漫画库已创建，正在首次扫描…").to_string());
                 scan_async(inner, weak);
+            } else if update_on_startup {
+                // 启动时更新（docs/05 LIB-03 触发表）：静默增量，不打断浏览
+                if let Ok(mut slot) = inner.last_scan_at.lock() {
+                    *slot = Some(util::now_unix());
+                }
+                tracing::info!(path = %store.root().display(), "打开库触发启动时更新");
+                auto_scan_async(Arc::clone(&inner), weak.clone());
             }
         });
     }

@@ -75,6 +75,14 @@ pub struct AppSettings {
     pub comic_vine_api_key: String,
     /// 网络功能开关（`docs/05` LIB-24）：关闭后不出现 Comic Vine 入口、不发任何请求。
     pub network_enabled: bool,
+    /// 打开库时自动增量扫描（`docs/05` LIB-03 触发表；默认开）。
+    pub update_on_startup: bool,
+    /// 定时扫描：`off`（默认）/ `interval` / `daily`。
+    pub scan_schedule: String,
+    /// `interval` 模式的间隔分钟数（5–1440，默认 60）。
+    pub scan_interval_minutes: u32,
+    /// `daily` 模式的本地时刻 `HH:MM`（默认 03:00）。
+    pub scan_daily_time: String,
     pub library_background_from_cover: bool,
     pub library_background_opacity: f64,
     pub library_background_blur: f64,
@@ -115,6 +123,10 @@ impl Default for AppSettings {
             metadata_writeback_mode: "sidecar".to_string(),
             comic_vine_api_key: String::new(),
             network_enabled: true,
+            update_on_startup: true,
+            scan_schedule: "off".to_string(),
+            scan_interval_minutes: 60,
+            scan_daily_time: "03:00".to_string(),
             library_background_from_cover: false,
             library_background_opacity: 0.35,
             library_background_blur: 24.0,
@@ -217,6 +229,14 @@ pub enum SettingKey {
     ComicVineApiKey,
     /// 网络功能开关（默认开；关闭后 Comic Vine 抓取入口不出现、也不会发请求）
     NetworkEnabled,
+    /// 打开库时自动增量扫描（`scan.updateOnStartup`）
+    UpdateOnStartup,
+    /// 定时扫描：`off` / `interval` / `daily`（`scan.schedule`）
+    ScanSchedule,
+    /// `interval` 模式的间隔分钟数（5–1440）
+    ScanIntervalMinutes,
+    /// `daily` 模式的本地时刻 `HH:MM`
+    ScanDailyTime,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -368,6 +388,28 @@ fn apply_setting(
         (SettingKey::NetworkEnabled, SettingValue::Flag(flag)) => {
             settings.network_enabled = flag;
         }
+        (SettingKey::UpdateOnStartup, SettingValue::Flag(flag)) => {
+            settings.update_on_startup = flag;
+        }
+        (SettingKey::ScanSchedule, SettingValue::Text(text)) => {
+            if !matches!(text.as_str(), "off" | "interval" | "daily") {
+                return Err(crate::tr!(
+                    "scanSchedule 只能是 off / interval / daily：{}",
+                    text
+                ));
+            }
+            settings.scan_schedule = text;
+        }
+        (SettingKey::ScanIntervalMinutes, SettingValue::Number(number)) => {
+            settings.scan_interval_minutes =
+                whole_number(number, 5.0, 1440.0, "scanIntervalMinutes")? as u32;
+        }
+        (SettingKey::ScanDailyTime, SettingValue::Text(text)) => {
+            if !is_valid_daily_time(&text) {
+                return Err(crate::tr!("scanDailyTime 必须是 HH:MM：{}", text));
+            }
+            settings.scan_daily_time = text;
+        }
         (key, value) => {
             return Err(format!(
                 "{} {key:?} / {value:?}",
@@ -376,6 +418,20 @@ fn apply_setting(
         }
     }
     Ok(())
+}
+
+/// `HH:MM`（00:00–23:59）校验；`docs/05` LIB-03 的每日定时用。
+fn is_valid_daily_time(text: &str) -> bool {
+    let Some((hour, minute)) = text.split_once(':') else {
+        return false;
+    };
+    if hour.len() != 2 || minute.len() != 2 {
+        return false;
+    }
+    match (hour.parse::<u32>(), minute.parse::<u32>()) {
+        (Ok(hour), Ok(minute)) => hour <= 23 && minute <= 59,
+        _ => false,
+    }
 }
 
 #[cfg(test)]

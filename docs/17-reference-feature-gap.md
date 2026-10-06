@@ -48,7 +48,7 @@
 | 6 | **快捷键自定义 + 冲突检测** | YACReader、Calibre、Komga/Kavita 的 Web 阅读器都可改键 | `docs/07` §5 明确「所有快捷键可在设置中修改」，但 Slint 版只落地了固定表（`docs/12` §2「用户覆盖与冲突编辑器未做」）；设置面板也没有入口 | 高频用户的第一诉求；规格里已经承诺 | 中（编辑器 UI + 配置持久化 + 冲突校验） | `docs/01` INF-08、`docs/07` §5 |
 | 7a | **元数据字段补全**（Age Rating/Language/Imprint/Format/Color/Month/Day/Story Arc/Characters/Teams/Locations/Main Character/Review/Tags/Series Group 入库） | Komga/Kavita 的元数据面板、Calibre 的字段集、ComicRack 的 ComicInfo 全字段 | `docs/05` LIB-20「仍待补」列着这些字段未入库（schema 0015 未建、编辑器未显示、**Comic Vine 抓回来的** characters/teams/locations/storyArc 本地没有列可存） | 元数据编辑器的完整性；也让抓取结果能落到本地库 | 中（migration + 读/写/回写 + 编辑器） | `docs/05` LIB-20、`docs/03` §4 |
 | 7b | **文件名启发式预填 series/number** | Komga/Kavita 从文件名解析系列/卷/章；Calibre 也从文件名猜 | ✅ **已落地（2026-10-05，0.1.66）**：`第03巻`/`第12話`/`v03`/`Vol.2`/`#7`/结尾数字 + 括号组清洗，只补空字段、没有编号就不猜 | —— | —— | `docs/05` LIB-03 |
-| 8 | **定时 / 启动时自动扫描** | Komga 定时扫描、Kavita 定时任务、Mihon 定时更新；`docs/05` LIB-03 的触发表 | 触发表里的「启动时更新 / 定时 / 每日定时」在代码里没有实现（`rg 'scan.schedule|updateOnStartup'` 为空），现在只有手动 + 文件监听 | 外接盘/NAS 库的常规需求；规格已列 | 小（设置项 + 定时器 + 复用现有增量扫描） | `docs/05` LIB-03 |
+| 8 | **定时 / 启动时自动扫描** | Komga 定时扫描、Kavita 定时任务、Mihon 定时更新；`docs/05` LIB-03 的触发表 | ✅ **已落地（2026-10-06，0.1.74）**：打开库静默增量（`updateOnStartup`，默认开）+ 分钟级看门狗（`scanSchedule = off/interval/daily`，interval 默认 60 分钟、daily 默认 03:00，纯函数单测覆盖）；UI 暂用默认间隔/时刻（自定义值待补） | —— | —— | `docs/05` LIB-03 |
 
 ### 3.2 第二梯队：常见、值得按需排期
 

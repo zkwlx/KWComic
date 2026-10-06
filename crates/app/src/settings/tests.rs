@@ -59,13 +59,25 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
     // 除这几个之外不允许再漂移。
     assert_eq!(
         our_keys.len(),
-        legacy_keys.len() + 6,
-        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled"
+        legacy_keys.len() + 10,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键"
     );
     assert_eq!(
         our_keys.get("networkEnabled"),
         Some(&serde_json::Value::Bool(true)),
         "网络功能默认开启"
+    );
+    assert_eq!(
+        our_keys.get("updateOnStartup"),
+        Some(&serde_json::Value::Bool(true)),
+        "启动时更新默认开启"
+    );
+    assert_eq!(
+        our_keys
+            .get("scanSchedule")
+            .and_then(|value| value.as_str()),
+        Some("off"),
+        "定时扫描默认关闭"
     );
     assert_eq!(
         our_keys

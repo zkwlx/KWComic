@@ -98,6 +98,12 @@ impl App {
         let this = Rc::clone(self);
         ui.on_set_network_enabled(move |enabled| this.set_network_enabled(enabled));
 
+        let this = Rc::clone(self);
+        ui.on_set_update_on_startup(move |enabled| this.set_update_on_startup(enabled));
+
+        let this = Rc::clone(self);
+        ui.on_set_scan_schedule(move |schedule| this.set_scan_schedule(schedule.to_string()));
+
         // ── 智能列表 / 保存的搜索（docs/17 #4） ──
         let this = Rc::clone(self);
         ui.on_open_smart_lists(move || this.open_smart_lists());

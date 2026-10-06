@@ -9,6 +9,77 @@ use super::status::*;
 use super::*;
 
 /// 手动扫描（LIB-02/LIB-03）：后台线程 + 进度回调（节流 100ms）。
+impl App {
+    /// 启动分钟级看门狗（只在 `App::start()` 调用；测试不装定时器）。
+    pub(super) fn start_scan_scheduler(self: &Rc<Self>) {
+        let this = Rc::clone(self);
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(60),
+            move || this.tick_scheduled_scan(),
+        );
+        *self.scan_timer.borrow_mut() = Some(timer);
+    }
+
+    /// 每分钟一次：按设置判断是否到点，到点就走静默增量扫描。
+    fn tick_scheduled_scan(self: &Rc<Self>) {
+        let settings = self.settings.borrow().value().clone();
+        let last = self.inner.last_scan_at.lock().ok().and_then(|slot| *slot);
+        let now = util::now_unix();
+        if !super::scan_schedule::due_for_scheduled_scan(
+            &settings.scan_schedule,
+            settings.scan_interval_minutes,
+            &settings.scan_daily_time,
+            last,
+            now,
+            util::local_utc_offset_seconds(),
+        ) {
+            return;
+        }
+        self.mark_scan_triggered(now);
+        tracing::info!(schedule = %settings.scan_schedule, "定时扫描触发");
+        auto_scan_async(Arc::clone(&self.inner), self.ui.clone());
+    }
+
+    /// 设置面板：启动时更新开关（立即生效）。
+    pub(super) fn set_update_on_startup(self: &Rc<Self>, enabled: bool) {
+        match self.settings.borrow_mut().set(
+            crate::settings::SettingKey::UpdateOnStartup,
+            crate::settings::SettingValue::Flag(enabled),
+        ) {
+            Ok(()) => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_update_on_startup(enabled);
+                }
+            }
+            Err(error) => toast_async(&self.ui, crate::tr!("保存设置失败：{}", error)),
+        }
+    }
+
+    /// 设置面板：定时扫描（`off` / `interval` / `daily`；立即生效）。
+    pub(super) fn set_scan_schedule(self: &Rc<Self>, schedule: String) {
+        match self.settings.borrow_mut().set(
+            crate::settings::SettingKey::ScanSchedule,
+            crate::settings::SettingValue::Text(schedule.clone()),
+        ) {
+            Ok(()) => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_scan_schedule(SharedString::from(schedule));
+                }
+            }
+            Err(error) => toast_async(&self.ui, crate::tr!("保存设置失败：{}", error)),
+        }
+    }
+
+    /// 记录一次「自动扫描已触发」（启动 / 定时共用；定时调度据此判断间隔与今天是否扫过）。
+    pub(super) fn mark_scan_triggered(self: &Rc<Self>, now: i64) {
+        if let Ok(mut slot) = self.inner.last_scan_at.lock() {
+            *slot = Some(now);
+        }
+    }
+}
+
 pub(super) fn scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
     scan_async_inner(inner, weak, false);
 }

@@ -843,6 +843,15 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("锁失效", "lock poisoned"),
     ("系列", "Series"),
+    // ── 自动扫描（LIB-03）──
+    (
+        "scanSchedule 只能是 off / interval / daily：{}",
+        "scanSchedule must be off / interval / daily: {}",
+    ),
+    (
+        "scanDailyTime 必须是 HH:MM：{}",
+        "scanDailyTime must be HH:MM: {}",
+    ),
     // ── 网络功能开关（LIB-24 的隐私收尾）──
     (
         "网络功能已在设置里关闭（设置 → 启用网络功能）",

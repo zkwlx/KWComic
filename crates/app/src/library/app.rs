@@ -322,6 +322,8 @@ struct Inner {
     comicvine_api_key: Mutex<String>,
     /// 系列汇总缓存（docs/17 #2；`refresh_all_async` 是唯一写入方，侧栏直接重建模型）
     series: Mutex<Vec<comic_library_core::SeriesSummary>>,
+    /// 上一次自动扫描（启动时 / 定时）的时间戳；定时调度用它做间隔与「今天扫过没有」判断
+    last_scan_at: Mutex<Option<i64>>,
 }
 
 impl Inner {
@@ -376,6 +378,8 @@ pub struct App {
     /// 节流（1200 ms）与限流状态是客户端内的字段，每次现建会让 `docs/05` LIB-24 的节流失效。
     comicvine_client:
         RefCell<Option<(String, Arc<comic_library_core::comicvine::ComicVineClient>)>>,
+    /// 定时扫描的分钟级看门狗（只在 `start()` 里启动；`App` 是 Rc，Timer 不能放 Inner）
+    scan_timer: RefCell<Option<slint::Timer>>,
 }
 
 impl App {
@@ -458,6 +462,7 @@ impl App {
             smart_lists: Mutex::new(Vec::new()),
             comicvine_api_key: Mutex::new(String::new()),
             series: Mutex::new(Vec::new()),
+            last_scan_at: Mutex::new(None),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -468,6 +473,7 @@ impl App {
             comicvine_transport,
             comicvine_key_store,
             comicvine_client: RefCell::new(None),
+            scan_timer: RefCell::new(None),
         });
         app.wire(ui);
         app.apply_settings(ui);
@@ -554,6 +560,9 @@ impl App {
         ui.set_third_party_configured(!value.third_party_reader_command.trim().is_empty());
         // 网络功能开关（Comic Vine）：关掉后右键不出现入口
         ui.set_network_enabled(value.network_enabled);
+        // 自动扫描（LIB-03）：启动时更新 + 定时扫描
+        ui.set_update_on_startup(value.update_on_startup);
+        ui.set_scan_schedule(SharedString::from(value.scan_schedule.clone()));
         // 搜索语法帮助（LIB-10）：字段表来自 core 的 SEARCH_FIELDS
         ui.set_search_help_rows(slint::ModelRc::new(slint::VecModel::from(
             crate::library::search_help::rows(),
@@ -684,6 +693,7 @@ mod organize;
 mod refresh;
 mod rows;
 mod scan;
+mod scan_schedule;
 mod selection;
 mod sidebar;
 mod sidebar_tree;
@@ -735,6 +745,7 @@ impl App {
 
     /// 启动：命令行给了目录就打开/建库，否则恢复最近打开的库。
     pub fn start(self: &Rc<Self>) {
+        self.start_scan_scheduler();
         let argument = std::env::args()
             .skip(1)
             .find(|argument| !argument.starts_with('-'));
