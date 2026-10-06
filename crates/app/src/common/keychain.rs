@@ -55,7 +55,7 @@ impl ComicVineKeyStore for KeychainKeyStore {
     }
 
     fn save(&self, _key: &str) -> Result<(), String> {
-        Err("当前平台没有 Keychain 实现（回退到设置文件）".to_string())
+        Err(crate::tr!("当前平台没有 Keychain 实现（回退到设置文件）"))
     }
 }
 
@@ -75,7 +75,7 @@ impl ComicVineKeyStore for MemoryKeyStore {
     }
 
     fn save(&self, key: &str) -> Result<(), String> {
-        let mut slot = self.0.lock().map_err(|_| "锁失效".to_string())?;
+        let mut slot = self.0.lock().map_err(|_| crate::tr!("锁失效"))?;
         *slot = Some(key.to_string());
         Ok(())
     }

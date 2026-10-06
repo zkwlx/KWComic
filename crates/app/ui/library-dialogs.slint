@@ -195,6 +195,14 @@ export component LibraryContentDialogs inherits Rectangle {
                             MetaField { label: "编辑"; value: root.meta-form.editor; edited(text) => { root.meta-form.editor = text; } }
                             MetaField { label: "出版社"; value: root.meta-form.publisher; edited(text) => { root.meta-form.publisher = text; } }
                             MetaField { label: "年份（1800–2100）"; value: root.meta-form.year; edited(text) => { root.meta-form.year = text; } }
+                            MetaField { label: "月（1–12）"; value: root.meta-form.month; edited(text) => { root.meta-form.month = text; } }
+                            MetaField { label: "日（1–31）"; value: root.meta-form.day; edited(text) => { root.meta-form.day = text; } }
+                            MetaField { label: "分社（Imprint）"; value: root.meta-form.imprint; edited(text) => { root.meta-form.imprint = text; } }
+                            MetaField { label: "出版形式（Format）"; value: root.meta-form.format; edited(text) => { root.meta-form.format = text; } }
+                            MetaField { label: "语言（LanguageISO）"; value: root.meta-form.language_iso; edited(text) => { root.meta-form.language_iso = text; } }
+                            MetaField { label: "年龄分级"; value: root.meta-form.age_rating; edited(text) => { root.meta-form.age_rating = text; } }
+                            MetaField { label: "故事线（StoryArc）"; value: root.meta-form.story_arc; edited(text) => { root.meta-form.story_arc = text; } }
+                            MetaField { label: "系列分组（SeriesGroup）"; value: root.meta-form.series_group; edited(text) => { root.meta-form.series_group = text; } }
                             MetaField { label: "类型"; value: root.meta-form.genre; edited(text) => { root.meta-form.genre = text; } }
                             MetaField { label: "备注"; value: root.meta-form.notes; edited(text) => { root.meta-form.notes = text; } }
                             MetaField { label: "简介"; value: root.meta-form.summary; multiline: true; edited(text) => { root.meta-form.summary = text; } }

@@ -223,6 +223,11 @@
 `library_comic_metadata`（读取全部字段）、`library_comic_update_metadata`（单条 + 乐观锁）、
 `library_comic_update_metadata_batch`（批量，只写触碰过的字段；数字字段 `null` = 清空）；
 编辑器（⌘E）按 常规 / 创作 / 出版 / 剧情 分组，脏字段高亮；`edited = 1` 后扫描/强制重扫不再覆盖元数据。
+**编辑器只露出 8 个新字段（2026-10-06，0.1.70，用户拍板的取舍）**：Month / Day / Imprint /
+Format / LanguageISO / AgeRating / StoryArc / SeriesGroup 进编辑器（与已有的年份、出版社同组）；
+Web / ScanInformation / CommunityRating / BlackAndWhite / Characters / Teams / Locations /
+MainCharacterOrTeam / Review 只入库、由 ComicInfo 与 Comic Vine 写入（仍参与搜索），不占表单。
+
 **字段入库（2026-10-06，0.1.69）**：Age Rating / Language / Imprint / Format / Month / Day /
 Story Arc / Characters / Teams / Locations / Main Character / Series Group / ScanInformation / Review /
 CommunityRating / BlackAndWhite 已按 `docs/03` §4.1 落库（迁移 0015），ComicInfo 读入、

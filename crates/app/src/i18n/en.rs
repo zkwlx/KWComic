@@ -833,6 +833,15 @@ static ENTRIES: &[(&str, &str)] = &[
     ("已删除「{}」", "Deleted “{}”"),
     ("智能列表", "Smart lists"),
     ("给这条智能列表起个名字", "Name this smart list"),
+    // ── 元数据编辑器新增字段（docs/17 #7a 的 8 个可编辑字段）──
+    ("月份", "Month"),
+    ("日期", "Day"),
+    ("{}必须在 {}–{} 之间", "{} must be between {} and {}"),
+    (
+        "当前平台没有 Keychain 实现（回退到设置文件）",
+        "No Keychain implementation on this platform (falling back to the settings file)",
+    ),
+    ("锁失效", "lock poisoned"),
     // ── 网络功能开关（LIB-24 的隐私收尾）──
     (
         "网络功能已在设置里关闭（设置 → 启用网络功能）",

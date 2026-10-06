@@ -215,6 +215,21 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 元数据编辑器：新增 8 个可编辑字段（0.1.70）
+
+- **背景**（用户 2026-10-06）：「16 个字段太多了，感觉没必要这么详细」——采纳建议：
+  **保留入库（无损写回 ComicInfo 要用），但编辑器只露出手改概率高的 8 个**。
+- **实现**：编辑器新增 月（1–12）/ 日（1–31）/ 分社（Imprint）/ 出版形式（Format）/
+  语言（LanguageISO）/ 年龄分级（AgeRating）/ 故事线（StoryArc）/ 系列分组（SeriesGroup）；
+  `meta_form` 双向映射 + 月日范围校验；其余 9 个（Web / ScanInformation / CommunityRating /
+  BlackAndWhite / Characters / Teams / Locations / MainCharacterOrTeam / Review）只在库里，
+  由 ComicInfo 与 Comic Vine 写入、参与搜索，不占表单。
+- **旧数据**：无变化。
+- **验证**：`new_v2_fields_round_trip_through_form`（往返 + 越界拒绝 + 未触碰字段不入 patch）；
+  顺手补上 0.1.68 漏过的 i18n 门禁（keychain 的两条中文改走 `crate::tr!` + 英文目录）；
+  `check --workspace --all-targets` / 桌面 lib 测试 / `check-i18n.sh` 全绿。
+  版本号 0.1.69 → 0.1.70（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — 元数据字段补全：v2.0 全字段入库（0.1.69）
 
 - **背景**（`docs/17` #7a）：`docs/03` §4.1 列的 Age Rating / Language / Imprint / Format /

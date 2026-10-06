@@ -66,6 +66,37 @@ pub fn patch_from_form(
     {
         return Err(crate::tr!("年份必须在 {}–{} 之间", MIN_YEAR, MAX_YEAR));
     }
+    // docs/17 #7a：编辑器只露出这 8 个新字段（其余 9 个只入库、由文件 / Comic Vine 写入）
+    set_optional_number(
+        &mut patch.month,
+        &form.month,
+        base.month,
+        &crate::tr!("月份"),
+        1,
+        12,
+    )?;
+    set_optional_number(
+        &mut patch.day,
+        &form.day,
+        base.day,
+        &crate::tr!("日期"),
+        1,
+        31,
+    )?;
+    set_text(&mut patch.imprint, &form.imprint, &base.imprint);
+    set_text(&mut patch.format, &form.format, &base.format);
+    set_text(
+        &mut patch.language_iso,
+        &form.language_iso,
+        &base.language_iso,
+    );
+    set_text(&mut patch.age_rating, &form.age_rating, &base.age_rating);
+    set_text(&mut patch.story_arc, &form.story_arc, &base.story_arc);
+    set_text(
+        &mut patch.series_group,
+        &form.series_group,
+        &base.series_group,
+    );
     Ok(patch)
 }
 
@@ -104,6 +135,22 @@ pub fn form_from_detail(detail: &MetadataDetail) -> MetadataForm {
         genre: detail.genre.clone().into(),
         notes: detail.notes.clone().into(),
         summary: detail.summary.clone().into(),
+        month: detail
+            .month
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+            .into(),
+        day: detail
+            .day
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+            .into(),
+        imprint: detail.imprint.clone().into(),
+        format: detail.format.clone().into(),
+        language_iso: detail.language_iso.clone().into(),
+        age_rating: detail.age_rating.clone().into(),
+        story_arc: detail.story_arc.clone().into(),
+        series_group: detail.series_group.clone().into(),
     }
 }
 
@@ -131,6 +178,24 @@ fn set_number(
     };
     if parsed != base {
         *target = Some(parsed);
+    }
+    Ok(())
+}
+
+/// 数字字段 + 范围校验（月 / 日；空串 = 清空）。
+fn set_optional_number(
+    target: &mut Option<Option<i64>>,
+    form: &str,
+    base: Option<i64>,
+    label: &str,
+    min: i64,
+    max: i64,
+) -> Result<(), String> {
+    set_number(target, form, base, label)?;
+    if let Some(Some(value)) = *target
+        && !(min..=max).contains(&value)
+    {
+        return Err(crate::tr!("{}必须在 {}–{} 之间", label, min, max));
     }
     Ok(())
 }
@@ -190,5 +255,33 @@ mod tests {
         assert!(patch_from_form(&form, &detail).is_err());
         form.year = "1700".into();
         assert!(patch_from_form(&form, &detail).is_err(), "越界年份应被拒");
+    }
+
+    /// docs/17 #7a：编辑器露出的 8 个新字段能往返；越界月份被拒；没碰的不进 patch。
+    #[test]
+    fn new_v2_fields_round_trip_through_form() {
+        let detail = MetadataDetail {
+            month: Some(5),
+            day: Some(6),
+            imprint: "某某分社".into(),
+            format: "Annual".into(),
+            language_iso: "zh-CN".into(),
+            age_rating: "Teen".into(),
+            story_arc: "归途".into(),
+            series_group: "星落宇宙".into(),
+            ..base()
+        };
+        let mut form = form_from_detail(&detail);
+        assert_eq!(form.month, "5");
+        assert_eq!(form.imprint, "某某分社");
+        assert_eq!(form.series_group, "星落宇宙");
+
+        form.month = "13".into();
+        assert!(patch_from_form(&form, &detail).is_err(), "月份越界应被拒");
+        form.month = "6".into();
+        let patch = patch_from_form(&form, &detail).expect("转换");
+        assert_eq!(patch.month, Some(Some(6)));
+        assert_eq!(patch.day, None, "没碰的字段不应进 patch");
+        assert_eq!(patch.imprint, None);
     }
 }
