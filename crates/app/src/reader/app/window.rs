@@ -18,6 +18,8 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             note_activity(&self.inner, &ui);
         }
+        // 放大镜（READ-20）：指针 / 页面一动，镜片里的切片就可能不在指针上了
+        self.magnifier_follow_pointer();
         // 自动滚动（READ-21）：用户的滚轮/按键/指针活动立即暂停；
         if self.auto_scroll.get() {
             self.auto_scroll.set(false);

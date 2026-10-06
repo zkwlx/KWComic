@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use comic_imaging::{
-    Filters, FitMode, ResizeAlgorithm, Rotation, apply_filters, apply_rotation, compose_horizontal,
-    compose_spread_maximized, fit_size, resize_to,
+    Filters, FitMode, PixelRegion, RegionRequest, ResizeAlgorithm, Rotation, apply_filters,
+    apply_rotation, compose_horizontal, compose_spread_maximized, deliver_region, fit_size,
+    resize_to,
 };
 use comic_reader_core::{ProblemKind, ReaderSession, decode_page_bytes, layout::ReadingDirection};
 use image::RgbaImage;
@@ -80,6 +81,40 @@ mod pipeline;
 
 use pipeline::render;
 
+/// 归一化交付区域（`RenderSpec.region` / `docs/17` #5 第一步）。
+///
+/// 坐标系是第 5 步（缩放）**输入图**的 0..1：逐页旋转 + 双页合成 + 滤镜之后的那张图。
+/// `x` / `y` 允许为负、右 / 下边允许 > 1（放大镜在页面边缘、指针在页面外时就是这样），
+/// 越界部分在交付图里补透明像素（见 `comic_imaging::deliver_region`）。
+///
+/// 为什么是比例而不是源图像素：PDF 这类直接渲染来源的第 5 步输入尺寸取决于目标宽度
+/// （`pipeline::direct_render_width`），像素坐标没有稳定参照；比例在两种来源下含义一致。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SourceRegion {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// `SourceRegion` 的缓存键精度：1/100000（4000 px 宽的页上 ≈ 0.04 px）。
+/// 浮点原值直接进键会在同一次计算里因末位差 1 bit 而反复未命中。
+const REGION_KEY_UNITS: f32 = 100_000.0;
+
+/// 缓存键里的量化区域：`(x, y, width, height)`，单位同上。
+type RegionKey = (i32, i32, u32, u32);
+
+fn region_key(region: Option<SourceRegion>) -> Option<RegionKey> {
+    region.map(|region| {
+        (
+            (region.x * REGION_KEY_UNITS).round() as i32,
+            (region.y * REGION_KEY_UNITS).round() as i32,
+            (region.width.max(0.0) * REGION_KEY_UNITS).round() as u32,
+            (region.height.max(0.0) * REGION_KEY_UNITS).round() as u32,
+        )
+    })
+}
+
 /// 一次渲染的输入参数（同时用于缓存键去重）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderSpec {
@@ -100,6 +135,10 @@ pub struct RenderSpec {
     pub algorithm: ResizeAlgorithm,
     /// 低性能模式：交付分辨率 -30%、不做 Retina 超采样（设置 `lowPerformanceMode`）。
     pub low_performance: bool,
+    /// 只交付这块区域（`docs/17` #5 第一步）；`None` = 交付整图（翻页 / 缩略图 / 平铺 / 连续）。
+    /// 第一个消费者是放大镜（READ-20）：镜片中心 → 页面矩形，交付量从「整页 × 倍数」
+    /// 降到「镜片 × 设备像素比」。
+    pub region: Option<SourceRegion>,
 }
 
 impl RenderSpec {
@@ -154,6 +193,8 @@ pub struct RenderKey {
     /// 0 = nearest，1 = bilinear，2 = lanczos3。
     pub algorithm: u8,
     pub low_performance: u8,
+    /// 量化后的交付区域（见 [`SourceRegion`] 与 [`region_key`]）；`None` = 整图。
+    pub region: Option<RegionKey>,
 }
 
 /// 一次渲染的阶段耗时（毫秒）与规模（像素）。
@@ -217,7 +258,7 @@ impl RenderKey {
     /// 规范串本身（排障用：日志里能看到两次运行到底哪个字段不一样）。
     pub fn cache_canonical(&self) -> String {
         format!(
-            "content={}|pages={:?}|viewport={}x{}|scale={}|fit={}|original={}|continuous={}|purpose={}|zoom={}|filters={}-{}-{}|rotations={}-{}|direction={}|algorithm={}|low_performance={}",
+            "content={}|pages={:?}|viewport={}x{}|scale={}|fit={}|original={}|continuous={}|purpose={}|zoom={}|filters={}-{}-{}|rotations={}-{}|direction={}|algorithm={}|low_performance={}|region={}",
             self.content_hash,
             self.pages,
             self.viewport.0,
@@ -236,6 +277,10 @@ impl RenderKey {
             self.direction,
             self.algorithm,
             self.low_performance,
+            match self.region {
+                Some((x, y, width, height)) => format!("{x},{y},{width},{height}"),
+                None => "-".to_string(),
+            },
         )
     }
 
@@ -279,6 +324,7 @@ impl RenderKey {
                 ResizeAlgorithm::Lanczos3 => 2,
             },
             low_performance: u8::from(spec.low_performance),
+            region: region_key(spec.region),
         }
     }
 }

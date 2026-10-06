@@ -24,7 +24,9 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use crate::common::{self as util, ByteLruCache};
 use crate::reader::disk_cache::DiskPageCache;
 use crate::reader::nav::{NavDirection, step_target};
-use crate::reader::pages::{Job, MAX_SCALE, PageService, RenderKey, RenderSpec, RenderedPixels};
+use crate::reader::pages::{
+    Job, MAX_SCALE, PageService, RenderKey, RenderSpec, RenderedPixels, SourceRegion,
+};
 use crate::settings::{
     SettingKey, SettingValue, Settings, format_filters, format_reading_direction, format_view_mode,
     parse_filters, parse_hex_color, parse_reading_direction, parse_view_mode,
@@ -65,7 +67,7 @@ use clock::{
     READING_CLOCK_TICK, ReadingClock, flush_reading_seconds, load_recents_async,
     switch_reading_session,
 };
-use magnifier::{MagnifierSpec, push_magnifier_ui};
+use magnifier::{MagnifierRegion, MagnifierSpec, push_magnifier_ui};
 use persist::{
     persist_progress_async, persist_rotation, rotation_applied_toast, save_image_options,
 };
@@ -354,6 +356,8 @@ struct Inner {
     /// （回投时拿它丢过期结果：翻页 / 改倍数后旧图不能盖上来）。
     magnifier: Mutex<MagnifierSpec>,
     magnifier_key: Mutex<Option<RenderKey>>,
+    /// 最近一次切片请求的区域（页面显示坐标）；指针挪出它就要重取（见放大镜子模块）。
+    magnifier_region: Mutex<Option<MagnifierRegion>>,
 }
 
 /// 应用句柄（UI 线程持有）。
@@ -380,6 +384,8 @@ pub struct App {
     _auto_scroll_timer: slint::Timer,
     /// 低性能模式缩小放大镜只提示一次（会话内）。
     magnifier_low_perf_noted: Cell<bool>,
+    /// 放大镜切片的停手重取（指针挪出切片后延时取新切片，见放大镜子模块）。
+    _magnifier_region_timer: slint::Timer,
 }
 
 impl App {
@@ -447,6 +453,7 @@ impl App {
             tile_start: Mutex::new(1),
             magnifier: Mutex::new(MagnifierSpec::default()),
             magnifier_key: Mutex::new(None),
+            magnifier_region: Mutex::new(None),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -464,6 +471,7 @@ impl App {
             auto_scroll_step: Cell::new(false),
             _auto_scroll_timer: slint::Timer::default(),
             magnifier_low_perf_noted: Cell::new(false),
+            _magnifier_region_timer: slint::Timer::default(),
         });
         app.wire(ui);
         app.apply_settings();
@@ -1953,6 +1961,7 @@ impl App {
             // 缩略图小、数量多，双线性足够且更快
             algorithm: ResizeAlgorithm::Bilinear,
             low_performance: false,
+            region: None,
         };
         let key = RenderKey::new(
             generation,

@@ -884,6 +884,15 @@ fn screenshots_match_baseline() {
             .dispatch_event(slint::platform::WindowEvent::PointerMoved {
                 position: slint::LogicalPosition::new(420.0, 420.0),
             });
+        // 指针一动，镜片里的切片就要跟着指针重取（docs/17 #5 第一步）：先等这次移动被处理
+        // （镜片退回软图、启动停手重取），再等新切片就绪——否则快照可能落在「软图 / 旧切片」上。
+        settle(50);
+        let refreshed = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || refreshed
+                .get_magnifier_ready()),
+            "指针挪动后切片应重取"
+        );
         settle(200);
         assert!(ui.get_magnifier_visible(), "指针进窗口后放大镜应显示");
         let snapshot = ui.window().take_snapshot().expect("放大镜截图");

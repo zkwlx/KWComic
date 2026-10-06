@@ -555,6 +555,7 @@ static ENTRIES: &[(&str, &str)] = &[
         "The editor baseline was lost; reopen the editor",
     ),
     ("缩放失败：{}", "Scaling failed: {}"),
+    ("裁剪后缩放失败：{}", "Cropping and scaling failed: {}"),
     ("双页合成失败：{}", "Failed to compose the spread: {}"),
     ("缺元数据", "Missing metadata"),
     ("缺失", "Missing"),

@@ -11,8 +11,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use comic_imaging::{
-    FitMode, OutputFormat, ResizeAlgorithm, Rotation, apply_rotation, decode, encode_image,
-    fit_size, probe_dimensions, resize_to,
+    FitMode, OutputFormat, PixelRegion, RegionRequest, ResizeAlgorithm, Rotation, apply_rotation,
+    decode, deliver_region, encode_image, fit_size, probe_dimensions, resize_to,
 };
 use criterion::{Criterion, criterion_group, criterion_main};
 use image::{ImageFormat, Rgba, RgbaImage};
@@ -74,6 +74,28 @@ fn bench_render(c: &mut Criterion) {
     c.bench_function("resize_4000x6000_to_1146x1720_lanczos3", |b| {
         b.iter(|| resize_to(&decoded, (1146, 1720), ResizeAlgorithm::Lanczos3).expect("缩放失败"))
     });
+
+    // ── 放大镜切片（`docs/17` #5 第一步）──
+    // 口径：4K 页（4000×6000）在屏上 800×1200 逻辑像素、设备像素比 2、镜片 220×160、放大 2×。
+    // 旧路径 = 整页缩到「显示 × 倍数 × dpr」= 3200×4800（先撞 4096 单边预算 → 2731×4096）；
+    // 新路径 = 先裁「镜片 ÷ 倍数」对应的一块（550×400 源像素）再缩到「镜片 × dpr」= 440×320。
+    c.bench_function("resize_4000x6000_to_2731x4096_lanczos3", |b| {
+        b.iter(|| resize_to(&decoded, (2731, 4096), ResizeAlgorithm::Lanczos3).expect("缩放失败"))
+    });
+    let magnifier_region = RegionRequest {
+        region: PixelRegion {
+            x: 1500,
+            y: 2600,
+            width: 550,
+            height: 400,
+        },
+        target: (440, 320),
+        algorithm: ResizeAlgorithm::Lanczos3,
+    };
+    c.bench_function(
+        "deliver_region_4000x6000_crop550x400_to_440x320_lanczos3",
+        |b| b.iter(|| deliver_region(&decoded, magnifier_region).expect("切片失败")),
+    );
 }
 
 criterion_group!(benches, bench_render);

@@ -69,6 +69,7 @@ fn submit_unit(
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
+        region: None,
     };
     let generation = inner.generation.load(Ordering::SeqCst);
     let key = RenderKey::new(
@@ -133,6 +134,7 @@ pub(super) fn request_continuous_page(
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
+        region: None,
     };
     let generation = inner.generation.load(Ordering::SeqCst);
     let key = RenderKey::new(

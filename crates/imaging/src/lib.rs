@@ -10,6 +10,7 @@ pub mod compose;
 pub mod decode;
 pub mod encode;
 pub mod filters;
+pub mod region;
 pub mod resize;
 
 pub use compose::{compose_horizontal, compose_spread_maximized};
@@ -19,4 +20,5 @@ pub use decode::{
 };
 pub use encode::{OutputFormat, choose_format, encode_image, has_alpha};
 pub use filters::{Filters, Rotation, apply_filters, apply_rotation};
+pub use region::{PixelRegion, RegionRequest, deliver_region};
 pub use resize::{FitMode, ResizeAlgorithm, fit_size, resize_to};

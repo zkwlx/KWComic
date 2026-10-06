@@ -1203,8 +1203,9 @@ export component ReaderWindow inherits Window {
     }
 
     // ── 放大镜（READ-20）：跟随指针显示当前页在指针处的细节；只在单页 / 双页模式 ──
-    // 内容优先用 Rust 预渲染的 magnifier-image（当前屏 × 倍数，与主视图同滤镜 / 旋转）；
-    // 刚翻页还没拿到时回退成主图按倍数放大。指针移动只改这里的定位，不触发重新渲染。
+    // 内容优先用 Rust 预渲染的 magnifier-image：镜片中心那一块的**切片**（尺寸 = 镜片，
+    // 与主视图同滤镜 / 旋转，见 docs/17 #5 第一步），直接铺满镜片。切片没跟上指针
+    // （刚翻页 / 指针挪出切片）时回退成主图按倍数放大——位置永远跟手，停下再变清晰。
     // 指针坐标用最底层 activity_probe 的 mouse-x/y（窗口坐标；页面上的移动会继续下传到这里）。
     if (root.magnifier-visible): magnifier_lens := Rectangle {
         width: root.magnifier-width;
@@ -1218,17 +1219,20 @@ export component ReaderWindow inherits Window {
         clip: true;
         Image {
             source: root.magnifier-ready ? root.magnifier-image : root.page-image;
+            // 切片以镜片中心为目标：就位时按镜片的交付尺寸铺满（区域 = 镜片 ÷ 倍数，居中于指针）
             width: root.magnifier-ready ? root.magnifier-image-width : root.page-display-width * root.magnifier-zoom;
             height: root.magnifier-ready ? root.magnifier-image-height : root.page-display-height * root.magnifier-zoom;
             // 光标在页面里的相对位置（越界夹住 = 边缘缓动），把它摆到镜片中心
-            x: magnifier_lens.width / 2
-                - (root.magnifier-edge-ease
-                    ? clamp((root.magnifier-pointer-x - root.page-screen-x) / max(1px, root.page-display-width), 0.0, 1.0)
-                    : (root.magnifier-pointer-x - root.page-screen-x) / max(1px, root.page-display-width)) * self.width;
-            y: magnifier_lens.height / 2
-                - (root.magnifier-edge-ease
-                    ? clamp((root.magnifier-pointer-y - root.page-screen-y) / max(1px, root.page-display-height), 0.0, 1.0)
-                    : (root.magnifier-pointer-y - root.page-screen-y) / max(1px, root.page-display-height)) * self.height;
+            x: root.magnifier-ready ? 0px
+                : magnifier_lens.width / 2
+                    - (root.magnifier-edge-ease
+                        ? clamp((root.magnifier-pointer-x - root.page-screen-x) / max(1px, root.page-display-width), 0.0, 1.0)
+                        : (root.magnifier-pointer-x - root.page-screen-x) / max(1px, root.page-display-width)) * self.width;
+            y: root.magnifier-ready ? 0px
+                : magnifier_lens.height / 2
+                    - (root.magnifier-edge-ease
+                        ? clamp((root.magnifier-pointer-y - root.page-screen-y) / max(1px, root.page-display-height), 0.0, 1.0)
+                        : (root.magnifier-pointer-y - root.page-screen-y) / max(1px, root.page-display-height)) * self.height;
             image-fit: fill;
         }
     }

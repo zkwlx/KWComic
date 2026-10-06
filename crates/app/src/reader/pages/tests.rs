@@ -71,6 +71,7 @@ mod inflight_tests {
                 direction: ReadingDirection::LeftToRight,
                 algorithm: ResizeAlgorithm::Bilinear,
                 low_performance: false,
+                region: None,
             },
             false,
             0,
@@ -164,6 +165,183 @@ mod inflight_tests {
         assert!(
             inflight.admit(&key(9_997), JobKind::Prefetch).is_some(),
             "clear 后计数归零"
+        );
+    }
+}
+
+/// 区域交付（`docs/17` #5 第一步）：先裁后缩的像素正确性与交付尺寸。
+#[cfg(test)]
+mod region_tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use comic_reader_core::{ReaderStateStore, SessionManager};
+    use std::io::Write;
+    use std::path::Path;
+
+    /// 渐变页尺寸（宽 × 高）。
+    const PAGE: (u32, u32) = (400, 600);
+
+    /// 造一页 400×600 渐变 PNG（无损编码，像素可比对）并打开会话。
+    fn open_fixture(dir: &Path) -> (Arc<Mutex<ReaderSession>>, String) {
+        let path = dir.join("region.cbz");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file("001.png", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let mut page = RgbaImage::new(PAGE.0, PAGE.1);
+        for (x, y, pixel) in page.enumerate_pixels_mut() {
+            *pixel = image::Rgba([(x % 256) as u8, (y % 256) as u8, 32, 255]);
+        }
+        let mut png = Vec::new();
+        page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        writer.write_all(&png).unwrap();
+        writer.finish().unwrap();
+
+        let store = Arc::new(ReaderStateStore::in_memory().unwrap());
+        let manager = SessionManager::new(store);
+        let opened = manager.open(&path, None).unwrap();
+        let session = manager.session(&opened.session_id).unwrap();
+        (session, opened.session_id)
+    }
+
+    fn spec(region: Option<SourceRegion>) -> RenderSpec {
+        RenderSpec {
+            viewport: (PAGE.0 as f32, PAGE.1 as f32),
+            scale: 1.0,
+            fit: FitMode::Contain,
+            zoom: 1.0,
+            original: false,
+            filters: Filters::NONE,
+            rotations: [Rotation::None, Rotation::None],
+            direction: ReadingDirection::LeftToRight,
+            algorithm: ResizeAlgorithm::Nearest,
+            low_performance: false,
+            region,
+        }
+    }
+
+    fn render_page(
+        session: &Arc<Mutex<ReaderSession>>,
+        session_id: &str,
+        spec: RenderSpec,
+    ) -> (RgbaImage, (f32, f32)) {
+        let decode_cache: SharedDecodeCache = Arc::new(Mutex::new(LruCache::new(DECODE_CACHE)));
+        let job = Job {
+            key: RenderKey::new(1, session_id, "f:test:1", &[1], &spec, false, 0),
+            session: Arc::clone(session),
+            pages: vec![1],
+            spec,
+            continuous: false,
+            prefetch: false,
+            request_id: 0,
+        };
+        render(&job, &decode_cache, None)
+            .unwrap_or_else(|failure| panic!("渲染失败：{}", failure.message()))
+    }
+
+    /// 区域完全在页内：交付的就是整图交付的对应窗口（1:1 缩放，逐像素一致）。
+    #[test]
+    fn region_matches_the_same_window_of_the_full_render() {
+        let dir = tempfile::tempdir().unwrap();
+        let (session, id) = open_fixture(dir.path());
+        let (full, full_display) = render_page(&session, &id, spec(None));
+        assert_eq!((full.width(), full.height()), PAGE);
+        assert_eq!(full_display, (PAGE.0 as f32, PAGE.1 as f32));
+
+        let region = SourceRegion {
+            x: 0.25,
+            y: 0.25,
+            width: 0.5,
+            height: 0.5,
+        };
+        let (cropped, display) = render_page(&session, &id, spec(Some(region)));
+        assert_eq!((cropped.width(), cropped.height()), (200, 300));
+        assert_eq!(display, (200.0, 300.0));
+        for y in 0..300 {
+            for x in 0..200 {
+                assert_eq!(
+                    cropped.get_pixel(x, y),
+                    full.get_pixel(100 + x, 150 + y),
+                    "区域像素应与整图交付的对应窗口一致（{x},{y}）"
+                );
+            }
+        }
+    }
+
+    /// 区域越界：交付尺寸不变，越界部分透明、页内像素落在正确位置。
+    #[test]
+    fn out_of_page_region_delivers_transparent_padding() {
+        let dir = tempfile::tempdir().unwrap();
+        let (session, id) = open_fixture(dir.path());
+        let (full, _) = render_page(&session, &id, spec(None));
+
+        // 以页面左上角为中心取整页大小的一块：左上半在页面外
+        let region = SourceRegion {
+            x: -0.5,
+            y: -0.5,
+            width: 1.0,
+            height: 1.0,
+        };
+        let (image, display) = render_page(&session, &id, spec(Some(region)));
+        assert_eq!((image.width(), image.height()), PAGE);
+        assert_eq!(display, (PAGE.0 as f32, PAGE.1 as f32));
+        assert_eq!(image.get_pixel(0, 0).0[3], 0, "页面外应透明");
+        assert_eq!(image.get_pixel(199, 299).0[3], 0, "页面外应透明");
+        assert_eq!(
+            image.get_pixel(200, 300),
+            full.get_pixel(0, 0),
+            "页内起点应落在越界偏移处"
+        );
+        assert_eq!(image.get_pixel(399, 599), full.get_pixel(199, 299));
+    }
+
+    /// 放大镜口径（`docs/17` #5 第一步的验收）：页面在屏上 800×1200 逻辑像素、镜片 220×160、
+    /// 放大 2×、设备像素比 2 时，整页交付先撞像素预算 4096 → 2731×4096 ≈ 11.2M 像素；
+    /// 切片只交付「镜片 × 设备像素比」= 440×320 = 140.8k 像素（约 1/79），且不受整页预算影响
+    /// ——高倍放大不再被整页降采样拖糊。
+    #[test]
+    fn magnifier_region_delivers_lens_times_scale_pixels() {
+        let dir = tempfile::tempdir().unwrap();
+        let (session, id) = open_fixture(dir.path());
+        // 渲染参数 = 放大镜的请求口径：viewport 是页面显示尺寸，zoom 是镜片倍数
+        let mut magnifier = spec(None);
+        magnifier.viewport = (800.0, 1200.0);
+        magnifier.scale = 2.0;
+        magnifier.zoom = 2.0;
+        let (full, _) = render_page(&session, &id, magnifier);
+        assert_eq!(
+            (full.width(), full.height()),
+            (2731, 4096),
+            "整页路径撞 4096 单边预算"
+        );
+
+        // 镜片中心落在页面中心：区域 = 镜片 ÷ 倍数 = 110×80（页面显示坐标 800×1200 的正中）
+        let region = SourceRegion {
+            x: (400.0 - 55.0) / 800.0,
+            y: (600.0 - 40.0) / 1200.0,
+            width: 110.0 / 800.0,
+            height: 80.0 / 1200.0,
+        };
+        let magnifier_region = RenderSpec {
+            region: Some(region),
+            ..magnifier
+        };
+        let (slice, display) = render_page(&session, &id, magnifier_region);
+        assert_eq!(
+            (slice.width(), slice.height()),
+            (440, 320),
+            "镜片 × 设备像素比"
+        );
+        assert_eq!(display, (220.0, 160.0), "逻辑显示尺寸 = 镜片尺寸");
+        let delivered = u64::from(slice.width()) * u64::from(slice.height());
+        let full_delivered = u64::from(full.width()) * u64::from(full.height());
+        assert!(
+            full_delivered / delivered >= 75,
+            "整页交付 {full_delivered} 应至少是切片交付 {delivered} 的 75 倍"
         );
     }
 }

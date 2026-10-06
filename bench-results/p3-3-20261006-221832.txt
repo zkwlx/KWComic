@@ -1,0 +1,128 @@
+   Compiling cfg-if v1.0.5
+   Compiling simd-adler32 v0.3.10
+   Compiling libc v0.2.189
+   Compiling adler2 v2.0.1
+   Compiling num-traits v0.2.19
+   Compiling once_cell v1.21.4
+   Compiling memchr v2.8.3
+   Compiling bitflags v2.13.2
+   Compiling cc v1.4.7
+   Compiling crc32fast v1.5.2
+   Compiling half v2.7.1
+   Compiling miniz_oxide v0.9.1
+   Compiling miniz_oxide v0.8.9
+   Compiling tracing-core v0.1.36
+   Compiling fdeflate v0.3.7
+   Compiling zune-core v0.5.3
+   Compiling weezl v0.1.12
+   Compiling getrandom v0.3.4
+   Compiling serde_json v1.0.151
+   Compiling flate2 v1.1.10
+   Compiling rand_core v0.9.5
+   Compiling dirs-sys v0.5.0
+   Compiling color_quant v1.1.0
+   Compiling rand_chacha v0.9.0
+   Compiling pxfm v0.1.30
+   Compiling quick-error v2.0.1
+   Compiling regex-syntax v0.8.11
+   Compiling byteorder-lite v0.1.0
+   Compiling either v1.18.0
+   Compiling gif v0.14.2
+   Compiling rand v0.9.5
+   Compiling itertools v0.13.0
+   Compiling image-webp v0.2.4
+   Compiling png v0.18.1
+   Compiling alloca v0.4.0
+   Compiling nanoid v0.5.0
+   Compiling dirs v7.0.0
+   Compiling tracing v0.1.44
+   Compiling regex-automata v0.4.18
+   Compiling zune-jpeg v0.5.15
+   Compiling errno v0.3.14
+   Compiling ciborium-ll v0.2.2
+   Compiling bytemuck v1.25.2
+   Compiling ciborium v0.2.2
+   Compiling criterion-plot v0.8.2
+   Compiling rustix v1.1.5
+   Compiling comic-core v0.1.80 (/Users/zkw/ai/Comic/comic-suite/crates/core)
+   Compiling tinytemplate v1.2.1
+   Compiling moxcms v0.8.1
+   Compiling fast_image_resize v6.1.0
+   Compiling getrandom v0.4.3
+   Compiling page_size v0.6.0
+   Compiling tempfile v3.27.0
+   Compiling regex v1.13.1
+   Compiling criterion v0.8.2
+   Compiling image v0.25.10
+   Compiling comic-imaging v0.1.80 (/Users/zkw/ai/Comic/comic-suite/crates/imaging)
+    Finished `bench` profile [optimized] target(s) in 26.47s
+     Running benches/render.rs (target/release/deps/render-6abf96a9237961f6)
+Benchmarking render_1600x2400_to_1200x1800
+Benchmarking render_1600x2400_to_1200x1800: Warming up for 3.0000 s
+Benchmarking render_1600x2400_to_1200x1800: Collecting 100 samples in estimated 6.2540 s (300 iterations)
+Benchmarking render_1600x2400_to_1200x1800: Analyzing
+render_1600x2400_to_1200x1800
+                        time:   [20.699 ms 20.778 ms 20.895 ms]
+                        change: [−8.5034% −6.2722% −3.8963%] (p = 0.04 < 0.05)
+                        Performance has improved.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+
+Benchmarking render_4000x6000_to_1600x2400
+Benchmarking render_4000x6000_to_1600x2400: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 7.9s, or reduce sample count to 60.
+Benchmarking render_4000x6000_to_1600x2400: Collecting 100 samples in estimated 7.9118 s (100 iterations)
+Benchmarking render_4000x6000_to_1600x2400: Analyzing
+render_4000x6000_to_1600x2400
+                        time:   [78.372 ms 78.556 ms 78.797 ms]
+                        change: [−3.7428% −2.8469% −1.9341%] (p = 0.02 < 0.05)
+                        Performance has improved.
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high severe
+
+Benchmarking probe_dimensions_4000x6000
+Benchmarking probe_dimensions_4000x6000: Warming up for 3.0000 s
+Benchmarking probe_dimensions_4000x6000: Collecting 100 samples in estimated 5.0076 s (258k iterations)
+Benchmarking probe_dimensions_4000x6000: Analyzing
+probe_dimensions_4000x6000
+                        time:   [19.425 µs 19.434 µs 19.442 µs]
+                        change: [−1.3251% −1.1016% −0.8812%] (p = 0.04 < 0.05)
+                        Change within noise threshold.
+
+Benchmarking resize_4000x6000_to_1146x1720_lanczos3
+Benchmarking resize_4000x6000_to_1146x1720_lanczos3: Warming up for 3.0000 s
+Benchmarking resize_4000x6000_to_1146x1720_lanczos3: Collecting 100 samples in estimated 6.4009 s (300 iterations)
+Benchmarking resize_4000x6000_to_1146x1720_lanczos3: Analyzing
+resize_4000x6000_to_1146x1720_lanczos3
+                        time:   [21.297 ms 21.346 ms 21.416 ms]
+                        change: [−3.4336% −3.0604% −2.6625%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 4 outliers among 100 measurements (4.00%)
+  2 (2.00%) high mild
+  2 (2.00%) high severe
+
+Benchmarking resize_4000x6000_to_2731x4096_lanczos3
+Benchmarking resize_4000x6000_to_2731x4096_lanczos3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 5.9s, or reduce sample count to 80.
+Benchmarking resize_4000x6000_to_2731x4096_lanczos3: Collecting 100 samples in estimated 5.9326 s (100 iterations)
+Benchmarking resize_4000x6000_to_2731x4096_lanczos3: Analyzing
+resize_4000x6000_to_2731x4096_lanczos3
+                        time:   [59.032 ms 59.173 ms 59.420 ms]
+Found 3 outliers among 100 measurements (3.00%)
+  2 (2.00%) high mild
+  1 (1.00%) high severe
+
+Benchmarking deliver_region_4000x6000_crop550x400_to_440x320_lanczos3
+Benchmarking deliver_region_4000x6000_crop550x400_to_440x320_lanczos3: Warming up for 3.0000 s
+Benchmarking deliver_region_4000x6000_crop550x400_to_440x320_lanczos3: Collecting 100 samples in estimated 7.3202 s (10k iterations)
+Benchmarking deliver_region_4000x6000_crop550x400_to_440x320_lanczos3: Analyzing
+deliver_region_4000x6000_crop550x400_to_440x320_lanczos3
+                        time:   [724.55 µs 725.16 µs 725.87 µs]
+Found 7 outliers among 100 measurements (7.00%)
+  2 (2.00%) low mild
+  3 (3.00%) high mild
+  2 (2.00%) high severe
+

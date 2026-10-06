@@ -105,7 +105,7 @@ fn write_cbz_with_sizes(path: &Path, sizes: &[(u32, u32)]) {
 /// 6. 双页模式下的横向页（至少一条边填满视口）
 /// 7. 平铺总览（READ-29：两条带、从左到右、点击进单页）
 /// 8. 自动滚动（READ-21：自动推进，用户操作暂停）
-/// 9. 放大镜（READ-20：专属交付 = 主图 × 倍数；连续模式不可用）
+/// 9. 放大镜（READ-20：专属交付 = 镜片 × 设备像素比 的切片；连续模式不可用）
 /// 10. 末尾提示（READ-03：先提示，再翻一次进下一部）
 /// 11. 导出页码范围对话框（READ-22：范围校验 + 开关 + Esc）
 /// 12. 外部 7z / unrar 后备开关落盘（`docs/03`）
@@ -521,7 +521,7 @@ fn reader_flow_smoke() {
         "点平铺里的第 2 页应切到单页模式并停在第 2 页"
     );
 
-    // ── 放大镜（READ-20）：专属交付图 = 主图 × 倍数；尺寸 / 倍数按档位调整；连续模式不可用 ──
+    // ── 放大镜（READ-20）：专属交付是「镜片中心 → 页面矩形」的切片（docs/17 #5 第一步）──
     app.open_external_path(comic.clone());
     assert!(
         wait_until_ui(&ui, Duration::from_secs(30), |ui| ui.get_page_count() == 3),
@@ -539,16 +539,18 @@ fn reader_flow_smoke() {
     ui.invoke_toggle_magnifier();
     assert!(
         wait_until_ui(&ui, Duration::from_secs(20), |ui| {
-            // 专属交付 = 主图 × 倍数；窗口尺寸在测试后端里会异步变化，所以按同一帧的两个属性比
+            // 切片交付 = 镜片 × 设备像素比：逻辑显示尺寸就是镜片矩形（不是主图 × 倍数）
             ui.get_show_magnifier()
                 && ui.get_magnifier_ready()
                 && ui.get_page_display_width() > 0.0
-                && (ui.get_magnifier_image_width() / ui.get_page_display_width()
-                    - ui.get_magnifier_zoom())
-                .abs()
-                    < 0.05
+                && (ui.get_magnifier_image_width() - ui.get_magnifier_width()).abs() < 1.0
+                && (ui.get_magnifier_image_height() - ui.get_magnifier_height()).abs() < 1.0
         }),
-        "放大镜开启后应有「主图 × 倍数」的专属交付图"
+        "放大镜开启后应有「镜片 × 设备像素比」的切片交付（当前 {}×{}，镜片 {}×{}）",
+        ui.get_magnifier_image_width(),
+        ui.get_magnifier_image_height(),
+        ui.get_magnifier_width(),
+        ui.get_magnifier_height()
     );
     // 指针跟随：真机上的移动事件在这里用 PointerMoved 直接投递
     let click = |x: f32, y: f32| {
@@ -597,12 +599,11 @@ fn reader_flow_smoke() {
     assert!(
         wait_until_ui(&ui, Duration::from_secs(20), move |ui| {
             ui.get_magnifier_ready()
-                && ui.get_page_display_width() > 0.0
-                && (ui.get_magnifier_image_width() / ui.get_page_display_width() - 2.5).abs() < 0.05
+                && (ui.get_magnifier_image_width() - ui.get_magnifier_width()).abs() < 1.0
         }),
-        "换倍数后应重取专属交付（当前图宽 {} / 主图宽 {}）",
+        "换倍数后应重取切片（当前图宽 {} / 镜片宽 {}）",
         ui.get_magnifier_image_width(),
-        ui.get_page_display_width()
+        ui.get_magnifier_width()
     );
     // 尺寸进 / 退一档（220 → 260 → 120；120 是下限），高度保持 8:11
     ui.invoke_magnifier_size(40);
@@ -617,6 +618,32 @@ fn reader_flow_smoke() {
     assert_eq!(ui.get_magnifier_shape(), 2);
     ui.invoke_toggle_magnifier_edge_ease();
     assert!(!ui.get_magnifier_edge_ease());
+    // 双页模式（最大化合成路径）同样交付切片：逻辑尺寸还是镜片矩形。
+    // 这里用 10% 的宽容差：双页最大化合成里两页之间的间隙是**固定物理像素**（8×dpr），
+    // 主视图与放大镜的合成目标尺寸不同，间隙占比就不同（本 fixture 的页只有 40×60，
+    // 间隙 8 已是 9% 量级）；真实页宽（≥1000 px）下这项偏差 < 1%。
+    ui.invoke_set_mode(1);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_mode_index() == 1
+                && ui.get_magnifier_ready()
+                && (ui.get_magnifier_image_width() / ui.get_magnifier_width() - 1.0).abs() < 0.1
+                && (ui.get_magnifier_image_height() / ui.get_magnifier_height() - 1.0).abs() < 0.1
+        }),
+        "双页模式放大镜应交付「镜片尺寸」量级的切片（当前 {}×{}，镜片 {}×{}，页面显示 {}×{}，倍数 {}）",
+        ui.get_magnifier_image_width(),
+        ui.get_magnifier_image_height(),
+        ui.get_magnifier_width(),
+        ui.get_magnifier_height(),
+        ui.get_page_display_width(),
+        ui.get_page_display_height(),
+        ui.get_magnifier_zoom()
+    );
+    ui.invoke_set_mode(0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| ui.get_mode_index() == 0),
+        "回到单页模式"
+    );
     // 关掉 → 连续模式不允许再开
     ui.invoke_toggle_magnifier();
     assert!(!ui.get_show_magnifier());

@@ -241,6 +241,7 @@ fn request_tile_page_with(
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
+        region: None,
     };
     let generation = inner.generation.load(Ordering::SeqCst);
     let key = RenderKey::new(

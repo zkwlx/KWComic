@@ -205,35 +205,59 @@ pub(super) fn render(
     };
 
     let scale = job.spec.scale_limited();
-    let mut width = (display.0 * scale).round().max(1.0) as u32;
-    let mut height = (display.1 * scale).round().max(1.0) as u32;
+    // 整图目标（逻辑尺寸 × 设备像素比）：区域路径用它换算「与整图同一张交付图的裁块」，
+    // 这样同一屏里「整图」和「区域」是同一个缩放比例，区域只是其中一块。
+    let full_width = (display.0 * scale).round().max(1.0) as u32;
+    let full_height = (display.1 * scale).round().max(1.0) as u32;
     let budget = job.spec.budget_factor();
-    (width, height) = if job.continuous {
-        clamp_pixels_with(
-            width,
-            height,
+    let (max_dimension, max_pixels) = if job.continuous {
+        (
             (MAX_DIMENSION_CONTINUOUS as f32 * budget).round() as u32,
             (MAX_PIXELS_CONTINUOUS as f64 * f64::from(budget)) as u64,
         )
     } else {
-        clamp_pixels_with(
-            width,
-            height,
+        (
             (MAX_DIMENSION as f32 * budget).round() as u32,
             (MAX_PIXELS as f64 * f64::from(budget)) as u64,
         )
     };
     let resize_started = Instant::now();
-    let image = if (image.width(), image.height()) == (width, height) {
-        // 尺寸已经对上（双页最大化路径、或预算没触发裁剪）：省掉一次同样尺寸的重采样
-        image
-    } else {
-        resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
-            RenderFailure::Page {
-                page: job.pages.first().copied().unwrap_or(1),
-                message: crate::tr!("缩放失败：{}", error),
-            }
+    let image = if let Some(region) = job.spec.region {
+        // 先裁后缩（`docs/17` #5 第一步）：交付尺寸 = 区域比例 × 整图目标（同一张图的裁块），
+        // 像素预算按**裁块自己**的尺寸算——区域外的几十兆像素既不分配也不参与缩放。
+        // 区域允许越出输入图（放大镜在页面边缘），越界部分交付透明像素。
+        let (width, height) = clamp_pixels_with(
+            (f64::from(region.width) * f64::from(full_width))
+                .round()
+                .max(1.0) as u32,
+            (f64::from(region.height) * f64::from(full_height))
+                .round()
+                .max(1.0) as u32,
+            max_dimension,
+            max_pixels,
+        );
+        let request = RegionRequest {
+            region: region_to_pixels(region, (image.width(), image.height())),
+            target: (width, height),
+            algorithm: job.spec.algorithm,
+        };
+        deliver_region(&image, request).map_err(|error| RenderFailure::Page {
+            page: job.pages.first().copied().unwrap_or(1),
+            message: crate::tr!("裁剪后缩放失败：{}", error),
         })?
+    } else {
+        let (width, height) = clamp_pixels_with(full_width, full_height, max_dimension, max_pixels);
+        if (image.width(), image.height()) == (width, height) {
+            // 尺寸已经对上（双页最大化路径、或预算没触发裁剪）：省掉一次同样尺寸的重采样
+            image
+        } else {
+            resize_to(&image, (width, height), job.spec.algorithm).map_err(|error| {
+                RenderFailure::Page {
+                    page: job.pages.first().copied().unwrap_or(1),
+                    message: crate::tr!("缩放失败：{}", error),
+                }
+            })?
+        }
     };
     let resize_ms = resize_started.elapsed().as_secs_f64() * 1000.0;
     if let Some(stats) = stats {
@@ -252,6 +276,22 @@ pub(super) fn render(
     // 实际像素可能被 clamp 改小，回算逻辑尺寸，保证 Slint 侧等比
     let display = (image.width() as f32 / scale, image.height() as f32 / scale);
     Ok((image, display))
+}
+
+/// 归一化区域 → 输入图上的像素矩形：四舍五入、宽高至少 1 像素、允许越界（见 [`SourceRegion`]）。
+fn region_to_pixels(region: SourceRegion, image: (u32, u32)) -> PixelRegion {
+    let width = f64::from(image.0);
+    let height = f64::from(image.1);
+    let left = (f64::from(region.x) * width).round() as i64;
+    let top = (f64::from(region.y) * height).round() as i64;
+    let right = (f64::from(region.x + region.width) * width).round() as i64;
+    let bottom = (f64::from(region.y + region.height) * height).round() as i64;
+    PixelRegion {
+        x: left,
+        y: top,
+        width: right.saturating_sub(left).clamp(1, i64::from(u32::MAX)) as u32,
+        height: bottom.saturating_sub(top).clamp(1, i64::from(u32::MAX)) as u32,
+    }
 }
 
 /// 把渲染尺寸压进像素预算（长条页尤其重要）。
