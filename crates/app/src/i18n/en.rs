@@ -844,6 +844,14 @@ static ENTRIES: &[(&str, &str)] = &[
     ("锁失效", "lock poisoned"),
     ("系列", "Series"),
     ("缺 {}", "Missing {}"),
+    // ── 最近列表重新定位（docs/12 GAP-P2-7）──
+    ("重新定位这本漫画", "Relocate this comic"),
+    ("已重新定位：{}", "Relocated to: {}"),
+    (
+        "最近列表里找不到这条记录",
+        "That entry is no longer in the recent list",
+    ),
+    ("重新定位失败：{}", "Failed to relocate: {}"),
     // ── 自动扫描（LIB-03）──
     (
         "scanSchedule 只能是 off / interval / daily：{}",

@@ -360,6 +360,24 @@ impl ReaderStateStore {
         Ok(())
     }
 
+    /// 把一条最近记录重新定位到新路径（`docs/12` GAP-P2-7：文件被移动/重命名后）。
+    ///
+    /// 只改展示记录（`path` / `title`）；进度、书签、账本按**内容哈希**继续复用——
+    /// 移动/重命名不改内容哈希，所以重定位后仍从原页码续读。
+    pub fn relocate_recent(&self, old_path: &str, new_path: &str) -> Result<bool, ReaderError> {
+        let connection = self.connection()?;
+        let title = Path::new(new_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("未命名")
+            .to_string();
+        let updated = connection.execute(
+            "UPDATE recent_file SET path = ?1, title = ?2 WHERE path = ?3",
+            rusqlite::params![new_path, title, old_path],
+        )?;
+        Ok(updated > 0)
+    }
+
     /// 从最近列表移除一条（`docs/06` READ-02 的「从列表移除」；返回是否真的删了）。
     ///
     /// 只删 `recent_file` 的展示记录：阅读状态（进度/书签/账本）留在 `reader_state` 里，
@@ -477,6 +495,36 @@ mod tests {
         assert!(store.recent(10).expect("最近列表").is_empty());
         assert_eq!(
             store.load("a").expect("读取").expect("存在").current_page,
+            7
+        );
+    }
+
+    /// 重新定位：只改 path/title，进度按哈希继续复用（docs/12 GAP-P2-7）。
+    #[test]
+    fn relocate_recent_keeps_reader_state() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        store
+            .save("a", Path::new("/comics/a.cbz"), "a.cbz", 10, &state(), 1)
+            .expect("保存");
+        assert!(
+            store
+                .relocate_recent("/comics/a.cbz", "/moved/重命名后的书.cbz")
+                .expect("重定位")
+        );
+        assert!(
+            !store
+                .relocate_recent("/nope.cbz", "/moved/x.cbz")
+                .expect("找不到")
+        );
+        let recent = store.recent(10).expect("最近");
+        assert_eq!(
+            recent[0].path,
+            std::path::PathBuf::from("/moved/重命名后的书.cbz")
+        );
+        assert_eq!(recent[0].title, "重命名后的书.cbz");
+        assert_eq!(recent[0].current_page, 7, "进度仍按内容哈希复用");
+        assert_eq!(
+            store.load("a").expect("读状态").expect("仍在").current_page,
             7
         );
     }

@@ -579,6 +579,11 @@ impl SessionManager {
         self.store.clear_recent()
     }
 
+    /// 把一条最近记录重新定位到新路径（文件被移动/重命名；进度按哈希复用）。
+    pub fn relocate_recent(&self, old_path: &str, new_path: &str) -> Result<bool, ReaderError> {
+        self.store.relocate_recent(old_path, new_path)
+    }
+
     /// 从最近列表移除一条（只删展示记录，不动进度/书签；见 `ReaderStateStore::remove_recent`）。
     pub fn remove_recent(&self, hash: &str) -> Result<bool, ReaderError> {
         self.store.remove_recent(hash)

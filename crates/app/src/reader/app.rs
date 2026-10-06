@@ -1566,14 +1566,32 @@ impl App {
     }
 
     fn open_recent_entry(self: &Rc<Self>, path: String, missing: bool) {
-        if missing {
+        if !missing {
+            self.open_path(PathBuf::from(path), None, None);
+            return;
+        }
+        // 缺失（GAP-P2-7）：选一个新位置「重新定位」，进度按内容哈希继续复用
+        let Some(new_path) = rfd::FileDialog::new()
+            .set_title(crate::tr!("重新定位这本漫画"))
+            .pick_file()
+        else {
             toast_async(
                 &self.ui,
                 crate::tr!("这个文件已不在原位置；可以重新定位后再打开").to_string(),
             );
             return;
+        };
+        let new_path = new_path.to_string_lossy().to_string();
+        match self.inner.manager.relocate_recent(&path, &new_path) {
+            Ok(true) => {
+                self.load_recents();
+                toast_async(&self.ui, crate::tr!("已重新定位：{}", new_path));
+            }
+            Ok(false) => toast_async(&self.ui, crate::tr!("最近列表里找不到这条记录").to_string()),
+            Err(error) => {
+                toast_async(&self.ui, crate::tr!("重新定位失败：{}", error));
+            }
         }
-        self.open_path(PathBuf::from(path), None, None);
     }
 
     fn open_recent(self: &Rc<Self>) {

@@ -215,6 +215,16 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 最近列表「重新定位」（0.1.78）
+
+- **背景**（`docs/12` GAP-P2-7）：最近列表里的缺失项此前只弹一句提示，「重新定位」没有入口。
+- **实现**：点缺失项 → 系统文件选择框选新位置 → `ReaderStateStore::relocate_recent(old, new)`
+  把该条的 `path`/`title` 改成新值；**进度/书签/账本按内容哈希继续复用**（移动、重命名不改哈希，
+  重定位后仍从原页码续读）；用户取消时保留原来的提示。
+- **验证**：`relocate_recent_keeps_reader_state`（改 path/title、进度仍在、找不到时返回 false）；
+  `check --workspace --all-targets` / `check-i18n.sh` 全绿。
+  版本号 0.1.77 → 0.1.78（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — 性能基准修复 + #5 基准留档（0.1.77）
 
 - **修复**：`crates/library/benches/query.rs` 还在往 `comic` 里写已删除的 `missing` 列，
