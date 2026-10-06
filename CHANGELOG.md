@@ -215,6 +215,27 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — Comic Vine API Key 改存 Keychain（0.1.68）
+
+- **背景**：`docs/05` LIB-24 的「仍待补」里挂着「Keychain 存储（现为设置文件）」——
+  明文 API Key 写在 `settings.json` 不符合 `docs/02` §安全的口径。
+- **实现**：
+  - 新增 `crates/app/src/common/keychain.rs`：`ComicVineKeyStore` 抽象
+    （生产 = macOS Keychain，service `dev.kwcomic.comicvine` / account `api-key`；
+    集成测试 = `MemoryKeyStore`，不碰真实钥匙串），依赖 `security-framework`（MIT/Apache-2.0，
+    `docs/02` 早已指定的选型）。
+  - 启动时异步读取 Keychain；发现设置文件里还有旧的明文 Key 就**自动迁移**进 Keychain
+    并清空 `comicVineApiKey` 字段（Keychain 不可用时回退明文并记 warn）。
+  - 向导「保存并测试」改为写 Keychain（失败才回退设置文件），客户端从内存缓存取 Key——
+    UI 线程不做 Keychain IO。
+- **旧数据**：无变化；旧明文 Key 首次启动自动迁移。
+- **验证**：`keychain` 单测（内存替身 round-trip）；`comicvine_flow` 端到端改用内存凭据存储，
+  新增断言「Key 进了 KeyStore、设置文件里没有明文」；`fmt` / `clippy --workspace --all-targets
+  -D warnings` 全绿。
+  版本号 0.1.67 → 0.1.68（`Cargo.lock` 已同步）。
+
+> 下一批：**#7a 元数据字段补全**（migration 0015 + 读写回写 + 编辑器 + Comic Vine 写入新字段）。
+
 ## 2026-10-06 — 网络功能开关 + Comic Vine 隐私提示（0.1.67）
 
 - **背景**（用户 2026-10-06 询问）：担心 Comic Vine 抓取会把用户漫画的「分析结果」上传。

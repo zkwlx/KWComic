@@ -7,6 +7,7 @@
 pub mod about_panel;
 pub mod app_activate;
 pub mod finder_open;
+pub mod keychain;
 pub mod pdfium;
 pub mod perf;
 

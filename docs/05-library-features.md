@@ -297,7 +297,13 @@ characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）�
 传输走注入的 `ComicVineTransport`（生产 = 系统 `curl`，集成测试 = mock），节流 1200 ms /
 退避重试 / 420·429 暂停都在 core 客户端里，且**同一 Key 复用同一客户端**（节流跨请求生效）。
 **Slint 版仍待补**：卷/期号列表里的封面缩略图（现在只有文字行）、批量「只匹配未填元数据」、
-Keychain 存储、`comic_vine_id` 与 characters/teams/locations/story arc 字段（依赖全量字段列）。
+`comic_vine_id` 与 characters/teams/locations/story arc 字段（依赖全量字段列）。
+
+**Keychain 存储（2026-10-06，0.1.68）**：API Key 改存 macOS 钥匙串
+（`crates/app/src/common/keychain.rs`，service `dev.kwcomic.comicvine` / account `api-key`，
+可在「钥匙串访问」里查看或删除），设置文件里不再留明文——启动时若发现旧的明文 Key 会自动迁移
+并清空该字段；Keychain 不可用（非 macOS / 锁定）时回退到设置文件并记 warn。
+凭据存储走 `ComicVineKeyStore` 注入点（生产 = Keychain，集成测试 = 内存替身，不碰真实钥匙串）。
 
 **隐私与开关（2026-10-06，0.1.67）**：Comic Vine 客户端只有 HTTP **GET**（无上传接口），
 一次抓取只发出「搜索关键词（系列名/标题）+ 用户的 API Key + 选中的卷/期 ID + 封面 URL」，

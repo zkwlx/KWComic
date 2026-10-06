@@ -55,11 +55,17 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
         );
     }
     // 2026-09-29 起按 docs/03 §7.1 增加阅读偏好键；2026-10-04 增加 libraryCardTargetWidth
-    // （缩略图大小滑块）。除这几个之外不允许再漂移。
+    // （缩略图大小滑块）；2026-10-06 增加 networkEnabled（Comic Vine 网络功能开关）。
+    // 除这几个之外不允许再漂移。
     assert_eq!(
         our_keys.len(),
-        legacy_keys.len() + 5,
-        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth"
+        legacy_keys.len() + 6,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled"
+    );
+    assert_eq!(
+        our_keys.get("networkEnabled"),
+        Some(&serde_json::Value::Bool(true)),
+        "网络功能默认开启"
     );
     assert_eq!(
         our_keys

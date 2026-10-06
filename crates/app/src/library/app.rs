@@ -318,6 +318,8 @@ struct Inner {
     on_deck: Mutex<Vec<i64>>,
     /// 智能列表缓存（保存的搜索，`docs/17` #4）：库内设置是唯一来源，这里只是 UI 线程的快照
     smart_lists: Mutex<Vec<comic_library_core::SmartList>>,
+    /// Comic Vine API Key 的内存副本（启动时从 Keychain 异步读入；`load_comicvine_key` 是唯一写入方）
+    comicvine_api_key: Mutex<String>,
 }
 
 impl Inner {
@@ -366,6 +368,8 @@ pub struct App {
     settings: RefCell<Settings>,
     /// Comic Vine 传输（LIB-24）：生产 = 系统 `curl`，集成测试注入 mock（依赖注入，不做全局查找）。
     comicvine_transport: Arc<dyn comic_library_core::comicvine::ComicVineTransport>,
+    /// Comic Vine API Key 的凭据存储（生产 = macOS Keychain；集成测试注入内存替身）。
+    comicvine_key_store: Arc<dyn crate::common::keychain::ComicVineKeyStore>,
     /// Comic Vine 客户端缓存：同一 API Key 复用同一个实例——
     /// 节流（1200 ms）与限流状态是客户端内的字段，每次现建会让 `docs/05` LIB-24 的节流失效。
     comicvine_client:
@@ -377,20 +381,23 @@ impl App {
     ///
     /// `data_root` 由上层注入（`docs/12` 的 P3-1：集成测试用临时目录，不碰真实 HOME 下的数据）。
     pub fn new(ui: &AppWindow, settings: Settings, data_root: PathBuf) -> Rc<Self> {
-        Self::with_comicvine_transport(
+        Self::with_comicvine(
             ui,
             settings,
             data_root,
             Arc::new(comic_library_core::comicvine::CurlTransport),
+            Arc::new(crate::common::keychain::KeychainKeyStore),
         )
     }
 
-    /// 依赖注入版本：集成测试用 mock 传输驱动 Comic Vine 向导（LIB-24），生产入口走 [`App::new`]。
-    pub fn with_comicvine_transport(
+    /// 依赖注入版本：集成测试用 mock 传输 + 内存凭据存储驱动 Comic Vine 向导（LIB-24），
+    /// 生产入口走 [`App::new`]。
+    pub fn with_comicvine(
         ui: &AppWindow,
         settings: Settings,
         data_root: PathBuf,
         comicvine_transport: Arc<dyn comic_library_core::comicvine::ComicVineTransport>,
+        comicvine_key_store: Arc<dyn crate::common::keychain::ComicVineKeyStore>,
     ) -> Rc<Self> {
         let registry_file = comic_core::paths::libraries_registry_path(&data_root);
         let registry = LibraryRegistry::load(&registry_file);
@@ -447,6 +454,7 @@ impl App {
             comicvine: Mutex::new(comicvine::ComicVineState::default()),
             on_deck: Mutex::new(Vec::new()),
             smart_lists: Mutex::new(Vec::new()),
+            comicvine_api_key: Mutex::new(String::new()),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -455,11 +463,67 @@ impl App {
             inner,
             settings: RefCell::new(settings),
             comicvine_transport,
+            comicvine_key_store,
             comicvine_client: RefCell::new(None),
         });
         app.wire(ui);
         app.apply_settings(ui);
+        app.load_comicvine_key();
         app
+    }
+
+    /// 启动时装载 Comic Vine API Key（LIB-24）：
+    /// - 设置文件里还有明文（旧数据）→ 迁移进 Keychain 后清掉明文字段（失败则继续用明文兜底）；
+    /// - 否则后台线程读 Keychain，UI 线程一次都不碰 Keychain。
+    fn load_comicvine_key(self: &Rc<Self>) {
+        let legacy = self.settings.borrow().value().comic_vine_api_key.clone();
+        if !legacy.trim().is_empty() {
+            let trimmed = legacy.trim().to_string();
+            match self.comicvine_key_store.save(&trimmed) {
+                Ok(()) => {
+                    if let Err(error) = self.settings.borrow_mut().set(
+                        SettingKey::ComicVineApiKey,
+                        SettingValue::Text(String::new()),
+                    ) {
+                        tracing::warn!(%error, "清除设置文件里的明文 API Key 失败");
+                    }
+                    if let Ok(mut slot) = self.inner.comicvine_api_key.lock() {
+                        *slot = trimmed;
+                    }
+                    tracing::info!("Comic Vine API Key 已迁移到 Keychain");
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "迁移 API Key 到 Keychain 失败，继续用设置文件兜底");
+                    if let Ok(mut slot) = self.inner.comicvine_api_key.lock() {
+                        *slot = trimmed;
+                    }
+                }
+            }
+            return;
+        }
+        let store = Arc::clone(&self.comicvine_key_store);
+        let inner = Arc::clone(&self.inner);
+        std::thread::spawn(move || {
+            let key = store.load().unwrap_or_default();
+            if let Ok(mut slot) = inner.comicvine_api_key.lock() {
+                *slot = key;
+            }
+            tracing::debug!("已从 Keychain 读取 Comic Vine API Key");
+        });
+    }
+
+    /// 当前可用的 API Key：内存缓存（Keychain）优先，其次设置文件（Keychain 不可用时的兜底）。
+    pub(super) fn comic_vine_api_key(&self) -> String {
+        let cached = self
+            .inner
+            .comicvine_api_key
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default();
+        if !cached.trim().is_empty() {
+            return cached;
+        }
+        self.settings.borrow().value().comic_vine_api_key.clone()
     }
 
     /// 把设置同步到界面（书库目前只消费 `themeMode`；主题重启后生效，见 docs/12 R2）。

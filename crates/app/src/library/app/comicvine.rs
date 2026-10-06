@@ -119,7 +119,7 @@ impl App {
     /// 按当前设置里的 API Key 取客户端；同一 Key 复用同一个实例（节流跨请求生效），
     /// Key 在向导第一步被改过时自动换新。
     fn comicvine_client(&self) -> Arc<ComicVineClient> {
-        let key = self.settings.borrow().value().comic_vine_api_key.clone();
+        let key = self.comic_vine_api_key();
         let mut cache = self.comicvine_client.borrow_mut();
         if let Some((cached_key, client)) = cache.as_ref()
             && cached_key == &key
@@ -166,7 +166,7 @@ impl App {
         } else {
             targets[0].series.clone()
         };
-        let key = self.settings.borrow().value().comic_vine_api_key.clone();
+        let key = self.comic_vine_api_key();
         {
             let Ok(mut state) = self.inner.comicvine.lock() else {
                 return;
@@ -206,17 +206,29 @@ impl App {
             self.comicvine_fail(crate::tr!("请输入 Comic Vine API Key").to_string());
             return;
         }
-        let saved = self
-            .settings
-            .borrow_mut()
-            .set(
-                crate::settings::SettingKey::ComicVineApiKey,
-                crate::settings::SettingValue::Text(trimmed),
-            )
-            .map_err(|error| crate::tr!("保存 API Key 失败：{}", error));
-        if let Err(message) = saved {
-            self.comicvine_fail(message);
-            return;
+        // 先写 Keychain（LIB-24 的「仍待补」项：不明文落盘）；Keychain 不可用时回退到设置文件
+        match self.comicvine_key_store.save(&trimmed) {
+            Ok(()) => {
+                if let Err(error) = self.settings.borrow_mut().set(
+                    crate::settings::SettingKey::ComicVineApiKey,
+                    crate::settings::SettingValue::Text(String::new()),
+                ) {
+                    tracing::warn!(%error, "清除设置文件里的明文 API Key 失败");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Keychain 写入失败，API Key 回退到设置文件");
+                if let Err(save_error) = self.settings.borrow_mut().set(
+                    crate::settings::SettingKey::ComicVineApiKey,
+                    crate::settings::SettingValue::Text(trimmed.clone()),
+                ) {
+                    self.comicvine_fail(crate::tr!("保存 API Key 失败：{}", save_error));
+                    return;
+                }
+            }
+        }
+        if let Ok(mut slot) = self.inner.comicvine_api_key.lock() {
+            *slot = trimmed;
         }
         let keyword = self
             .inner

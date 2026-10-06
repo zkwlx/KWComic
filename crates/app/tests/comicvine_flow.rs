@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use comic_library_core::comicvine::{ComicVineTransport, TransportResponse};
 use comic_library_core::{LibraryError, LibraryStore, ScanOptions, scan_library};
+use comic_suite_desktop::common::keychain::{ComicVineKeyStore, MemoryKeyStore};
 use comic_suite_desktop::settings::{AppScope, Settings};
 use comic_suite_desktop::{AppWindow, library::app::App};
 use slint::{ComponentHandle, Model};
@@ -162,7 +163,14 @@ fn comicvine_wizard_writes_metadata_and_cover() {
     let settings = Settings::load(AppScope::Library, &data_root);
     let ui = AppWindow::new().expect("创建窗口组件");
     let transport = Arc::new(MockComicVine::default());
-    let _app = App::with_comicvine_transport(&ui, settings, data_root.clone(), transport.clone());
+    let key_store = Arc::new(MemoryKeyStore::new());
+    let _app = App::with_comicvine(
+        &ui,
+        settings,
+        data_root.clone(),
+        transport.clone(),
+        key_store.clone(),
+    );
 
     // 打开库（与库下拉菜单同一条链路）
     ui.invoke_switch_library(slint::SharedString::from(
@@ -278,5 +286,12 @@ fn comicvine_wizard_writes_metadata_and_cover() {
             .iter()
             .all(|url| !url.contains("api_key=") || url.contains("test-api-key")),
         "所有请求都应带当前 Key"
+    );
+    // 凭据进了 KeyStore（生产 = Keychain），设置文件里不留明文
+    assert_eq!(key_store.load().as_deref(), Some("test-api-key"));
+    let settings = Settings::load(AppScope::Library, &data_root);
+    assert!(
+        settings.value().comic_vine_api_key.is_empty(),
+        "明文 API Key 不应留在设置文件里"
     );
 }
