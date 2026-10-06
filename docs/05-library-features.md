@@ -299,6 +299,12 @@ characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）�
 **Slint 版仍待补**：卷/期号列表里的封面缩略图（现在只有文字行）、批量「只匹配未填元数据」、
 Keychain 存储、`comic_vine_id` 与 characters/teams/locations/story arc 字段（依赖全量字段列）。
 
+**隐私与开关（2026-10-06，0.1.67）**：Comic Vine 客户端只有 HTTP **GET**（无上传接口），
+一次抓取只发出「搜索关键词（系列名/标题）+ 用户的 API Key + 选中的卷/期 ID + 封面 URL」，
+不发送漫画文件、路径、库结构或阅读状态；向导第一步有明确提示。设置面板新增
+「启用网络功能（Comic Vine 元数据抓取）」开关（`networkEnabled`，默认开）：关闭后右键不再出现
+入口、`open_comicvine` 也会兜底拒绝（不会发出任何请求）。
+
 **边界与错误**
 
 - API Key 无效 → 明确提示并提供重新输入入口。

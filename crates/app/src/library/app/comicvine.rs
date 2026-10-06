@@ -99,6 +99,23 @@ fn normalize_number(raw: &str) -> String {
 }
 
 impl App {
+    /// 网络功能开关（设置面板）：落盘 + 同步界面（关掉后右键不再出现 Comic Vine 入口）。
+    pub(super) fn set_network_enabled(self: &Rc<Self>, enabled: bool) {
+        if let Err(error) = self.settings.borrow_mut().set(
+            crate::settings::SettingKey::NetworkEnabled,
+            crate::settings::SettingValue::Flag(enabled),
+        ) {
+            if let Some(ui) = self.ui.upgrade() {
+                ui.set_network_enabled(!enabled);
+            }
+            self.comicvine_fail(crate::tr!("保存设置失败：{}", error));
+            return;
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_network_enabled(enabled);
+        }
+    }
+
     /// 按当前设置里的 API Key 取客户端；同一 Key 复用同一个实例（节流跨请求生效），
     /// Key 在向导第一步被改过时自动换新。
     fn comicvine_client(&self) -> Arc<ComicVineClient> {
@@ -119,6 +136,14 @@ impl App {
 
     /// 右键「从 Comic Vine 获取…」：目标 = 当前选中集合（右键那部不在集合里就只处理它）。
     pub(super) fn open_comicvine(self: &Rc<Self>, comic_id: i64) {
+        // 关闭网络功能后连向导都不打开（菜单项此时也不显示，这里再兜底一次）
+        if !self.settings.borrow().value().network_enabled {
+            toast_async(
+                &self.ui,
+                crate::tr!("网络功能已在设置里关闭（设置 → 启用网络功能）").to_string(),
+            );
+            return;
+        }
         let Some(store) = self.inner.store() else {
             return;
         };

@@ -485,6 +485,8 @@ impl App {
         ui.set_third_party_template(SharedString::from(value.third_party_reader_command.clone()));
         ui.set_third_party_status(SharedString::from(third_party_status(&value)));
         ui.set_third_party_configured(!value.third_party_reader_command.trim().is_empty());
+        // 网络功能开关（Comic Vine）：关掉后右键不出现入口
+        ui.set_network_enabled(value.network_enabled);
         // 搜索语法帮助（LIB-10）：字段表来自 core 的 SEARCH_FIELDS
         ui.set_search_help_rows(slint::ModelRc::new(slint::VecModel::from(
             crate::library::search_help::rows(),

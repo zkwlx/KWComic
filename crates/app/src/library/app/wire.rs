@@ -94,6 +94,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_on_deck(move || this.toggle_on_deck());
 
+        // 网络功能开关（设置面板）：关掉后不显示 Comic Vine 入口、不发请求
+        let this = Rc::clone(self);
+        ui.on_set_network_enabled(move |enabled| this.set_network_enabled(enabled));
+
         // ── 智能列表 / 保存的搜索（docs/17 #4） ──
         let this = Rc::clone(self);
         ui.on_open_smart_lists(move || this.open_smart_lists());

@@ -1,7 +1,7 @@
 // 书库应用级对话框：关于 / 设置。
 // 属性与回调由 AppWindow 双向绑定并转发（AGENTS.md 规模控制：由 app.slint 拆出）。
 
-import { AboutSlint, LineEdit } from "std-widgets.slint";
+import { AboutSlint, CheckBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ToolButton } from "widgets.slint";
 
@@ -13,6 +13,8 @@ export component AppDialogs inherits Rectangle {
     /// 第三方阅读器（LIB-34）：命令模板 + 校验结果
     in-out property <string> third-party-template: "";
     in-out property <string> third-party-status: "";
+    /// 网络功能开关（Comic Vine 抓取；关闭后不发请求）
+    in-out property <bool> network-enabled: true;
     in-out property <string> settings-path: "";
     /// 产品版本号（书库与阅读器共用；关于对话框展示）
     in-out property <string> app-version: "";
@@ -22,6 +24,7 @@ export component AppDialogs inherits Rectangle {
     callback set-theme-mode(int);
     callback set-language(int);
     callback set-third-party(string);
+    callback set-network-enabled(bool);
 
     // 关于对话框：以本应用为主（图标 + 名字 + 版本 + 说明），Slint 归属徽章按
     // docs/11 的 MIG-71 保留但缩小放在底部（用户 2026-10-03：Slint 的图不要喧宾夺主）。
@@ -194,6 +197,17 @@ export component AppDialogs inherits Rectangle {
                         placeholder-text: @tr("/Applications/Panels.app/Contents/MacOS/Panels 漫画路径");
                         edited(text) => { root.set-third-party(text); }
                     }
+                }
+                CheckBox {
+                    text: @tr("启用网络功能（Comic Vine 元数据抓取）");
+                    checked: root.network-enabled;
+                    toggled => { root.set-network-enabled(self.checked); }
+                }
+                Text {
+                    text: @tr("关闭后：右键不再出现「从 Comic Vine 获取…」，应用不会发出任何网络请求。");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
                 Text {
                     text: root.third-party-status;

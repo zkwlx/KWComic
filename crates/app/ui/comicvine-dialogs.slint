@@ -117,6 +117,12 @@ export component LibraryComicVineDialogs inherits Rectangle {
                         color: Theme.text-2;
                         wrap: word-wrap;
                     }
+                    Text {
+                        text: @tr("隐私：搜索时会把关键词（系列名 / 标题）发送到 comicvine.com；不会上传漫画文件、文件路径或阅读进度。");
+                        font-size: 11px;
+                        color: Theme.warning;
+                        wrap: word-wrap;
+                    }
                     LineEdit {
                         height: Theme.control-height;
                         text <=> root.comicvine-key-text;

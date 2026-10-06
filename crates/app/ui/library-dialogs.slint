@@ -36,6 +36,8 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <[TaxoItem]> context-lists;
     /// 第三方阅读器（LIB-34）：配置了模板才显示右键项
     in-out property <bool> third-party-configured: false;
+    /// 网络功能开关：关掉后不显示「从 Comic Vine 获取…」
+    in-out property <bool> network-enabled: true;
 
     /// 搜索语法帮助（LIB-10）
     in-out property <bool> show-search-help: false;
@@ -362,9 +364,9 @@ export component LibraryContentDialogs inherits Rectangle {
                         clicked => { root.toggle-favorite(root.context-menu-id); root.show-context-menu = false; }
                     }
 
-                    MenuDivider {}
-                    MenuSectionTitle { text: @tr("元数据"); }
-                    MenuItem {
+                    if (root.network-enabled): MenuDivider {}
+                    if (root.network-enabled): MenuSectionTitle { text: @tr("元数据"); }
+                    if (root.network-enabled): MenuItem {
                         icon: "download";
                         text: @tr("从 Comic Vine 获取…");
                         clicked => { root.open-comicvine(root.context-menu-id); root.show-context-menu = false; }

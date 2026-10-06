@@ -833,6 +833,11 @@ static ENTRIES: &[(&str, &str)] = &[
     ("已删除「{}」", "Deleted “{}”"),
     ("智能列表", "Smart lists"),
     ("给这条智能列表起个名字", "Name this smart list"),
+    // ── 网络功能开关（LIB-24 的隐私收尾）──
+    (
+        "网络功能已在设置里关闭（设置 → 启用网络功能）",
+        "Network features are disabled in Settings → Enable network features",
+    ),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

@@ -245,6 +245,8 @@ export component AppWindow inherits Window {
     in-out property <int> language-mode: 0;
     /// 第三方阅读器（LIB-34）：配置了命令模板才显示右键项
     in-out property <bool> third-party-configured: false;
+    /// 网络功能开关（设置面板；关闭后不显示 Comic Vine 入口、不发任何请求）
+    in-out property <bool> network-enabled: true;
     /// 搜索语法帮助（LIB-10）
     in-out property <bool> show-search-help: false;
     in-out property <[SearchHelpRow]> search-help-rows;
@@ -365,6 +367,8 @@ export component AppWindow inherits Window {
     callback continue-reading(int);
     callback hide-on-deck();
     callback toggle-on-deck();
+    /// 网络功能开关
+    callback set-network-enabled(bool);
     /// 智能列表 / 保存的搜索（docs/17 #4）
     callback open-smart-lists();
     callback close-smart-lists();
@@ -781,12 +785,14 @@ export component AppWindow inherits Window {
         language-mode <=> root.language-mode;
         third-party-template <=> root.third-party-template;
         third-party-status <=> root.third-party-status;
+        network-enabled <=> root.network-enabled;
         settings-path <=> root.settings-path;
         show-about <=> root.show-about;
         show-settings <=> root.show-settings;
         set-theme-mode(index) => { root.set-theme-mode(index); }
         set-language(index) => { root.set-language(index); }
         set-third-party(text) => { root.set-third-party(text); }
+        set-network-enabled(flag) => { root.set-network-enabled(flag); }
     }
 
         // ── 内容对话框：元数据 / 右键菜单 / 统计 / 封面 / 标签列表（ui/library-dialogs.slint） ──
@@ -808,6 +814,7 @@ export component AppWindow inherits Window {
             context-labels <=> root.context-labels;
             context-lists <=> root.context-lists;
             third-party-configured <=> root.third-party-configured;
+            network-enabled <=> root.network-enabled;
             show-search-help <=> root.show-search-help;
             search-help-rows <=> root.search-help-rows;
             show-stats <=> root.show-stats;

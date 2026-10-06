@@ -215,6 +215,28 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 网络功能开关 + Comic Vine 隐私提示（0.1.67）
+
+- **背景**（用户 2026-10-06 询问）：担心 Comic Vine 抓取会把用户漫画的「分析结果」上传。
+  事实相反——客户端只有 HTTP GET（`ComicVineTransport::get`，实现是 `curl` 不带任何
+  POST / data），一次抓取只发出「搜索关键词 + 用户的 API Key + 选中的卷/期 ID + 封面 URL」，
+  应用把**抓回来的**数据写进本地库；全仓库没有第二个网络出口，也没有遥测。
+  为了让这一点在界面上可见、可关闭，本次补两项：
+- **实现**：
+  - 向导第一步新增隐私提示：「搜索时会把关键词（系列名 / 标题）发送到 comicvine.com；
+    不会上传漫画文件、文件路径或阅读进度。」
+  - 设置面板新增「启用网络功能（Comic Vine 元数据抓取）」（设置键 `networkEnabled`，默认开）：
+    关闭后右键菜单不再出现「从 Comic Vine 获取…」，`open_comicvine` 也会兜底拒绝并提示
+    （代码路径不会创建客户端、不会发请求）。开关状态写应用设置并立即生效。
+- **旧数据**：无变化（新设置键缺省 = 开启，行为与之前一致）。
+- **验证**：`library_interactions` 新增场景（默认开 → 关 → 应用设置落盘 → 此时
+  `open-comicvine` 不打开向导 → 再打开恢复并落盘）；`library-settings` 截图基线本地重生成
+  并肉眼确认；`fmt` / `clippy --workspace --all-targets -D warnings` / `check-i18n.sh` 全绿。
+  版本号 0.1.66 → 0.1.67（`Cargo.lock` 已同步）。
+
+> 仍待补（下一批）：API Key 的 Keychain 存储（现在明文在 `settings.json`，`docs/05` LIB-24
+> 「仍待补」里在册）与 #7a 元数据字段补全。
+
 ## 2026-10-05 — 文件名启发式：扫描时预填系列 / 期号 / 卷（0.1.66）
 
 - **背景**（`docs/17` 第一梯队 #7 拆出的 #7b）：`docs/05` LIB-03 第 3 步写了「没有 ComicInfo 时

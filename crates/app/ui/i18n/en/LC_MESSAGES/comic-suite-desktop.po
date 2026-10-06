@@ -1235,6 +1235,15 @@ msgid "特大"
 msgstr "Extra large"
 
 # ── Comic Vine 三步向导（LIB-24）──
+msgid "启用网络功能（Comic Vine 元数据抓取）"
+msgstr "Enable network features (Comic Vine metadata)"
+
+msgid "关闭后：右键不再出现「从 Comic Vine 获取…」，应用不会发出任何网络请求。"
+msgstr "When disabled, “Fetch from Comic Vine…” disappears from the context menu and the app sends no network requests at all."
+
+msgid "隐私：搜索时会把关键词（系列名 / 标题）发送到 comicvine.com；不会上传漫画文件、文件路径或阅读进度。"
+msgstr "Privacy: searching sends the keyword (series name / title) to comicvine.com; comic files, file paths and reading progress are never uploaded."
+
 msgid "智能列表"
 msgstr "Smart lists"
 

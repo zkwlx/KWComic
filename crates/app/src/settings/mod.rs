@@ -73,6 +73,8 @@ pub struct AppSettings {
     pub low_performance_mode: bool,
     pub metadata_writeback_mode: String,
     pub comic_vine_api_key: String,
+    /// 网络功能开关（`docs/05` LIB-24）：关闭后不出现 Comic Vine 入口、不发任何请求。
+    pub network_enabled: bool,
     pub library_background_from_cover: bool,
     pub library_background_opacity: f64,
     pub library_background_blur: f64,
@@ -112,6 +114,7 @@ impl Default for AppSettings {
             low_performance_mode: false,
             metadata_writeback_mode: "sidecar".to_string(),
             comic_vine_api_key: String::new(),
+            network_enabled: true,
             library_background_from_cover: false,
             library_background_opacity: 0.35,
             library_background_blur: 24.0,
@@ -212,6 +215,8 @@ pub enum SettingKey {
     ShowCoverSingle,
     /// Comic Vine API Key（LIB-24；存设置文件，Keychain 仍待补）
     ComicVineApiKey,
+    /// 网络功能开关（默认开；关闭后 Comic Vine 抓取入口不出现、也不会发请求）
+    NetworkEnabled,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -359,6 +364,9 @@ fn apply_setting(
         }
         (SettingKey::ComicVineApiKey, SettingValue::Text(text)) => {
             settings.comic_vine_api_key = text.trim().to_string();
+        }
+        (SettingKey::NetworkEnabled, SettingValue::Flag(flag)) => {
+            settings.network_enabled = flag;
         }
         (key, value) => {
             return Err(format!(

@@ -653,6 +653,32 @@ fn library_interactions_smoke() {
     );
     ui.invoke_close_smart_lists();
     settle(80);
+
+    // ── 6. 网络功能开关（设置 → 启用网络功能）──
+    assert!(ui.get_network_enabled(), "默认应开启网络功能");
+    ui.invoke_set_network_enabled(false);
+    settle(120);
+    assert!(!ui.get_network_enabled());
+    {
+        let settings = Settings::load(AppScope::Library, &data_root);
+        assert!(
+            !settings.value().network_enabled,
+            "关闭状态应落到应用设置里"
+        );
+    }
+    ui.invoke_open_comicvine(first_id);
+    settle(150);
+    assert!(
+        !ui.get_show_comicvine(),
+        "网络功能关闭时不应打开 Comic Vine 向导"
+    );
+    ui.invoke_set_network_enabled(true);
+    settle(120);
+    assert!(ui.get_network_enabled(), "可以再打开");
+    {
+        let settings = Settings::load(AppScope::Library, &data_root);
+        assert!(settings.value().network_enabled);
+    }
 }
 
 /// 侧栏里是否有这条智能列表（key = `smart:<名字>`）。
