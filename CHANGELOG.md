@@ -215,6 +215,17 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 代码体检：阅读器模式下标去魔数（0.1.80）
+
+- **背景**（`docs/15` R6）：阅读器里用 `ui.get_mode_index() != 2 / != 3` 判断「连续 / 平铺」模式，
+  与 `mode_index()` 的映射两处维护，改枚举顺序就会悄悄错位。
+- **实现**：换成具名比较 `mode_index(ViewMode::Continuous / Tile)`
+  （`reader/app/window.rs`、`reader/app/auto_scroll.rs`）；行为不变。
+- **仍待补**（docs/15 R6 的另一半）：排序下拉的 `SORT_KEYS ↔ Consts.sort-options` 两处维护，
+  需要顺序一致性单测或改成属性注入。
+- **验证**：`check --workspace --all-targets` / clippy 全绿（纯重命名级改动）。
+  版本号 0.1.79 → 0.1.80（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — 阅读统计：连续阅读天数（0.1.79）
 
 - **背景**（`docs/17` 第二梯队「阅读统计增强」）：统计页只有累计时长/次数与近 30 天曲线，

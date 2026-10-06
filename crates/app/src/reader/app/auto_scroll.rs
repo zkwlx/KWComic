@@ -97,7 +97,10 @@ impl App {
                 }
                 let Some(ui) = weak.upgrade() else { return };
                 // 切走模式 / 换书：自动停止
-                if ui.get_mode_index() != 2 || !ui.get_has_comic() {
+                if ui.get_mode_index()
+                    != super::mode_index(comic_reader_core::layout::ViewMode::Continuous)
+                    || !ui.get_has_comic()
+                {
                     app.auto_scroll.set(false);
                     return;
                 }

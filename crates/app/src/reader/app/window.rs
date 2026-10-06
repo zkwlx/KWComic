@@ -280,7 +280,9 @@ impl App {
             std::time::Duration::from_millis(250),
             move || {
                 let Some(ui) = weak.upgrade() else { return };
-                if ui.get_mode_index() != 3 {
+                if ui.get_mode_index()
+                    != super::mode_index(comic_reader_core::layout::ViewMode::Tile)
+                {
                     // 离开平铺模式：下次进来重新比一次
                     *seen_for_timer.borrow_mut() = (0.0, 0.0);
                     return;

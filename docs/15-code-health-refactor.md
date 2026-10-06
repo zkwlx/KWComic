@@ -234,6 +234,11 @@ rg -n "get_mode_index\(\) != [0-9]" crates/app/src/reader/app.rs
 「顺序一致性」单测（例如断言 `SORT_KEYS[i]` 与 Slint 模型第 i 项的语义相同）；魔数换成
 `mode_index(ViewMode::Tile)` 这样的具名比较。
 
+**部分执行（2026-10-06，0.1.80）**：阅读器里的 `get_mode_index() != 2 / != 3` 魔数已换成
+`mode_index(ViewMode::Continuous / Tile)` 具名比较（`reader/app/{window,auto_scroll}.rs`）；
+排序下拉的「Rust `SORT_KEYS` ↔ Slint `Consts.sort-options` 两处维护」仍待补（需要一条顺序一致性单测
+或改成属性注入）。
+
 ### R7 无界队列 4 处
 
 **现状（证据）**
