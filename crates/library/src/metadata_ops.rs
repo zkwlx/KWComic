@@ -18,10 +18,15 @@ impl LibraryStore {
         let affected = connection.execute(
             "UPDATE comic_info SET
                  title = '', series = '', number = '', volume = '',
-                 writer = '', publisher = '', year = NULL, genre = '', summary = '',
+                 writer = '', penciller = '', inker = '', colorist = '', letterer = '',
+                 cover_artist = '', editor = '', publisher = '', imprint = '', format = '',
+                 web = '', language_iso = '', age_rating = '', main_character_or_team = '',
+                 review = '', characters = '', teams = '', locations = '', story_arc = '',
+                 series_group = '', scan_information = '',
+                 year = NULL, month = NULL, day = NULL, community_rating = NULL,
+                 black_and_white = 0, genre = '', summary = '', notes = '',
                  count = NULL, alternate_series = '', alternate_number = '',
-                 alternate_count = NULL, notes = '', penciller = '', inker = '',
-                 colorist = '', letterer = '', cover_artist = '', editor = ''
+                 alternate_count = NULL
              WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?1)",
             [comic_id],
         )?;

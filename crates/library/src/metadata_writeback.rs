@@ -215,6 +215,19 @@ pub fn comicinfo_xml(detail: &MetadataDetail) -> String {
     push("Genre", &detail.genre);
     push("Summary", &detail.summary);
     push("Notes", &detail.notes);
+    push("Imprint", &detail.imprint);
+    push("Format", &detail.format);
+    push("Web", &detail.web);
+    push("LanguageISO", &detail.language_iso);
+    push("Characters", &detail.characters);
+    push("Teams", &detail.teams);
+    push("Locations", &detail.locations);
+    push("ScanInformation", &detail.scan_information);
+    push("StoryArc", &detail.story_arc);
+    push("SeriesGroup", &detail.series_group);
+    push("AgeRating", &detail.age_rating);
+    push("MainCharacterOrTeam", &detail.main_character_or_team);
+    push("Review", &detail.review);
     // 数字字段：只在有值时写入
     if let Some(count) = detail.count {
         xml.push_str(&format!("  <Count>{count}</Count>\n"));
@@ -224,6 +237,18 @@ pub fn comicinfo_xml(detail: &MetadataDetail) -> String {
     }
     if let Some(year) = detail.year {
         xml.push_str(&format!("  <Year>{year}</Year>\n"));
+    }
+    if let Some(month) = detail.month {
+        xml.push_str(&format!("  <Month>{month}</Month>\n"));
+    }
+    if let Some(day) = detail.day {
+        xml.push_str(&format!("  <Day>{day}</Day>\n"));
+    }
+    if detail.black_and_white {
+        xml.push_str("  <BlackAndWhite>true</BlackAndWhite>\n");
+    }
+    if let Some(rating) = detail.community_rating {
+        xml.push_str(&format!("  <CommunityRating>{rating}</CommunityRating>\n"));
     }
     xml.push_str("</ComicInfo>\n");
     xml
@@ -407,6 +432,60 @@ fn file_stamp(path: &Path) -> (i64, i64) {
 mod tests {
     use super::*;
     use crate::metadata_edit::MetadataPatch;
+
+    /// docs/17 #7a：新增字段要能写回 ComicInfo.xml（只有非空/为真的才写）。
+    #[test]
+    fn writes_new_v2_fields_into_xml() {
+        let detail = MetadataDetail {
+            series: "星落".to_string(),
+            imprint: "某某分社".to_string(),
+            format: "Annual".to_string(),
+            web: "https://x.test".to_string(),
+            language_iso: "zh-CN".to_string(),
+            black_and_white: true,
+            characters: "阿光, 小满".to_string(),
+            teams: "夜航队".to_string(),
+            locations: "轨道站".to_string(),
+            scan_information: "自扫".to_string(),
+            story_arc: "归途".to_string(),
+            series_group: "星落宇宙".to_string(),
+            age_rating: "Teen".to_string(),
+            community_rating: Some(4.5),
+            main_character_or_team: "阿光".to_string(),
+            review: "很好".to_string(),
+            year: Some(2024),
+            month: Some(5),
+            day: Some(6),
+            ..MetadataDetail::default()
+        };
+        let xml = comicinfo_xml(&detail);
+        for expected in [
+            "<Imprint>某某分社</Imprint>",
+            "<Format>Annual</Format>",
+            "<Web>https://x.test</Web>",
+            "<LanguageISO>zh-CN</LanguageISO>",
+            "<BlackAndWhite>true</BlackAndWhite>",
+            "<Characters>阿光, 小满</Characters>",
+            "<Teams>夜航队</Teams>",
+            "<Locations>轨道站</Locations>",
+            "<ScanInformation>自扫</ScanInformation>",
+            "<StoryArc>归途</StoryArc>",
+            "<SeriesGroup>星落宇宙</SeriesGroup>",
+            "<AgeRating>Teen</AgeRating>",
+            "<CommunityRating>4.5</CommunityRating>",
+            "<MainCharacterOrTeam>阿光</MainCharacterOrTeam>",
+            "<Review>很好</Review>",
+            "<Year>2024</Year>",
+            "<Month>5</Month>",
+            "<Day>6</Day>",
+        ] {
+            assert!(xml.contains(expected), "XML 缺 {expected}：\n{xml}");
+        }
+        // 空字段 / 假值不写：默认详情只留一个空壳
+        let empty = comicinfo_xml(&MetadataDetail::default());
+        assert!(!empty.contains("<BlackAndWhite>"));
+        assert!(!empty.contains("<Month>"));
+    }
     /// 建库 + 一本 CBZ（含 ComicInfo.xml 与两页 PNG）与一本 CBR（裸文件占位）。
     fn seeded() -> (tempfile::TempDir, LibraryStore, i64, i64) {
         let dir = tempfile::tempdir().expect("tempdir");

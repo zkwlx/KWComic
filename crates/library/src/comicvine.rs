@@ -423,6 +423,24 @@ impl crate::store::LibraryStore {
             issue.pencillers.join(", "),
             &detail.penciller,
         );
+        // docs/17 #7a：这些字段现在有本地列了，抓取结果不再丢弃
+        set_text(
+            &mut patch.characters,
+            issue.characters.join(", "),
+            &detail.characters,
+        );
+        set_text(&mut patch.teams, issue.teams.join(", "), &detail.teams);
+        set_text(
+            &mut patch.locations,
+            issue.locations.join(", "),
+            &detail.locations,
+        );
+        set_text(
+            &mut patch.story_arc,
+            issue.story_arcs.join(", "),
+            &detail.story_arc,
+        );
+        patch.comic_vine_id = Some(issue.id);
         set_text(
             &mut patch.publisher,
             volume.publisher.clone(),
@@ -441,6 +459,10 @@ impl crate::store::LibraryStore {
             patch.writer.as_ref(),
             patch.penciller.as_ref(),
             patch.summary.as_ref(),
+            patch.characters.as_ref(),
+            patch.teams.as_ref(),
+            patch.locations.as_ref(),
+            patch.story_arc.as_ref(),
         ]
         .into_iter()
         .flatten()

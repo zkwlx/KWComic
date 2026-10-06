@@ -223,9 +223,11 @@
 `library_comic_metadata`（读取全部字段）、`library_comic_update_metadata`（单条 + 乐观锁）、
 `library_comic_update_metadata_batch`（批量，只写触碰过的字段；数字字段 `null` = 清空）；
 编辑器（⌘E）按 常规 / 创作 / 出版 / 剧情 分组，脏字段高亮；`edited = 1` 后扫描/强制重扫不再覆盖元数据。
-**仍待补**：Age Rating / Language / Imprint / Format / Color / Month / Day / Story Arc / Characters / Teams /
-Locations / Main Character / Review / Tags / Series Group 等字段尚未入库（`docs/03` 第 4 节的全量 schema），
-写回 ComicInfo.xml 属 LIB-21（M5-2）。
+**字段入库（2026-10-06，0.1.69）**：Age Rating / Language / Imprint / Format / Month / Day /
+Story Arc / Characters / Teams / Locations / Main Character / Series Group / ScanInformation / Review /
+CommunityRating / BlackAndWhite 已按 `docs/03` §4.1 落库（迁移 0015），ComicInfo 读入、
+`comicinfo_xml` 写回、Comic Vine 抓取（characters/teams/locations/storyArc + `comic_vine_id`）
+都已接通；**编辑器界面还没显示这些新字段**（下一批补 UI），当前只能由文件 / 抓取写入。
 
 **边界与错误**
 

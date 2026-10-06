@@ -10,7 +10,7 @@ use std::path::Path;
 use comic_archive::SourceMetadata;
 
 /// 关注的元数据子集（空字符串表示缺失；共 20 个字段，见 `docs/08` M3-4 的黄金样本）。
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComicMetadata {
     pub title: String,
@@ -33,6 +33,23 @@ pub struct ComicMetadata {
     pub genre: String,
     pub notes: String,
     pub summary: String,
+    pub month: Option<i64>,
+    pub day: Option<i64>,
+    pub imprint: String,
+    pub format: String,
+    pub web: String,
+    pub language_iso: String,
+    pub black_and_white: bool,
+    pub characters: String,
+    pub teams: String,
+    pub locations: String,
+    pub scan_information: String,
+    pub story_arc: String,
+    pub series_group: String,
+    pub age_rating: String,
+    pub community_rating: Option<f64>,
+    pub main_character_or_team: String,
+    pub review: String,
 }
 
 impl ComicMetadata {
@@ -110,6 +127,19 @@ pub fn parse_comic_info(xml: &str) -> Option<ComicMetadata> {
         ("Genre", &mut metadata.genre),
         ("Notes", &mut metadata.notes),
         ("Summary", &mut metadata.summary),
+        ("Imprint", &mut metadata.imprint),
+        ("Format", &mut metadata.format),
+        ("Web", &mut metadata.web),
+        ("LanguageISO", &mut metadata.language_iso),
+        ("Characters", &mut metadata.characters),
+        ("Teams", &mut metadata.teams),
+        ("Locations", &mut metadata.locations),
+        ("ScanInformation", &mut metadata.scan_information),
+        ("StoryArc", &mut metadata.story_arc),
+        ("SeriesGroup", &mut metadata.series_group),
+        ("AgeRating", &mut metadata.age_rating),
+        ("MainCharacterOrTeam", &mut metadata.main_character_or_team),
+        ("Review", &mut metadata.review),
     ] {
         if let Some(value) = element_text(xml, tag) {
             *target = value;
@@ -119,10 +149,18 @@ pub fn parse_comic_info(xml: &str) -> Option<ComicMetadata> {
         ("Year", &mut metadata.year),
         ("Count", &mut metadata.count),
         ("AlternateCount", &mut metadata.alternate_count),
+        ("Month", &mut metadata.month),
+        ("Day", &mut metadata.day),
     ] {
         if let Some(value) = element_text(xml, tag) {
             *target = value.trim().parse::<i64>().ok();
         }
+    }
+    if let Some(value) = element_text(xml, "BlackAndWhite") {
+        metadata.black_and_white = matches!(value.trim(), "true" | "1" | "yes" | "True");
+    }
+    if let Some(value) = element_text(xml, "CommunityRating") {
+        metadata.community_rating = value.trim().parse::<f64>().ok();
     }
     Some(metadata)
 }
@@ -217,6 +255,39 @@ mod tests {
         assert_eq!(empty.series, "夜航西飞");
         assert_eq!(empty.number, "12");
         assert_eq!(empty.volume, "");
+    }
+
+    /// docs/17 #7a：0015 迁移带来的 v2.0 字段要能解析（读写回写见 writeback 的单测）。
+    #[test]
+    fn parses_full_v2_fields() {
+        let xml = "<ComicInfo>\
+            <Imprint>某某分社</Imprint><Format>Annual</Format><Web>https://x.test</Web>\
+            <LanguageISO>zh-CN</LanguageISO><BlackAndWhite>true</BlackAndWhite>\
+            <Characters>阿光, 小满</Characters><Teams>夜航队</Teams><Locations>轨道站</Locations>\
+            <ScanInformation>自扫</ScanInformation><StoryArc>归途</StoryArc><SeriesGroup>星落宇宙</SeriesGroup>\
+            <AgeRating>Teen</AgeRating><CommunityRating>4.5</CommunityRating>\
+            <MainCharacterOrTeam>阿光</MainCharacterOrTeam><Review>很好</Review>\
+            <Year>2024</Year><Month>5</Month><Day>6</Day></ComicInfo>";
+        let metadata = parse_comic_info(xml).expect("应解析成功");
+        assert_eq!(metadata.imprint, "某某分社");
+        assert_eq!(metadata.format, "Annual");
+        assert_eq!(metadata.web, "https://x.test");
+        assert_eq!(metadata.language_iso, "zh-CN");
+        assert!(metadata.black_and_white);
+        assert_eq!(metadata.characters, "阿光, 小满");
+        assert_eq!(metadata.teams, "夜航队");
+        assert_eq!(metadata.locations, "轨道站");
+        assert_eq!(metadata.scan_information, "自扫");
+        assert_eq!(metadata.story_arc, "归途");
+        assert_eq!(metadata.series_group, "星落宇宙");
+        assert_eq!(metadata.age_rating, "Teen");
+        assert_eq!(metadata.community_rating, Some(4.5));
+        assert_eq!(metadata.main_character_or_team, "阿光");
+        assert_eq!(metadata.review, "很好");
+        assert_eq!(
+            (metadata.year, metadata.month, metadata.day),
+            (Some(2024), Some(5), Some(6))
+        );
     }
 
     #[test]

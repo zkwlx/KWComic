@@ -16,7 +16,7 @@ pub const MAX_YEAR: i64 = 2100;
 pub const MAX_COUNT: i64 = 100_000;
 
 /// 一次编辑：只包含用户实际改动的字段（`None` = 不动）。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct MetadataPatch {
     pub title: Option<String>,
     pub series: Option<String>,
@@ -39,6 +39,25 @@ pub struct MetadataPatch {
     pub genre: Option<String>,
     pub notes: Option<String>,
     pub summary: Option<String>,
+    pub month: Option<Option<i64>>,
+    pub day: Option<Option<i64>>,
+    pub imprint: Option<String>,
+    pub format: Option<String>,
+    pub web: Option<String>,
+    pub language_iso: Option<String>,
+    pub black_and_white: Option<bool>,
+    pub characters: Option<String>,
+    pub teams: Option<String>,
+    pub locations: Option<String>,
+    pub scan_information: Option<String>,
+    pub story_arc: Option<String>,
+    pub series_group: Option<String>,
+    pub age_rating: Option<String>,
+    pub community_rating: Option<Option<f64>>,
+    pub main_character_or_team: Option<String>,
+    pub review: Option<String>,
+    /// Comic Vine 的期号 id（LIB-24；抓取时写入，界面不直接编辑）
+    pub comic_vine_id: Option<i64>,
 }
 
 impl MetadataPatch {
@@ -64,6 +83,27 @@ impl MetadataPatch {
                     )));
                 }
             }
+        }
+        if let Some(Some(month)) = self.month
+            && !(1..=12).contains(&month)
+        {
+            return Err(LibraryError::Invalid(format!(
+                "月份必须在 1–12 之间（收到 {month}）"
+            )));
+        }
+        if let Some(Some(day)) = self.day
+            && !(1..=31).contains(&day)
+        {
+            return Err(LibraryError::Invalid(format!(
+                "日期必须在 1–31 之间（收到 {day}）"
+            )));
+        }
+        if let Some(Some(rating)) = self.community_rating
+            && !(0.0..=5.0).contains(&rating)
+        {
+            return Err(LibraryError::Invalid(format!(
+                "社区评分必须在 0–5 之间（收到 {rating}）"
+            )));
         }
         Ok(())
     }
@@ -93,6 +133,19 @@ impl MetadataPatch {
         text("genre", &self.genre);
         text("notes", &self.notes);
         text("summary", &self.summary);
+        text("imprint", &self.imprint);
+        text("format", &self.format);
+        text("web", &self.web);
+        text("language_iso", &self.language_iso);
+        text("characters", &self.characters);
+        text("teams", &self.teams);
+        text("locations", &self.locations);
+        text("scan_information", &self.scan_information);
+        text("story_arc", &self.story_arc);
+        text("series_group", &self.series_group);
+        text("age_rating", &self.age_rating);
+        text("main_character_or_team", &self.main_character_or_team);
+        text("review", &self.review);
         if let Some(count) = self.count {
             pairs.push(("count", count.map_or(Value::Null, Value::Integer)));
         }
@@ -102,12 +155,27 @@ impl MetadataPatch {
         if let Some(year) = self.year {
             pairs.push(("year", year.map_or(Value::Null, Value::Integer)));
         }
+        if let Some(month) = self.month {
+            pairs.push(("month", month.map_or(Value::Null, Value::Integer)));
+        }
+        if let Some(day) = self.day {
+            pairs.push(("day", day.map_or(Value::Null, Value::Integer)));
+        }
+        if let Some(flag) = self.black_and_white {
+            pairs.push(("black_and_white", Value::Integer(i64::from(flag))));
+        }
+        if let Some(rating) = self.community_rating {
+            pairs.push(("community_rating", rating.map_or(Value::Null, Value::Real)));
+        }
+        if let Some(id) = self.comic_vine_id {
+            pairs.push(("comic_vine_id", Value::Integer(id)));
+        }
         pairs
     }
 }
 
 /// 编辑器的读取结果：全部可编辑字段 + 乐观锁时间戳。
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataDetail {
     pub title: String,
@@ -130,6 +198,24 @@ pub struct MetadataDetail {
     pub genre: String,
     pub notes: String,
     pub summary: String,
+    pub month: Option<i64>,
+    pub day: Option<i64>,
+    pub imprint: String,
+    pub format: String,
+    pub web: String,
+    pub language_iso: String,
+    pub black_and_white: bool,
+    pub characters: String,
+    pub teams: String,
+    pub locations: String,
+    pub scan_information: String,
+    pub story_arc: String,
+    pub series_group: String,
+    pub age_rating: String,
+    pub community_rating: Option<f64>,
+    pub main_character_or_team: String,
+    pub review: String,
+    pub comic_vine_id: Option<i64>,
     /// 是否被用户手工编辑过（扫描不再覆盖）。
     pub edited: bool,
     /// 乐观锁时间戳（UTC 秒；从未编辑过为 None）。
@@ -146,7 +232,12 @@ impl LibraryStore {
                         info.alternate_series, info.alternate_number, info.alternate_count,
                         info.writer, info.penciller, info.inker, info.colorist, info.letterer,
                         info.cover_artist, info.editor, info.publisher, info.year, info.genre,
-                        info.notes, info.summary, info.edited, info.last_time_metadata_set
+                        info.notes, info.summary, info.month, info.day, info.imprint,
+                        info.format, info.web, info.language_iso, info.black_and_white,
+                        info.characters, info.teams, info.locations, info.scan_information,
+                        info.story_arc, info.series_group, info.age_rating,
+                        info.community_rating, info.main_character_or_team, info.review,
+                        info.comic_vine_id, info.edited, info.last_time_metadata_set
                  FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
                  WHERE c.id = ?1",
                 [comic_id],
@@ -172,8 +263,26 @@ impl LibraryStore {
                         genre: row.get(17)?,
                         notes: row.get(18)?,
                         summary: row.get(19)?,
-                        edited: row.get::<_, i64>(20)? != 0,
-                        last_time_metadata_set: row.get(21)?,
+                        month: row.get(20)?,
+                        day: row.get(21)?,
+                        imprint: row.get(22)?,
+                        format: row.get(23)?,
+                        web: row.get(24)?,
+                        language_iso: row.get(25)?,
+                        black_and_white: row.get::<_, i64>(26)? != 0,
+                        characters: row.get(27)?,
+                        teams: row.get(28)?,
+                        locations: row.get(29)?,
+                        scan_information: row.get(30)?,
+                        story_arc: row.get(31)?,
+                        series_group: row.get(32)?,
+                        age_rating: row.get(33)?,
+                        community_rating: row.get(34)?,
+                        main_character_or_team: row.get(35)?,
+                        review: row.get(36)?,
+                        comic_vine_id: row.get(37)?,
+                        edited: row.get::<_, i64>(38)? != 0,
+                        last_time_metadata_set: row.get(39)?,
                     })
                 },
             )

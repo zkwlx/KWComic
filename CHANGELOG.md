@@ -215,6 +215,28 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 元数据字段补全：v2.0 全字段入库（0.1.69）
+
+- **背景**（`docs/17` #7a）：`docs/03` §4.1 列的 Age Rating / Language / Imprint / Format /
+  Month / Day / Story Arc / Characters / Teams / Locations / Main Character / Series Group /
+  ScanInformation / Review / CommunityRating / BlackAndWhite 一直没有列，
+  Comic Vine 抓回来的 characters/teams/locations/storyArc 只能丢弃，`comic_vine_id` 也无处落。
+- **实现**：
+  - 迁移 `0015_metadata_full_fields.sql`（18 列：上述 16 个 + `month`/`day` 拆出的日期与
+    `comic_vine_id`；老库打开时自动补齐）；
+  - `ComicMetadata` / `MetadataDetail` / `MetadataPatch` 全量字段 + 校验（月 1–12、日 1–31、
+    社区评分 0–5）；ComicInfo 解析（含 `BlackAndWhite`/`CommunityRating`）、入库 INSERT/UPDATE、
+    `comicinfo_xml` 写回、「删除元数据」清空列表同步扩展；
+  - Comic Vine 抓取现在会写入 characters / teams / locations / storyArc 与 `comic_vine_id`；
+  - 顺手修一个迁移引发的回归：`stats::recent_reads` 的 `GROUP BY day` 与新的 `comic_info.day`
+    列撞名（改成别名 `read_day`）——这是本次全量测试抓到的。
+- **旧数据**：无兼容问题（新列有默认值）；旧库打开时自动补列。
+- **验证**：`parses_full_v2_fields`（解析）、`writes_new_v2_fields_into_xml`（写回）、
+  migration 版本断言更新到 15；`test -p comic-library-core`（245 条）/ `check --workspace
+  --all-targets` 全绿。
+- **仍待补**：元数据编辑器界面还没显示这些新字段（下一批补 UI），当前由文件 / Comic Vine 写入。
+  版本号 0.1.68 → 0.1.69（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — Comic Vine API Key 改存 Keychain（0.1.68）
 
 - **背景**：`docs/05` LIB-24 的「仍待补」里挂着「Keychain 存储（现为设置文件）」——

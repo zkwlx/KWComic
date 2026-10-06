@@ -318,10 +318,10 @@ fn recent_reads(
     let today = (now + offset).div_euclid(DAY_SECONDS);
     let first_day = today - (RECENT_DAYS - 1);
     let mut statement = connection.prepare(
-        "SELECT (info.last_time_opened + ?2) / 86400 AS day, COUNT(*)
+        "SELECT (info.last_time_opened + ?2) / 86400 AS read_day, COUNT(*)
          FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
          WHERE info.last_time_opened IS NOT NULL AND (info.last_time_opened + ?2) / 86400 >= ?1
-         GROUP BY day",
+         GROUP BY read_day",
     )?;
     let rows = statement.query_map(rusqlite::params![first_day, offset], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? as u32))
