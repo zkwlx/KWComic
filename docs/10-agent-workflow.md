@@ -104,11 +104,16 @@ Refs: M3-7
 - 使用 `tracing` 记录关键路径（含 `comic_id`、`page`、耗时），禁止 `println!`。
 - 依赖版本在 `Cargo.toml` 固定到已锁定的次版本（见 `02` 第 1 节）。
 
+> **历史段（2026-09-29 起）**：下面是 Tauri/React 时代的前端规范，前端资产已按 `docs/14` 退役；
+> 现行界面规范见 `docs/07`（Slint + `crates/app/ui/*.slint`）。文档里出现 `web/`、`src-tauri/`、
+> `crates/desktop` 都属于历史遗留，以 `docs/README.md` 的「架构现状」段为准。
+
 ### TypeScript / React
 
 - `strict: true`；禁止 `any`（用 `unknown` + 类型守卫）。
 - 组件单一职责；单个组件文件建议 ≤ 200 行，超过 300 行考虑拆分。
-- 数据获取统一走 `web/packages/ipc/client.ts`（或 WebUI 的 adapter），组件内不直接 `invoke`/`fetch`。
+- 数据获取统一走唯一入口（历史写法：`web/packages/ipc/client.ts`；Slint 版 = 组件只读属性、
+  行为走回调，业务在 `crates/app` 的状态机里）。
 - 状态尽量局部；跨组件共享用 zustand store，避免 prop drilling 超过 2 层。
 - 所有用户可见字符串走 i18n；禁止在 JSX 中写字面量文案。
 - 列表/网格必须虚拟化（> 200 项）。

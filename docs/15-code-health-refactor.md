@@ -396,6 +396,12 @@ rg -n "web/packages|crates/desktop" docs crates/app/src --glob '*.md' --glob '*.
 **建议**：改指向当前结构（`crates/app/src/...`），并在 `docs/10` 增补一句「文档里出现 `web/`、
 `src-tauri/`、`crates/desktop` 都属于历史遗留，以 `docs/README.md` 的现状段为准」。
 
+**执行结果（2026-10-06，0.1.79 文档批）**
+- `docs/10` 的 TypeScript/React 段加「历史段」抬头 + 唯一入口改成 Slint 口径（组件只读属性、行为走回调）；
+- `crates/app/src/settings/mod.rs` 的模块注释不再指向已删除的 `crates/desktop/src/state.rs`，
+  「暂未消费的键」改为真实情况（只剩 `shortcuts` / `imageVsync`）；
+- `docs/07` 的组件清单与引言改指向 `crates/app/ui/*.slint`（保留「优先复用共享组件」的原意）。
+
 ---
 
 ### R16 全量「零消费方符号」审计（2026-10-05）

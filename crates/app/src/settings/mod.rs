@@ -1,14 +1,14 @@
 //! 设置基础设施：读写同一份 `settings.json`（`docs/03` 第 7 节、`docs/12` GAP-P0-1）。
 //!
 //! 字段的角色（`AGENTS.md` 数据流约定）：
-//! - **类型定义**：本模块的 [`AppSettings`]，字段名/顺序/默认值与
-//!   `crates/desktop/src/state.rs` 的 `AppSettings` 一一对应（JSON 都是 camelCase 扁平对象）；
+//! - **类型定义**：本模块的 [`AppSettings`]（JSON 是 camelCase 扁平对象，键表见 `docs/03` §7；
+//!   两个应用共用同一份结构，缺字段会让另一方保存时把设置删掉）；
 //! - **初始化**：首次启动由 `comic_core::settings::SettingsStore` 写入默认值（`Created`）；
 //! - **唯一写入方**：本模块的 [`Settings::set`]（类型校验 → 文件级校验 → 原子落盘 → 更新内存缓存）；
 //! - **消费方**：书库/阅读器的状态机在启动与设置面板回调里读 [`Settings::value`]；
-//! - **暂未消费的键**：`language`、`pageCacheMb`、`shortcuts`、`imageVsync`、`metadataWritebackMode`
-//!   等仍是后续任务（i18n / GAP-P0-4 / GAP-P0-2 / P1）的地盘。它们**必须**留在结构体里：
-//!   两个应用共用同一个 JSON 文件，结构体缺字段会让 POC 保存时把其它应用的设置悄悄删掉。
+//! - **暂未消费的键**：`shortcuts`（快捷键自定义还没做，见 `docs/17` #6）与 `imageVsync`
+//!   仍没有消费方；它们**必须**留在结构体里：两个应用共用同一个 JSON 文件，
+//!   结构体缺字段会让保存时把其它应用的设置悄悄删掉。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

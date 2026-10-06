@@ -7,7 +7,9 @@
 > 依赖 `crates/*` 与 `apps/`（见根 `README.md` 与 `AGENTS.md` §6）。本批已替换技术选型/命令/流程等硬事实，
 > 其余历史描述保留作追溯。
 
-> 本文件是 UI 的**权威规范**。实现时优先复用 `web/packages/ui` 的组件，不允许在应用内私造同类组件。
+> 本文件是 UI 的**权威规范**。实现时优先复用共享组件（Slint 版：`crates/app/ui/*.slint` 的
+> `widgets.slint` / `theme.slint` / `icons.slint` 等；文档里 `web/packages/ui` 是已退役的 Tauri 资产，
+> 见 `docs/14`），不允许在应用内私造同类组件。
 
 ---
 
@@ -129,7 +131,7 @@
 
 ---
 
-## 4. 组件清单（`web/packages/ui`）
+## 4. 组件清单（Slint 版在 `crates/app/ui/*.slint`；标题里的 `web/packages/ui` 是历史路径）
 
 | 组件 | 用途 | 关键要求 |
 |---|---|---|
