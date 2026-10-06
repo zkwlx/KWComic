@@ -18,6 +18,10 @@ pub struct SeriesSummary {
     pub volumes: u32,
     /// 其中已读完的条数。
     pub read: u32,
+    /// 期望卷数（ComicInfo `Count` 的最大值；没写 `Count` 时为 `None`）。
+    pub expected: Option<u32>,
+    /// 缺失卷数 = `expected - volumes`（`expected` 缺省或小于已有卷数时为 0）。
+    pub missing: u32,
 }
 
 impl LibraryStore {
@@ -25,17 +29,23 @@ impl LibraryStore {
     pub fn series_summaries(&self) -> Result<Vec<SeriesSummary>, LibraryError> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT ci.series, COUNT(*), COALESCE(SUM(ci.read), 0)
+            "SELECT ci.series, COUNT(*), COALESCE(SUM(ci.read), 0),
+                    COALESCE(MAX(ci.count), 0)
              FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id
              WHERE TRIM(ci.series) <> ''
              GROUP BY ci.series
              ORDER BY ci.series COLLATE NOCASE",
         )?;
         let rows = statement.query_map([], |row| {
+            let volumes = row.get::<_, i64>(1)? as u32;
+            let expected_count = row.get::<_, i64>(3)?;
+            let expected = (expected_count > 0).then_some(expected_count as u32);
             Ok(SeriesSummary {
                 name: row.get(0)?,
-                volumes: row.get::<_, i64>(1)? as u32,
+                volumes,
                 read: row.get::<_, i64>(2)? as u32,
+                expected,
+                missing: expected.map_or(0, |want| want.saturating_sub(volumes)),
             })
         })?;
         let mut series = Vec::new();
@@ -57,15 +67,26 @@ mod tests {
     use super::*;
 
     fn write_cbz(dir: &Path, name: &str, series: &str, number: &str) {
+        write_cbz_with_count(dir, name, series, number, None);
+    }
+
+    fn write_cbz_with_count(
+        dir: &Path,
+        name: &str,
+        series: &str,
+        number: &str,
+        count: Option<u32>,
+    ) {
         let path = dir.join(name);
         let file = std::fs::File::create(&path).expect("创建 cbz");
         let mut writer = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default();
         writer.start_file("ComicInfo.xml", options).expect("条目");
+        let count_tag = count.map_or(String::new(), |value| format!("<Count>{value}</Count>"));
         writer
             .write_all(
                 format!(
-                    "<ComicInfo><Series>{series}</Series><Number>{number}</Number></ComicInfo>"
+                    "<ComicInfo><Series>{series}</Series><Number>{number}</Number>{count_tag}</ComicInfo>"
                 )
                 .as_bytes(),
             )
@@ -101,7 +122,26 @@ mod tests {
         let star = series.iter().find(|s| s.name == "星落").expect("星落");
         assert_eq!(star.volumes, 2);
         assert_eq!(star.read, 1);
+        assert_eq!(star.expected, None, "没写 Count 时没有期望卷数");
+        assert_eq!(star.missing, 0);
         let night = series.iter().find(|s| s.name == "夜航").expect("夜航");
         assert_eq!((night.volumes, night.read), (1, 0));
+    }
+
+    /// `Count`（系列总卷数）大于已有卷数时给出缺卷提示（docs/17 #2 的「缺第 3 卷」）。
+    #[test]
+    fn reports_missing_volumes_from_comicinfo_count() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_cbz_with_count(dir.path(), "s1.cbz", "星落", "1", Some(5));
+        write_cbz_with_count(dir.path(), "s2.cbz", "星落", "2", Some(5));
+        write_cbz_with_count(dir.path(), "s4.cbz", "星落", "4", Some(5));
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+
+        let series = store.series_summaries().expect("系列");
+        let star = series.iter().find(|s| s.name == "星落").expect("星落");
+        assert_eq!(star.volumes, 3);
+        assert_eq!(star.expected, Some(5));
+        assert_eq!(star.missing, 2, "5 卷里只有 3 卷 → 缺 2");
     }
 }

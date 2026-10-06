@@ -181,13 +181,18 @@ fn build_sidebar_rows(inner: &Arc<Inner>) -> Vec<SidebarItem> {
     }
     for item in &series {
         let key = format!("series:{}", item.name);
-        rows.push(sidebar_item(
+        let mut row = sidebar_item(
             KIND_SERIES,
             &key,
             &item.name,
             item.volumes,
             active_key == key,
-        ));
+        );
+        // 缺卷提示（docs/17 #2）：ComicInfo `Count` 比库里卷数多时，角标改成「缺 N」
+        if item.missing > 0 {
+            row.count_text = SharedString::from(crate::tr!("缺 {}", item.missing));
+        }
+        rows.push(row);
     }
 
     let folders = inner

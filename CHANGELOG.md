@@ -215,6 +215,17 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 系列缺卷提示（0.1.76）
+
+- **背景**（`docs/17` #2 的「缺第 3 卷一眼可见」）：系列分区只显示卷数，看不出缺卷。
+- **实现**：`SeriesSummary` 增加 `expected`（ComicInfo `Count` 的最大值）与
+  `missing = expected - volumes`；侧栏系列行的角标在缺卷时显示「缺 N」（否则仍是卷数）。
+  `Count` 是 ComicRack 标准里的「系列总卷数」，写回/抓取都会带上，所以对已整理的库直接可用。
+- **验证**：`reports_missing_volumes_from_comicinfo_count`（3 卷 / Count=5 → expected 5、缺 2；
+  没写 Count 的系列不提示）；桌面 lib 测试 140 条 / `check --workspace --all-targets` /
+  `check-i18n.sh` 全绿。
+  版本号 0.1.75 → 0.1.76（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — 定时扫描：间隔与每日时刻可自定义（0.1.75）
 
 - **背景**：0.1.74 的定时扫描只给了三档预设（关闭 / 每 60 分钟 / 每天 03:00）。

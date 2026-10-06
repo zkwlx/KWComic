@@ -843,6 +843,7 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("锁失效", "lock poisoned"),
     ("系列", "Series"),
+    ("缺 {}", "Missing {}"),
     // ── 自动扫描（LIB-03）──
     (
         "scanSchedule 只能是 off / interval / daily：{}",
