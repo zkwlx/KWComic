@@ -215,6 +215,20 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-06 — 性能基准修复 + #5 基准留档（0.1.77）
+
+- **修复**：`crates/library/benches/query.rs` 还在往 `comic` 里写已删除的 `missing` 列，
+  `cargo bench -p comic-library-core` 直接崩（`table comic has no column named missing`）。
+  这是 2026-10-03「缺失记录直接删掉、不再展示」之后留下的陈旧基准；删掉该列后恢复可跑。
+- **留档**：`./scripts/bench.sh`（criterion --quick）全量跑通，新记录
+  `bench-results/p3-3-20261006-183025.txt`：4K 页解码+缩放+编码 81.2 ms、纯 resize→1146×1720 22.0 ms、
+  页头探测 19.6 µs；10k 库 list_all 11.2 ms / CJK 搜索 11.0 ms / 复合语法 1.16 ms；
+  扫描 2000 文件 279 ms；封面 200 张 6.2 ms。
+- **用途**：这是 `docs/12` R3（瓦片交付 + 长图切片）动手前的基线——切片到位后单次交付应降到
+  「一屏像素」量级，届时用同一脚本对比。
+- **验证**：`./scripts/bench.sh` 全绿（exit 0）。
+  版本号 0.1.76 → 0.1.77（`Cargo.lock` 已同步）。
+
 ## 2026-10-06 — 系列缺卷提示（0.1.76）
 
 - **背景**（`docs/17` #2 的「缺第 3 卷一眼可见」）：系列分区只显示卷数，看不出缺卷。

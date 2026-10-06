@@ -1,0 +1,127 @@
+   Compiling comic-library-core v0.1.76 (/Users/zkw/ai/Comic/comic-suite/crates/library)
+    Finished `bench` profile [optimized] target(s) in 6.62s
+     Running benches/encoding.rs (target/release/deps/encoding-c50bfc42cb4d3e89)
+photo Jpeg: 888018 bytes
+photo Png: 7819751 bytes
+photo Webp: 1339110 bytes
+line-art Jpeg: 686522 bytes
+line-art Png: 252791 bytes
+line-art Webp: 53248 bytes
+Benchmarking photo_1600x2400_jpeg
+Benchmarking photo_1600x2400_jpeg: Analyzing
+photo_1600x2400_jpeg    time:   [14.693 ms 15.187 ms 15.311 ms]
+                        change: [−5.1091% −2.6789% −0.2269%] (p = 0.12 > 0.05)
+                        No change in performance detected.
+
+Benchmarking line_art_1600x2400_jpeg
+Benchmarking line_art_1600x2400_jpeg: Analyzing
+line_art_1600x2400_jpeg time:   [10.771 ms 11.016 ms 11.078 ms]
+                        change: [−4.6037% −3.0164% −1.4217%] (p = 0.09 > 0.05)
+                        No change in performance detected.
+
+Benchmarking photo_1600x2400_png
+Benchmarking photo_1600x2400_png: Analyzing
+photo_1600x2400_png     time:   [13.617 ms 13.619 ms 13.620 ms]
+                        change: [−6.9355% −5.3287% −3.6658%] (p = 0.05 < 0.05)
+                        Performance has improved.
+
+Benchmarking line_art_1600x2400_png
+Benchmarking line_art_1600x2400_png: Analyzing
+line_art_1600x2400_png  time:   [6.3903 ms 6.4496 ms 6.4644 ms]
+                        change: [−8.2781% −6.8929% −5.4819%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+
+Benchmarking photo_1600x2400_webp_lossless
+Benchmarking photo_1600x2400_webp_lossless: Analyzing
+photo_1600x2400_webp_lossless
+                        time:   [15.631 ms 15.664 ms 15.795 ms]
+                        change: [−4.6595% −3.9548% −3.2472%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+
+Benchmarking line_art_1600x2400_webp_lossless
+Benchmarking line_art_1600x2400_webp_lossless: Analyzing
+line_art_1600x2400_webp_lossless
+                        time:   [12.014 ms 12.030 ms 12.093 ms]
+                        change: [−3.8171% −2.6806% −1.5246%] (p = 0.07 > 0.05)
+                        No change in performance detected.
+
+     Running benches/render.rs (target/release/deps/render-eecf3ea85fc92443)
+Benchmarking render_1600x2400_to_1200x1800
+Benchmarking render_1600x2400_to_1200x1800: Analyzing
+render_1600x2400_to_1200x1800
+                        time:   [21.694 ms 21.884 ms 22.644 ms]
+                        change: [−3.2360% −1.0603% +1.1178%] (p = 0.72 > 0.05)
+                        No change in performance detected.
+
+Benchmarking render_4000x6000_to_1600x2400
+Benchmarking render_4000x6000_to_1600x2400: Analyzing
+render_4000x6000_to_1600x2400
+                        time:   [80.253 ms 81.221 ms 81.462 ms]
+                        change: [−2.5605% −1.7416% −0.9213%] (p = 0.08 > 0.05)
+                        No change in performance detected.
+
+Benchmarking probe_dimensions_4000x6000
+Benchmarking probe_dimensions_4000x6000: Analyzing
+probe_dimensions_4000x6000
+                        time:   [19.597 µs 19.612 µs 19.673 µs]
+                        change: [−0.7201% −0.3597% +0.0020%] (p = 0.20 > 0.05)
+                        No change in performance detected.
+
+Benchmarking resize_4000x6000_to_1146x1720_lanczos3
+Benchmarking resize_4000x6000_to_1146x1720_lanczos3: Analyzing
+resize_4000x6000_to_1146x1720_lanczos3
+                        time:   [21.975 ms 21.993 ms 22.065 ms]
+                        change: [−1.2062% −0.2217% +0.7784%] (p = 0.80 > 0.05)
+                        No change in performance detected.
+
+     Running benches/query.rs (target/release/deps/query-e2abbee55abc6e98)
+Benchmarking library_10k/list_all
+Benchmarking library_10k/list_all: Analyzing
+library_10k/list_all    time:   [11.145 ms 11.157 ms 11.160 ms]
+Benchmarking library_10k/free_text_cjk
+Benchmarking library_10k/free_text_cjk: Analyzing
+library_10k/free_text_cjk
+                        time:   [10.974 ms 11.021 ms 11.033 ms]
+Benchmarking library_10k/free_text_ascii_ranked
+Benchmarking library_10k/free_text_ascii_ranked: Analyzing
+library_10k/free_text_ascii_ranked
+                        time:   [3.6102 ms 3.6144 ms 3.6311 ms]
+Benchmarking library_10k/compound_syntax
+Benchmarking library_10k/compound_syntax: Analyzing
+library_10k/compound_syntax
+                        time:   [1.1583 ms 1.1584 ms 1.1591 ms]
+Benchmarking library_10k/folder_scope
+Benchmarking library_10k/folder_scope: Analyzing
+library_10k/folder_scope
+                        time:   [466.40 µs 468.04 µs 468.45 µs]
+Benchmarking library_10k/list_folders_1k
+Benchmarking library_10k/list_folders_1k: Analyzing
+library_10k/list_folders_1k
+                        time:   [1.6034 ms 1.6093 ms 1.6330 ms]
+Benchmarking library_10k/view_counts
+Benchmarking library_10k/view_counts: Analyzing
+library_10k/view_counts time:   [2.0055 ms 2.0092 ms 2.0241 ms]
+
+Benchmarking open_and_first_list
+Benchmarking open_and_first_list: Analyzing
+open_and_first_list     time:   [10.474 ms 10.479 ms 10.481 ms]
+
+Benchmarking library_tree_10k/list_folders_10k
+Benchmarking library_tree_10k/list_folders_10k: Analyzing
+library_tree_10k/list_folders_10k
+                        time:   [10.938 ms 10.958 ms 10.963 ms]
+Benchmarking library_tree_10k/folder_scope_leaf
+Benchmarking library_tree_10k/folder_scope_leaf: Analyzing
+library_tree_10k/folder_scope_leaf
+                        time:   [2.3266 ms 2.3410 ms 2.3446 ms]
+
+     Running benches/scan.rs (target/release/deps/scan-00507c06d30bc78e)
+Benchmarking scan_2000_files
+Benchmarking scan_2000_files: Analyzing
+scan_2000_files         time:   [278.54 ms 278.97 ms 280.69 ms]
+
+Benchmarking covers/extract_200_covers
+Benchmarking covers/extract_200_covers: Analyzing
+covers/extract_200_covers
+                        time:   [5.9923 ms 6.1958 ms 6.2467 ms]
+

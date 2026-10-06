@@ -82,8 +82,8 @@ fn build_library(
             transaction
             .execute(
                 "INSERT INTO comic (parent_id, comic_info_id, file_name, path, size_bytes, mtime,
-                                    missing, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+                                    added)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 rusqlite::params![
                     (index % leaf_count + series + 1) as i64,
                     comic_info_id,
