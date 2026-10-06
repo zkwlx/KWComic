@@ -129,8 +129,8 @@
 |---|---|---|
 | 手动"更新库" | — | 菜单/工具栏/快捷键 `⌘R` |
 | 启动时更新 | `scan.updateOnStartup` | 开启 ✅（2026-10-06，0.1.74：打开库后静默增量） |
-| 定时更新 | `scan.schedule = interval` + `scan.intervalMinutes` | 关闭 ✅（0.1.74：分钟级看门狗，默认 60 分钟） |
-| 每日定时 | `scan.schedule = daily` + `scan.dailyTime` | 关闭 ✅（0.1.74：本地时刻到点触发一次） |
+| 定时更新 | `scan.schedule = interval` + `scan.intervalMinutes` | 关闭 ✅（0.1.74：分钟级看门狗；0.1.75 起设置面板可改间隔 5–1440） |
+| 每日定时 | `scan.schedule = daily` + `scan.dailyTime` | 关闭 ✅（0.1.74：本地时刻到点触发一次；0.1.75 起可改 HH:MM） |
 | 文件系统监听 | `scan.detectChanges` | 开启 |
 
 **增量算法**

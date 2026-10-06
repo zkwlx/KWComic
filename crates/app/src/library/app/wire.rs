@@ -104,6 +104,12 @@ impl App {
         let this = Rc::clone(self);
         ui.on_set_scan_schedule(move |schedule| this.set_scan_schedule(schedule.to_string()));
 
+        let this = Rc::clone(self);
+        ui.on_set_scan_interval(move |text| this.set_scan_interval(text.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_set_scan_daily_time(move |text| this.set_scan_daily_time(text.to_string()));
+
         // ── 智能列表 / 保存的搜索（docs/17 #4） ──
         let this = Rc::clone(self);
         ui.on_open_smart_lists(move || this.open_smart_lists());

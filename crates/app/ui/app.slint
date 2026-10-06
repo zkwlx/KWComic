@@ -251,6 +251,8 @@ export component AppWindow inherits Window {
     in-out property <bool> update-on-startup: true;
     /// 定时扫描：off / interval / daily（默认 off）
     in-out property <string> scan-schedule: "off";
+    in-out property <string> scan-interval-text: "60";
+    in-out property <string> scan-daily-time-text: "03:00";
     /// 搜索语法帮助（LIB-10）
     in-out property <bool> show-search-help: false;
     in-out property <[SearchHelpRow]> search-help-rows;
@@ -376,6 +378,8 @@ export component AppWindow inherits Window {
     /// 自动扫描（LIB-03）
     callback set-update-on-startup(bool);
     callback set-scan-schedule(string);
+    callback set-scan-interval(string);
+    callback set-scan-daily-time(string);
     /// 智能列表 / 保存的搜索（docs/17 #4）
     callback open-smart-lists();
     callback close-smart-lists();
@@ -795,6 +799,8 @@ export component AppWindow inherits Window {
         network-enabled <=> root.network-enabled;
         update-on-startup <=> root.update-on-startup;
         scan-schedule <=> root.scan-schedule;
+        scan-interval-text <=> root.scan-interval-text;
+        scan-daily-time-text <=> root.scan-daily-time-text;
         settings-path <=> root.settings-path;
         show-about <=> root.show-about;
         show-settings <=> root.show-settings;
@@ -804,6 +810,8 @@ export component AppWindow inherits Window {
         set-network-enabled(flag) => { root.set-network-enabled(flag); }
         set-update-on-startup(flag) => { root.set-update-on-startup(flag); }
         set-scan-schedule(schedule) => { root.set-scan-schedule(schedule); }
+        set-scan-interval(text) => { root.set-scan-interval(text); }
+        set-scan-daily-time(text) => { root.set-scan-daily-time(text); }
     }
 
         // ── 内容对话框：元数据 / 右键菜单 / 统计 / 封面 / 标签列表（ui/library-dialogs.slint） ──

@@ -852,6 +852,10 @@ static ENTRIES: &[(&str, &str)] = &[
         "scanDailyTime 必须是 HH:MM：{}",
         "scanDailyTime must be HH:MM: {}",
     ),
+    (
+        "间隔必须是整数分钟（5–1440）",
+        "The interval must be a whole number of minutes (5–1440)",
+    ),
     // ── 网络功能开关（LIB-24 的隐私收尾）──
     (
         "网络功能已在设置里关闭（设置 → 启用网络功能）",

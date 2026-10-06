@@ -1358,3 +1358,9 @@ msgstr "Every 60 minutes"
 
 msgid "每天 03:00"
 msgstr "Daily at 03:00"
+
+msgid "间隔（分钟，5–1440）"
+msgstr "Interval (minutes, 5–1440)"
+
+msgid "每日时刻（HH:MM）"
+msgstr "Daily time (HH:MM)"

@@ -72,6 +72,42 @@ impl App {
         }
     }
 
+    /// 设置面板：间隔分钟数（5–1440；非法输入提示但不落盘）。
+    pub(super) fn set_scan_interval(self: &Rc<Self>, text: String) {
+        let trimmed = text.trim().to_string();
+        let parsed = trimmed.parse::<f64>();
+        match parsed {
+            Ok(minutes) => match self.settings.borrow_mut().set(
+                crate::settings::SettingKey::ScanIntervalMinutes,
+                crate::settings::SettingValue::Number(minutes),
+            ) {
+                Ok(()) => {
+                    if let Some(ui) = self.ui.upgrade() {
+                        ui.set_scan_interval_text(SharedString::from(trimmed));
+                    }
+                }
+                Err(error) => toast_async(&self.ui, crate::tr!("保存设置失败：{}", error)),
+            },
+            Err(_) => toast_async(&self.ui, crate::tr!("间隔必须是整数分钟（5–1440）")),
+        }
+    }
+
+    /// 设置面板：每日时刻（`HH:MM`，非法输入提示但不落盘）。
+    pub(super) fn set_scan_daily_time(self: &Rc<Self>, text: String) {
+        let trimmed = text.trim().to_string();
+        match self.settings.borrow_mut().set(
+            crate::settings::SettingKey::ScanDailyTime,
+            crate::settings::SettingValue::Text(trimmed.clone()),
+        ) {
+            Ok(()) => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_scan_daily_time_text(SharedString::from(trimmed));
+                }
+            }
+            Err(error) => toast_async(&self.ui, crate::tr!("保存设置失败：{}", error)),
+        }
+    }
+
     /// 记录一次「自动扫描已触发」（启动 / 定时共用；定时调度据此判断间隔与今天是否扫过）。
     pub(super) fn mark_scan_triggered(self: &Rc<Self>, now: i64) {
         if let Ok(mut slot) = self.inner.last_scan_at.lock() {

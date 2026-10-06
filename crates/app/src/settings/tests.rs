@@ -122,6 +122,57 @@ fn view_mode_and_fullscreen_persist() {
 }
 
 #[test]
+fn scan_settings_validate_range_and_shape() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = Settings::load(AppScope::Library, dir.path());
+    assert!(settings.value().update_on_startup, "启动时更新默认开");
+    assert_eq!(settings.value().scan_schedule, "off");
+
+    settings
+        .set(
+            SettingKey::ScanSchedule,
+            SettingValue::Text("interval".into()),
+        )
+        .expect("interval");
+    assert!(
+        settings
+            .set(
+                SettingKey::ScanSchedule,
+                SettingValue::Text("hourly".into())
+            )
+            .is_err(),
+        "非法计划应被拒"
+    );
+    assert!(
+        settings
+            .set(SettingKey::ScanIntervalMinutes, SettingValue::Number(1.0))
+            .is_err(),
+        "过小的间隔应被拒"
+    );
+    settings
+        .set(SettingKey::ScanIntervalMinutes, SettingValue::Number(120.0))
+        .expect("120 分钟");
+    assert!(
+        settings
+            .set(
+                SettingKey::ScanDailyTime,
+                SettingValue::Text("25:00".into())
+            )
+            .is_err(),
+        "非法时刻应被拒"
+    );
+    settings
+        .set(
+            SettingKey::ScanDailyTime,
+            SettingValue::Text("04:30".into()),
+        )
+        .expect("04:30");
+    let reloaded = Settings::load(AppScope::Library, dir.path());
+    assert_eq!(reloaded.value().scan_interval_minutes, 120);
+    assert_eq!(reloaded.value().scan_daily_time, "04:30");
+}
+
+#[test]
 fn view_mode_rejects_unknown_value() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut settings = reader_settings(dir.path());

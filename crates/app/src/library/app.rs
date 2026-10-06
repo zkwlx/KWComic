@@ -563,6 +563,8 @@ impl App {
         // 自动扫描（LIB-03）：启动时更新 + 定时扫描
         ui.set_update_on_startup(value.update_on_startup);
         ui.set_scan_schedule(SharedString::from(value.scan_schedule.clone()));
+        ui.set_scan_interval_text(SharedString::from(value.scan_interval_minutes.to_string()));
+        ui.set_scan_daily_time_text(SharedString::from(value.scan_daily_time.clone()));
         // 搜索语法帮助（LIB-10）：字段表来自 core 的 SEARCH_FIELDS
         ui.set_search_help_rows(slint::ModelRc::new(slint::VecModel::from(
             crate::library::search_help::rows(),
