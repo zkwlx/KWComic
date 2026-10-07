@@ -260,6 +260,8 @@ export component ReaderWindow inherits Window {
     callback viewport-changed(length, length);
     callback continuous-viewport-changed(length, length);
     callback request-page(int);
+    /// 连续模式滚动：Rust 侧据此重算长页的纵向切片窗口（`docs/17` #5 第二步）
+    callback continuous-scrolled();
     /// 平铺里单击某一页 → 只高亮；双击 → 切单页模式读它（READ-29）
     callback select-tile-page(int);
     callback open-tile-page(int);
@@ -740,7 +742,10 @@ export component ReaderWindow inherits Window {
                 height: 100%;
                 content-y <=> root.continuous-scroll-y;
                 for item in root.pages: Rectangle {
-                    height: item.status == 2 ? 120px : (self.width / item.ratio) + root.continuous-gap;
+                    // ratio = 高 / 宽（见 reader-types.slint）：行高 = 页面区宽 × 比例 + 上下内边距(8px) + 页间距。
+                    // 页面区宽 = 行宽 - 24px（与内层 Rectangle 的 x: 12px 对齐），这样图片不会被纵向拉伸。
+                    height: item.status == 2 ? 120px
+                        : ((self.width - 24px) * item.ratio) + 8px + root.continuous-gap;
                     background: transparent;
                     Rectangle {
                         x: 12px;
@@ -748,7 +753,23 @@ export component ReaderWindow inherits Window {
                         width: parent.width - 24px;
                         height: parent.height - 8px;
                         background: #ffffff08;
-                        Image {
+                        // 长页（item.slices 非空）按纵向切片拼：每条带按比例摆放，未到的留占位底色；
+                        // 普通页仍是一张整图（行为与以前一致）。
+                        if (item.slices.length > 0): Rectangle {
+                            width: 100%;
+                            height: 100%;
+                            clip: true;
+                            for slice in item.slices: Image {
+                                x: 0;
+                                width: parent.width;
+                                y: slice.y * parent.height;
+                                // 多画 1px：相邻带的亚像素取整缝不留白线（被下一条盖住）
+                                height: slice.height * parent.height + 1px;
+                                source: slice.image;
+                                image-fit: fill;
+                            }
+                        }
+                        if (item.slices.length == 0): Image {
                             width: 100%;
                             height: 100%;
                             source: item.image;
@@ -773,7 +794,10 @@ export component ReaderWindow inherits Window {
                     changed width => { root.continuous-viewport-changed(self.width, self.height); }
                     // 滚动算「有活动」：全屏下 ⌘⇧T 唤出的工具栏会在停手 2s 后重新收起
                     //（显隐规则见 reader/toolbar.rs；窗口模式一直显示）
-                    changed content-y => { root.ui-activity(); }
+                    changed content-y => {
+                        root.ui-activity();
+                        root.continuous-scrolled();
+                    }
                 }
 
             // ── 空状态（实现在 ui/reader-empty-state.slint） ──

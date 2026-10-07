@@ -11,6 +11,7 @@
 use super::magnifier::request_magnifier_render;
 use super::tile::update_tile_item;
 use super::*;
+use crate::reader::pages::region_from_key;
 
 // 这几个类型只在本模块用到（父模块因此不再导入它们）
 use comic_reader_core::ProblemKind;
@@ -116,16 +117,49 @@ fn submit_unit(
 
 /// 连续模式：请求一页（按视口宽度适配）。
 pub(super) fn request_continuous_page(
-    _ui: &ReaderWindow,
+    ui: &ReaderWindow,
     inner: &Arc<Inner>,
     current: &Current,
     page: u32,
     _force: bool,
 ) {
     let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
+    // 长页（整页交付会被连续预算裁掉）走纵向切片：交给调度器按滚动窗口补横带
+    // （`docs/17` #5 第二步），不再整页降采样。
+    let ratio = current
+        .page_sizes
+        .get(page.saturating_sub(1) as usize)
+        .and_then(|size| *size)
+        .map(|(width, height)| {
+            if width == 0 {
+                1.4
+            } else {
+                height as f32 / width as f32
+            }
+        })
+        .unwrap_or(1.4);
+    let area_width = page_width(spec_state);
+    let scale = spec_state.scale.clamp(1.0, CONTINUOUS_MAX_SCALE);
+    // 逐页尺寸还没探测出来时不能按切片走：行高 / 横带都依赖真实比例，
+    // 先按整页交付一次（回投会把比例修正到模型里，`apply_render` 再重算切片）。
+    let size_known = current
+        .page_sizes
+        .get(page.saturating_sub(1) as usize)
+        .and_then(|size| *size)
+        .is_some();
+    if size_known
+        && crate::reader::pages::continuous_page_is_long(
+            (area_width, area_width * ratio),
+            scale,
+            spec_state.low_performance,
+        )
+    {
+        super::slices::refresh(ui, inner, true);
+        return;
+    }
     let spec = RenderSpec {
-        viewport: (page_width(spec_state), spec_state.continuous.1),
-        scale: spec_state.scale.clamp(1.0, CONTINUOUS_MAX_SCALE),
+        viewport: (area_width, spec_state.continuous.1),
+        scale,
         fit: FitMode::Width,
         zoom: 1.0,
         original: false,
@@ -259,12 +293,26 @@ pub(super) fn apply_render(
                 store_page(result.key.clone(), image.clone(), result.display, bytes);
                 if result.key.continuous {
                     if let Some(page) = result.key.pages.first() {
-                        let ratio = if result.display.0 > 1.0 {
-                            result.display.1 / result.display.0
+                        if let Some(region) = result.key.region {
+                            // 长页横带（`docs/17` #5 第二步）：按 y 摆进行，不动整页占位比例
+                            super::slices::store_slice(
+                                &ui,
+                                &inner,
+                                *page,
+                                region_from_key(region),
+                                image,
+                            );
                         } else {
-                            1.4
-                        };
-                        update_continuous_item(&ui, *page, image, ratio);
+                            let ratio = if result.display.0 > 1.0 {
+                                result.display.1 / result.display.0
+                            } else {
+                                1.4
+                            };
+                            if update_continuous_item(&ui, *page, image, ratio) {
+                                // 比例修正后这一页可能从「整页」变成「长页」：重算切片窗口
+                                super::slices::refresh(&ui, &inner, true);
+                            }
+                        }
                     }
                 } else {
                     // 只有“当前这一屏”才写进显示区；预取的结果只进缓存
@@ -296,21 +344,24 @@ fn apply_page_image(ui: &ReaderWindow, image: Image, display: (f32, f32)) {
     ui.set_page_error(SharedString::default());
 }
 
-fn update_continuous_item(ui: &ReaderWindow, page: u32, image: Image, ratio: f32) {
+/// 写一行的整页交付；返回比例是否发生了可见变化（变了就要重算这一页的长页切片）。
+fn update_continuous_item(ui: &ReaderWindow, page: u32, image: Image, ratio: f32) -> bool {
     let model = ui.get_pages();
     let index = page.saturating_sub(1) as usize;
     let Some(mut item) = model.row_data(index) else {
-        return;
+        return false;
     };
     if item.index != page as i32 {
-        return;
+        return false;
     }
+    let ratio_changed = ratio > 0.01 && (item.ratio - ratio).abs() > 0.01;
     item.image = image;
     item.status = 1;
     if ratio > 0.01 {
         item.ratio = ratio;
     }
     model.set_row_data(index, item);
+    ratio_changed
 }
 
 fn mark_page_failed(ui: &ReaderWindow, page: u32) {
@@ -427,10 +478,13 @@ pub(super) fn push_pages_if_continuous(ui: &ReaderWindow, inner: &Arc<Inner>, fo
                 image: Image::default(),
                 ratio,
                 status: 0,
+                slices: super::slices::empty_slices(),
             }
         })
         .collect();
     ui.set_pages(ModelRc::new(VecModel::from(items)));
+    // 页模型重建 = 行高 / 顺序都变了：切片调度的锚点作废
+    super::slices::reset(inner);
     // 元素重建后 Slint 会重新触发 init → request-page；这里补一次当前页
     let page = ui.get_page_index().max(1) as u32;
     request_continuous_page(ui, inner, &current, page, false);

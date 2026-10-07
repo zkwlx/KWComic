@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use comic_imaging::{
-    Filters, FitMode, PixelRegion, RegionRequest, ResizeAlgorithm, Rotation, apply_filters,
-    apply_rotation, compose_horizontal, compose_spread_maximized, deliver_region, fit_size,
-    resize_to,
+    Filters, FitMode, RegionRequest, ResizeAlgorithm, Rotation, SpreadRegionRequest, apply_filters,
+    apply_rotation, compose_horizontal, compose_spread_maximized, deliver_region,
+    deliver_spread_region, fit_size, plan_spread_maximized, resize_to,
 };
 use comic_reader_core::{ProblemKind, ReaderSession, decode_page_bytes, layout::ReadingDirection};
 use image::RgbaImage;
@@ -81,38 +81,39 @@ mod pipeline;
 
 use pipeline::render;
 
-/// 归一化交付区域（`RenderSpec.region` / `docs/17` #5 第一步）。
-///
-/// 坐标系是第 5 步（缩放）**输入图**的 0..1：逐页旋转 + 双页合成 + 滤镜之后的那张图。
-/// `x` / `y` 允许为负、右 / 下边允许 > 1（放大镜在页面边缘、指针在页面外时就是这样），
-/// 越界部分在交付图里补透明像素（见 `comic_imaging::deliver_region`）。
-///
-/// 为什么是比例而不是源图像素：PDF 这类直接渲染来源的第 5 步输入尺寸取决于目标宽度
-/// （`pipeline::direct_render_width`），像素坐标没有稳定参照；比例在两种来源下含义一致。
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SourceRegion {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
+/// 交付区域用 `comic_imaging` 的归一化窗口（`docs/17` #5）：几何换算（→ 像素矩形）也在那边，
+/// 与应用外的「区域交付」实现共用一套取整规则。
+pub use comic_imaging::NormalizedRegion;
+
+/// `NormalizedRegion` 的缓存键精度：1/100000（4000 px 宽的页上 ≈ 0.04 px）。
+/// 浮点原值直接进键会在同一次计算里因末位差 1 bit 而反复未命中。
+pub const REGION_KEY_UNITS: f32 = 100_000.0;
+
+/// 缓存键里的量化区域：`(x, y, width, height)`，单位见 [`REGION_KEY_UNITS`]。
+pub type RegionKey = (i32, i32, u32, u32);
+
+/// 区域的键量化（`RenderKey.region` 用的同一套）：切片调度用它判断「是不是同一片」。
+pub fn quantize_region(region: NormalizedRegion) -> RegionKey {
+    (
+        (region.x * REGION_KEY_UNITS).round() as i32,
+        (region.y * REGION_KEY_UNITS).round() as i32,
+        (region.width.max(0.0) * REGION_KEY_UNITS).round() as u32,
+        (region.height.max(0.0) * REGION_KEY_UNITS).round() as u32,
+    )
 }
 
-/// `SourceRegion` 的缓存键精度：1/100000（4000 px 宽的页上 ≈ 0.04 px）。
-/// 浮点原值直接进键会在同一次计算里因末位差 1 bit 而反复未命中。
-const REGION_KEY_UNITS: f32 = 100_000.0;
+fn region_key(region: Option<NormalizedRegion>) -> Option<RegionKey> {
+    region.map(quantize_region)
+}
 
-/// 缓存键里的量化区域：`(x, y, width, height)`，单位同上。
-type RegionKey = (i32, i32, u32, u32);
-
-fn region_key(region: Option<SourceRegion>) -> Option<RegionKey> {
-    region.map(|region| {
-        (
-            (region.x * REGION_KEY_UNITS).round() as i32,
-            (region.y * REGION_KEY_UNITS).round() as i32,
-            (region.width.max(0.0) * REGION_KEY_UNITS).round() as u32,
-            (region.height.max(0.0) * REGION_KEY_UNITS).round() as u32,
-        )
-    })
+/// 量化区域 → 比例窗口（[`quantize_region`] 的逆）：回投时把键还原成摆放比例。
+pub fn region_from_key(region: RegionKey) -> NormalizedRegion {
+    NormalizedRegion {
+        x: region.0 as f32 / REGION_KEY_UNITS,
+        y: region.1 as f32 / REGION_KEY_UNITS,
+        width: region.2 as f32 / REGION_KEY_UNITS,
+        height: region.3 as f32 / REGION_KEY_UNITS,
+    }
 }
 
 /// 一次渲染的输入参数（同时用于缓存键去重）。
@@ -135,10 +136,15 @@ pub struct RenderSpec {
     pub algorithm: ResizeAlgorithm,
     /// 低性能模式：交付分辨率 -30%、不做 Retina 超采样（设置 `lowPerformanceMode`）。
     pub low_performance: bool,
-    /// 只交付这块区域（`docs/17` #5 第一步）；`None` = 交付整图（翻页 / 缩略图 / 平铺 / 连续）。
-    /// 第一个消费者是放大镜（READ-20）：镜片中心 → 页面矩形，交付量从「整页 × 倍数」
-    /// 降到「镜片 × 设备像素比」。
-    pub region: Option<SourceRegion>,
+    /// 只交付这块区域（`docs/17` #5）；`None` = 交付整图（翻页 / 缩略图 / 平铺 / 连续）。
+    ///
+    /// 坐标是第 5 步（缩放）**输入图**的 0..1 —— 逐页旋转 + 双页合成 + 滤镜之后的那张图；
+    /// `x` / `y` 允许为负、右 / 下边允许 > 1（放大镜在页面边缘、指针在页面外时就是这样），
+    /// 越界部分交付透明像素。两个消费者：放大镜（单页切片）与连续模式的长页横带。
+    ///
+    /// 用比例而不是源图像素：PDF 这类直接渲染来源的第 5 步输入尺寸取决于目标宽度
+    /// （[`pipeline::direct_render_width`]），像素坐标没有稳定参照。
+    pub region: Option<NormalizedRegion>,
 }
 
 impl RenderSpec {
@@ -147,9 +153,8 @@ impl RenderSpec {
         self.scale.clamp(1.0, limit)
     }
 
-    /// 低性能模式把像素预算压到 70%（`docs/06` M4-12）。
     fn budget_factor(&self) -> f32 {
-        if self.low_performance { 0.7 } else { 1.0 }
+        budget_factor(self.low_performance)
     }
 }
 
@@ -193,7 +198,7 @@ pub struct RenderKey {
     /// 0 = nearest，1 = bilinear，2 = lanczos3。
     pub algorithm: u8,
     pub low_performance: u8,
-    /// 量化后的交付区域（见 [`SourceRegion`] 与 [`region_key`]）；`None` = 整图。
+    /// 量化后的交付区域（见 [`NormalizedRegion`] 与 [`region_key`]）；`None` = 整图。
     pub region: Option<RegionKey>,
 }
 
@@ -336,6 +341,35 @@ fn fit_code(fit: FitMode) -> u8 {
         FitMode::Width => 2,
         FitMode::Height => 3,
     }
+}
+
+/// 低性能模式把像素预算压到 70%（`docs/06` M4-12）；`RenderSpec` 与连续切片调度共用。
+pub fn budget_factor(low_performance: bool) -> f32 {
+    if low_performance { 0.7 } else { 1.0 }
+}
+
+/// 连续模式一页的整页交付尺寸（含像素预算裁剪）：与 `pipeline` 第 5 步的连续路径同一套规则。
+pub fn continuous_delivery_size(
+    display: (f32, f32),
+    scale: f32,
+    low_performance: bool,
+) -> (u32, u32) {
+    let budget = budget_factor(low_performance);
+    pipeline::clamp_pixels_with(
+        (display.0 * scale).round().max(1.0) as u32,
+        (display.1 * scale).round().max(1.0) as u32,
+        (MAX_DIMENSION_CONTINUOUS as f32 * budget).round() as u32,
+        (MAX_PIXELS_CONTINUOUS as f64 * f64::from(budget)) as u64,
+    )
+}
+
+/// 连续模式：整页交付会被像素预算裁剪吗？会 → 这一页走纵向切片（`docs/17` #5 第二步）。
+pub fn continuous_page_is_long(display: (f32, f32), scale: f32, low_performance: bool) -> bool {
+    let wanted = (
+        (display.0 * scale).round().max(1.0) as u32,
+        (display.1 * scale).round().max(1.0) as u32,
+    );
+    continuous_delivery_size(display, scale, low_performance) != wanted
 }
 
 /// 渲染失败：区分「某页自身的问题」（登记进问题面板 / READ-30）与「会话失效」等非文件问题。

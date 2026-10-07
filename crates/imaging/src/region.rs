@@ -22,6 +22,44 @@ pub struct PixelRegion {
     pub height: u32,
 }
 
+/// 归一化窗口（0..1，允许越界）：与具体图像尺寸无关的区域描述。
+///
+/// 渲染管线用它表达「只交付这一块」（`docs/17` #5）：坐标是**目标图**的比例，
+/// `x` / `y` 可以为负、右 / 下边可以 > 1（放大镜在页面边缘就是这种）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NormalizedRegion {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl NormalizedRegion {
+    /// 整图窗口（`None` 的等价物，双页区域合成等地方用）。
+    pub const WHOLE: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
+
+    /// 归一化窗口 → 像素矩形：四舍五入、宽高至少 1 像素、允许越界（越界部分交付透明）。
+    pub fn to_pixels(self, size: (u32, u32)) -> PixelRegion {
+        let width = f64::from(size.0);
+        let height = f64::from(size.1);
+        let left = (f64::from(self.x) * width).round() as i64;
+        let top = (f64::from(self.y) * height).round() as i64;
+        let right = (f64::from(self.x + self.width) * width).round() as i64;
+        let bottom = (f64::from(self.y + self.height) * height).round() as i64;
+        PixelRegion {
+            x: left,
+            y: top,
+            width: right.saturating_sub(left).clamp(1, i64::from(u32::MAX)) as u32,
+            height: bottom.saturating_sub(top).clamp(1, i64::from(u32::MAX)) as u32,
+        }
+    }
+}
+
 /// 一次区域交付的请求。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RegionRequest {
@@ -195,6 +233,44 @@ mod tests {
         let delivered = deliver_region(&image, request(region, (2, 2))).unwrap();
         assert_eq!((delivered.width(), delivered.height()), (2, 2));
         assert!(delivered.pixels().all(|pixel| *pixel == TRANSPARENT));
+    }
+
+    #[test]
+    fn normalized_region_maps_to_pixels_with_rounding_and_allows_overflow() {
+        let size = (400, 600);
+        assert_eq!(
+            NormalizedRegion::WHOLE.to_pixels(size),
+            PixelRegion {
+                x: 0,
+                y: 0,
+                width: 400,
+                height: 600
+            }
+        );
+        assert_eq!(
+            NormalizedRegion {
+                x: 0.25,
+                y: -0.5,
+                width: 0.5,
+                height: 1.0,
+            }
+            .to_pixels(size),
+            PixelRegion {
+                x: 100,
+                y: -300,
+                width: 200,
+                height: 600
+            }
+        );
+        // 退化输入：宽高至少 1 像素
+        let degenerate = NormalizedRegion {
+            x: 0.5,
+            y: 0.5,
+            width: 0.0,
+            height: -0.2,
+        }
+        .to_pixels(size);
+        assert_eq!((degenerate.width, degenerate.height), (1, 1));
     }
 
     #[test]

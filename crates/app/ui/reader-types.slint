@@ -1,5 +1,14 @@
 // 阅读器的数据契约（Rust 侧由 slint::include_modules! 生成同名结构体）。
 
+/// 连续模式长页里的一条横向切片（`docs/17` #5 第二步）。
+export struct ReaderSliceItem {
+    /// 页面区里的位置（0..1 的比例）。
+    y: float,
+    /// 高度（0..1 的比例）。
+    height: float,
+    image: image,
+}
+
 /// 连续滚动模式里的一页。
 export struct ReaderPageItem {
     /// 页码，1 起。
@@ -9,6 +18,8 @@ export struct ReaderPageItem {
     ratio: float,
     /// 0 = 未加载，1 = 已就绪，2 = 读取失败。
     status: int,
+    /// 长页的纵向切片（`docs/17` #5 第二步）：非长页为空，此时用 `image`。
+    slices: [ReaderSliceItem],
 }
 
 /// 平铺模式（READ-29）里的一格：位置/尺寸由 Rust 按窗口尺寸算好（逻辑像素）。

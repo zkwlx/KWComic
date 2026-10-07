@@ -109,8 +109,8 @@ impl MagnifierRegion {
     }
 
     /// 归一化成渲染区域（见 `RenderSpec.region`）：相对主图显示尺寸；越界允许。
-    fn to_source_region(self, display: (f32, f32)) -> SourceRegion {
-        SourceRegion {
+    fn to_source_region(self, display: (f32, f32)) -> NormalizedRegion {
+        NormalizedRegion {
             x: self.x / display.0,
             y: self.y / display.1,
             width: self.width / display.0,
@@ -447,7 +447,7 @@ mod tests {
         let region = magnifier_region((400.0, 300.0), (800.0, 1200.0), (220.0, 160.0), 2.0, true);
         assert_eq!(
             region.to_source_region((800.0, 1200.0)),
-            SourceRegion {
+            NormalizedRegion {
                 x: 345.0 / 800.0,
                 y: 260.0 / 1200.0,
                 width: 110.0 / 800.0,

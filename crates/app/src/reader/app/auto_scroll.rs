@@ -64,7 +64,7 @@ impl App {
         );
     }
 
-    /// 连续模式的内容总高（逻辑像素）：`Σ(页宽/比例 + 间距)`——用于判断「到末尾」。
+    /// 连续模式的内容总高（逻辑像素）：`Σ(页宽 × 高宽比 + 行内边距 + 间距)`——用于判断「到末尾」。
     pub(super) fn auto_scroll_content_height(self: &Rc<Self>, ui: &ReaderWindow) -> f32 {
         let spec = self.spec_state();
         let width = page_width(spec);
@@ -79,7 +79,7 @@ impl App {
             let row = if item.status == 2 {
                 120.0
             } else {
-                width / ratio + gap
+                width * ratio + CONTINUOUS_ROW_INSET_Y + gap
             };
             total += row;
         }
@@ -117,12 +117,15 @@ impl App {
                     ui.set_continuous_scroll_y(limit.max(current));
                     app.auto_scroll_step.set(false);
                     app.auto_scroll.set(false);
+                    super::slices::refresh(&ui, &app.inner, false);
                     set_status_toast(&app.ui, crate::tr!("自动滚动：已到末尾"));
                     return;
                 }
                 app.auto_scroll_step.set(true);
                 ui.set_continuous_scroll_y(next);
                 app.auto_scroll_step.set(false);
+                // 程序化滚动不会触发 UI 的 `continuous-scrolled`：这里手动补一次切片窗口重算
+                super::slices::refresh(&ui, &app.inner, false);
             });
     }
 }

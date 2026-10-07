@@ -269,6 +269,15 @@ impl App {
         let this = Rc::clone(self);
         ui.on_request_page(move |page| this.request_continuous_page(page.max(1) as u32));
 
+        // 连续模式滚动：长页按滚动位置补 / 裁纵向切片（docs/17 #5 第二步）
+        let this = Rc::clone(self);
+        ui.on_continuous_scrolled(move || {
+            eprintln!("DBG continuous-scrolled");
+            if let Some(ui) = this.ui.upgrade() {
+                slices::refresh(&ui, &this.inner, false);
+            }
+        });
+
         // 自动滚动（READ-21）
         let this = Rc::clone(self);
         ui.on_toggle_auto_scroll(move || this.toggle_auto_scroll());

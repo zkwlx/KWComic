@@ -124,7 +124,22 @@ pub(super) fn render(
             .round()
             .max(1.0) as u32,
     );
+    let budget = job.spec.budget_factor();
+    let (max_dimension, max_pixels) = if job.continuous {
+        (
+            (MAX_DIMENSION_CONTINUOUS as f32 * budget).round() as u32,
+            (MAX_PIXELS_CONTINUOUS as f64 * f64::from(budget)) as u64,
+        )
+    } else {
+        (
+            (MAX_DIMENSION as f32 * budget).round() as u32,
+            (MAX_PIXELS as f64 * f64::from(budget)) as u64,
+        )
+    };
     let mut images = images.into_iter();
+    // 区域化的双页最大化合成：整张画布的尺寸由排版直接算出，区域路径只合成区域那一块
+    // （`docs/17` #5 第二步）——放大镜在双页模式下不再付「整屏缩放」的代价。
+    let mut delivered_display: Option<(f32, f32)> = None;
     let composed: RgbaImage = match (images.next(), images.next()) {
         // 单页：解码缓存里只有这一份引用时直接拿走，省掉整页拷贝（4000×6000 一页 ≈ 4ms / 96 MB）
         (Some(only), None) => match Arc::try_unwrap(only) {
@@ -133,29 +148,95 @@ pub(super) fn render(
         },
         (Some(first), Some(second)) => {
             let gap = (job.spec.scale_limited() * 8.0).round().max(1.0) as u32;
+            let compose_error = |error: comic_imaging::ImagingError| RenderFailure::Page {
+                page: job.pages.first().copied().unwrap_or(1),
+                message: crate::tr!("双页合成失败：{}", error),
+            };
             match direction {
-                ReadingDirection::LeftToRight if spread_maximized => compose_spread_maximized(
-                    &first,
-                    &second,
-                    gap,
-                    spread_target,
-                    job.spec.algorithm,
-                )
-                .map_err(|error| RenderFailure::Page {
-                    page: job.pages.first().copied().unwrap_or(1),
-                    message: crate::tr!("双页合成失败：{}", error),
-                })?,
-                ReadingDirection::RightToLeft if spread_maximized => compose_spread_maximized(
-                    &second,
-                    &first,
-                    gap,
-                    spread_target,
-                    job.spec.algorithm,
-                )
-                .map_err(|error| RenderFailure::Page {
-                    page: job.pages.first().copied().unwrap_or(1),
-                    message: crate::tr!("双页合成失败：{}", error),
-                })?,
+                ReadingDirection::LeftToRight if spread_maximized => {
+                    if let Some(region) = job.spec.region {
+                        let plan = plan_spread_maximized(
+                            [
+                                (first.width(), first.height()),
+                                (second.width(), second.height()),
+                            ],
+                            gap,
+                            spread_target,
+                        );
+                        let (width, height) = clamp_pixels_with(
+                            (f64::from(region.width) * f64::from(plan.canvas.0))
+                                .round()
+                                .max(1.0) as u32,
+                            (f64::from(region.height) * f64::from(plan.canvas.1))
+                                .round()
+                                .max(1.0) as u32,
+                            max_dimension,
+                            max_pixels,
+                        );
+                        delivered_display = Some((width as f32 / scale, height as f32 / scale));
+                        deliver_spread_region(SpreadRegionRequest {
+                            left: &first,
+                            right: &second,
+                            gap,
+                            canvas_target: spread_target,
+                            algorithm: job.spec.algorithm,
+                            region,
+                            delivery: (width, height),
+                        })
+                        .map_err(compose_error)?
+                    } else {
+                        compose_spread_maximized(
+                            &first,
+                            &second,
+                            gap,
+                            spread_target,
+                            job.spec.algorithm,
+                        )
+                        .map_err(compose_error)?
+                    }
+                }
+                ReadingDirection::RightToLeft if spread_maximized => {
+                    if let Some(region) = job.spec.region {
+                        let plan = plan_spread_maximized(
+                            [
+                                (second.width(), second.height()),
+                                (first.width(), first.height()),
+                            ],
+                            gap,
+                            spread_target,
+                        );
+                        let (width, height) = clamp_pixels_with(
+                            (f64::from(region.width) * f64::from(plan.canvas.0))
+                                .round()
+                                .max(1.0) as u32,
+                            (f64::from(region.height) * f64::from(plan.canvas.1))
+                                .round()
+                                .max(1.0) as u32,
+                            max_dimension,
+                            max_pixels,
+                        );
+                        delivered_display = Some((width as f32 / scale, height as f32 / scale));
+                        deliver_spread_region(SpreadRegionRequest {
+                            left: &second,
+                            right: &first,
+                            gap,
+                            canvas_target: spread_target,
+                            algorithm: job.spec.algorithm,
+                            region,
+                            delivery: (width, height),
+                        })
+                        .map_err(compose_error)?
+                    } else {
+                        compose_spread_maximized(
+                            &second,
+                            &first,
+                            gap,
+                            spread_target,
+                            job.spec.algorithm,
+                        )
+                        .map_err(compose_error)?
+                    }
+                }
                 ReadingDirection::LeftToRight => {
                     compose_horizontal(&first, Some(&second), gap, [0, 0, 0])
                 }
@@ -209,20 +290,11 @@ pub(super) fn render(
     // 这样同一屏里「整图」和「区域」是同一个缩放比例，区域只是其中一块。
     let full_width = (display.0 * scale).round().max(1.0) as u32;
     let full_height = (display.1 * scale).round().max(1.0) as u32;
-    let budget = job.spec.budget_factor();
-    let (max_dimension, max_pixels) = if job.continuous {
-        (
-            (MAX_DIMENSION_CONTINUOUS as f32 * budget).round() as u32,
-            (MAX_PIXELS_CONTINUOUS as f64 * f64::from(budget)) as u64,
-        )
-    } else {
-        (
-            (MAX_DIMENSION as f32 * budget).round() as u32,
-            (MAX_PIXELS as f64 * f64::from(budget)) as u64,
-        )
-    };
     let resize_started = Instant::now();
-    let image = if let Some(region) = job.spec.region {
+    let (image, display) = if let Some(delivered) = delivered_display {
+        // 区域化的双页最大化合成：第 3 步已经按交付尺寸产出
+        (image, delivered)
+    } else if let Some(region) = job.spec.region {
         // 先裁后缩（`docs/17` #5 第一步）：交付尺寸 = 区域比例 × 整图目标（同一张图的裁块），
         // 像素预算按**裁块自己**的尺寸算——区域外的几十兆像素既不分配也不参与缩放。
         // 区域允许越出输入图（放大镜在页面边缘），越界部分交付透明像素。
@@ -237,17 +309,18 @@ pub(super) fn render(
             max_pixels,
         );
         let request = RegionRequest {
-            region: region_to_pixels(region, (image.width(), image.height())),
+            region: region.to_pixels((image.width(), image.height())),
             target: (width, height),
             algorithm: job.spec.algorithm,
         };
-        deliver_region(&image, request).map_err(|error| RenderFailure::Page {
+        let cropped = deliver_region(&image, request).map_err(|error| RenderFailure::Page {
             page: job.pages.first().copied().unwrap_or(1),
             message: crate::tr!("裁剪后缩放失败：{}", error),
-        })?
+        })?;
+        (cropped, (width as f32 / scale, height as f32 / scale))
     } else {
         let (width, height) = clamp_pixels_with(full_width, full_height, max_dimension, max_pixels);
-        if (image.width(), image.height()) == (width, height) {
+        let resized = if (image.width(), image.height()) == (width, height) {
             // 尺寸已经对上（双页最大化路径、或预算没触发裁剪）：省掉一次同样尺寸的重采样
             image
         } else {
@@ -257,7 +330,8 @@ pub(super) fn render(
                     message: crate::tr!("缩放失败：{}", error),
                 }
             })?
-        }
+        };
+        (resized, (width as f32 / scale, height as f32 / scale))
     };
     let resize_ms = resize_started.elapsed().as_secs_f64() * 1000.0;
     if let Some(stats) = stats {
@@ -273,25 +347,7 @@ pub(super) fn render(
             deliver_pixels: u64::from(image.width()) * u64::from(image.height()),
         });
     }
-    // 实际像素可能被 clamp 改小，回算逻辑尺寸，保证 Slint 侧等比
-    let display = (image.width() as f32 / scale, image.height() as f32 / scale);
     Ok((image, display))
-}
-
-/// 归一化区域 → 输入图上的像素矩形：四舍五入、宽高至少 1 像素、允许越界（见 [`SourceRegion`]）。
-fn region_to_pixels(region: SourceRegion, image: (u32, u32)) -> PixelRegion {
-    let width = f64::from(image.0);
-    let height = f64::from(image.1);
-    let left = (f64::from(region.x) * width).round() as i64;
-    let top = (f64::from(region.y) * height).round() as i64;
-    let right = (f64::from(region.x + region.width) * width).round() as i64;
-    let bottom = (f64::from(region.y + region.height) * height).round() as i64;
-    PixelRegion {
-        x: left,
-        y: top,
-        width: right.saturating_sub(left).clamp(1, i64::from(u32::MAX)) as u32,
-        height: bottom.saturating_sub(top).clamp(1, i64::from(u32::MAX)) as u32,
-    }
 }
 
 /// 把渲染尺寸压进像素预算（长条页尤其重要）。

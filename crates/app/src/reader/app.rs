@@ -25,13 +25,13 @@ use crate::common::{self as util, ByteLruCache};
 use crate::reader::disk_cache::DiskPageCache;
 use crate::reader::nav::{NavDirection, step_target};
 use crate::reader::pages::{
-    Job, MAX_SCALE, PageService, RenderKey, RenderSpec, RenderedPixels, SourceRegion,
+    Job, MAX_SCALE, NormalizedRegion, PageService, RenderKey, RenderSpec, RenderedPixels,
 };
 use crate::settings::{
     SettingKey, SettingValue, Settings, format_filters, format_reading_direction, format_view_mode,
     parse_filters, parse_hex_color, parse_reading_direction, parse_view_mode,
 };
-use crate::{ReaderPageItem, ReaderRecentItem, ReaderTileItem, ReaderWindow};
+use crate::{ReaderPageItem, ReaderRecentItem, ReaderSliceItem, ReaderTileItem, ReaderWindow};
 
 /// 页面缓存预算的缺省值（MB）；启动后按设置 `memoryBudgetMb` 覆盖。
 const DEFAULT_CACHE_BUDGET_MB: usize = 768;
@@ -43,6 +43,8 @@ const THUMB_WIDTH_OVERLAPPED: f32 = 140.0;
 const CONTINUOUS_PADDING: f32 = 24.0;
 /// 页与页之间的间距（与 .slint 的 8px 对齐）。
 const CONTINUOUS_GAP: f32 = 8.0;
+/// 连续模式行里页面区的垂直内边距合计（与 .slint 的 `y: 4px; height: parent.height - 8px` 对齐）。
+pub(super) const CONTINUOUS_ROW_INSET_Y: f32 = 8.0;
 /// 渲染工作线程数。
 const PAGE_WORKERS: usize = 3;
 /// 连续滚动的设备像素比上限（一屏多页，2× 的目标太大）。
@@ -55,6 +57,7 @@ mod magnifier;
 mod persist;
 mod render;
 mod settings_ui;
+mod slices;
 mod tile;
 mod toast;
 mod window;
@@ -358,6 +361,8 @@ struct Inner {
     magnifier_key: Mutex<Option<RenderKey>>,
     /// 最近一次切片请求的区域（页面显示坐标）；指针挪出它就要重取（见放大镜子模块）。
     magnifier_region: Mutex<Option<MagnifierRegion>>,
+    /// 连续模式切片调度的锚点（唯一写入方是 `slices` 模块）。
+    continuous_window: Mutex<slices::ContinuousWindow>,
 }
 
 /// 应用句柄（UI 线程持有）。
@@ -454,6 +459,7 @@ impl App {
             magnifier: Mutex::new(MagnifierSpec::default()),
             magnifier_key: Mutex::new(None),
             magnifier_region: Mutex::new(None),
+            continuous_window: Mutex::new(slices::ContinuousWindow::default()),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -2064,7 +2070,7 @@ fn scroll_offset(ui: &ReaderWindow, page: u32, width: f32, gap: f32) -> f32 {
             break;
         };
         let ratio = if item.ratio > 0.01 { item.ratio } else { 1.4 };
-        offset += width / ratio + gap;
+        offset += width * ratio + CONTINUOUS_ROW_INSET_Y + gap;
     }
     offset
 }

@@ -183,22 +183,27 @@ mod region_tests {
     /// 渐变页尺寸（宽 × 高）。
     const PAGE: (u32, u32) = (400, 600);
 
-    /// 造一页 400×600 渐变 PNG（无损编码，像素可比对）并打开会话。
+    /// 造两页 400×600 渐变 PNG（无损编码，像素可比对）并打开会话。
     fn open_fixture(dir: &Path) -> (Arc<Mutex<ReaderSession>>, String) {
         let path = dir.join("region.cbz");
         let file = std::fs::File::create(&path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
-        writer
-            .start_file("001.png", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        let mut page = RgbaImage::new(PAGE.0, PAGE.1);
-        for (x, y, pixel) in page.enumerate_pixels_mut() {
-            *pixel = image::Rgba([(x % 256) as u8, (y % 256) as u8, 32, 255]);
+        for index in 1..=2u32 {
+            writer
+                .start_file(
+                    format!("{index:03}.png"),
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+            let mut page = RgbaImage::new(PAGE.0, PAGE.1);
+            for (x, y, pixel) in page.enumerate_pixels_mut() {
+                *pixel = image::Rgba([(x % 256) as u8, (y % 256) as u8, index as u8 * 32, 255]);
+            }
+            let mut png = Vec::new();
+            page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            writer.write_all(&png).unwrap();
         }
-        let mut png = Vec::new();
-        page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        writer.write_all(&png).unwrap();
         writer.finish().unwrap();
 
         let store = Arc::new(ReaderStateStore::in_memory().unwrap());
@@ -208,7 +213,7 @@ mod region_tests {
         (session, opened.session_id)
     }
 
-    fn spec(region: Option<SourceRegion>) -> RenderSpec {
+    fn spec(region: Option<NormalizedRegion>) -> RenderSpec {
         RenderSpec {
             viewport: (PAGE.0 as f32, PAGE.1 as f32),
             scale: 1.0,
@@ -229,13 +234,41 @@ mod region_tests {
         session_id: &str,
         spec: RenderSpec,
     ) -> (RgbaImage, (f32, f32)) {
+        render_pages(session, session_id, spec, &[1])
+    }
+
+    fn render_pages(
+        session: &Arc<Mutex<ReaderSession>>,
+        session_id: &str,
+        spec: RenderSpec,
+        pages: &[u32],
+    ) -> (RgbaImage, (f32, f32)) {
         let decode_cache: SharedDecodeCache = Arc::new(Mutex::new(LruCache::new(DECODE_CACHE)));
         let job = Job {
-            key: RenderKey::new(1, session_id, "f:test:1", &[1], &spec, false, 0),
+            key: RenderKey::new(1, session_id, "f:test:1", pages, &spec, false, 0),
+            session: Arc::clone(session),
+            pages: pages.to_vec(),
+            spec,
+            continuous: false,
+            prefetch: false,
+            request_id: 0,
+        };
+        render(&job, &decode_cache, None)
+            .unwrap_or_else(|failure| panic!("渲染失败：{}", failure.message()))
+    }
+
+    fn render_continuous_page(
+        session: &Arc<Mutex<ReaderSession>>,
+        session_id: &str,
+        spec: RenderSpec,
+    ) -> (RgbaImage, (f32, f32)) {
+        let decode_cache: SharedDecodeCache = Arc::new(Mutex::new(LruCache::new(DECODE_CACHE)));
+        let job = Job {
+            key: RenderKey::new(1, session_id, "f:test:1", &[1], &spec, true, 0),
             session: Arc::clone(session),
             pages: vec![1],
             spec,
-            continuous: false,
+            continuous: true,
             prefetch: false,
             request_id: 0,
         };
@@ -252,7 +285,7 @@ mod region_tests {
         assert_eq!((full.width(), full.height()), PAGE);
         assert_eq!(full_display, (PAGE.0 as f32, PAGE.1 as f32));
 
-        let region = SourceRegion {
+        let region = NormalizedRegion {
             x: 0.25,
             y: 0.25,
             width: 0.5,
@@ -280,7 +313,7 @@ mod region_tests {
         let (full, _) = render_page(&session, &id, spec(None));
 
         // 以页面左上角为中心取整页大小的一块：左上半在页面外
-        let region = SourceRegion {
+        let region = NormalizedRegion {
             x: -0.5,
             y: -0.5,
             width: 1.0,
@@ -320,7 +353,7 @@ mod region_tests {
         );
 
         // 镜片中心落在页面中心：区域 = 镜片 ÷ 倍数 = 110×80（页面显示坐标 800×1200 的正中）
-        let region = SourceRegion {
+        let region = NormalizedRegion {
             x: (400.0 - 55.0) / 800.0,
             y: (600.0 - 40.0) / 1200.0,
             width: 110.0 / 800.0,
@@ -342,6 +375,131 @@ mod region_tests {
         assert!(
             full_delivered / delivered >= 75,
             "整页交付 {full_delivered} 应至少是切片交付 {delivered} 的 75 倍"
+        );
+    }
+
+    /// 双页最大化 + 区域（`docs/17` #5 第二步）：只合成区域那一块，交付仍是「镜片 × 设备像素比」
+    /// 量级，内容与「整张放大合成再裁」对得上。
+    #[test]
+    fn spread_region_delivers_lens_size_and_matches_the_full_spread() {
+        let dir = tempfile::tempdir().unwrap();
+        let (session, id) = open_fixture(dir.path());
+        // 1) 主视图口径的合成（视图框 = 窗口、倍数 1、dpr 2）：拿到双页在屏上的显示尺寸
+        let mut main_view = spec(None);
+        main_view.viewport = (900.0, 700.0);
+        main_view.scale = 2.0;
+        let (_, spread_display) = render_pages(&session, &id, main_view, &[1, 2]);
+        assert!(spread_display.0 > 100.0 && spread_display.1 > 100.0);
+
+        // 2) 放大镜口径：视图框 = 双页显示尺寸、倍数 2 → 整张放大合成（对照）
+        let mut magnifier = spec(None);
+        magnifier.viewport = spread_display;
+        magnifier.scale = 2.0;
+        magnifier.zoom = 2.0;
+        let (full, _) = render_pages(&session, &id, magnifier, &[1, 2]);
+
+        // 3) 区域 = 镜片 ÷ 倍数（220×160 的镜片、2 倍），居中于双页显示区
+        let (lens, zoom) = ((220.0, 160.0), 2.0);
+        let region = NormalizedRegion {
+            x: (spread_display.0 / 2.0 - lens.0 / zoom / 2.0) / spread_display.0,
+            y: (spread_display.1 / 2.0 - lens.1 / zoom / 2.0) / spread_display.1,
+            width: lens.0 / zoom / spread_display.0,
+            height: lens.1 / zoom / spread_display.1,
+        };
+        let magnifier_region = RenderSpec {
+            region: Some(region),
+            ..magnifier
+        };
+        let (slice, display) = render_pages(&session, &id, magnifier_region, &[1, 2]);
+        // 双页合成的固定物理间隙（8×dpr）在两个目标尺寸里占比略不同：留 3% 容差
+        assert!(
+            (slice.width() as f32 / (lens.0 * 2.0) - 1.0).abs() < 0.03,
+            "切片宽 {} 应≈镜片×dpr {}",
+            slice.width(),
+            lens.0 * 2.0
+        );
+        assert_eq!(slice.height(), 320, "切片高 = 镜片 × dpr");
+        assert!(
+            (display.0 - lens.0).abs() / lens.0 < 0.03 && (display.1 - lens.1).abs() < 1.0,
+            "逻辑显示尺寸应≈镜片：{display:?}"
+        );
+        // 内容：切片中心 ≈ 整张放大合成里同一位置的像素（渐变页，允许重采样差）
+        let center = (
+            (region.x + region.width / 2.0) * full.width() as f32,
+            (region.y + region.height / 2.0) * full.height() as f32,
+        );
+        let expected = full.get_pixel(center.0.round() as u32, center.1.round() as u32);
+        let actual = slice.get_pixel(slice.width() / 2, slice.height() / 2);
+        let close = expected
+            .0
+            .iter()
+            .zip(actual.0.iter())
+            .all(|(a, b)| (*a as i16 - *b as i16).abs() <= 32);
+        assert!(
+            close,
+            "切片中心 {:?} 应与整张放大合成 {:?} 接近",
+            actual.0, expected.0
+        );
+    }
+
+    /// 连续 / 条漫长页的横带（`docs/17` #5 第二步）：整页交付会被连续预算（单边 2048）裁掉，
+    /// 单条横带按「区域比例 × 整图目标」交付，仍是满密度的一屏像素。
+    #[test]
+    fn continuous_band_keeps_full_density_on_a_long_page() {
+        let dir = tempfile::tempdir().unwrap();
+        // 单独的 400×6000 长条页（渐变：蓝通道随 y 增大）
+        let path = dir.path().join("long.cbz");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file("001.png", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let mut page = RgbaImage::new(400, 6000);
+        for (x, y, pixel) in page.enumerate_pixels_mut() {
+            *pixel = image::Rgba([40, (x % 256) as u8, (y % 256) as u8, 255]);
+        }
+        let mut png = Vec::new();
+        page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        writer.write_all(&png).unwrap();
+        writer.finish().unwrap();
+        let store = Arc::new(ReaderStateStore::in_memory().unwrap());
+        let manager = SessionManager::new(store);
+        let opened = manager.open(&path, None).unwrap();
+        let session = manager.session(&opened.session_id).unwrap();
+
+        // 连续口径：视口 800 宽、按宽度适配 → 整页显示 800×12000（比例 15）
+        let mut line = spec(None);
+        line.viewport = (800.0, 800.0);
+        line.fit = FitMode::Width;
+        let (full, _) = render_continuous_page(&session, &opened.session_id, line);
+        assert!(
+            full.height() == 2048 && full.width() < 200,
+            "整页会被连续预算裁到 2048 高：{}×{}",
+            full.width(),
+            full.height()
+        );
+
+        // 横带：页面顶部 1024 / 12000 这一段 → 交付 800×1024（满密度，不被整页预算拖累）
+        let display_height = 800.0 * 15.0;
+        let band_region = NormalizedRegion {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1024.0 / display_height,
+        };
+        let band_spec = RenderSpec {
+            region: Some(band_region),
+            ..line
+        };
+        let (band, display) = render_continuous_page(&session, &opened.session_id, band_spec);
+        assert_eq!((band.width(), band.height()), (800, 1024));
+        assert_eq!(display, (800.0, 1024.0));
+        let top_blue = band.get_pixel(400, 8)[2];
+        let bottom_blue = band.get_pixel(400, 1016)[2];
+        assert!(
+            bottom_blue > top_blue,
+            "横带内容应来自页面顶部这一段（蓝通道 {top_blue} → {bottom_blue}）"
         );
     }
 }
