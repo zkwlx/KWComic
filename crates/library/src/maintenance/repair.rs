@@ -6,6 +6,7 @@
 
 use super::backup::backup_path_by_id;
 use super::*;
+use std::path::PathBuf;
 
 pub fn diagnose_library(root: &Path) -> Result<LibraryDiagnosis, LibraryError> {
     let db_path = root.join(METADATA_DIR).join("library.db");
@@ -16,7 +17,8 @@ pub fn diagnose_library(root: &Path) -> Result<LibraryDiagnosis, LibraryError> {
         problems: Vec::new(),
         version: None,
         comics: None,
-        backups: list_backups(root).unwrap_or_default(),
+        // 库文件坏了 `backup_history` 也读不出来：回退到直接扫描备份目录（LIB-30 的向导要用）
+        backups: list_backups(root).unwrap_or_else(|_| list_backup_files(root)),
     };
     if !diagnosis.db_exists {
         diagnosis.problems.push("找不到 library.db".to_string());
@@ -67,21 +69,59 @@ pub fn restore_library(
     backup_id: i64,
     now: i64,
 ) -> Result<RestoreOutcome, LibraryError> {
-    let _lock = MaintenanceLock::acquire(root, LOCK_TIMEOUT)?;
     let backup_path = backup_path_by_id(root, backup_id)?;
-    validate_backup(&backup_path)?;
+    restore_library_file(root, &backup_path, now)
+}
+
+/// 按**路径**恢复（`backup_history` 读不出来时用：走 `list_backup_files` 拿到的条目）。
+pub fn restore_library_file(
+    root: &Path,
+    backup_path: &Path,
+    now: i64,
+) -> Result<RestoreOutcome, LibraryError> {
+    let _lock = MaintenanceLock::acquire(root, LOCK_TIMEOUT)?;
+    validate_backup(backup_path)?;
     let db_path = root.join(METADATA_DIR).join("library.db");
     let mut connection = Connection::open(&db_path)?;
     let recovery_copy =
         quarantine_current_database(root, &connection, now)?.map(|path| path.display().to_string());
+    // 目标库能读 → Online Backup（连接保持可用）；读不出来（文件头坏了）→ 整体替换文件，
+    // Online Backup 写不进一个「不是数据库」的目标连接（LIB-30 的向导就是为后者准备的）。
+    let healthy = user_version(&connection).is_ok();
     let version_before = user_version(&connection).unwrap_or(0);
-    restore_from_file(&mut connection, &backup_path)?;
+    if healthy {
+        restore_from_file(&mut connection, backup_path)?;
+    } else {
+        drop(connection);
+        replace_database_file(&db_path, backup_path)?;
+        connection = Connection::open(&db_path)?;
+        tracing::warn!(path = %db_path.display(), "库文件不可读，已直接替换文件恢复");
+    }
     let version_after = user_version(&connection)?;
-    tracing::info!(root = %root.display(), backup_id, "已从备份恢复库（外部路径）");
+    tracing::info!(
+        root = %root.display(),
+        backup = %backup_path.display(),
+        "已从备份恢复库（外部路径）"
+    );
     Ok(RestoreOutcome {
         source: backup_path.display().to_string(),
         recovery_copy,
         version_before,
         version_after,
     })
+}
+
+/// 用备份文件整体替换数据库文件（损坏库里 Online Backup 写不进去）。
+///
+/// 旧库的 `-wal` / `-shm` / `-journal` 必须一起删掉：它们属于被替换掉的那份，
+/// 留着会让新文件被旧日志覆盖。
+fn replace_database_file(db_path: &Path, backup_path: &Path) -> Result<(), LibraryError> {
+    std::fs::copy(backup_path, db_path)?;
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let sidecar = PathBuf::from(format!("{}{suffix}", db_path.display()));
+        if sidecar.exists() {
+            std::fs::remove_file(&sidecar)?;
+        }
+    }
+    Ok(())
 }

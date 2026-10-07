@@ -6,6 +6,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::path::Path;
+
 use comic_library_core::{
     BackupEntry, BackupKind, LibraryDiagnosis, RebuildReport, RepairReport, RestoreOutcome,
 };
@@ -37,6 +39,27 @@ pub fn backup_row(entry: &BackupEntry) -> BackupRow {
             crate::common::format_day(entry.created_at),
             kind_label(&entry.kind),
             state
+        )
+        .into(),
+        exists: entry.exists,
+    }
+}
+
+/// 「库受损」向导里的备份行（LIB-30）：库文件坏了读不出 `backup_history`，
+/// 只有备份文件本身——`id` 用行号（恢复按路径走 `restore_library_file`），
+/// 文案给「时间 · 体积 · 文件名」。
+pub fn backup_file_row(index: usize, entry: &BackupEntry) -> BackupRow {
+    let file_name = Path::new(&entry.file_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&entry.file_path);
+    BackupRow {
+        id: index as i32,
+        text: format!(
+            "{} · {} · {}",
+            crate::common::format_day(entry.created_at),
+            crate::common::format_bytes(entry.size_bytes),
+            file_name
         )
         .into(),
         exists: entry.exists,

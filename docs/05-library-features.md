@@ -1118,6 +1118,14 @@ UI：信息面板「第三方阅读器」区块（模板输入 + 占位符提示
 IPC：`library_maintenance_backup` / `_backups` / `_delete_backup` / `_restore` / `_repair` / `_rebuild` /
 `_diagnose` / `_repair_path` / `_restore_path`；UI：工具栏「库维护」对话框（立即备份、备份历史恢复/删除、快速与深度检查、重建）。
 
+**损坏库启动向导（2026-10-07，0.1.84）**：打开库失败且 `.kwcomic/library.db` 还在时自动弹「库受损」
+（`ui/library-corrupt-dialog.slint`）：先 `diagnose_library` 体检并列出备份，再选「尝试修复」/
+「从备份恢复」/「重新打开」/「取消」。库文件头坏掉时 `backup_history` 也读不出来，所以诊断回退到
+**扫描 `.kwcomic/backups/` 目录**、恢复走 `maintenance::restore_library_file`（按路径；目标库不可读时
+直接替换文件并清掉旧 `-wal/-shm`），恢复前照常把损坏副本隔离到 `.kwcomic/recovery/`。
+截图基线 `library-corrupt`、集成用例 `library_corrupt`（破坏 DB → 向导 → 从备份恢复 →
+评分/收藏/已读与文件记录一致）。
+
 **仍待补**：设置里的「自动备份开关」（当前固定每日首次自动备份）、备份历史的「在访达中显示」入口。
 
 ### LIB-29 重复文件管理（P1）

@@ -939,6 +939,27 @@ static ENTRIES: &[(&str, &str)] = &[
         "shortcuts[{}] 的键名无法识别，已忽略：{}",
         "Unrecognized key name in shortcuts[{}], ignored: {}",
     ),
+    // ── 「库受损」启动向导（LIB-30）──
+    ("建库失败", "Failed to create library"),
+    ("打开库失败", "Failed to open library"),
+    ("{}：{}", "{}: {}"),
+    (
+        "先试「尝试修复」；修复不了就「从备份恢复」",
+        "Try \"repair\" first; if that fails, \"restore from backup\"",
+    ),
+    (
+        "没有可用备份：只能尝试修复，或取消后手工处理",
+        "No usable backup: try repair, or cancel and handle it manually",
+    ),
+    (
+        "{}。建议从备份恢复（或取消后手工重建）",
+        "{}. Restore from a backup (or cancel and rebuild manually)",
+    ),
+    (
+        "修复失败：{}（可以试试从备份恢复）",
+        "Repair failed: {} (try restoring from a backup)",
+    ),
+    ("恢复失败：{}", "Restore failed: {}"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

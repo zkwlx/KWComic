@@ -18,10 +18,10 @@ mod backup;
 mod repair;
 
 pub use backup::{
-    backup_dir, backup_path_by_id, create_backup, delete_backup, list_backups, prune_backups,
-    quarantine_current_database, restore_from_file, validate_backup,
+    backup_dir, backup_path_by_id, create_backup, delete_backup, list_backup_files, list_backups,
+    prune_backups, quarantine_current_database, restore_from_file, validate_backup,
 };
-pub use repair::{diagnose_library, repair_library, restore_library};
+pub use repair::{diagnose_library, repair_library, restore_library, restore_library_file};
 
 pub const LOCK_FILE: &str = "maintenance.lock";
 /// 备份目录 / 隔离目录（相对库根）。

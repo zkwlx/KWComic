@@ -4,6 +4,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use super::corrupt;
 use super::delete::*;
 use super::duplicates::*;
 use super::folders::*;
@@ -480,6 +481,8 @@ impl App {
 
         // 维护（GAP-P1-5）：接线在 app/maintenance.rs
         wire_maintenance(ui, self);
+        // 「库受损」启动向导（LIB-30）：接线在 app/corrupt.rs
+        corrupt::wire_corrupt(ui, self);
 
         // 目录操作 / 拖入导入 / 单本重扫 / 自动更新开关：接线在 app/folders.rs
         wire_folders(ui, self);

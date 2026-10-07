@@ -301,6 +301,9 @@ struct Inner {
     folder_edit: Mutex<Option<folders::FolderEdit>>,
     /// 待删除的目录 id（确认对话框用，LIB-33）
     folder_delete_target: Mutex<Option<i64>>,
+    /// 「库受损」向导状态（LIB-30；唯一写入方是 `app::corrupt` 模块）：
+    /// 放 Inner 是因为异步修复 / 恢复回调只能拿到 `Arc<Inner>`（`App` 是 `Rc`，不能跨线程）。
+    corrupt: Mutex<Option<corrupt::CorruptLibrary>>,
     /// 重复项检测报告与每组勾选（GAP-P1-4）
     duplicates: Mutex<Option<DuplicatesReport>>,
     duplicate_selection: Mutex<HashMap<String, crate::library::duplicates_view::GroupSelection>>,
@@ -451,6 +454,7 @@ impl App {
             numbers_targets: Mutex::new(Vec::new()),
             folder_edit: Mutex::new(None),
             folder_delete_target: Mutex::new(None),
+            corrupt: Mutex::new(None),
             duplicates: Mutex::new(None),
             duplicate_selection: Mutex::new(HashMap::new()),
             delete_targets: Mutex::new(Vec::new()),
@@ -682,6 +686,7 @@ fn third_party_status(value: &crate::settings::AppSettings) -> String {
 
 mod actions;
 pub(crate) mod comicvine;
+mod corrupt;
 mod covers;
 mod delete;
 mod duplicates;

@@ -206,153 +206,7 @@ impl App {
 
     pub(super) fn open_library_at(self: &Rc<Self>, path: PathBuf, create: bool) {
         let update_on_startup = self.settings.borrow().value().update_on_startup;
-        // 注册表里存绝对路径：相对路径换个工作目录启动就失效了
-        let path = path.canonicalize().unwrap_or(path);
-        set_status(
-            &self.ui,
-            if create {
-                crate::tr!("正在建库…")
-            } else {
-                crate::tr!("正在打开库…")
-            },
-        );
-        let inner = Arc::clone(&self.inner);
-        let weak = self.ui.clone();
-        std::thread::spawn(move || {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_else(|| crate::tr!("漫画库").to_string());
-            let opened = if create {
-                LibraryStore::create(&path, &name)
-            } else {
-                LibraryStore::open(&path)
-            };
-            let store = match opened {
-                Ok(store) => Arc::new(store),
-                Err(error) => {
-                    toast_async(
-                        &weak,
-                        format!(
-                            "{}：{error}",
-                            if create {
-                                "建库失败"
-                            } else {
-                                "打开库失败"
-                            }
-                        ),
-                    );
-                    return;
-                }
-            };
-
-            if let Ok(mut info) = store.info() {
-                // 显示名以注册表为准：用户在「库管理」里改过名时，库内名字不跟着变
-                if let Ok(mut registry) = inner.registry.lock() {
-                    if let Some(name) = registered_name(&registry, &info.root_path) {
-                        info.name = name;
-                    }
-                    let _ = registry.upsert(store.root(), &info.name, util::now_unix());
-                }
-            }
-            if let Ok(mut slot) = inner.store.lock() {
-                *slot = Some(Arc::clone(&store));
-            }
-            // 上一个库在途的封面请求已完成登记即可丢弃：结果回投时会按库根被拒收。
-            if let Ok(mut pending) = inner.pending_covers.lock() {
-                pending.clear();
-            }
-            if let Ok(mut slot) = inner.results.lock() {
-                slot.clear();
-            }
-            // 目录树展开状态随库保存（LIB-09）：换库时清掉上一个库的，再按本库设置恢复。
-            // 目录列表也从这里取一次：没有保存过展开状态时（第一次打开这个库）展开顶层目录。
-            if let Ok(folders) = store.list_folders() {
-                restore_expanded(&inner, &folders);
-            }
-            if let Ok(mut slot) = inner.tree_cursor.lock() {
-                *slot = None;
-            }
-            if let Ok(mut slot) = inner.query.lock() {
-                // 恢复该库上次的排序偏好（LIB-11；键见 docs/03 第 7 节）
-                let mut query = QueryState::default();
-                if let Ok(Some(name)) = store.setting("sortKey") {
-                    query.sort = preference::sort_key_from_name(&name);
-                }
-                if let Ok(Some(name)) = store.setting("sortDirection") {
-                    query.direction = preference::sort_direction_from_name(&name);
-                }
-                *slot = query;
-            }
-            let (sort_index, sort_ascending) = inner
-                .query
-                .lock()
-                .map(|query| {
-                    let index = SORT_KEYS
-                        .iter()
-                        .position(|key| *key == query.sort)
-                        .unwrap_or(0) as i32;
-                    (index, matches!(query.direction, SortDirection::Asc))
-                })
-                .unwrap_or((0, true));
-
-            let reset_weak = weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = reset_weak.upgrade() {
-                    ui.set_search_text(SharedString::default());
-                    ui.set_sort_index(sort_index);
-                    ui.set_sort_ascending(sort_ascending);
-                    ui.set_view_title(SharedString::from(crate::tr!("全部漫画")));
-                    ui.set_selected_id(-1);
-                    ui.set_has_selection(false);
-                }
-            });
-
-            tracing::info!(path = %store.root().display(), "库已打开");
-            // 每日首次打开自动备份（docs/03 §8.2 / LIB-30）：独立线程做，不拖慢打开与首屏查询；
-            // 同一天重复打开直接跳过（`lastAutoBackupDay`），失败只记日志。
-            // 新建库不备份（还没有内容，且首扫在途），它的第一次自动备份留给下次打开。
-            if !create {
-                let backup_store = Arc::clone(&store);
-                std::thread::spawn(move || {
-                    match backup_store.maybe_auto_backup(util::now_unix()) {
-                        Ok(Some(entry)) => {
-                            tracing::info!(backup = %entry.file_path, "已完成每日首次自动备份");
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            tracing::warn!(%error, "自动备份失败（不阻塞使用）");
-                        }
-                    }
-                });
-            }
-            // 打开库时先把阅读器的进度与阅读账本对进来（docs/03 第 6 节）：阅读器运行时
-            // 书库可能没开着，通知会丢；这里补一次对账，统计面板的阅读排行才有数据。
-            let reader_state_db = comic_core::paths::reader_state_db_path(&inner.data_root);
-            // 全量对账（None）：阅读器关着的时候攒下的进度与账本在这里一次补齐
-            match store.sync_from_reader_state(&reader_state_db, None) {
-                Ok(updated) if updated > 0 => {
-                    tracing::info!(updated, "已合并阅读器的进度与阅读账本");
-                }
-                Ok(_) => {}
-                Err(error) => tracing::warn!(%error, "合并阅读器状态失败"),
-            }
-            // 文件监听（GAP-P2-5）：拖进来的漫画 2s 内自动入库
-            start_watching(Arc::clone(&inner), weak.clone(), store.root().to_path_buf());
-            refresh_all_async(Arc::clone(&inner), weak.clone());
-            if create {
-                // 新建库后直接开扫（LIB-02 的首扫）：给一条明确提示，配合加载遮罩说明正在做什么
-                toast_async(&weak, crate::tr!("漫画库已创建，正在首次扫描…").to_string());
-                scan_async(inner, weak);
-            } else if update_on_startup {
-                // 启动时更新（docs/05 LIB-03 触发表）：静默增量，不打断浏览
-                if let Ok(mut slot) = inner.last_scan_at.lock() {
-                    *slot = Some(util::now_unix());
-                }
-                tracing::info!(path = %store.root().display(), "打开库触发启动时更新");
-                auto_scan_async(Arc::clone(&inner), weak.clone());
-            }
-        });
+        open_library(&self.ui, &self.inner, path, create, update_on_startup);
     }
 
     /// Finder「打开方式」/ 拖到 Dock 图标（docs/12 GAP-P2-3）：
@@ -391,4 +245,184 @@ impl App {
             );
         }
     }
+}
+
+/// 打开 / 新建库（`App::open_library_at` 与「库受损」向导的异步回调共用）。
+///
+/// 只依赖 `Weak<AppWindow>` + `Arc<Inner>`，所以修复 / 恢复完成后的后台回调可以直接调它重开。
+pub(super) fn open_library(
+    ui: &slint::Weak<AppWindow>,
+    inner: &Arc<Inner>,
+    path: PathBuf,
+    create: bool,
+    update_on_startup: bool,
+) {
+    // 注册表里存绝对路径：相对路径换个工作目录启动就失效了
+    let path = path.canonicalize().unwrap_or(path);
+    let weak = ui.clone();
+    set_status(
+        &weak,
+        if create {
+            crate::tr!("正在建库…")
+        } else {
+            crate::tr!("正在打开库…")
+        },
+    );
+    let inner = Arc::clone(inner);
+    std::thread::spawn(move || {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| crate::tr!("漫画库").to_string());
+        let opened = if create {
+            LibraryStore::create(&path, &name)
+        } else {
+            LibraryStore::open(&path)
+        };
+        let store = match opened {
+            Ok(store) => Arc::new(store),
+            Err(error) => {
+                let error_text = crate::tr!(
+                    "{}：{}",
+                    if create {
+                        crate::tr!("建库失败")
+                    } else {
+                        crate::tr!("打开库失败")
+                    },
+                    error
+                );
+                if create {
+                    // 新建失败没有「受损的库」可修：保持原来的提示
+                    toast_async(&weak, error_text);
+                    return;
+                }
+                // 打开失败：先体检（就在本后台线程里做——SQLite 读 + 文件头，别压 UI 线程），
+                // 库文件在就弹「库受损」向导（LIB-30），否则维持原来的失败提示。
+                let diagnosis = comic_library_core::maintenance::diagnose_library(&path);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = weak.upgrade() else {
+                        return;
+                    };
+                    match diagnosis {
+                        Ok(diagnosis) if diagnosis.db_exists => corrupt::show_corrupt_dialog(
+                            &ui,
+                            &inner,
+                            path,
+                            update_on_startup,
+                            diagnosis,
+                        ),
+                        Ok(_) | Err(_) => toast_async(&weak, error_text),
+                    }
+                });
+                return;
+            }
+        };
+
+        if let Ok(mut info) = store.info() {
+            // 显示名以注册表为准：用户在「库管理」里改过名时，库内名字不跟着变
+            if let Ok(mut registry) = inner.registry.lock() {
+                if let Some(name) = registered_name(&registry, &info.root_path) {
+                    info.name = name;
+                }
+                let _ = registry.upsert(store.root(), &info.name, util::now_unix());
+            }
+        }
+        if let Ok(mut slot) = inner.store.lock() {
+            *slot = Some(Arc::clone(&store));
+        }
+        // 上一个库在途的封面请求已完成登记即可丢弃：结果回投时会按库根被拒收。
+        if let Ok(mut pending) = inner.pending_covers.lock() {
+            pending.clear();
+        }
+        if let Ok(mut slot) = inner.results.lock() {
+            slot.clear();
+        }
+        // 目录树展开状态随库保存（LIB-09）：换库时清掉上一个库的，再按本库设置恢复。
+        // 目录列表也从这里取一次：没有保存过展开状态时（第一次打开这个库）展开顶层目录。
+        if let Ok(folders) = store.list_folders() {
+            restore_expanded(&inner, &folders);
+        }
+        if let Ok(mut slot) = inner.tree_cursor.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = inner.query.lock() {
+            // 恢复该库上次的排序偏好（LIB-11；键见 docs/03 第 7 节）
+            let mut query = QueryState::default();
+            if let Ok(Some(name)) = store.setting("sortKey") {
+                query.sort = preference::sort_key_from_name(&name);
+            }
+            if let Ok(Some(name)) = store.setting("sortDirection") {
+                query.direction = preference::sort_direction_from_name(&name);
+            }
+            *slot = query;
+        }
+        let (sort_index, sort_ascending) = inner
+            .query
+            .lock()
+            .map(|query| {
+                let index = SORT_KEYS
+                    .iter()
+                    .position(|key| *key == query.sort)
+                    .unwrap_or(0) as i32;
+                (index, matches!(query.direction, SortDirection::Asc))
+            })
+            .unwrap_or((0, true));
+
+        let reset_weak = weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = reset_weak.upgrade() {
+                ui.set_search_text(SharedString::default());
+                ui.set_sort_index(sort_index);
+                ui.set_sort_ascending(sort_ascending);
+                ui.set_view_title(SharedString::from(crate::tr!("全部漫画")));
+                ui.set_selected_id(-1);
+                ui.set_has_selection(false);
+            }
+        });
+
+        tracing::info!(path = %store.root().display(), "库已打开");
+        // 每日首次打开自动备份（docs/03 §8.2 / LIB-30）：独立线程做，不拖慢打开与首屏查询；
+        // 同一天重复打开直接跳过（`lastAutoBackupDay`），失败只记日志。
+        // 新建库不备份（还没有内容，且首扫在途），它的第一次自动备份留给下次打开。
+        if !create {
+            let backup_store = Arc::clone(&store);
+            std::thread::spawn(
+                move || match backup_store.maybe_auto_backup(util::now_unix()) {
+                    Ok(Some(entry)) => {
+                        tracing::info!(backup = %entry.file_path, "已完成每日首次自动备份");
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, "自动备份失败（不阻塞使用）");
+                    }
+                },
+            );
+        }
+        // 打开库时先把阅读器的进度与阅读账本对进来（docs/03 第 6 节）：阅读器运行时
+        // 书库可能没开着，通知会丢；这里补一次对账，统计面板的阅读排行才有数据。
+        let reader_state_db = comic_core::paths::reader_state_db_path(&inner.data_root);
+        // 全量对账（None）：阅读器关着的时候攒下的进度与账本在这里一次补齐
+        match store.sync_from_reader_state(&reader_state_db, None) {
+            Ok(updated) if updated > 0 => {
+                tracing::info!(updated, "已合并阅读器的进度与阅读账本");
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "合并阅读器状态失败"),
+        }
+        // 文件监听（GAP-P2-5）：拖进来的漫画 2s 内自动入库
+        start_watching(Arc::clone(&inner), weak.clone(), store.root().to_path_buf());
+        refresh_all_async(Arc::clone(&inner), weak.clone());
+        if create {
+            // 新建库后直接开扫（LIB-02 的首扫）：给一条明确提示，配合加载遮罩说明正在做什么
+            toast_async(&weak, crate::tr!("漫画库已创建，正在首次扫描…").to_string());
+            scan_async(inner, weak);
+        } else if update_on_startup {
+            // 启动时更新（docs/05 LIB-03 触发表）：静默增量，不打断浏览
+            if let Ok(mut slot) = inner.last_scan_at.lock() {
+                *slot = Some(util::now_unix());
+            }
+            tracing::info!(path = %store.root().display(), "打开库触发启动时更新");
+            auto_scan_async(Arc::clone(&inner), weak.clone());
+        }
+    });
 }

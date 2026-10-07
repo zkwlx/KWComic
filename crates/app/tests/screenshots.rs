@@ -792,6 +792,37 @@ fn screenshots_match_baseline() {
             ui.set_search_text(SharedString::default());
             settle(150);
         }
+
+        // ── 「库受损」启动向导（LIB-30）：另造一个坏库目录（DB 文件头是垃圾），
+        //    走「库切换」同一条打开路径 → 自动弹向导 ──
+        {
+            let corrupt_root = temp.path().join("lib-corrupt");
+            let corrupt_meta = corrupt_root.join(".kwcomic");
+            std::fs::create_dir_all(corrupt_meta.join("backups")).expect("建坏库目录");
+            // 备份列表用主库的一份备份充数（有备份时向导的完整形态）
+            if let Ok(mut entries) = std::fs::read_dir(library_root.join(".kwcomic/backups")) {
+                if let Some(Ok(entry)) = entries.next() {
+                    if entry.path().extension().and_then(|ext| ext.to_str()) == Some("db") {
+                        std::fs::copy(entry.path(), corrupt_meta.join("backups/copy.db"))
+                            .expect("复制备份");
+                    }
+                }
+            }
+            std::fs::write(corrupt_meta.join("library.db"), b"garbage header").expect("破坏 DB");
+            ui.invoke_switch_library(slint::SharedString::from(
+                corrupt_root.to_string_lossy().to_string(),
+            ));
+            let wizard = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || wizard.get_show_corrupt()),
+                "损坏的库应弹出「库受损」向导"
+            );
+            settle(250);
+            let snapshot = ui.window().take_snapshot().expect("库受损向导截图");
+            assert_matches_baseline("library-corrupt", &snapshot);
+            ui.invoke_corrupt_cancel();
+            settle(120);
+        }
     }
 
     // ── 场景 2：阅读器单页（工具栏 + 页面 + 底栏）──

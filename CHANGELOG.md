@@ -215,6 +215,31 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 「库受损」启动向导（LIB-30，0.1.84）
+
+- **背景**：`docs/05` LIB-30 的验收标准是「人为破坏 DB 文件头部 → 启动进入受损向导 → 从自动备份
+  恢复成功」，但 Slint 版打开库失败只弹一句提示（`docs/12` 的「损坏库处理 ❌」）；core 的
+  `diagnose_library / repair_library / restore_library` 一直就绪、没有调用方。
+- **实现**：
+  - 打开库失败且 `.kwcomic/library.db` 还在时自动弹「库受损」向导（`ui/library-corrupt-dialog.slint`）：
+    体检结果 + 备份列表 + 「尝试修复 / 从备份恢复… / 重新打开 / 取消」，修复或恢复成功后自动重开。
+  - core 补两个损坏库专用能力：`list_backup_files`（`backup_history` 读不出来时回退到扫描
+    `.kwcomic/backups/`，诊断自动使用）与 `restore_library_file`（**按路径**恢复；目标库不可读时
+    直接替换文件并清掉旧 `-wal/-shm`——Online Backup 写不进「不是数据库」的连接）。
+  - `wal_checkpoint` 在库文件已损坏时不再当成失败：照常把损坏副本隔离到 `.kwcomic/recovery/`
+    （用户要的正是这份副本，可回退）。
+  - 打开流程拆出 `lifecycle::open_library(Weak<AppWindow>, Arc<Inner>, …)`：修复 / 恢复的异步回调
+    只拿得到这两个句柄（`App` 是 `Rc`，不能跨线程），共用同一条打开路径。
+- **旧数据**：无变化（损坏库照常被隔离到 recovery/；备份文件格式没变）。
+- **验证**：
+  - core 单测 `damaged_library_lists_backup_files_and_restores_by_path`：破坏 DB 头 → 诊断列出备份
+    文件 → 按路径恢复 → 重新打开后文件记录回来。
+  - 集成 `library_corrupt`：建库（2 部 + 评分/收藏/已读）→ 备份 → 破坏 DB → 打开失败弹向导
+    （体检含 `library.db`、备份 1 份）→「从备份恢复」→ 自动重开且 2 部、评分 / 收藏 / 已读一致，
+    `recovery/` 里有隔离副本。
+  - 截图基线新增 `library-corrupt` 并肉眼复核；`check-i18n.sh` 通过（新增 .slint 10 条 + Rust 7 条译文）。
+  - 版本号 0.1.83 → 0.1.84（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 快捷键自定义 + 冲突检测：`docs/17` #6（0.1.83）
 
 - **背景**：`docs/07` §5 早就承诺「所有快捷键可在设置中修改」，但 Slint 版的裸键是一张写死的

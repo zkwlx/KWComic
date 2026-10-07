@@ -90,7 +90,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 托盘 | 打开书库 / 继续阅读 5 项 / 暂停自动更新 / 退出 | **已移除**（2026-10-04 用户决定不要系统状态栏图标：托盘、两个设置与 `system-tray` feature 整体删除，关闭窗口即退出） | — |
 | 文件监听 | `notify` + 1.5s 去抖 + 自动增量扫描 + 前端刷新 | ✅ `app/watch.rs`（notify 递归 + 1.5s 去抖 + 自动增量扫描，忽略 `.comiclibrarian/` 避免自触发；可暂停）（GAP-P2-5 / GAP-LIB-B） | ✅ |
 | 窗口 | 启动铺满显示器工作区（`apply_work_area`） | ✅ 启动时最大化到工作区（`--windowed` 关；多显示器/缩放交给系统）（GAP-P2-6） | 🟡 用「最大化」等价 |
-| 损坏库处理 | 修复/重建/重新定位对话框 | 打开失败只弹提示 | ❌ |
+| 损坏库处理 | 修复/重建/重新定位对话框 | ✅ 「库受损」启动向导（2026-10-07，0.1.84）：打开失败且 `.kwcomic/library.db` 在 → 体检（core 的 `diagnose_library`）+ 尝试修复 / 从备份恢复（`backup_history` 读不出来时回退到扫描备份目录、按路径恢复）/ 重新打开 / 取消；截图 `library-corrupt` + 集成 `library_corrupt` | ✅ |
 
 ---
 
@@ -227,7 +227,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P1-6 ✅ | 封面操作（封面页/自定义/重置/导出/缓存统计与清理） | 与 Tauri 版缓存键与失效规则一致 | 2 天 |
 | GAP-P1-7 ✅ | 标签与阅读列表 CRUD + 归属编辑 + 拖拽排序（Slint 用 ◀/▶ 等价交互） | 与 Tauri 版行为一致；计数同步 | 3–4 天 |
 | GAP-P1-8 ✅ | 统计对话框 + 库信息面板 | 统计值与直接 SQL 一致 | 1–2 天 |
-| GAP-P1-9 ✅ | 库生命周期补齐（库下拉切换/重命名/移除/重新定位；损坏库向导仍缺） | 多库切换 ≤300ms；重新定位后进度不丢 | 2–3 天 |
+| GAP-P1-9 ✅ | 库生命周期补齐（库下拉切换/重命名/移除/重新定位 + 损坏库向导 0.1.84） | 多库切换 ≤300ms；重新定位后进度不丢 | 2–3 天 |
 | GAP-LIB-A ✅ | 拖入导入（LIB-08）+ 库内目录操作（LIB-33）+ 单本重扫（LIB-03）+ Esc 关层顺序搬进 Rust | 见 §7.2 记录 | 3–4 天 |
 | GAP-LIB-B 🟡 | 文件监听「暂停自动更新」（托盘 GAP-P2-1 的前置语义，UI 暂放「文件」菜单） | 见 §7.2 记录 | 0.5 天 |
 
@@ -1329,7 +1329,7 @@ AGENTS.md 的「已超 800 行的文件冻结，只能拆分、不能继续加�
 | 69 | `library_maintenance_rebuild` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
 | 70 | `library_maintenance_diagnose` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
 | 71 | `library_maintenance_repair_path` | 维护 | ✅ | 维护对话框（GAP-P1-5） |
-| 72 | `library_maintenance_restore_path` | 维护 | 🟡 | 恢复走已打开库的 `restore_backup`；损坏库启动向导未做（core 的 `maintenance::restore_library` 已就绪、暂无调用方，见 `docs/15` R16） |
+| 72 | `library_maintenance_restore_path` | 维护 | ✅ | 恢复走已打开库的 `restore_backup`；损坏库启动向导 0.1.84 起走 `maintenance::restore_library_file`（按路径；库文件坏时 `backup_history` 也读不出来） |
 | 73 | `library_export_ydb` | YDB | n/a | **已移除**（2026-09-29 决定不做，命令与 core 实现一并删除） |
 | 74 | `library_ydb_preview` | YDB | n/a | 同上 |
 | 75 | `library_ydb_import` | YDB | n/a | 同上 |

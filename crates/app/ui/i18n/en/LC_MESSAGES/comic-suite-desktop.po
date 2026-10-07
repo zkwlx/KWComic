@@ -1386,3 +1386,34 @@ msgstr "Default*"
 
 msgid "全部恢复默认"
 msgstr "Reset all to defaults"
+
+# ── 「库受损」启动向导（LIB-30）──
+msgid "库受损"
+msgstr "Library damaged"
+
+msgid "打开这个库时数据库读取失败。可以先尝试修复；修复不了就从备份恢复——都不会动漫画文件本身。"
+msgstr "The library database could not be read. Try repairing first; if that fails, restore from a backup. Neither touches your comic files."
+
+msgid "体检（core 的 quick_check）"
+msgstr "Diagnosis (core quick_check)"
+
+msgid "尝试修复"
+msgstr "Try repair"
+
+msgid "从备份恢复…"
+msgstr "Restore from backup…"
+
+msgid "收起备份"
+msgstr "Hide backups"
+
+msgid "恢复这份"
+msgstr "Restore this one"
+
+msgid "选一份备份恢复（恢复前会把当前库另存到 recovery/）"
+msgstr "Pick a backup to restore (the current library is saved to recovery/ first)"
+
+msgid "这个库还没有备份"
+msgstr "This library has no backups yet"
+
+msgid "重新打开"
+msgstr "Reopen"

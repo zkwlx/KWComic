@@ -208,6 +208,43 @@ fn diagnose_detects_damaged_database_file() {
     assert!(!report.ok);
 }
 
+/// 损坏库里 `backup_history` 也读不出来：诊断要回退到扫描备份目录，恢复能按路径走（LIB-30）。
+#[test]
+fn damaged_library_lists_backup_files_and_restores_by_path() {
+    let (dir, store) = seeded(1);
+    let root = dir.path().to_path_buf();
+    let entry = store
+        .backup_now(BackupKind::Manual, 1_700_000_000)
+        .expect("备份");
+    drop(store);
+    std::fs::write(
+        root.join(METADATA_DIR).join("library.db"),
+        b"garbage header",
+    )
+    .expect("破坏文件");
+
+    let diagnosis = diagnose_library(&root).expect("体检");
+    assert_eq!(
+        diagnosis.backups.len(),
+        1,
+        "表读不出来时应回退到扫描备份目录：{:?}",
+        diagnosis.problems
+    );
+    assert_eq!(
+        diagnosis.backups[0].file_path, entry.file_path,
+        "扫到的就是刚才那份备份"
+    );
+    let outcome = restore_library_file(&root, Path::new(&entry.file_path), 1_700_000_001)
+        .expect("按路径恢复");
+    assert!(outcome.recovery_copy.is_some(), "恢复前应隔离当前库");
+    let reopened = LibraryStore::open(&root).expect("恢复后应能重新打开");
+    assert_eq!(
+        reopened.list_comics(10).expect("列表").len(),
+        1,
+        "恢复后文件记录应回来"
+    );
+}
+
 #[test]
 fn rebuild_keeps_user_state_metadata_and_relations() {
     let (_dir, store) = seeded(2);

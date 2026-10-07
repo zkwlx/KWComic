@@ -41,6 +41,43 @@ pub fn list_backups(root: &Path) -> Result<Vec<BackupEntry>, LibraryError> {
     Ok(entries)
 }
 
+/// 直接扫描备份目录（`backup_history` 读不出来时用——库文件损坏时表也一起没了）。
+///
+/// `id` 用负数占位（-1、-2…）：它不是 `backup_history.id`，只用于界面区分行；
+/// 恢复这类条目要走 `restore_library_file`（按路径），不能走 `restore_backup(id)`。
+/// `kind` 用 `file`（文件名里没有类型信息，见 `create_backup`）。
+pub fn list_backup_files(root: &Path) -> Vec<BackupEntry> {
+    let mut entries = Vec::new();
+    let Ok(read) = std::fs::read_dir(backup_dir(root)) else {
+        return entries;
+    };
+    for item in read.flatten() {
+        let path = item.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("db") {
+            continue;
+        }
+        let Ok(metadata) = item.metadata() else {
+            continue;
+        };
+        let created_at = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_secs() as i64)
+            .unwrap_or(0);
+        entries.push(BackupEntry {
+            id: -(entries.len() as i64) - 1,
+            file_path: path.display().to_string(),
+            kind: "file".to_string(),
+            size_bytes: metadata.len() as i64,
+            created_at,
+            exists: true,
+        });
+    }
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.created_at));
+    entries
+}
+
 pub fn create_backup(root: &Path, kind: BackupKind, now: i64) -> Result<BackupEntry, LibraryError> {
     let db_path = root.join(METADATA_DIR).join("library.db");
     if !db_path.exists() {
@@ -184,15 +221,23 @@ pub fn quarantine_current_database(
     if !db_path.exists() {
         return Ok(None);
     }
-    // 恢复前把 WAL 落盘，避免复制到「半合并」状态；有其它写入时明确报错
-    let (busy, _, _): (i64, i64, i64) =
+    // 恢复前把 WAL 落盘，避免复制到「半合并」状态；有其它写入时明确报错。
+    // 库文件本身坏掉时 checkpoint 会直接报错（file is not a database）——那种情况照常
+    // 隔离文件即可（「库受损」向导就是为它准备的，用户要的正是这份损坏副本）。
+    let checkpoint: Result<(i64, i64, i64), _> =
         connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })?;
-    if busy != 0 {
-        return Err(LibraryError::Invalid(
-            "库正在被其它窗口写入，请关闭阅读器后重试".to_string(),
-        ));
+        });
+    match checkpoint {
+        Ok((busy, _, _)) if busy != 0 => {
+            return Err(LibraryError::Invalid(
+                "库正在被其它窗口写入，请关闭阅读器后重试".to_string(),
+            ));
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!(%error, "wal_checkpoint 失败（库文件可能已损坏），继续隔离当前库");
+        }
     }
     let dir = root.join(METADATA_DIR).join(RECOVERY_DIR);
     std::fs::create_dir_all(&dir)?;

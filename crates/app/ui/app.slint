@@ -23,6 +23,7 @@ import { AppDialogs } from "app-dialogs.slint";
 import { LibraryTidyDialogs } from "tidy-dialogs.slint";
 import { LibraryDuplicatesDialogs } from "duplicates-dialogs.slint";
 import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
+import { LibraryCorruptDialog } from "library-corrupt-dialog.slint";
 import { LibraryComicVineDialogs } from "comicvine-dialogs.slint";
 import { LibrarySmartListDialogs } from "smartlist-dialogs.slint";
 
@@ -167,6 +168,15 @@ export component AppWindow inherits Window {
     in-out property <string> delete-confirm-text: "";
     /// 维护（GAP-P1-5，LIB-30）
     in-out property <bool> show-maintenance: false;
+    /// 「库受损」启动向导（LIB-30）：打开失败且库文件存在时自动弹出
+    in-out property <bool> show-corrupt: false;
+    in-out property <string> corrupt-path: "";
+    in-out property <string> corrupt-diagnosis: "";
+    in-out property <bool> corrupt-busy: false;
+    in-out property <string> corrupt-status: "";
+    in-out property <bool> corrupt-status-error: false;
+    in-out property <[BackupRow]> corrupt-backups;
+    in-out property <bool> corrupt-show-backups: false;
     in-out property <string> maintenance-status: "";
     in-out property <string> maintenance-backups-text: "";
     in-out property <[BackupRow]> maintenance-backups;
@@ -427,6 +437,12 @@ export component AppWindow inherits Window {
     callback diagnose-path();
     callback repair-path();
     callback close-maintenance();
+    /// 「库受损」启动向导（LIB-30）
+    callback corrupt-repair();
+    callback corrupt-toggle-backups();
+    callback corrupt-restore(int);
+    callback corrupt-reopen();
+    callback corrupt-cancel();
     callback move-in-list(int, int);
     /// 卡片封面翻页（◀ / ▶，LIB-07；Rust 侧越界会弹提示）
     callback cover-step(int, int);
@@ -974,6 +990,25 @@ export component AppWindow inherits Window {
             diagnose-path => { root.diagnose-path(); }
             repair-path => { root.repair-path(); }
             close-maintenance => { root.close-maintenance(); }
+        }
+
+        // ── 「库受损」启动向导（ui/library-corrupt-dialog.slint，LIB-30） ──
+        LibraryCorruptDialog {
+            width: 100%;
+            height: 100%;
+            show-corrupt <=> root.show-corrupt;
+            corrupt-path <=> root.corrupt-path;
+            corrupt-diagnosis <=> root.corrupt-diagnosis;
+            corrupt-busy <=> root.corrupt-busy;
+            corrupt-status <=> root.corrupt-status;
+            corrupt-status-error <=> root.corrupt-status-error;
+            corrupt-backups <=> root.corrupt-backups;
+            corrupt-show-backups <=> root.corrupt-show-backups;
+            corrupt-repair => { root.corrupt-repair(); }
+            corrupt-toggle-backups => { root.corrupt-toggle-backups(); }
+            corrupt-restore(id) => { root.corrupt-restore(id); }
+            corrupt-reopen => { root.corrupt-reopen(); }
+            corrupt-cancel => { root.corrupt-cancel(); }
         }
 
         // ── 重复项与删除对话框（ui/duplicates-dialogs.slint） ──
