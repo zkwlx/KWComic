@@ -20,6 +20,8 @@ pub const RECENT_DAYS: i64 = 30;
 pub const PUBLISHER_LIMIT: usize = 10;
 /// 阅读排行（时长 / 次数）各列几名。
 pub const READING_TOP_LIMIT: usize = 10;
+/// 系列进度最多列几个（`docs/17` #12：按系列的进度）。
+pub const SERIES_LIMIT: usize = 10;
 const DAY_SECONDS: i64 = 86_400;
 
 /// 一个分桶：名称 + 数量（+ 体积，仅部分维度用）。
@@ -51,6 +53,14 @@ pub struct ReadingRank {
     pub open_count: i64,
 }
 
+/// 一个系列的阅读进度（`docs/17` #12）：总卷数与其中已读的卷数。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesProgress {
+    pub series: String,
+    pub total: u32,
+    pub read: u32,
+}
+
 /// 统计结果。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LibraryStats {
@@ -77,6 +87,11 @@ pub struct LibraryStats {
     pub top_by_reading_time: Vec<ReadingRank>,
     /// 打开次数排行榜（TOP N）。
     pub top_by_open_count: Vec<ReadingRank>,
+    /// 有阅读记录（`reading_seconds > 0`）的本数：单本平均时长的分母
+    /// （时长总和只由这些本贡献，平均口径自洽）。
+    pub with_reading_record: u32,
+    /// 系列进度（前 `SERIES_LIMIT` 个，按卷数；空系列不进榜，见 `series_progress`）。
+    pub series_progress: Vec<SeriesProgress>,
     /// 分布类数据是否来自采样。
     pub sampled: bool,
     /// 采样步长（1 = 全量）。
@@ -165,6 +180,12 @@ impl LibraryStore {
         )?;
         stats.top_by_reading_time = reading_rank(&connection, ReadingRankKey::Seconds)?;
         stats.top_by_open_count = reading_rank(&connection, ReadingRankKey::Opens)?;
+        stats.with_reading_record = connection.query_row(
+            "SELECT COUNT(*) FROM comic_info WHERE reading_seconds > 0",
+            [],
+            |row| row.get::<_, i64>(0),
+        )? as u32;
+        stats.series_progress = series_progress(&connection, &sample_clause)?;
         Ok(stats)
     }
 }
@@ -418,6 +439,36 @@ fn reading_rank(
     Ok(ranks)
 }
 
+/// 系列进度：按 `comic_info.series` 分组，给卷数与已读卷数，取前 `SERIES_LIMIT` 个。
+///
+/// 只统计填了系列名的条目：空系列是一堆互不相关的散本，归成一个组没有意义
+///（与「未知」分桶不同——出版社缺失仍是有意义的「未知」，系列缺失不是）。
+/// 排序按卷数（并列按系列名），让进度条最多的大系列先出现。
+fn series_progress(
+    connection: &rusqlite::Connection,
+    sample_clause: &str,
+) -> Result<Vec<SeriesProgress>, LibraryError> {
+    let sql = format!(
+        "SELECT TRIM(info.series) AS name, COUNT(*), COALESCE(SUM(info.read), 0)
+         FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
+         WHERE TRIM(info.series) <> ''{sample_clause}
+         GROUP BY name ORDER BY COUNT(*) DESC, name LIMIT {SERIES_LIMIT}"
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map([], |row| {
+        Ok(SeriesProgress {
+            series: row.get(0)?,
+            total: row.get::<_, i64>(1)? as u32,
+            read: row.get::<_, i64>(2)? as u32,
+        })
+    })?;
+    let mut progress = Vec::new();
+    for row in rows {
+        progress.push(row?);
+    }
+    Ok(progress)
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -577,6 +628,49 @@ mod tests {
     }
 
     #[test]
+    fn reading_average_completion_and_series_progress_track_the_ledger() {
+        let (_dir, store) = seeded();
+        let a = comic_id(&store, "a.cbz");
+        let b = comic_id(&store, "b.cbz");
+        let c = comic_id(&store, "c.cbz");
+        {
+            let connection = store.connection().expect("连接");
+            // a 已读 1 小时、b 在读 10 分钟、c 没有阅读记录
+            for (comic_id, seconds, opens, read) in [(a, 3_600, 2, 1), (b, 600, 1, 0)] {
+                connection
+                    .execute(
+                        "UPDATE comic_info SET reading_seconds = ?1, open_count = ?2,
+                                read = ?3, has_been_opened = 1
+                         WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?4)",
+                        rusqlite::params![seconds, opens, read, comic_id],
+                    )
+                    .expect("写账本");
+            }
+            // 把 c 的系列清空：空系列不进系列榜（散本归组没有意义）
+            connection
+                .execute(
+                    "UPDATE comic_info SET series = ''
+                     WHERE id = (SELECT comic_info_id FROM comic WHERE id = ?1)",
+                    rusqlite::params![c],
+                )
+                .expect("清空系列");
+        }
+
+        let stats = store.stats(1_700_000_000, 0).expect("统计");
+        assert_eq!(stats.with_reading_record, 2, "只有 a、b 有阅读记录");
+        assert_eq!(
+            stats.series_progress.len(),
+            1,
+            "只有「星落」有系列名：{:#?}",
+            stats.series_progress
+        );
+        let series = &stats.series_progress[0];
+        assert_eq!(series.series, "星落");
+        assert_eq!(series.total, 2, "系列里只剩 a、b 两卷");
+        assert_eq!(series.read, 1, "其中 a 已读");
+    }
+
+    #[test]
     fn reading_state_and_recent_days_track_progress() {
         let (_dir, store) = seeded();
         let now = 1_700_000_000;
@@ -724,8 +818,8 @@ mod tests {
                 transaction
                     .execute(
                         "INSERT INTO comic (id, parent_id, comic_info_id, file_name, path,
-                            size_bytes, mtime, missing, added)
-                         VALUES (?1, 0, ?1, ?2, ?3, ?4, 0, 0, 0)",
+                            size_bytes, mtime, added)
+                         VALUES (?1, 0, ?1, ?2, ?3, ?4, 0, 0)",
                         rusqlite::params![
                             index + 1,
                             format!("book{index}.cbz"),

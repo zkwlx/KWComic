@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use comic_library_core::{LibraryStats, ReadingRank, StatsBucket};
+use comic_library_core::{LibraryStats, ReadingRank, SeriesProgress, StatsBucket};
 
 use slint::SharedString;
 
@@ -61,6 +61,32 @@ pub fn column_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
     bucket_rows(buckets)
 }
 
+/// 系列进度行（`docs/17` #12）：条形 = 已读卷数 / 总卷数，右侧「3 / 8 卷 · 38%」。
+///
+/// 与 `bucket_rows`（条形相对最大值）不同：这里的 `share` 是**绝对进度**，
+/// 所以进度条之间可以直接比较「谁读得更全」。
+pub fn series_progress_rows(series: &[SeriesProgress]) -> Vec<StatsBucketRow> {
+    series
+        .iter()
+        .map(|row| StatsBucketRow {
+            label: row.series.clone().into(),
+            value_text: crate::tr!(
+                "{} / {} 卷 · {}%",
+                row.read,
+                row.total,
+                percent(row.read, row.total)
+            )
+            .into(),
+            share: if row.total == 0 {
+                0.0
+            } else {
+                row.read as f32 / row.total as f32
+            },
+            show_label: true,
+        })
+        .collect()
+}
+
 /// 「最近 30 天」的柱状图行：标签是当天的 UTC epoch 秒（core 的约定），这里换成 `MM-DD`，
 /// 并且只给首 / 每 `label_every` 天显示刻度。
 ///
@@ -77,6 +103,34 @@ pub fn recent_day_rows(buckets: &[StatsBucket], label_every: usize) -> Vec<Stats
         row.show_label = index == 0 || index % step == 0 || (index == last && last % step >= 3);
     }
     rows
+}
+
+/// 单本平均时长：总时长 / **有阅读记录**（`reading_seconds > 0`）的本数。
+///
+/// 分母不用全库本数（没打开过的本会把均值稀释成一条没意义的线），也不用打开次数
+///（那是「平均每次」）；一条记录都没有时给 0。
+pub fn average_comic_seconds(stats: &LibraryStats) -> i64 {
+    let count = i64::from(stats.with_reading_record);
+    if count == 0 {
+        return 0;
+    }
+    stats.total_reading_seconds / count
+}
+
+/// 完成率：翻开过的书里读完的比例（`read / (read + in_progress)`）。
+///
+/// 与 KPI 的「已读率」（已读 / 全库）不同：完成率只在**已经翻开过**的书里算，
+/// 衡量的是「开始读的有没有读完」。
+pub fn completion_percent(stats: &LibraryStats) -> u32 {
+    percent(stats.read, stats.read + stats.in_progress)
+}
+
+/// 「阅读进度」分组标题右侧的完成率文案。
+pub fn completion_text(stats: &LibraryStats) -> String {
+    crate::tr!(
+        "完成率 {}%（翻开过的书里读完的比例）",
+        completion_percent(stats)
+    )
 }
 
 /// KPI 卡片：漫画数 / 总页数 / 总体积 / **总阅读时长** / 已读率。
@@ -108,8 +162,9 @@ pub fn kpi_rows(stats: &LibraryStats) -> Vec<StatsKpiRow> {
             label: crate::tr!("总阅读时长").into(),
             value: format_duration(stats.total_reading_seconds).into(),
             note: crate::tr!(
-                "共 {} 次打开",
-                crate::common::format_count(stats.total_open_count)
+                "共 {} 次打开 · 平均每本 {}",
+                crate::common::format_count(stats.total_open_count),
+                format_duration(average_comic_seconds(stats)),
             )
             .into(),
         },
@@ -458,6 +513,63 @@ mod tests {
     }
 
     /// 评分迷你柱：只给「未评分」与整星刻度，半星档留空（高度仍按真实桶归一）。
+    #[test]
+    fn reading_averages_completion_and_series_progress_format() {
+        let stats = LibraryStats {
+            comics: 10,
+            read: 3,
+            in_progress: 1,
+            unread: 6,
+            total_reading_seconds: 7_200,
+            total_open_count: 12,
+            with_reading_record: 4,
+            series_progress: vec![
+                SeriesProgress {
+                    series: "星落".to_string(),
+                    total: 8,
+                    read: 3,
+                },
+                SeriesProgress {
+                    series: "散本".to_string(),
+                    total: 2,
+                    read: 2,
+                },
+                SeriesProgress {
+                    series: "空".to_string(),
+                    total: 0,
+                    read: 0,
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(average_comic_seconds(&stats), 1_800, "7200 秒 / 4 本有记录");
+        assert_eq!(
+            kpi_rows(&stats)[3].note,
+            "共 12 次打开 · 平均每本 30 分",
+            "单本平均时长跟在「总阅读时长」卡片的注释里"
+        );
+        assert_eq!(completion_percent(&stats), 75, "已读 3 / 翻开过 4");
+        assert_eq!(
+            completion_text(&stats),
+            "完成率 75%（翻开过的书里读完的比例）"
+        );
+        let rows = series_progress_rows(&stats.series_progress);
+        assert_eq!(rows[0].label, "星落");
+        assert_eq!(rows[0].value_text, "3 / 8 卷 · 38%");
+        assert!((rows[0].share - 0.375).abs() < 1e-6, "条形是绝对进度");
+        assert_eq!(rows[1].value_text, "2 / 2 卷 · 100%");
+        assert!((rows[1].share - 1.0).abs() < 1e-6);
+        assert_eq!(rows[2].share, 0.0, "总卷数 0 不做除法");
+        // 没有记录 / 没翻开过：给 0 而不是除零
+        let empty = LibraryStats::default();
+        assert_eq!(average_comic_seconds(&empty), 0);
+        assert_eq!(completion_percent(&empty), 0);
+        assert_eq!(
+            completion_text(&empty),
+            "完成率 0%（翻开过的书里读完的比例）"
+        );
+    }
+
     #[test]
     fn rating_chart_keeps_whole_star_labels_only() {
         let buckets = vec![

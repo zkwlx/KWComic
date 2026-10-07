@@ -61,6 +61,11 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <[StatsRankRow]> stats-rank-time;
     in-out property <[StatsRankRow]> stats-rank-opens;
     in-out property <string> stats-reading-total-text: "";
+    /// 系列进度（`docs/17` #12）：前 10 个系列按 5 + 5 拆两栏渲染。
+    in-out property <[StatsBucketRow]> stats-series-a;
+    in-out property <[StatsBucketRow]> stats-series-b;
+    /// 「阅读进度」分组标题右侧的完成率文案（`stats_view::completion_text`）。
+    in-out property <string> stats-completion-text: "";
     in-out property <string> stats-sample-note: "";
     /// 评分分布（迷你柱状图，见 `stats_view::rating_chart_rows`）
     in-out property <[StatsBucketRow]> stats-rating-chart;
@@ -637,6 +642,38 @@ export component LibraryContentDialogs inherits Rectangle {
                             }
                         }
 
+                        // ── 系列进度（前 10，5 + 5 两栏；条形 = 已读卷数 / 总卷数）──
+                        // 没有系列名的库（散本）整块隐藏，不留空标题
+                        if (root.stats-series-a.length > 0 || root.stats-series-b.length > 0): HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                StatsSection {
+                                    title: @tr("系列进度（前 10，按卷数）");
+                                    hint: @tr("条形 = 已读卷数 / 总卷数");
+                                }
+                                for bucket in root.stats-series-a: StatsBarRow {
+                                    data: bucket;
+                                    label-width: 128px;
+                                    value-width: 112px;
+                                    tint: Theme.success;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                // 空标题占位：右栏的行与左栏对齐，分隔线与左栏连成一条
+                                StatsSection { title: ""; }
+                                for bucket in root.stats-series-b: StatsBarRow {
+                                    data: bucket;
+                                    label-width: 128px;
+                                    value-width: 112px;
+                                    tint: Theme.success;
+                                }
+                            }
+                        }
+
                         // ── 最近 30 天 + 年代分布（柱状图成对，图表高 56px）──
                         HorizontalLayout {
                             spacing: 20px;
@@ -675,7 +712,10 @@ export component LibraryContentDialogs inherits Rectangle {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                StatsSection { title: @tr("阅读进度"); }
+                                StatsSection {
+                                    title: @tr("阅读进度");
+                                    hint: root.stats-completion-text;
+                                }
                                 // 进度条 + 图例在剩余空间里垂直居中：右栏是柱状图（更高），
                                 // 左栏若顶对齐会在下方留一块空白（2026-10-04 用户反馈）
                                 VerticalLayout {

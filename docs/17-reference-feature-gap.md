@@ -57,7 +57,7 @@
 | 9 | **自动裁白边 / 跨页拆分** | Mihon「Crop borders / Split wide pages」、Perfect Viewer、CDisplayEx | 🟡 **裁白边已落地（2026-10-07，0.1.87）**：`comic_imaging::detect_content_box` + 管线缩放前逐页裁（设置 `imageCropBorders`，默认关）；❌ 跨页拆分未做（需要逐页宽高比 + 图像切分 + 逻辑页展开） | 扫描件常见 | 拆分仍落 `imaging` + 阅读器逻辑页 |
 | 10 | **无痕阅读**（本次不写进度/统计） | Komga「Incognito」、Mihon「Incognito」 | 无（`rg 'incognito|无痕'` 为空） | 试读/回顾时不想污染进度；实现=会话级开关 |
 | 11 | **命名书签 / 无限书签位** | Komga、Kavita 的书签与批注 | 只有 3 个快捷书签位（对齐 YACReader） | 漫画场景需求低；PDF/EPUB 的批注可一并考虑 |
-| 12 | **阅读统计增强**（连续阅读天数、单本平均时长、完成率、按系列的进度） | Mihon 的统计页、Kavita 的阅读记录 | 统计页已有总量/分布/最近 30 天；阅读账本（`reading_seconds`/`open_count`）已落库 | 数据都在，纯聚合 + 图表 |
+| 12 | **阅读统计增强**（连续阅读天数、单本平均时长、完成率、按系列的进度） | Mihon 的统计页、Kavita 的阅读记录 | ✅ **已落地（2026-10-06 连续天数 0.1.79；2026-10-07 单本平均时长 / 完成率 / 系列进度 0.1.88）**：平均时长 = 总时长 ÷ 有阅读记录本数（KPI 注释）、完成率 = 已读 ÷ 翻开过（阅读进度标题右侧）、系列进度前 10 两栏（条形 = 已读卷数 ÷ 总卷数） | 数据都在，纯聚合 + 图表；落 `docs/05` LIB-43 |
 | 13 | **翻页过渡动画**（淡入/滑动，低性能模式可关） | Mihon、CDisplayEx、部分 Web 阅读器 | 无；只有预取保证「无白屏闪烁」（`docs/06` 验收标准） | 纯 UX；Slint 侧实现成本可控 |
 | 14 | **最近列表增强**（单条移除 / 重新定位） | YACReader、Komga 的「继续阅读」条目管理 | `docs/12` GAP-P2-7 🟡：core 只有 `recent`/`clear_recent`，缺写入口 | 小缺口，顺手可补 |
 | 15 | **损坏库启动向导**（打开失败 → 修复 / 从备份恢复 / 重建） | Komga/Kavita 的库修复流程；YACReader 的库重建 | `docs/12` 🟡：「恢复走已打开库的 `restore_backup`」，`maintenance::restore_library`（不依赖 store）已就绪但没有 UI | core 都写好了，差一个对话框 |

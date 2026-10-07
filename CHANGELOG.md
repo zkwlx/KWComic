@@ -215,6 +215,33 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 阅读统计增强：单本平均时长 / 完成率 / 系列进度（`docs/17` #12 收口，0.1.88）
+
+- **背景**：`docs/17` 第二梯队 #12「阅读统计增强」只落了「连续阅读天数」（0.1.79）——
+  统计页有总量、排名与近 30 天曲线，但没有「平均读多久」「翻开过的读完没有」「哪个系列没读完」。
+- **实现**（口径写进 `docs/05` LIB-43）：
+  - **单本平均时长** = 总阅读时长 ÷ 有阅读记录的本数（`reading_seconds > 0`；分母不含从未打开的书，
+    避免均值被稀释），跟在 KPI「总阅读时长」卡片注释里（「共 N 次打开 · 平均每本 X」）。
+  - **完成率** = 已读 ÷ 翻开过（`read / (read + in_progress)`），与「已读率 = 已读 / 全库」是两个口径；
+    显示在「阅读进度」分组标题右侧（「完成率 50%（翻开过的书里读完的比例）」）。
+  - **系列进度（前 10，按卷数）**：`stats.rs` 新增 `series_progress` 聚合（按 `comic_info.series` 分组，
+    给卷数与已读卷数，空系列的散本不进榜），面板新增两栏各 5 行（5 + 5 由 `div_ceil` 拆分），
+    条形是**绝对进度**（已读 ÷ 总卷数，不是相对最大值）。
+  - `LibraryStats` 新增 `with_reading_record` / `series_progress`；展示换算集中在 `stats_view`
+    的 `average_comic_seconds` / `completion_text` / `series_progress_rows`。
+  - 顺手修好 `--ignored` 的 20k 性能样本：它还在往已删除的 `comic.missing` 列写数据
+    （`no column named missing`），夹具按现行 schema 修正后才能跑出验收数字。
+- **旧数据**：无变化（只读聚合，不建表）。
+- **验证**：
+  - core 单测 `reading_average_completion_and_series_progress_track_the_ledger`（有记录本数 / 系列卷数与
+    已读数 / 空系列不进榜）；view 单测 `reading_averages_completion_and_series_progress_format`
+    （平均时长文案、完成率、绝对进度条形、除零兜底）。
+  - 20,000 项目录统计实测 **28.5 ms**（门槛 500 ms，`stats_on_20k_library_finish_under_500_ms`）。
+  - 截图基线 `library-stats` 重生成（快照前临时写两组系列样本、拍完还原）并肉眼复核：
+    KPI 注释「共 15 次打开 · 平均每本 33 分」、系列进度两栏（星落 1/2 · 50%、海の記憶 1/1 · 100%）、
+    完成率提示都在位；`check-i18n.sh` 通过（新增 .slint 2 条 + Rust 3 条译文）。
+  - 版本号 0.1.87 → 0.1.88（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 自动裁白边（READ-32，0.1.87）
 
 - **背景**：`docs/17` 第二梯队 #9「自动裁白边 / 跨页拆分」：扫描件四边常有纯白 / 纯黑留白，

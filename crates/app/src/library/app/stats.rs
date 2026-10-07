@@ -41,6 +41,9 @@ impl App {
             ui.set_stats_rank_time(ModelRc::new(VecModel::from(Vec::<StatsRankRow>::new())));
             ui.set_stats_rank_opens(ModelRc::new(VecModel::from(Vec::<StatsRankRow>::new())));
             ui.set_stats_reading_total_text(SharedString::default());
+            ui.set_stats_series_a(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
+            ui.set_stats_series_b(ModelRc::new(VecModel::from(Vec::<StatsBucketRow>::new())));
+            ui.set_stats_completion_text(SharedString::default());
             ui.set_stats_sample_note(SharedString::default());
             ui.set_stats_read_share(0.0);
             ui.set_stats_progress_share(0.0);
@@ -113,6 +116,17 @@ impl App {
                 ui.set_stats_reading_total_text(SharedString::from(
                     stats_view::reading_total_text(&stats),
                 ));
+                // 系列进度前 10 拆两栏各 5 行，左栏先排（面板两栏等高对齐）
+                let half = stats.series_progress.len().div_ceil(2);
+                ui.set_stats_series_a(ModelRc::new(VecModel::from(
+                    stats_view::series_progress_rows(&stats.series_progress[..half]),
+                )));
+                ui.set_stats_series_b(ModelRc::new(VecModel::from(
+                    stats_view::series_progress_rows(&stats.series_progress[half..]),
+                )));
+                ui.set_stats_completion_text(SharedString::from(stats_view::completion_text(
+                    &stats,
+                )));
                 ui.set_stats_sample_note(SharedString::from(if stats.sampled {
                     crate::tr!(
                         "近似统计：分布类数据按 1/{} 采样，总数与体积仍是精确值",

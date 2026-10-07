@@ -105,7 +105,12 @@ static ENTRIES: &[(&str, &str)] = &[
     ("数据库", "Database"),
     ("封面缓存", "Cover cache"),
     ("总阅读时长", "Total reading time"),
-    ("共 {} 次打开", "{} opens"),
+    ("共 {} 次打开 · 平均每本 {}", "{} opens · {} avg per book"),
+    (
+        "完成率 {}%（翻开过的书里读完的比例）",
+        "{}% completion (of books started)",
+    ),
+    ("{} / {} 卷 · {}%", "{} / {} volumes · {}%"),
     ("{}★", "{}\u{2605}"),
     ("{} 秒", "{} s"),
     ("{} 分", "{} min"),

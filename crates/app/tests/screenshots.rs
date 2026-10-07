@@ -507,19 +507,54 @@ fn screenshots_match_baseline() {
             &temp.path().join("reader-data"),
             &[(5_400, 3, 0), (1_800, 1, 1), (660, 9, 3), (120, 2, 6)],
         );
+        // 系列进度（0.1.88）要有系列名与已读状态才出图：直接写库造两组样本
+        // （只服务这一张快照，拍完立刻还原，后面的基线不带上它们）。
+        {
+            let store = LibraryStore::open(&library_root).expect("打开库");
+            let connection = store.connection().expect("连接");
+            for (file_name, series, read) in [
+                ("样书 000.cbz", "星落", 1),
+                ("样书 001.cbz", "星落", 0),
+                ("样书 002.cbz", "海の記憶", 1),
+            ] {
+                connection
+                    .execute(
+                        "UPDATE comic_info SET series = ?1, read = ?2
+                         WHERE id = (SELECT comic_info_id FROM comic WHERE file_name = ?3)",
+                        rusqlite::params![series, read, file_name],
+                    )
+                    .expect("写系列进度样本");
+            }
+        }
         ui.invoke_open_stats();
         let stats_ui = ui.clone_strong();
         assert!(
             wait_until(Duration::from_secs(20), move || {
                 stats_ui.get_stats_kpis().row_count() == 5
                     && stats_ui.get_stats_recent().row_count() == 30
+                    && stats_ui.get_stats_series_a().row_count() == 2
+                    && stats_ui.get_stats_series_b().row_count() == 1
             }),
-            "统计模型应就绪（5 张 KPI + 最近 30 天）"
+            "统计模型应就绪（5 张 KPI + 最近 30 天 + 系列进度 3 行）"
         );
         settle(200);
         let snapshot = ui.window().take_snapshot().expect("统计对话框截图");
         assert_matches_baseline("library-stats", &snapshot);
         ui.set_show_stats(false);
+        {
+            let store = LibraryStore::open(&library_root).expect("打开库");
+            store
+                .connection()
+                .expect("连接")
+                .execute(
+                    "UPDATE comic_info SET series = '', read = 0
+                     WHERE id IN (SELECT comic_info_id FROM comic
+                                  WHERE file_name IN ('样书 000.cbz', '样书 001.cbz',
+                                                      '样书 002.cbz'))",
+                    [],
+                )
+                .expect("还原系列样本");
+        }
         settle(100);
 
         // 大库加载遮罩（LIB-02）：阻塞式加载页排版单独留基线

@@ -70,7 +70,7 @@ pub use search::{
 pub use series::SeriesSummary;
 pub use smart_list::SmartList;
 pub use state::ReadingState;
-pub use stats::{LargestComic, LibraryStats, ReadingRank, StatsBucket};
+pub use stats::{LargestComic, LibraryStats, ReadingRank, SeriesProgress, StatsBucket};
 pub use store::{LibraryInfo, LibraryStore, METADATA_DIR};
 pub use taxonomy::{ComicTaxonomy, LABEL_COLORS, Label, ReadingList};
 pub use third_party::{
