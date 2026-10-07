@@ -6,6 +6,7 @@ pub mod disk_cache;
 pub mod nav;
 pub mod pages;
 pub mod probe;
+pub mod shortcuts;
 pub mod tile;
 pub mod toolbar;
 pub mod wide_pages;

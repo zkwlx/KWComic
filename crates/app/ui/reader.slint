@@ -14,8 +14,9 @@ import { ReaderJumpDialog } from "reader-jump-dialog.slint";
 import { ReaderPasswordDialog } from "reader-password-dialog.slint";
 import { ReaderOutline } from "reader-outline.slint";
 import { ReaderBookmarksDialog } from "reader-bookmarks-dialog.slint";
+import { ReaderShortcutsDialog } from "reader-shortcuts-dialog.slint";
 import { ReaderContextMenu } from "reader-context-menu.slint";
-import { ReaderBookmarkItem, ReaderOutlineItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
+import { ReaderBookmarkItem, ReaderOutlineItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutEditorItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component ReaderWindow inherits Window {
@@ -176,32 +177,29 @@ export component ReaderWindow inherits Window {
     in-out property <bool> fullscreen: false;
     in-out property <string> toast-text: "";
 
-    /// 帮助浮层的快捷键表（与下面的 Keys 区块一一对应；改键时两边一起改）
-    in property <[ReaderShortcutRow]> shortcut-rows: [
-        { action: "下一页", keys: "→ / ↓ / Space / PageDown" },
-        { action: "上一页", keys: "← / ↑ / ⇧Space / PageUp" },
-        { action: "第一页 / 最后一页", keys: "Home / End" },
-        { action: "跳转到页…（弹窗输入）", keys: "G" },
-        { action: "跳到首页", keys: "Home / ⌘↑" },
-        { action: "适配整页 / 宽度 / 高度", keys: "F / W / H" },
-        { action: "原始尺寸（工具栏）", keys: "—" },
-        { action: "放大 / 缩小 / 重置缩放", keys: "+ / − / 0" },
-        { action: "重置为适配整页", keys: "⌘0" },
-        { action: "单页 ⇄ 双页", keys: "D" },
-        { action: "漫画模式（右到左）", keys: "M" },
-        { action: "连续滚动", keys: "C" },
-        { action: "平铺总览", keys: "O" },
-        { action: "旋转右 / 左", keys: "R / ⇧R" },
-        { action: "书签 1/2/3（空位设置 / 同页清除 / 其它跳转）", keys: "1 / 2 / 3（⌥1/⌥2/⌥3 也可设置）" },
-        { action: "打开文件", keys: "⌘O" },
-        { action: "打开文件夹", keys: "⇧⌘O" },
-        { action: "打开最近一部", keys: "⌃⌘O" },
+    /// 帮助浮层的**可自定义**裸键表（Rust 按生效映射推，启动与改键后刷新）
+    in-out property <[ReaderShortcutRow]> shortcut-rows: [];
+    /// 帮助浮层里改动不了的部分：⌘/⌥ 走的系统菜单与窗口动作
+    in property <[ReaderShortcutRow]> fixed-shortcut-rows: [
+        { action: "打开文件 / 文件夹 / 最近一部", keys: "⌘O / ⇧⌘O / ⌃⌘O" },
         { action: "上一部 / 下一部漫画", keys: "⇧⌘← / ⇧⌘→" },
-        { action: "缩略图流", keys: "⌘F（另有 T）" },
-        { action: "调整 / 设置面板", keys: "⌘," },
-        { action: "快捷键帮助", keys: "⌘?" },
+        { action: "跳到首页 / 重置为适配整页", keys: "⌘↑ / ⌘0" },
+        { action: "缩放（菜单 / 工具栏）", keys: "⌘+ / ⌘−" },
+        { action: "放大镜（开关 / 更大 / 更小）", keys: "⌘Y / ⌥] / ⌥[" },
+        { action: "设置书签 1/2/3", keys: "⌥1 / ⌥2 / ⌥3" },
+        { action: "缩略图流 / 目录 / 调整面板", keys: "⌘F / 无 / ⌘," },
+        { action: "快捷键设置 / 帮助", keys: "⌘⌥, / ⌘?" },
+        { action: "全屏 / 显示隐藏工具栏", keys: "⌃⌘F / ⌘⇧T" },
         { action: "关闭窗口 / 退出", keys: "⌘W / Esc（先关浮层）" },
     ];
+
+    // ── 快捷键编辑器（`docs/17` #6）：只改裸键；⌘/⌥ 组合在系统菜单里 ──
+    in-out property <bool> show-shortcuts: false;
+    in-out property <[ReaderShortcutEditorItem]> shortcut-editor-rows;
+    in-out property <string> shortcut-hint: "";
+    in-out property <bool> shortcut-hint-error: false;
+    /// 编辑器里是否有行在等待按键（对话框据此决定 Esc 的含义）
+    in-out property <bool> shortcut-recording: false;
 
     // ── 设置（读写 settings.json，docs/12 GAP-P0-1） ──
     /// 0 = 最近邻，1 = 双线性，2 = Lanczos3
@@ -306,6 +304,17 @@ export component ReaderWindow inherits Window {
     callback rotate-by(int);
     callback fit-reset();
     callback toggle-help();
+
+    // ── 快捷键编辑器（docs/17 #6）：裸键由 Rust 按设置路由（这里只上报按键） ──
+    /// 按键上报：`(按键文本, 输入框是否持焦点) -> 是否已处理`（Rust 查映射并执行动作）
+    callback try-shortcut(string, bool) -> bool;
+    callback open-shortcuts();
+    callback close-shortcuts();
+    callback record-shortcut(string);
+    callback reset-shortcut(string);
+    callback reset-all-shortcuts();
+    /// 录制态下的按键（Rust 判断是取消还是绑定）
+    callback recorded-shortcut(string);
     callback toggle-problems();
     callback skip-problem(int);
     callback goto-problem(int);
@@ -566,6 +575,12 @@ export component ReaderWindow inherits Window {
                 enabled: root.has-comic;
                 activated => { root.toggle-settings(); }
             }
+            MenuItem {
+                title: @tr("快捷键…");
+                shortcut: @keys(Control + Alt + ",");
+                enabled: root.has-comic;
+                activated => { root.open-shortcuts(); }
+            }
             MenuSeparator {}
             MenuItem {
                 title: @tr("快捷键说明…");
@@ -576,62 +591,16 @@ export component ReaderWindow inherits Window {
         }
     }
 
-    // 裸键快捷键（docs/07 第 5 节）
+    // 裸键快捷键（docs/07 第 5 节）：**按键 → 动作**的映射在 Rust 侧（按设置 `shortcuts`），
+    // 这里只上报按键文本——用户改键立即生效，快捷键编辑器也走同一条路（docs/17 #6）。
+    // ⌘/⌥ 组合仍然走上面的原生菜单（macOS 上 Slint 不投递修饰键状态，见 docs/12 R8）。
     keys := FocusScope {
         init => { keys.focus(); }
-        // 任何按键都算活动（自动隐藏倒计时用；capture 阶段先于 KeyBinding）
         capture-key-pressed(event) => {
             root.ui-activity();
+            if (root.try-shortcut(event.text, root.input-focused)) { return accept; }
             return reject;
         }
-        // 翻页：→ / ↓ / Space / PgDn 往后翻，← / ↑ / ⇧Space / PgUp 往前翻
-        // （RTL 漫画模式下方向相反，见 src/reader/nav.rs）
-        KeyBinding { keys: @keys(RightArrow); enabled: !root.input-focused; activated => { root.next-page(); } }
-        KeyBinding { keys: @keys(DownArrow); enabled: !root.input-focused; activated => { root.next-page(); } }
-        KeyBinding { keys: @keys(Space); enabled: !root.input-focused; activated => { root.next-page(); } }
-        KeyBinding { keys: @keys(PageDown); enabled: !root.input-focused; activated => { root.next-page(); } }
-        KeyBinding { keys: @keys(LeftArrow); enabled: !root.input-focused; activated => { root.prev-page(); } }
-        KeyBinding { keys: @keys(UpArrow); enabled: !root.input-focused; activated => { root.prev-page(); } }
-        KeyBinding { keys: @keys(Shift + Space); enabled: !root.input-focused; activated => { root.prev-page(); } }
-        KeyBinding { keys: @keys(PageUp); enabled: !root.input-focused; activated => { root.prev-page(); } }
-        KeyBinding { keys: @keys(Home); enabled: !root.input-focused; activated => { root.first-page(); } }
-        KeyBinding { keys: @keys(End); enabled: !root.input-focused; activated => { root.last-page(); } }
-
-        // 适配与缩放
-        KeyBinding { keys: @keys(F); enabled: !root.input-focused; activated => { root.set-fit(0); } }
-        KeyBinding { keys: @keys(W); enabled: !root.input-focused; activated => { root.set-fit(1); } }
-        KeyBinding { keys: @keys(H); enabled: !root.input-focused; activated => { root.set-fit(2); } }
-        KeyBinding { keys: @keys(Plus); enabled: !root.input-focused; activated => { root.zoom-in(); } }
-        KeyBinding { keys: @keys(Equals); enabled: !root.input-focused; activated => { root.zoom-in(); } }
-        KeyBinding { keys: @keys(HyphenMinus); enabled: !root.input-focused; activated => { root.zoom-out(); } }
-        KeyBinding { keys: @keys("0"); enabled: !root.input-focused; activated => { root.zoom-reset(); } }
-
-        // 阅读模式
-        KeyBinding { keys: @keys(D); enabled: !root.input-focused; activated => { root.toggle-mode(); } }
-        KeyBinding { keys: @keys(M); enabled: !root.input-focused; activated => { root.toggle-direction(); } }
-        KeyBinding { keys: @keys(C); enabled: !root.input-focused; activated => { root.set-mode(2); } }
-        // O = 总览（平铺）；G 让给「跳转到页」（2026-10-01 用户要求）
-        KeyBinding { keys: @keys(O); enabled: !root.input-focused; activated => { root.set-mode(3); } }
-
-        // 跳转到页：把焦点交给底栏的跳页输入框（与菜单「浏览 → 跳转到页…」同一条路）
-        KeyBinding { keys: @keys(G); enabled: !root.input-focused; activated => { root.open-jump-dialog(); } }
-
-        // 旋转
-        KeyBinding { keys: @keys(R); enabled: !root.input-focused; activated => { root.rotate(); } }
-        KeyBinding { keys: @keys(Shift + R); enabled: !root.input-focused; activated => { root.rotate-by(-1); } }
-
-        // 放大镜尺寸（READ-20；倍数用菜单里的 ⌥[ / ⌥]）
-        KeyBinding { keys: @keys(OpenBracket); enabled: !root.input-focused && root.show-magnifier; activated => { root.magnifier-size(-40); } }
-        KeyBinding { keys: @keys(CloseBracket); enabled: !root.input-focused && root.show-magnifier; activated => { root.magnifier-size(40); } }
-
-        // 面板（裸键备选；⌘/⌥ 组合见上面的菜单）
-        KeyBinding { keys: @keys(T); enabled: !root.input-focused; activated => { root.toggle-thumbs(); } }
-
-        // 书签：1/2/3 智能跳转/设置/清除（设置书签的 ⌥1/2/3 见菜单）
-        KeyBinding { keys: @keys("1"); enabled: !root.input-focused; activated => { root.goto-bookmark(1); } }
-        KeyBinding { keys: @keys("2"); enabled: !root.input-focused; activated => { root.goto-bookmark(2); } }
-        KeyBinding { keys: @keys("3"); enabled: !root.input-focused; activated => { root.goto-bookmark(3); } }
-        KeyBinding { keys: @keys(Escape); activated => { root.escape-pressed(); } }
     }
 
     /// 有输入框持有焦点时禁用裸键（现在是跳页弹窗的输入框）
@@ -954,6 +923,7 @@ export component ReaderWindow inherits Window {
                 set-direction(index) => { root.set-direction(index); }
                 set-cover-single(single) => { root.set-cover-single(single); }
                 apply-rotation-to-all => { root.apply-rotation-to-all(); }
+                open-shortcuts => { root.open-shortcuts(); }
             }
 
             // 文件问题面板（READ-30）：失败页清单 + 跳转 + 跳过（跳过页交付占位图）
@@ -1265,9 +1235,27 @@ export component ReaderWindow inherits Window {
     ReaderHelpOverlay {
         show-help: root.show-help;
         shortcut-rows: root.shortcut-rows;
+        fixed-shortcut-rows: root.fixed-shortcut-rows;
         app-version: root.app-version;
         toggle-help => { root.toggle-help(); }
     }
+
+    // ── 快捷键编辑器（docs/17 #6；实现在 ui/reader-shortcuts-dialog.slint） ──
+    shortcuts_dialog := ReaderShortcutsDialog {
+        show-shortcuts: root.show-shortcuts;
+        rows: root.shortcut-editor-rows;
+        hint: root.shortcut-hint;
+        hint-error: root.shortcut-hint-error;
+        recording: root.shortcut-recording;
+        close-shortcuts => { root.close-shortcuts(); }
+        record-shortcut(id) => { root.record-shortcut(id); }
+        reset-shortcut(id) => { root.reset-shortcut(id); }
+        reset-all-shortcuts => { root.reset-all-shortcuts(); }
+        recorded(text) => { root.recorded-shortcut(text); }
+    }
+
+    /// 编辑器打开 / 进入录制：把焦点交给它（页面裸键暂时不生效）。
+    public function focus-shortcut-recorder() { shortcuts_dialog.focus-recorder(); }
 
     // ── 导出页码范围对话框（实现在 ui/reader-export-dialog.slint） ──
     ReaderExportDialog {

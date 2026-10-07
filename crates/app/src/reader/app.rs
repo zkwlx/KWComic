@@ -57,6 +57,7 @@ mod magnifier;
 mod persist;
 mod render;
 mod settings_ui;
+mod shortcuts;
 mod slices;
 mod tile;
 mod toast;
@@ -371,6 +372,10 @@ pub struct App {
     inner: Arc<Inner>,
     /// 设置只在 UI 线程读写（`App` 是 `Rc`）。
     settings: RefCell<Settings>,
+    /// 快捷键生效映射（`docs/17` #6；唯一写入方是 `app::shortcuts` 模块，UI 线程）。
+    shortcuts: RefCell<crate::reader::shortcuts::ShortcutMap>,
+    /// 快捷键编辑器正在录制的动作 id（`None` = 没在录制）。
+    shortcut_recording: RefCell<Option<String>>,
     /// 平铺模式（READ-29）的窗口尺寸看门狗：窗口尺寸变了就重排，
     /// 不依赖某个控件是否在场/是否上报视口（见 `tile_viewport`）。
     _tile_size_watch: slint::Timer,
@@ -467,6 +472,8 @@ impl App {
             ui: ui.as_weak(),
             inner,
             settings: RefCell::new(settings),
+            shortcuts: RefCell::new(crate::reader::shortcuts::ShortcutMap::default()),
+            shortcut_recording: RefCell::new(None),
             _tile_size_watch: slint::Timer::default(),
             _window_state_watch: slint::Timer::default(),
             _fullscreen_restore_watch: slint::Timer::default(),
@@ -481,6 +488,7 @@ impl App {
         });
         app.wire(ui);
         app.apply_settings();
+        app.load_shortcuts();
         app.start_toolbar_watchdog();
         app.start_tile_size_watch();
         app.start_window_state_watch();
@@ -1929,6 +1937,22 @@ impl App {
             return;
         };
         request_continuous_page(&ui, &self.inner, &current, page, false);
+    }
+
+    /// 缩略图流开关（工具栏 / 菜单 / 裸键共用同一条路）。
+    fn toggle_thumbs(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let show = !ui.get_show_thumbs();
+        ui.set_show_thumbs(show);
+        if show {
+            // 右侧浮层互斥：同一时刻只开一个（缩略图 / 目录 / 调整 / 文件问题）
+            ui.set_show_outline(false);
+            ui.set_show_settings(false);
+            ui.set_show_problems(false);
+            self.push_thumbs(&ui);
+        }
     }
 
     fn request_thumb(self: &Rc<Self>, page: u32) {

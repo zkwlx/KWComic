@@ -872,6 +872,73 @@ static ENTRIES: &[(&str, &str)] = &[
         "网络功能已在设置里关闭（设置 → 启用网络功能）",
         "Network features are disabled in Settings → Enable network features",
     ),
+    // ── 快捷键自定义（`docs/17` #6）──
+    ("下一页", "Next page"),
+    ("上一页", "Previous page"),
+    ("跳到首页", "Jump to first page"),
+    ("跳到末页", "Jump to last page"),
+    ("适配整页", "Fit page"),
+    ("适配宽度", "Fit width"),
+    ("适配高度", "Fit height"),
+    ("放大", "Zoom in"),
+    ("缩小", "Zoom out"),
+    ("重置缩放", "Reset zoom"),
+    ("单页 / 双页切换", "Toggle single/double page"),
+    ("漫画模式（右到左）", "Manga mode (right to left)"),
+    ("连续滚动", "Continuous scrolling"),
+    ("平铺总览", "Tile overview"),
+    ("跳转到页…", "Go to page…"),
+    ("顺时针旋转（本页）", "Rotate clockwise (this page)"),
+    ("逆时针旋转（本页）", "Rotate counter-clockwise (this page)"),
+    ("放大镜尺寸 −（开启时）", "Magnifier size − (while on)"),
+    ("放大镜尺寸 +（开启时）", "Magnifier size + (while on)"),
+    ("缩略图流", "Thumbnail flow"),
+    (
+        "书签 1（跳转 / 设置 / 清除）",
+        "Bookmark 1 (jump / set / clear)",
+    ),
+    (
+        "书签 2（跳转 / 设置 / 清除）",
+        "Bookmark 2 (jump / set / clear)",
+    ),
+    (
+        "书签 3（跳转 / 设置 / 清除）",
+        "Bookmark 3 (jump / set / clear)",
+    ),
+    ("退出 / 取消（关浮层）", "Quit / cancel (close overlays)"),
+    ("（未绑定）", "(unbound)"),
+    ("按下新键…", "Press a new key…"),
+    (
+        "按下要绑定的键（Esc 取消）",
+        "Press the key to bind (Esc cancels)",
+    ),
+    ("已绑定：{}", "Bound: {}"),
+    ("已全部恢复默认", "All shortcuts reset to defaults"),
+    (
+        "「{}」已被「{}」占用，换一个键",
+        "\"{}\" is already used by \"{}\"; pick another key",
+    ),
+    ("保存快捷键失败：{}", "Failed to save shortcuts: {}"),
+    (
+        "shortcuts 不是合法 JSON，已忽略：{}",
+        "shortcuts is not valid JSON, ignored: {}",
+    ),
+    (
+        "shortcuts 必须是 JSON 对象，已忽略",
+        "shortcuts must be a JSON object, ignored",
+    ),
+    (
+        "shortcuts 里的动作 id 未知，已忽略：{}",
+        "Unknown action id in shortcuts, ignored: {}",
+    ),
+    (
+        "shortcuts[{}] 必须是键名字符串，已忽略",
+        "shortcuts[{}] must be a key-name string, ignored",
+    ),
+    (
+        "shortcuts[{}] 的键名无法识别，已忽略：{}",
+        "Unrecognized key name in shortcuts[{}], ignored: {}",
+    ),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

@@ -924,6 +924,15 @@ fn screenshots_match_baseline() {
         ui.invoke_toggle_settings();
         settle(100);
 
+        // 场景 2c2：快捷键编辑器（docs/17 #6）——动作表 + 录制 / 默认按钮 + 提示行
+        ui.invoke_open_shortcuts();
+        settle(250);
+        assert!(ui.get_show_shortcuts(), "快捷键编辑器应打开");
+        let snapshot = ui.window().take_snapshot().expect("快捷键编辑器截图");
+        assert_matches_baseline("reader-shortcuts", &snapshot);
+        ui.invoke_close_shortcuts();
+        settle(120);
+
         // 场景 2d：末尾提示（READ-03）—— 最后一页再往后翻时出现的横幅
         // 用书库里那套（同目录 4 部）：样书 000 现在是 3 页，这里换成 1 页的 001，仍然后面有下一部
         app.open_external_path(library_root.join("样书 001.cbz"));

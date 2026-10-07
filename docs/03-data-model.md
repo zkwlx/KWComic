@@ -555,6 +555,7 @@ CREATE TABLE recent_file (
 | `mouseMode` | `clickZones` | `clickZones`（点左右半边翻页） / `buttons`（仅鼠标侧键） |
 | `escapeAction` | `quit` | `quit` / `cancelMode` |
 | `magnifier.enabled` | `false` | 放大镜默认开关 |
+| `shortcuts` | `""`（全默认） | 快捷键覆盖（`docs/17` #6）：JSON 对象 `动作 id → 键名`，**只保存与默认值不同的项**；键名 = Slint `KeyEvent.text` 的可读写法（`f` / `[` / `1` / `Space` / `ArrowUp` / `Escape` …）。只覆盖**裸键**，⌘/⌥ 组合走 macOS 原生菜单（`docs/12` R8）。动作 id 与默认键位见 `crates/app/src/reader/shortcuts.rs` |
 | `magnifier.shape` | `rectangle` | `rectangle` / `circle` |
 | `magnifier.ring` | `true` | 圆形放大镜外环 |
 | `magnifier.edgeEase` | `true` | 边缘缓动 |

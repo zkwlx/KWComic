@@ -6,7 +6,7 @@
 //! - **初始化**：首次启动由 `comic_core::settings::SettingsStore` 写入默认值（`Created`）；
 //! - **唯一写入方**：本模块的 [`Settings::set`]（类型校验 → 文件级校验 → 原子落盘 → 更新内存缓存）；
 //! - **消费方**：书库/阅读器的状态机在启动与设置面板回调里读 [`Settings::value`]；
-//! - **暂未消费的键**：`shortcuts`（快捷键自定义还没做，见 `docs/17` #6）与 `imageVsync`
+//! - **暂未消费的键**：`imageVsync`（`shortcuts` 已由阅读器的快捷键模块消费，见 `docs/17` #6）
 //!   仍没有消费方；它们**必须**留在结构体里：两个应用共用同一个 JSON 文件，
 //!   结构体缺字段会让保存时把其它应用的设置悄悄删掉。
 
@@ -237,6 +237,9 @@ pub enum SettingKey {
     ScanIntervalMinutes,
     /// `daily` 模式的本地时刻 `HH:MM`
     ScanDailyTime,
+    /// 快捷键自定义（`docs/17` #6 / `docs/07` §5）：JSON 对象，动作 id → 键名；
+    /// 只保存与默认值不同的项（空串 = 全默认）。
+    Shortcuts,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -409,6 +412,10 @@ fn apply_setting(
                 return Err(crate::tr!("scanDailyTime 必须是 HH:MM：{}", text));
             }
             settings.scan_daily_time = text;
+        }
+        (SettingKey::Shortcuts, SettingValue::Text(text)) => {
+            validate_shortcuts(&text)?;
+            settings.shortcuts = text;
         }
         (key, value) => {
             return Err(format!(

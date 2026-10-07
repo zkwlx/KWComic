@@ -186,6 +186,26 @@ impl App {
         let this = Rc::clone(self);
         ui.on_ui_activity(move || this.mark_activity());
 
+        // 快捷键（docs/17 #6）：裸键由 Rust 按设置路由；编辑器只上报按键文本
+        let this = Rc::clone(self);
+        ui.on_try_shortcut(move |text, input_focused| {
+            this.try_shortcut(text.as_str(), input_focused)
+        });
+        let this = Rc::clone(self);
+        ui.on_open_shortcuts(move || this.open_shortcuts_dialog());
+        let this = Rc::clone(self);
+        ui.on_close_shortcuts(move || this.close_shortcuts_dialog());
+        let this = Rc::clone(self);
+        ui.on_record_shortcut(move |id| this.record_shortcut(id.to_string()));
+        let this = Rc::clone(self);
+        ui.on_reset_shortcut(move |id| this.reset_shortcut(id.to_string()));
+        let this = Rc::clone(self);
+        ui.on_reset_all_shortcuts(move || this.reset_all_shortcuts());
+        let this = Rc::clone(self);
+        ui.on_recorded_shortcut(move |text| {
+            this.record_shortcut_key(text.as_str());
+        });
+
         // 全屏顶部热区（用户 2026-10-04）：指针顶到屏幕最上沿时临时唤出工具栏
         let this = Rc::clone(self);
         ui.on_hot_zone_reached(move || this.reveal_toolbar_from_hot_zone());
@@ -324,19 +344,7 @@ impl App {
         ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));
 
         let this = Rc::clone(self);
-        ui.on_toggle_thumbs(move || {
-            if let Some(ui) = this.ui.upgrade() {
-                let show = !ui.get_show_thumbs();
-                ui.set_show_thumbs(show);
-                if show {
-                    // 右侧浮层互斥：同一时刻只开一个（缩略图 / 目录 / 调整 / 文件问题）
-                    ui.set_show_outline(false);
-                    ui.set_show_settings(false);
-                    ui.set_show_problems(false);
-                    this.push_thumbs(&ui);
-                }
-            }
-        });
+        ui.on_toggle_thumbs(move || this.toggle_thumbs());
 
         let this = Rc::clone(self);
         ui.on_toggle_outline(move || {

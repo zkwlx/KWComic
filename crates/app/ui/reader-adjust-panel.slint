@@ -52,6 +52,8 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback set-cover-single(bool);
     /// READ-10：把当前页的旋转应用到全部页
     callback apply-rotation-to-all();
+    /// 打开快捷键编辑器（docs/17 #6）
+    callback open-shortcuts();
     /// 放大镜（READ-20）：开关 / 尺寸（±40px）/ 倍数（±5 = ±0.5×）/ 形状 / 边缘缓动
     in-out property <bool> show-magnifier: false;
     in-out property <length> magnifier-width: 220px;
@@ -456,6 +458,11 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: @tr("清空缓存");
                     enabled: root.page-cache-mb > 0;
                     clicked => { root.clear-page-cache(); }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                ToolButton {
+                    text: @tr("快捷键…（裸键可自定义）");
+                    clicked => { root.open-shortcuts(); }
                 }
             }
             }

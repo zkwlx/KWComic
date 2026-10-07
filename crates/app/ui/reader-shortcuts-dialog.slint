@@ -1,0 +1,135 @@
+// 快捷键编辑器（`docs/17` #6 / `docs/07` §5）：动作表 + 录制 / 恢复默认 + 冲突提示。
+//
+// 只覆盖**裸键**：⌘/⌥ 组合走 macOS 原生菜单（`docs/12` R8），这里不列也不改。
+// 校验 / 冲突判定 / 持久化都在 Rust 侧（组件不写业务规则，只上报按键与行 id）。
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ReaderShortcutEditorItem } from "reader-types.slint";
+import { ToolButton } from "widgets.slint";
+
+export component ReaderShortcutsDialog inherits Rectangle {
+    in property <bool> show-shortcuts: false;
+    in-out property <[ReaderShortcutEditorItem]> rows;
+    in property <string> hint: "";
+    in property <bool> hint-error: false;
+    /// 有一行正在等待按键（Esc 取消录制而不是关窗）
+    in property <bool> recording: false;
+
+    callback close-shortcuts();
+    callback record-shortcut(string);
+    callback reset-shortcut(string);
+    callback reset-all-shortcuts();
+    /// 录制态下的按键原样上报（Rust 侧判断是取消还是绑定）
+    callback recorded(string);
+    /// 进入录制后把焦点交给录制作用域；取消 / 完成后交回页面
+
+    visible: root.show-shortcuts;
+    width: 100%;
+    height: 100%;
+    background: #00000066;
+
+    /// 录制作用域：这一层有焦点时按键不再落到页面裸键上（见 reader.slint 的 keys）
+    public function focus-recorder() { keyboard.focus(); }
+
+    // 编辑器打开期间页面裸键一律不生效：所有按键都在这条作用域里消化。
+    // 录制中 → 上报按键（Rust 判断取消 / 绑定）；否则只认 Esc 关窗。
+    keyboard := FocusScope {
+        width: 0;
+        height: 0;
+        capture-key-pressed(event) => {
+            if (root.recording) {
+                root.recorded(event.text);
+            } else if (event.text == "\u{1b}") {
+                root.close-shortcuts();
+            }
+            return accept;
+        }
+    }
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 520px;
+        height: min(parent.height - 80px, 520px);
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text {
+                text: @tr("快捷键（裸键可改；⌘/⌥ 组合在系统菜单里）");
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+                horizontal-alignment: center;
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 4px;
+                    for row in root.rows: HorizontalLayout {
+                        height: 26px;
+                        spacing: 8px;
+                        Text {
+                            text: row.action;
+                            font-size: 11px;
+                            color: Theme.text;
+                            width: 220px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: row.keys;
+                            font-size: 11px;
+                            color: row.recording ? Theme.accent : Theme.text-2;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        ToolButton {
+                            text: row.recording ? @tr("取消") : @tr("录制");
+                            width: 64px;
+                            active: row.recording;
+                            clicked => {
+                                if (row.recording) {
+                                    root.recorded("\u{1b}");
+                                } else {
+                                    root.record-shortcut(row.id);
+                                }
+                            }
+                        }
+                        ToolButton {
+                            text: row.modified ? @tr("默认*") : @tr("默认");
+                            width: 64px;
+                            enabled: row.modified;
+                            clicked => { root.reset-shortcut(row.id); }
+                        }
+                    }
+                }
+            }
+            Text {
+                text: root.hint;
+                font-size: 11px;
+                color: root.hint-error ? Theme.danger : Theme.text-2;
+                wrap: word-wrap;
+                height: max(18px, self.preferred-height);
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                ToolButton {
+                    text: @tr("全部恢复默认");
+                    clicked => { root.reset-all-shortcuts(); }
+                }
+                ToolButton {
+                    text: @tr("关闭");
+                    primary: true;
+                    clicked => { root.close-shortcuts(); }
+                }
+            }
+        }
+    }
+}

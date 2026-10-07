@@ -9,6 +9,8 @@ import { ToolButton } from "widgets.slint";
 export component ReaderHelpOverlay inherits Rectangle {
     in-out property <bool> show-help: false;
     in-out property <[ReaderShortcutRow]> shortcut-rows;
+    /// 改动不了的部分（⌘/⌥ 系统菜单与窗口动作），跟在上面的可自定义表后面
+    in property <[ReaderShortcutRow]> fixed-shortcut-rows;
     /// 产品版本号（与书库共用；显示在帮助浮层底部）
     in-out property <string> app-version: "";
     callback toggle-help();
@@ -44,6 +46,25 @@ export component ReaderHelpOverlay inherits Rectangle {
                         horizontal-alignment: center;
                     }
                     for row in root.shortcut-rows: HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: row.action;
+                            font-size: 11px;
+                            color: Theme.text-2;
+                            width: 200px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: row.keys;
+                            font-size: 11px;
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.border; }
+                    for row in root.fixed-shortcut-rows: HorizontalLayout {
                         spacing: 10px;
                         Text {
                             text: row.action;

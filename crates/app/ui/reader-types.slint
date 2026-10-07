@@ -79,6 +79,19 @@ export struct ReaderShortcutRow {
     keys: string,
 }
 
+/// 快捷键编辑器（`docs/17` #6）里的一行。
+export struct ReaderShortcutEditorItem {
+    /// 动作 id（回调里原样传回 Rust）
+    id: string,
+    action: string,
+    /// 当前键位（录制中显示「按下新键…」）
+    keys: string,
+    /// 这一行正在等待按键
+    recording: bool,
+    /// 与默认值不同（显示「已改」标记 + 亮出「默认」按钮）
+    modified: bool,
+}
+
 /// 「文件问题」面板里的一行（对应 core 的 PageProblem，READ-30）。
 export struct ReaderProblemItem {
     /// 页码，1 起。

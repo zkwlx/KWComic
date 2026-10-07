@@ -1364,3 +1364,25 @@ msgstr "Interval (minutes, 5–1440)"
 
 msgid "每日时刻（HH:MM）"
 msgstr "Daily time (HH:MM)"
+
+# ── 快捷键编辑器（docs/17 #6）──
+msgid "快捷键…"
+msgstr "Shortcuts…"
+
+msgid "快捷键…（裸键可自定义）"
+msgstr "Shortcuts… (bare keys are customizable)"
+
+msgid "快捷键（裸键可改；⌘/⌥ 组合在系统菜单里）"
+msgstr "Shortcuts (bare keys are editable; ⌘/⌥ combinations live in the system menu)"
+
+msgid "录制"
+msgstr "Record"
+
+msgid "默认"
+msgstr "Default"
+
+msgid "默认*"
+msgstr "Default*"
+
+msgid "全部恢复默认"
+msgstr "Reset all to defaults"
