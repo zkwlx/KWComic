@@ -190,6 +190,37 @@ pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>)
     });
 }
 
+/// 请求一张卡片封面（网格、系列封面墙、选中项预览都走它）：已缓存 / 在途直接返回。
+///
+/// 抽成自由函数是因为调用点常常在异步回投的闭包里（拿不到 `App`，只有 `Arc<Inner>` + `Weak`）。
+pub(super) fn request_card_cover(inner: &Arc<Inner>, comic_id: i64) {
+    if comic_id <= 0 {
+        return;
+    }
+    let Some(key) = cover_key(inner, comic_id, inner.card_cover_kind()) else {
+        return;
+    };
+    if COVER_CACHE.with(|cache| cache.borrow().get(&key).is_some()) {
+        return;
+    }
+    {
+        let Ok(mut pending) = inner.pending_covers.lock() else {
+            return;
+        };
+        if !pending.insert(key.clone()) {
+            return;
+        }
+    }
+    match inner.store() {
+        Some(store) => inner.covers.request(store, key),
+        None => {
+            if let Ok(mut pending) = inner.pending_covers.lock() {
+                pending.remove(&key);
+            }
+        }
+    }
+}
+
 /// 封面像素 → slint 图片 → 写进模型（必须在 UI 线程执行）。
 pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready: CoverReady) {
     if let Ok(mut pending) = inner.pending_covers.lock() {
@@ -241,6 +272,19 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
                         data.cover = image.clone();
                         data.has_cover = true;
                         model.set_row_data(index, data);
+                    }
+                }
+                // 系列详情页头部（docs/17 #2）的封面墙用同一份卡片图：命中就补上
+                let covers = ui.get_series_covers();
+                for index in 0..covers.row_count() {
+                    let Some(mut item) = covers.row_data(index) else {
+                        break;
+                    };
+                    if item.id == comic_id as i32 && item.status != 1 {
+                        item.image = image.clone();
+                        item.status = 1;
+                        covers.set_row_data(index, item);
+                        break;
                     }
                 }
                 // 详情大图还没解码好时，先用卡片图顶上（避免闪一下「无封面」）；

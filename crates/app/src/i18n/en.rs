@@ -969,6 +969,16 @@ static ENTRIES: &[(&str, &str)] = &[
         "无痕阅读：关（继续正常记录）",
         "Incognito reading: off (recording resumes)",
     ),
+    // ── 系列详情页头部（docs/17 #2）──
+    ("{} 卷 · 已读 {} 卷", "{} volumes · {} read"),
+    (
+        "缺 {} 卷（ComicInfo 标注共 {} 卷）",
+        "{} volumes missing (ComicInfo marks {} in total)",
+    ),
+    (
+        "标注共 {} 卷，全在",
+        "ComicInfo marks {} volumes; all present",
+    ),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

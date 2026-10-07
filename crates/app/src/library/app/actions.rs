@@ -34,32 +34,7 @@ impl App {
     }
 
     pub(super) fn request_cover(self: &Rc<Self>, comic_id: i32) {
-        if comic_id <= 0 {
-            return;
-        }
-        let id = comic_id as i64;
-        let Some(key) = cover_key(&self.inner, id, self.inner.card_cover_kind()) else {
-            return;
-        };
-        if COVER_CACHE.with(|cache| cache.borrow().get(&key).is_some()) {
-            return;
-        }
-        {
-            let Ok(mut pending) = self.inner.pending_covers.lock() else {
-                return;
-            };
-            if !pending.insert(key.clone()) {
-                return;
-            }
-        }
-        match self.inner.store() {
-            Some(store) => self.inner.covers.request(store, key),
-            None => {
-                if let Ok(mut pending) = self.inner.pending_covers.lock() {
-                    pending.remove(&key);
-                }
-            }
-        }
+        request_card_cover(&self.inner, comic_id as i64);
     }
 
     pub(super) fn toggle_favorite(self: &Rc<Self>, comic_id: i32) {

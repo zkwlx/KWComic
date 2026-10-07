@@ -141,6 +141,13 @@ impl App {
     /// 切范围的具体实现（不带导航压栈——恢复历史时用）。
     pub(super) fn select_item_without_nav(self: &Rc<Self>, key: String) {
         let sources = scope_sources(&self.inner);
+        // 系列详情页头部（docs/17 #2）：只有「series:」范围才显示，先清掉上一次的
+        if let Ok(mut slot) = self.inner.series_view.lock() {
+            *slot = key
+                .strip_prefix("series:")
+                .filter(|name| sources.series.iter().any(|item| item.name == *name))
+                .map(str::to_string);
+        }
         {
             let Ok(mut query) = self.inner.query.lock() else {
                 return;
@@ -505,6 +512,9 @@ fn apply_view_key(query: &mut QueryState, key: &str, sources: &ScopeSources) -> 
             } else if let Some(name) = other.strip_prefix("series:") {
                 // 系列（docs/17 #2）：等价于在搜索框输入 `series:"名字"`，复用现有网格
                 if sources.series.iter().any(|item| item.name == name) {
+                    // 系列是「全库」范围：别继承上一个目录的面包屑（系列头部接替它做上下文）
+                    query.filter = LibraryFilter::All;
+                    query.folder_id = None;
                     query.keyword = format!("series:\"{}\"", escape_query_value(name));
                     query.search_scope_set = false;
                     title = name.to_string();

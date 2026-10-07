@@ -3,11 +3,12 @@
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ComicCardData, ComicDetail, CrumbItem, OnDeckRow, SidebarItem } from "types.slint";
+import { ComicCardData, ComicDetail, CrumbItem, OnDeckRow, SeriesCoverItem, SidebarItem } from "types.slint";
 import { ComicRow } from "card.slint";
 import { LibraryListView } from "library-list.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
+import { LibrarySeriesHeader } from "library-series-header.slint";
 import { CrumbButton, ToolButton } from "widgets.slint";
 
 export component LibraryBody inherits HorizontalLayout {
@@ -36,6 +37,16 @@ export component LibraryBody inherits HorizontalLayout {
     /// 「继续阅读」横幅（LIB-17）：开关 + 最近在读的条目（最多 3 条）
     in-out property <bool> on-deck-visible: true;
     in-out property <[OnDeckRow]> on-deck;
+    /// 系列详情页头部（`docs/17` #2）：只在侧栏选中某个系列时显示
+    in-out property <bool> show-series-header: false;
+    in-out property <string> series-header-name: "";
+    /// 「12 卷 · 已读 3 卷」
+    in-out property <string> series-header-summary: "";
+    /// 已读卷数 / 已有卷数（0..1）
+    in-out property <float> series-header-progress: 0.0;
+    /// 「缺 N 卷…」；空串 = 不缺
+    in-out property <string> series-header-missing: "";
+    in-out property <[SeriesCoverItem]> series-covers;
     callback continue-reading(int);
     callback hide-on-deck();
     in-out property <int> sort-index: 0;
@@ -185,6 +196,25 @@ export component LibraryBody inherits HorizontalLayout {
                                 font-size: 11px;
                                 color: Theme.accent;
                                 vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // 系列详情页头部（docs/17 #2）：选中侧栏「系列」里的某一条时出现
+                    if (root.show-series-header): Rectangle {
+                        height: 104px;
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            LibrarySeriesHeader {
+                                series-name: root.series-header-name;
+                                summary: root.series-header-summary;
+                                progress: root.series-header-progress;
+                                missing: root.series-header-missing;
+                                covers: root.series-covers;
+                                open-cover(id) => { root.open-comic(id); }
                             }
                         }
                     }

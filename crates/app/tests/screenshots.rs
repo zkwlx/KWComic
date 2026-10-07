@@ -608,6 +608,44 @@ fn screenshots_match_baseline() {
             assert_matches_baseline("library-tree", &snapshot);
         }
 
+        // 系列详情页头部（docs/17 #2）：侧栏点「连载」→ 头部（卷数 / 进度条 / 缺卷 / 封面墙）。
+        // 注意窗口还是 1280：目录树场景把宽度改过，这里按需要恢复由后面的场景负责。
+        {
+            ui.invoke_select_item(slint::SharedString::from("series:连载"));
+            let header = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(20), move || {
+                    header.get_show_series_header()
+                        && header.get_total_count() == 2
+                        && (0..header.get_series_covers().row_count()).all(|index| {
+                            header
+                                .get_series_covers()
+                                .row_data(index)
+                                .map(|item| item.status == 1)
+                                .unwrap_or(false)
+                        })
+                }),
+                "选中系列后头部与封面墙都应就绪"
+            );
+            settle(200);
+            let snapshot = ui.window().take_snapshot().expect("系列头部截图");
+            assert_matches_baseline("library-series", &snapshot);
+            // 还原上一场景的视图（后面的搜索场景依赖「清空搜索 = 回到卷一」）
+            let volume = (0..ui.get_sidebar_rows().row_count())
+                .filter_map(|index| ui.get_sidebar_rows().row_data(index))
+                .find(|row| row.kind == 2 && row.label == "卷一")
+                .map(|row| row.id)
+                .unwrap_or(0);
+            ui.invoke_select_item(slint::SharedString::from(format!("folder:{volume}")));
+            let restored = ui.clone_strong();
+            assert!(
+                wait_until(Duration::from_secs(10), move || restored.get_total_count()
+                    == 2
+                    && !restored.get_show_series_header()),
+                "应回到卷一的目录视图"
+            );
+        }
+
         // 宽窗口：单行工具栏，搜索框与弹性空格吸收余量，右侧分组贴右
         ui.window()
             .set_size(PhysicalSize::new(WIDE_WINDOW_SIZE.0, WIDE_WINDOW_SIZE.1));

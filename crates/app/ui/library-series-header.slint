@@ -1,0 +1,108 @@
+// 系列详情页头部（`docs/17` #2 的尾巴 / `docs/05` LIB-11）：
+// 系列名 + 总进度条（已读卷数 / 已有卷数）+ 缺卷提示 + 前几卷的封面墙。
+//
+// 数据来源：core 的 `SeriesSummary`（`series_summaries()`：卷数 / 已读 / 期望卷数 / 缺失数）
+// 与网格前几行的封面（复用卡片封面缓存，见 `library/covers.rs`）；
+// 组件只展示，行为（点封面打开这一卷）走出去到书库的回调。
+
+import { Theme } from "theme.slint";
+import { SeriesCoverItem } from "types.slint";
+
+export component LibrarySeriesHeader inherits Rectangle {
+    in property <string> series-name: "";
+    /// 「12 卷 · 已读 3 卷」
+    in property <string> summary: "";
+    /// 已读卷数 / 已有卷数（0..1）
+    in property <float> progress: 0.0;
+    /// 「缺 2 卷（标注共 6 卷）」；空串 = 不显示
+    in property <string> missing: "";
+    in property <[SeriesCoverItem]> covers;
+    callback open-cover(int);
+
+    height: 96px;
+    background: Theme.surface-2.transparentize(0.35);
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 14px;
+        alignment: center;
+
+        VerticalLayout {
+            spacing: 4px;
+            vertical-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.series-name;
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.summary;
+                font-size: 11px;
+                color: Theme.text-2;
+            }
+            // 总进度条：已读卷数 / 已有卷数
+            Rectangle {
+                height: 6px;
+                width: 240px;
+                border-radius: 3px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                Rectangle {
+                    width: max(0px, min(parent.width, parent.width * root.progress));
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: Theme.accent;
+                }
+            }
+            if (root.missing != ""): Text {
+                text: root.missing;
+                font-size: 11px;
+                color: Theme.warning;
+            }
+            if (root.missing == ""): Text {
+                text: @tr("全在库里");
+                font-size: 11px;
+                color: Theme.success;
+            }
+        }
+
+        // 封面墙：前几卷的小封面（同网格同一份封面缓存；点击打开这一卷）
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 100%;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+                for entry in root.covers: Rectangle {
+                    width: 44px;
+                    height: 66px;
+                    border-radius: 4px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+                    if (entry.status == 1): Image {
+                        width: 100%;
+                        height: 100%;
+                        source: entry.image;
+                        image-fit: cover;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-cover(entry.id); }
+                    }
+                }
+            }
+        }
+    }
+}
