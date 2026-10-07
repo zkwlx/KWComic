@@ -7,10 +7,20 @@
 use super::*;
 
 pub(super) fn persist_progress_async(inner: Arc<Inner>, id: String, hash: String, page: u32) {
+    // 无痕阅读（READ-31）：不排进度写入（也不发书库通知）
+    if inner.incognito.load(Ordering::Relaxed) {
+        tracing::debug!(page, "无痕阅读：跳过进度写入");
+        return;
+    }
     let generation = inner.progress_generation.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(350));
         if inner.progress_generation.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        // 防抖期间可能刚打开无痕：再查一次
+        if inner.incognito.load(Ordering::Relaxed) {
+            tracing::debug!(page, "无痕阅读：跳过进度写入（防抖期间开启）");
             return;
         }
         match inner.manager.set_progress(&id, page, false) {

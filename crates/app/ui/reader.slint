@@ -208,6 +208,9 @@ export component ReaderWindow inherits Window {
     in-out property <int> prefetch-pages: 2;
     in-out property <int> memory-budget-mb: 768;
     in-out property <bool> low-performance: false;
+    /// 无痕阅读（`docs/06` READ-31）：本次会话不写进度 / 时长 / 已读 / 最近与打开次数；
+    /// 会话级状态，不落 settings.json。
+    in-out property <bool> incognito: false;
     /// 连续滚动：普通（有页间距）
     in-out property <bool> webtoon-mode: false;
     in-out property <length> continuous-gap: 8px;
@@ -268,6 +271,8 @@ export component ReaderWindow inherits Window {
     callback set-auto-scroll-speed(int);
     /// 放大镜（READ-20）：开关 / 尺寸进一档（±40px）/ 倍数进一档（±5 = ±0.5×）
     callback toggle-magnifier();
+    /// 无痕阅读（READ-31）：菜单 / 右键 / 调整面板共用
+    callback toggle-incognito();
     callback magnifier-size(int);
     callback magnifier-zoom-step(int);
     /// 设置面板：形状（0 = 矩形 / 1 = 圆形 / 2 = 圆环）与边缘缓动开关
@@ -532,6 +537,14 @@ export component ReaderWindow inherits Window {
                 title: @tr("把旋转应用到全部页");
                 enabled: root.has-comic;
                 activated => { root.apply-rotation-to-all(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("无痕阅读");
+                checkable: true;
+                checked: root.incognito;
+                enabled: root.has-comic;
+                activated => { root.toggle-incognito(); }
             }
         }
         Menu {
@@ -883,6 +896,7 @@ export component ReaderWindow inherits Window {
                 prefetch-pages: root.prefetch-pages;
                 memory-budget-mb: root.memory-budget-mb;
                 low-performance: root.low-performance;
+                incognito: root.incognito;
                 webtoon-mode: root.webtoon-mode;
                 thumb-preset-index: root.thumb-preset-index;
                 thumb-software: root.thumb-software;
@@ -907,6 +921,7 @@ export component ReaderWindow inherits Window {
                 set-prefetch(pages) => { root.set-prefetch(pages); }
                 set-memory-budget(mb) => { root.set-memory-budget(mb); }
                 toggle-low-performance => { root.toggle-low-performance(); }
+                toggle-incognito => { root.toggle-incognito(); }
                 set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
                 set-thumb-preset(index) => { root.set-thumb-preset(index); }
                 toggle-thumb-software => { root.toggle-thumb-software(); }
@@ -1028,12 +1043,14 @@ export component ReaderWindow inherits Window {
                 show-thumbs: root.show-thumbs;
                 show-outline: root.show-outline;
                 show-magnifier: root.show-magnifier;
+                incognito: root.incognito;
                 fullscreen: root.fullscreen;
                 mode-index: root.mode-index;
                 open-adjacent(direction) => { root.open-adjacent(direction); }
                 open-jump-dialog => { root.open-jump-dialog(); }
                 toggle-thumbs => { root.toggle-thumbs(); }
                 toggle-outline => { root.toggle-outline(); }
+                toggle-incognito => { root.toggle-incognito(); }
                 toggle-magnifier => { root.toggle-magnifier(); }
                 set-fit(index) => { root.set-fit(index); }
                 rotate => { root.rotate(); }

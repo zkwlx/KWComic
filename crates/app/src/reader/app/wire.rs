@@ -328,6 +328,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_magnifier(move || this.toggle_magnifier());
 
+        // 无痕阅读（READ-31）：菜单 / 右键菜单 / 调整面板共用
+        let this = Rc::clone(self);
+        ui.on_toggle_incognito(move || this.toggle_incognito());
+
         let this = Rc::clone(self);
         ui.on_magnifier_size(move |delta| this.magnifier_size(delta as f32));
 

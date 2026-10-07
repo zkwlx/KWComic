@@ -1417,3 +1417,16 @@ msgstr "This library has no backups yet"
 
 msgid "重新打开"
 msgstr "Reopen"
+
+# ── 无痕阅读（READ-31）──
+msgid "无痕阅读"
+msgstr "Incognito reading"
+
+msgid "无痕阅读：关"
+msgstr "Incognito reading: off"
+
+msgid "无痕阅读：开（本次不记进度）"
+msgstr "Incognito reading: on (no progress recorded this session)"
+
+msgid "开着时翻页 / 时长 / 最近都不写；书签与旋转照常保存"
+msgstr "While on, page turns / reading time / recents are not written; bookmarks and rotation are still saved"

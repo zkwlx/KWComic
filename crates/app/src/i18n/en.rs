@@ -960,6 +960,15 @@ static ENTRIES: &[(&str, &str)] = &[
         "Repair failed: {} (try restoring from a backup)",
     ),
     ("恢复失败：{}", "Restore failed: {}"),
+    // ── 无痕阅读（READ-31）──
+    (
+        "无痕阅读：开（本次不记进度 / 时长 / 最近）",
+        "Incognito reading: on (no progress / time / recents this session)",
+    ),
+    (
+        "无痕阅读：关（继续正常记录）",
+        "Incognito reading: off (recording resumes)",
+    ),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

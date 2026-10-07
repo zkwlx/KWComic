@@ -19,6 +19,8 @@ export component ReaderAdjustPanel inherits Rectangle {
     in-out property <int> prefetch-pages: 2;
     in-out property <int> memory-budget-mb: 768;
     in-out property <bool> low-performance: false;
+    /// 无痕阅读（READ-31）：本次会话不记进度 / 时长 / 最近
+    in-out property <bool> incognito: false;
     in-out property <bool> webtoon-mode: false;
     in-out property <int> thumb-preset-index: 0;
     in-out property <bool> thumb-software: false;
@@ -41,6 +43,8 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback set-prefetch(int);
     callback set-memory-budget(int);
     callback toggle-low-performance();
+    /// 无痕阅读（READ-31）：本次会话不记进度 / 时长 / 最近
+    callback toggle-incognito();
     callback set-continuous-mode(int);
     callback set-thumb-preset(int);
     callback toggle-thumb-software();
@@ -354,6 +358,17 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: root.low-performance ? @tr("低性能模式：开（-30% 分辨率）") : @tr("低性能模式：关");
                     active: root.low-performance;
                     clicked => { root.toggle-low-performance(); }
+                }
+                ToolButton {
+                    text: root.incognito ? @tr("无痕阅读：开（本次不记进度）") : @tr("无痕阅读：关");
+                    active: root.incognito;
+                    clicked => { root.toggle-incognito(); }
+                }
+                Text {
+                    text: @tr("开着时翻页 / 时长 / 最近都不写；书签与旋转照常保存");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
                 Text { text: @tr("连续滚动"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 HorizontalLayout {

@@ -68,12 +68,22 @@ impl ReadingClock {
         self.hash = hash;
         flushed
     }
+
+    /// 无痕阅读（READ-31）：丢掉攒下的秒数（时间照常推进，但不记账）。
+    pub(super) fn discard_pending(&mut self, now_ms: u64) {
+        self.pending_seconds = 0;
+        self.last_tick_ms = now_ms;
+    }
 }
 
 /// 阅读账本落库（后台线程）：写进阅读状态库后顺带通知书库同步一次，
 /// 这样书库开着时统计面板很快就能看到新的时长 / 次数。
 pub(super) fn flush_reading_seconds(inner: Arc<Inner>, hash: String, seconds: i64) {
     if seconds <= 0 {
+        return;
+    }
+    if inner.incognito.load(Ordering::Relaxed) {
+        tracing::debug!(seconds, "无痕阅读：丢弃阅读时长，不写账本");
         return;
     }
     std::thread::spawn(move || {

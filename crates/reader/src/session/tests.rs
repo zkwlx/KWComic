@@ -6,6 +6,67 @@
 
 use super::*;
 
+/// 无痕阅读（READ-31）：打开时既不写状态、也不记「打开次数 / 最近」。
+#[test]
+fn incognito_open_skips_state_writes_and_open_count() {
+    let fixture = fixture(2);
+    let manager = &fixture.manager;
+    // 状态库里的键是内容哈希（`session_key` 是界面 / 磁盘缓存用的「f:<hash>」形式）
+    let hash = manager
+        .recent(10)
+        .expect("最近列表")
+        .first()
+        .expect("正常打开过应有最近条目")
+        .hash
+        .clone();
+    let before = fixture
+        .store
+        .reading_totals(&hash)
+        .expect("读账本")
+        .expect("正常打开过应有账本");
+    assert!(before.1 >= 1, "正常打开应记一次打开次数");
+    let recent_before = manager
+        .recent(10)
+        .expect("最近列表")
+        .into_iter()
+        .find(|entry| entry.hash == hash)
+        .expect("最近列表应有这本");
+
+    // 开无痕再打开同一本：账本与最近都不动
+    manager.set_incognito(true);
+    let opened = manager
+        .open_at(&fixture.path, None, 1_700_000_100)
+        .expect("无痕打开");
+    assert_eq!(opened.current_page, 1);
+    assert_eq!(
+        fixture.store.reading_totals(&hash).expect("读账本"),
+        Some(before),
+        "无痕打开不应改账本（时长 / 打开次数）"
+    );
+    let recent_after = manager
+        .recent(10)
+        .expect("最近列表")
+        .into_iter()
+        .find(|entry| entry.hash == hash)
+        .expect("最近列表应有这本");
+    assert_eq!(
+        recent_after.opened_at, recent_before.opened_at,
+        "无痕打开不应刷新最近打开时间"
+    );
+
+    // 关掉后恢复正常：打开次数 +1
+    manager.set_incognito(false);
+    manager
+        .open_at(&fixture.path, None, 1_700_000_200)
+        .expect("正常打开");
+    let restored = fixture
+        .store
+        .reading_totals(&hash)
+        .expect("读账本")
+        .expect("账本");
+    assert_eq!(restored.1, before.1 + 1, "关掉无痕后打开次数应恢复 +1");
+}
+
 struct Fixture {
     _dir: tempfile::TempDir,
     store: Arc<ReaderStateStore>,

@@ -122,6 +122,9 @@ pub struct SessionManager {
     external_archive_fallback: std::sync::atomic::AtomicBool,
     /// pdfium 动态库路径（PDF 会话用；由应用层查找后注入，见 `docs/16` P0）。
     pdfium_library: Mutex<Option<PathBuf>>,
+    /// 无痕阅读（READ-31）：打开漫画时跳过状态写回与「打开次数 / 最近」记账。
+    /// 会话级开关，由界面在切换时同步（默认关闭）。
+    incognito: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for SessionManager {
@@ -138,6 +141,7 @@ impl SessionManager {
             queue: Mutex::new(ReadingQueue::default()),
             external_archive_fallback: std::sync::atomic::AtomicBool::new(false),
             pdfium_library: Mutex::new(None),
+            incognito: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -152,6 +156,21 @@ impl SessionManager {
     pub fn set_external_archive_fallback(&self, enabled: bool) {
         self.external_archive_fallback
             .store(enabled, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// 无痕阅读开关（READ-31）：打开漫画时跳过状态写回与「打开次数」记账。
+    ///
+    /// 只影响**打开路径**（`store.save` / `note_opened`）；进度 / 时长 / 已读的写入由界面层
+    /// 自己按同一个开关跳过（那些写入不走本模块）。
+    pub fn set_incognito(&self, enabled: bool) {
+        self.incognito
+            .store(enabled, std::sync::atomic::Ordering::SeqCst);
+        tracing::info!(enabled, "无痕阅读开关已更新");
+    }
+
+    /// 当前是否无痕（打开路径用）。
+    pub fn incognito(&self) -> bool {
+        self.incognito.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// 打开漫画（使用系统时钟）。
@@ -308,31 +327,36 @@ impl SessionManager {
             spreads: page_spreads(&session),
         };
 
-        self.store.save(
-            &session.hash,
-            &session.path,
-            &session.title,
-            session.page_count,
-            &PersistedState {
-                image_filters: session.state.image_filters.clone(),
-                rotation: rotation_degrees(session.state.rotation),
-                page_rotation: serde_json::to_string(&session.state.page_rotation)
-                    .unwrap_or_else(|_| "{}".to_string()),
-                current_page: session.state.current_page,
-                read: session.state.read,
-                bookmark1: session.state.bookmarks[0],
-                bookmark2: session.state.bookmarks[1],
-                bookmark3: session.state.bookmarks[2],
-                view_mode: view_mode_key(session.state.layout.mode).to_string(),
-                reading_direction: direction_key(session.state.layout.direction).to_string(),
-                cover_single: session.state.layout.cover_single,
-                offset: session.state.layout.offset,
-            },
-            now,
-        )?;
-        // 阅读账本：每次真正打开（含队列里翻到下一部）记一次「打开次数」；
-        // 阅读秒数由界面层按活动节奏累加（见 `crates/app` 的 ReadingClock）。
-        self.store.note_opened(&session.hash)?;
+        // 无痕阅读（READ-31）：打开路径不写状态、不记「打开次数 / 最近」
+        if self.incognito() {
+            tracing::info!(path = %session.path.display(), "无痕阅读：跳过打开时的状态写回");
+        } else {
+            self.store.save(
+                &session.hash,
+                &session.path,
+                &session.title,
+                session.page_count,
+                &PersistedState {
+                    image_filters: session.state.image_filters.clone(),
+                    rotation: rotation_degrees(session.state.rotation),
+                    page_rotation: serde_json::to_string(&session.state.page_rotation)
+                        .unwrap_or_else(|_| "{}".to_string()),
+                    current_page: session.state.current_page,
+                    read: session.state.read,
+                    bookmark1: session.state.bookmarks[0],
+                    bookmark2: session.state.bookmarks[1],
+                    bookmark3: session.state.bookmarks[2],
+                    view_mode: view_mode_key(session.state.layout.mode).to_string(),
+                    reading_direction: direction_key(session.state.layout.direction).to_string(),
+                    cover_single: session.state.layout.cover_single,
+                    offset: session.state.layout.offset,
+                },
+                now,
+            )?;
+            // 阅读账本：每次真正打开（含队列里翻到下一部）记一次「打开次数」；
+            // 阅读秒数由界面层按活动节奏累加（见 `crates/app` 的 ReadingClock）。
+            self.store.note_opened(&session.hash)?;
+        }
 
         let mut sessions = self
             .sessions

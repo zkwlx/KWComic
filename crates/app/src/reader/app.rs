@@ -364,6 +364,9 @@ struct Inner {
     magnifier_region: Mutex<Option<MagnifierRegion>>,
     /// 连续模式切片调度的锚点（唯一写入方是 `slices` 模块）。
     continuous_window: Mutex<slices::ContinuousWindow>,
+    /// 无痕阅读（READ-31）：本次会话不写进度 / 时长 / 已读 / 最近与打开次数。
+    /// 唯一写入方是 `App::toggle_incognito`；打开路径由 `SessionManager` 的同名开关兜住。
+    incognito: AtomicBool,
 }
 
 /// 应用句柄（UI 线程持有）。
@@ -465,6 +468,7 @@ impl App {
             magnifier_key: Mutex::new(None),
             magnifier_region: Mutex::new(None),
             continuous_window: Mutex::new(slices::ContinuousWindow::default()),
+            incognito: AtomicBool::new(false),
         });
         let _ = inner_slot.set(Arc::clone(&inner));
 
@@ -1326,6 +1330,13 @@ impl App {
             READING_CLOCK_TICK,
             move || {
                 let now = now_millis();
+                // 无痕阅读（READ-31）：时间照常推进，但不计入账本（攒下的也丢掉）
+                if inner.incognito.load(Ordering::Relaxed) {
+                    if let Ok(mut clock) = inner.reading_clock.lock() {
+                        clock.discard_pending(now);
+                    }
+                    return;
+                }
                 let idle = now.saturating_sub(inner.last_activity_ms.load(Ordering::Relaxed));
                 let batch = {
                     let Ok(mut clock) = inner.reading_clock.lock() else {
@@ -1720,6 +1731,11 @@ impl App {
         let Some((hash, seconds)) = pending else {
             return;
         };
+        // 无痕阅读（READ-31）：退出前也不补记（`switch_to` 已经把欠账交出来了，直接丢）
+        if self.inner.incognito.load(Ordering::Relaxed) {
+            tracing::debug!(seconds, "无痕阅读：退出前丢弃阅读时长");
+            return;
+        }
         if let Err(error) = self.inner.manager.add_reading_seconds(&hash, seconds) {
             tracing::warn!(%error, "退出前写入阅读时长失败");
             return;
@@ -1734,6 +1750,11 @@ impl App {
         let Some(current) = self.current() else {
             return;
         };
+        // 无痕阅读（READ-31）：退出前不写进度、不发书库通知
+        if self.inner.incognito.load(Ordering::Relaxed) {
+            tracing::debug!("无痕阅读：退出前跳过进度写入");
+            return;
+        }
         let page = self
             .ui
             .upgrade()
@@ -1953,6 +1974,41 @@ impl App {
             ui.set_show_problems(false);
             self.push_thumbs(&ui);
         }
+    }
+
+    /// 无痕阅读开关（`docs/06` READ-31）：本次会话不写进度 / 时长 / 已读 / 最近与打开次数。
+    ///
+    /// 打开时先把「开启之前」攒下的阅读时长交出去（那段时间是真实阅读），之后的心跳全部丢弃；
+    /// 书签 / 旋转 / 图像调整 / 版式这些**显式**操作照常落库（见 `docs/06` READ-31 的口径）。
+    pub(super) fn toggle_incognito(self: &Rc<Self>) {
+        let next = !self.inner.incognito.load(Ordering::Relaxed);
+        if next {
+            // 开启前攒下的时长（不到一批的欠账）先落库，别把真实阅读吞掉
+            let current_hash = self.current().map(|current| current.hash.clone());
+            let pending = self
+                .inner
+                .reading_clock
+                .lock()
+                .ok()
+                .and_then(|mut clock| clock.switch_to(current_hash, now_millis()));
+            if let Some((hash, seconds)) = pending {
+                clock::flush_reading_seconds(Arc::clone(&self.inner), hash, seconds);
+            }
+        }
+        self.inner.incognito.store(next, Ordering::Relaxed);
+        self.inner.manager.set_incognito(next);
+        tracing::info!(enabled = next, "无痕阅读已切换");
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_incognito(next);
+        }
+        set_status_toast(
+            &self.ui,
+            if next {
+                crate::tr!("无痕阅读：开（本次不记进度 / 时长 / 最近）")
+            } else {
+                crate::tr!("无痕阅读：关（继续正常记录）")
+            },
+        );
     }
 
     fn request_thumb(self: &Rc<Self>, page: u32) {

@@ -18,6 +18,8 @@ export component ReaderContextMenu inherits Rectangle {
     in property <bool> show-thumbs: false;
     in property <bool> show-outline: false;
     in property <bool> show-magnifier: false;
+    /// 无痕阅读（READ-31）：本次会话不记进度 / 时长 / 最近
+    in property <bool> incognito: false;
     /// 当前是否全屏：全屏下顶部工具栏与底栏都不显示，右键菜单是鼠标唯一的出口，
     /// 因此只在这种情况下多给一项「全屏」（勾选态，点它退出）。
     in property <bool> fullscreen: false;
@@ -30,6 +32,8 @@ export component ReaderContextMenu inherits Rectangle {
     callback open-jump-dialog();
     callback toggle-thumbs();
     callback toggle-outline();
+    /// 无痕阅读开关（READ-31）
+    callback toggle-incognito();
     // ── 这一页怎么显示 ──
     callback set-fit(int);
     callback rotate();
@@ -115,6 +119,13 @@ export component ReaderContextMenu inherits Rectangle {
                 checked: root.show-magnifier;
                 enabled: root.has-comic && root.mode-index <= 1;
                 activated => { root.toggle-magnifier(); }
+            }
+            MenuItem {
+                title: @tr("无痕阅读");
+                checkable: true;
+                checked: root.incognito;
+                enabled: root.has-comic;
+                activated => { root.toggle-incognito(); }
             }
 
             // ── 书签与保存（三个「设置书签 N」在 ⌥1/2/3 与书签对话框里，不在这里占三行）──
