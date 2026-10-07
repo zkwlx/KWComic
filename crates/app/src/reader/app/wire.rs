@@ -365,6 +365,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_magnifier_default_edge_ease(move || this.toggle_magnifier_default_edge_ease());
 
+        // 单实例开关（reader.singleInstance）：只写设置，下次启动生效
+        let this = Rc::clone(self);
+        ui.on_toggle_single_instance(move || this.toggle_single_instance());
+
         let this = Rc::clone(self);
         ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));
 

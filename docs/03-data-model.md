@@ -575,7 +575,7 @@ CREATE TABLE recent_file (
 | `view.mode` | `double` | **全局默认阅读模式**（用户偏好，2026-09-23 确认；2026-09-29 起按全局偏好实现：打开任何漫画都以它为准，切换模式即落盘）；可选 `single` / `double` / `continuous` / `tile`（平铺总览，READ-29） |
 | `continuous.mode` | `paged` | `paged` / `webtoon`（超长图连续滚动） |
 | `continuous.pageGap` | `0` | 页间距（px） |
-| `reader.singleInstance` | `true` | 关闭则每次新开实例 |
+| `reader.singleInstance` | `true` | 单实例：关闭则每次新开阅读器实例（不抢「打开通道」、也不把路径转发给已在运行的实例；**下次启动生效**，见 `docs/06` R5） |
 | `performance.decodeParallelism` | `auto` | `auto` = cores-1 |
 | `performance.memoryBudgetMB` | `768` | 图像 LRU 预算 |
 | `performance.prefetchPages` | `2` | 预取前后页数 |

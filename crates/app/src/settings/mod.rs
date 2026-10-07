@@ -116,6 +116,9 @@ pub struct AppSettings {
     pub magnifier_zoom: f64,
     /// 指针到页面外时把放大区域夹在页面边界内（`docs/06` 的边缘缓动）。
     pub magnifier_edge_ease: bool,
+    /// 单实例（`reader.singleInstance`，`docs/03` §7.1，默认开）：关掉后每次启动都新开
+    /// 一个阅读器进程，不抢「打开通道」也不把路径转发给已在运行的实例（下次启动生效）。
+    pub single_instance: bool,
 }
 
 impl Default for AppSettings {
@@ -162,6 +165,7 @@ impl Default for AppSettings {
             magnifier_width: 220.0,
             magnifier_zoom: 2.0,
             magnifier_edge_ease: true,
+            single_instance: true,
         }
     }
 }
@@ -280,6 +284,8 @@ pub enum SettingKey {
     MagnifierWidth,
     MagnifierZoom,
     MagnifierEdgeEase,
+    /// 单实例开关（`reader.singleInstance`；下次启动生效）
+    SingleInstance,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -486,6 +492,9 @@ fn apply_setting(
         }
         (SettingKey::MagnifierEdgeEase, SettingValue::Flag(flag)) => {
             settings.magnifier_edge_ease = flag;
+        }
+        (SettingKey::SingleInstance, SettingValue::Flag(flag)) => {
+            settings.single_instance = flag;
         }
         (key, value) => {
             return Err(format!(

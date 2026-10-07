@@ -284,4 +284,21 @@ impl App {
             magnifier::request_magnifier_render(&ui, &self.inner);
         }
     }
+
+    /// 单实例开关（`reader.singleInstance`，`docs/17` #23）：只写设置——打开通道在进程启动时
+    /// 绑定，所以下次启动才生效；给用户一条说明性的 toast。
+    pub(super) fn toggle_single_instance(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().single_instance;
+        if !self.update_setting(SettingKey::SingleInstance, SettingValue::Flag(next)) {
+            return;
+        }
+        set_status_toast(
+            &self.ui,
+            if next {
+                crate::tr!("单实例：开（下次启动生效：重复打开会复用同一窗口）")
+            } else {
+                crate::tr!("单实例：关（下次启动生效：每次打开都新开一个阅读器）")
+            },
+        );
+    }
 }

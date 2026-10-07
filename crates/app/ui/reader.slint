@@ -294,6 +294,9 @@ export component ReaderWindow inherits Window {
     callback magnifier-default-size(int);
     callback magnifier-default-zoom-step(int);
     callback toggle-magnifier-default-edge-ease();
+    /// 单实例开关（`reader.singleInstance`；下次启动生效）
+    in-out property <bool> single-instance: true;
+    callback toggle-single-instance();
     callback request-thumb(int);
     callback toggle-thumbs();
     callback toggle-outline();
@@ -932,6 +935,7 @@ export component ReaderWindow inherits Window {
                 magnifier-default-width: root.magnifier-default-width;
                 magnifier-default-zoom: root.magnifier-default-zoom;
                 magnifier-default-edge-ease: root.magnifier-default-edge-ease;
+                single-instance: root.single-instance;
                 cache-stats: root.cache-stats;
                 bookmark1: root.bookmark1;
                 bookmark2: root.bookmark2;
@@ -963,6 +967,7 @@ export component ReaderWindow inherits Window {
                 magnifier-default-size(delta) => { root.magnifier-default-size(delta); }
                 magnifier-default-zoom-step(delta) => { root.magnifier-default-zoom-step(delta); }
                 toggle-magnifier-default-edge-ease => { root.toggle-magnifier-default-edge-ease(); }
+                toggle-single-instance => { root.toggle-single-instance(); }
                 clear-page-cache => { root.clear-page-cache(); }
                 save-filters-default => { root.save-filters-default(); }
                 set-direction(index) => { root.set-direction(index); }

@@ -1040,6 +1040,21 @@ fn screenshots_match_baseline() {
             .take_snapshot()
             .expect("设置面板（放大镜默认值）截图");
         assert_matches_baseline("reader-panel-magnifier-defaults", &snapshot);
+        // 面板最底部：启动与实例（单实例开关，docs/17 #23）——继续滚到尽头
+        for _ in 0..10 {
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(1150.0, 420.0),
+                    delta_x: 0.0,
+                    delta_y: -200.0,
+                });
+        }
+        settle(250);
+        let snapshot = ui
+            .window()
+            .take_snapshot()
+            .expect("设置面板（启动与实例）截图");
+        assert_matches_baseline("reader-panel-startup", &snapshot);
         ui.invoke_toggle_settings();
         settle(100);
 

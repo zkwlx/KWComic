@@ -259,6 +259,14 @@ static ENTRIES: &[(&str, &str)] = &[
         "magnifierZoom 必须在 1.5..=8：{}",
         "magnifierZoom must be within 1.5..=8: {}",
     ),
+    (
+        "单实例：开（下次启动生效：重复打开会复用同一窗口）",
+        "Single instance: on (takes effect next launch: reopening reuses the same window)",
+    ),
+    (
+        "单实例：关（下次启动生效：每次打开都新开一个阅读器）",
+        "Single instance: off (takes effect next launch: every open starts a new reader)",
+    ),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),

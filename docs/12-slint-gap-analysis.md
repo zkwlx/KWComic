@@ -132,7 +132,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 无障碍 | Web 侧 aria 标注 | Slint `accessibility` 已开启，但未加 `accessible-label` | 🟡 |
 | 原生菜单 | 未使用（工具栏在页面内） | ✅ 两个应用都加了 macOS 原生 `MenuBar`（文件/编辑/显示…）；**不是为了对齐 Tauri，而是 ⌘ 组合键在 Slint 下唯一的可用通道**（见 R8） | 🟡 有意偏离 |
 | 托盘 | `tray.rs`（Tauri tray-icon） | **已移除**（2026-10-04）：与 Tauri 版的有意差异，不再常驻后台 | — |
-| 单实例 / 参数转发 | reader open socket + `pending_path` | ✅ 阅读器抢 `reader/open.sock`，第二个实例转发路径后退出；书库 `open_in_reader` socket 优先（GAP-P2-2） | ✅ |
+| 单实例 / 参数转发 | reader open socket + `pending_path` | ✅ 阅读器抢 `reader/open.sock`，第二个实例转发路径后退出；书库 `open_in_reader` socket 优先（GAP-P2-2）；**单实例开关已做（2026-10-07，0.1.90）**：`singleInstance = false` 时每次启动都新开进程、不抢通道也不转发（下次启动生效，见 `docs/06` R5） | ✅ |
 | 文件关联 | `tauri.conf.json`（实际未声明） | ✅ `package.sh` 给**阅读器**写 `CFBundleDocumentTypes`（cbz/cbr/cb7/cbt/epub/pdf）；双击/「打开方式」的 Apple Event 由 `crates/app/src/common/finder_open.rs` 给 winit 的 `NSApplicationDelegate` 补 `application:openURLs:` 收（`class_addMethod`，全仓唯一一处 `unsafe`）；书库拿到漫画文件转交阅读器、拿到库目录当库打开（GAP-P2-3） | ✅ |
 | 剪贴板 | 未接入 | 无 | 与 Tauri 对齐 |
 | 更新检查 | 计划中，未实现 | 无 | 与 Tauri 对齐 |
@@ -891,6 +891,11 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
   第二个进程日志 `已有阅读器在运行，已转发打开请求` 后 **exit=0**；第一个进程日志
   `收到单实例打开请求` → 150ms 后 `单实例转发：切换到这本漫画`，窗口标题/工具栏/页码都换成新书。
   书库右键「打开」→ 日志 `已把打开请求转发给运行中的阅读器`，阅读器随即切换（没有新进程）。
+- **单实例开关（2026-10-07，0.1.90）**：设置面板「启动与实例 → 单实例」写 `singleInstance`
+  （默认开）。关掉后 `reader::run` 的 `start_open_channel` 直接跳过绑定（日志
+  `单实例已关闭（reader.singleInstance = false）`）——新进程照常开自己的窗口，也不会把路径转发给
+  已在运行的实例；通道在进程启动时绑定，所以**下次启动生效**。单测覆盖
+  `single_instance_off_never_binds_the_open_channel` / `single_instance_on_binds_once_and_reports_occupied`。
 
 #### GAP-P2-5 ✅ 文件监听（2026-09-29）
 

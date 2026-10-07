@@ -60,16 +60,18 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 缓存根目录由上层注入（集成测试用临时目录，见 docs/12 P3-1）
     let cache_root =
         comic_core::paths::default_app_cache_root().unwrap_or_else(|| data_root.join("cache"));
+    // 单实例（`docs/03` §7.1 `reader.singleInstance`）：关掉后本进程既不抢打开通道、
+    // 也不把路径转发给已在运行的实例（设置只能在启动时生效——通道在进程启动时绑定）。
+    let single_instance = settings.value().single_instance;
     let application = app::App::new(&ui, manager, data_root.clone(), cache_root, settings);
     application.start();
     // 单实例（docs/12 P2-2）：抢「打开通道」；抢不到说明已有实例在跑，把路径转发过去后退出。
-    let socket_path = comic_core::open_channel::reader_open_socket_path(&data_root);
-    let listener = match comic_core::open_channel::bind_open_listener(&socket_path) {
-        Ok(listener) => {
-            tracing::info!(path = %socket_path.display(), "打开通道已监听（单实例）");
-            Some(listener)
-        }
-        Err(error) => {
+    // 单实例关掉时 `start_open_channel` 直接给 `Disabled`：新进程照常开自己的窗口。
+    let listener = match start_open_channel(&data_root, single_instance) {
+        OpenChannelStart::Listening(listener) => Some(listener),
+        OpenChannelStart::Disabled => None,
+        OpenChannelStart::Occupied(error) => {
+            let socket_path = comic_core::open_channel::reader_open_socket_path(&data_root);
             // 已有一个阅读器在跑：把本次要打开的路径转给它，然后本进程直接退出
             if let Some(path) = app::cli_path() {
                 // 队列（书库当前网格顺序）一起转过去：否则正在跑的那个实例会按自己的目录兜底
@@ -214,6 +216,33 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// 打开通道的启动结果（`docs/03` §7.1 `reader.singleInstance`）。
+enum OpenChannelStart {
+    /// 单实例关闭：不监听打开通道，也不把路径转发给已在运行的实例。
+    Disabled,
+    /// 抢到通道（本进程是唯一的阅读器实例）。
+    Listening(std::os::unix::net::UnixListener),
+    /// 通道被占用：已有阅读器在跑（错误只用于日志）。
+    Occupied(std::io::Error),
+}
+
+/// 打开通道的启动决策：单实例关闭 → 直接 `Disabled`（新进程照常开自己的窗口）；
+/// 否则尝试绑定，绑定失败（已有实例）返回 `Occupied`，由调用方决定转发或退出。
+fn start_open_channel(data_root: &std::path::Path, single_instance: bool) -> OpenChannelStart {
+    if !single_instance {
+        tracing::info!("单实例已关闭（reader.singleInstance = false）：本次启动不监听打开通道");
+        return OpenChannelStart::Disabled;
+    }
+    let socket_path = comic_core::open_channel::reader_open_socket_path(data_root);
+    match comic_core::open_channel::bind_open_listener(&socket_path) {
+        Ok(listener) => {
+            tracing::info!(path = %socket_path.display(), "打开通道已监听（单实例）");
+            OpenChannelStart::Listening(listener)
+        }
+        Err(error) => OpenChannelStart::Occupied(error),
+    }
+}
+
 /// 监听线程 → UI 线程的事件。
 enum OpenEvent {
     /// 打开这本漫画（书库转发进来的单实例请求）；`queue` = 书库当前网格顺序（可为空）。
@@ -293,6 +322,48 @@ mod version_notice_tests {
         assert!(
             unknown.contains("旧版本"),
             "旧书库要提示用同一版本：{unknown}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod open_channel_tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    /// 单实例关闭：不绑定打开通道（第二个进程也能开自己的窗口），也不留下 socket。
+    #[test]
+    fn single_instance_off_never_binds_the_open_channel() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(matches!(
+            start_open_channel(dir.path(), false),
+            OpenChannelStart::Disabled
+        ));
+        assert!(matches!(
+            start_open_channel(dir.path(), false),
+            OpenChannelStart::Disabled
+        ));
+        assert!(
+            !comic_core::open_channel::reader_open_socket_path(dir.path()).exists(),
+            "关掉单实例不应留下 socket 文件"
+        );
+    }
+
+    /// 单实例开着：第一个实例抢到通道，第二个拿到 `Occupied`（调用方走转发 / 退出）。
+    #[test]
+    fn single_instance_on_binds_once_and_reports_occupied() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = start_open_channel(dir.path(), true);
+        assert!(
+            matches!(first, OpenChannelStart::Listening(_)),
+            "第一个实例应抢到打开通道"
+        );
+        let second = start_open_channel(dir.path(), true);
+        assert!(
+            matches!(second, OpenChannelStart::Occupied(_)),
+            "第二个实例应发现通道被占用"
         );
     }
 }

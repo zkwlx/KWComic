@@ -215,6 +215,29 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 单实例开关（`docs/17` #23 第二项，0.1.90）
+
+- **背景**：`docs/03` §7.1 的 `reader.singleInstance`（默认 `true`，「关闭则每次新开实例」）
+  一直没有实现——阅读器启动总是先抢 `reader/open.sock`，抢不到就转发并退出（GAP-P2-2），
+  用户无法要求「每次新开一个阅读器窗口」。
+- **实现**：
+  - `AppSettings` 新增 `singleInstance`（默认 true）+ `SettingKey::SingleInstance`。
+  - `reader::run` 的打开通道启动抽成 `start_open_channel(data_root, single_instance)`：
+    `false` → `Disabled`（不绑定、不转发；日志 `单实例已关闭（reader.singleInstance = false）`），
+    `true` → 绑定成功 `Listening` / 失败 `Occupied`（调用方照旧转发或退出）。
+  - 面板末尾新增「启动与实例（写入 settings.json）」区块：单实例开关 + 说明（**下次启动生效**）；
+    `apply_settings` 回显设置值，改开关落盘并给 toast 说明。
+- **旧数据**：无变化（旧 settings.json 缺 `singleInstance` 时按默认 `true` 读）。
+- **验证**：
+  - 单测：`open_channel_tests::single_instance_off_never_binds_the_open_channel`（关掉不建 socket）、
+    `single_instance_on_binds_once_and_reports_occupied`（开着第二个实例拿到 `Occupied`）、
+    `settings::single_instance_defaults_on_and_persists_the_switch`。
+  - 截图：新增本地基线 `reader-panel-startup`（真实滚轮滚到面板最底：开关 + 说明）并肉眼复核；
+    `reader-panel` / `reader-panel-magnifier-defaults` 基线不变（新区块在它们下方）。
+  - `check-i18n.sh` 通过（新增 .slint 4 条 + Rust 2 条译文）；
+    fmt / clippy -D warnings / workspace 全量测试全绿。
+  - 版本号 0.1.89 → 0.1.90（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 放大镜默认值设置（`docs/17` #23 第一项，0.1.89）
 
 - **背景**：`docs/03` §7.1 早已列出 `magnifier.*` 六个键，但实现只有会话内规格

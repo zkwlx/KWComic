@@ -611,6 +611,7 @@ impl App {
             ui.set_magnifier_default_width(value.magnifier_width);
             ui.set_magnifier_default_zoom(value.magnifier_zoom as f32);
             ui.set_magnifier_default_edge_ease(value.magnifier_edge_ease);
+            ui.set_single_instance(value.single_instance);
         }
         self.refresh_cache_stats();
     }

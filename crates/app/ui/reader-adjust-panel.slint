@@ -85,6 +85,9 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback magnifier-default-size(int);
     callback magnifier-default-zoom-step(int);
     callback toggle-magnifier-default-edge-ease();
+    /// 单实例开关（`reader.singleInstance`，下次启动生效）
+    in-out property <bool> single-instance: true;
+    callback toggle-single-instance();
 
     visible: root.show-settings && root.has-comic;
     width: 248px;
@@ -576,6 +579,25 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: @tr("清空缓存");
                     enabled: root.page-cache-mb > 0;
                     clicked => { root.clear-page-cache(); }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: @tr("启动与实例（写入 settings.json）");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                ToolButton {
+                    text: root.single-instance ? @tr("单实例：开") : @tr("单实例：关");
+                    active: root.single-instance;
+                    clicked => { root.toggle-single-instance(); }
+                }
+                Text {
+                    text: @tr("开着时重复打开漫画会复用同一窗口；关掉后每次新开一个阅读器（下次启动生效）");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
                 Rectangle { height: 1px; background: Theme.border; }
                 ToolButton {

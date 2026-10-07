@@ -1051,6 +1051,19 @@ msgstr "Default size {} px"
 msgid "默认倍数 {}×"
 msgstr "Default zoom {}×"
 
+# ── 单实例开关（reader.singleInstance）──
+msgid "启动与实例（写入 settings.json）"
+msgstr "Startup & instances (saved to settings.json)"
+
+msgid "单实例：开"
+msgstr "Single instance: on"
+
+msgid "单实例：关"
+msgstr "Single instance: off"
+
+msgid "开着时重复打开漫画会复用同一窗口；关掉后每次新开一个阅读器（下次启动生效）"
+msgstr "While on, reopening a comic reuses the same window; while off, every open starts a new reader (takes effect next launch)"
+
 msgid "自动滚动速度（连续模式 ⇧⌘↓ 开关）"
 msgstr "Auto-scroll speed (toggle with ⇧⌘↓ in continuous mode)"
 
