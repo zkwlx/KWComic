@@ -215,6 +215,32 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 导航栈跨重启恢复（`docs/05` LIB-38 收口，0.1.91）
+
+- **背景**：`docs/05` LIB-38 的验收标准要求「重启应用恢复到退出前的目录、滚动位置与筛选条件」，
+  但 Slint 版只做了会话内的前进 / 后退（`docs/12` §2 标注「跨重启恢复未做」）。
+- **实现**：
+  - `nav_stack` 扩展：`NavEntry` 加「目录相对路径」并实现 serde；新增 `NavState`
+    （当前视图 + 前进/后退栈）与 `NAV_STATE_KEY` / 64 KB 上限；`NavStack::{snapshot, restore}`
+    （超限栈按靠近当前的一侧截断）；`load_nav_state` / `save_nav_state` 是库级设置
+    `lastNavigationState` 的唯一读写口，坏 JSON / 超限一律回落默认视图。
+  - 写入：导航变化（压栈 / 前进 / 后退）、关窗（`App::shutdown`）以及每秒看门狗
+    （`start_nav_state_watch`：对比当前导航记录，滚动 / 选中 / 搜索变化最多 1s 落一次盘）。
+  - 恢复：`open_library` 在 `refresh_all_async` 之前 `restore_nav_state`——查询状态（范围 /
+    搜索 / 排序）与两层栈一次写好，选中 / 滚动 / 前进后退按钮回投 UI（滚动经 `pending_scroll`
+    在行模型重建后落回）。
+  - 目录被删除 / 改名：`NavEntry::remap_folder` 按保存的相对路径回退到最近的可用父目录
+    （都找不到回「全部漫画」），提示用户。
+- **旧数据**：无变化（新增的是库级设置键；没有快照的库按默认视图打开）。
+- **验证**：
+  - 单测 4 条：快照 JSON 往返（两层栈 + 当前视图）、坏 / 超限 JSON 拒绝与缺字段默认值、
+    目录失效回退到最近可用父目录 / 回「全部漫画」。
+  - 集成 `library_nav_restore`：预写快照（`folder:<卷一>` + 选中第一本 + `scrollY=240`）→
+    打开库恢复标题 / 选中 / 滚动 / 后退按钮 → 滚到 55px 后看门狗写回快照 → 把快照改成
+    失效目录再打开 → 回到父目录「系列」并提示。
+  - `check-i18n.sh` 通过（新增 Rust 2 条译文）；fmt / clippy -D warnings / workspace 全量测试全绿。
+  - 版本号 0.1.90 → 0.1.91（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 单实例开关（`docs/17` #23 第二项，0.1.90）
 
 - **背景**：`docs/03` §7.1 的 `reader.singleInstance`（默认 `true`，「关闭则每次新开实例」）

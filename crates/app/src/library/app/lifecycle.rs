@@ -356,6 +356,15 @@ pub(super) fn open_library(
             }
             *slot = query;
         }
+        // 跨重启恢复（`docs/05` LIB-38）：把上次退出时的视图 / 搜索 / 排序 / 选中 / 滚动写回。
+        // 写在排序偏好之后：快照里的排序是退出那一刻的实际值，优先于 `sortKey` 偏好。
+        let nav_restore = view::restore_nav_state(&inner, &store);
+        if let Some(restore) = &nav_restore
+            && let Ok(mut slot) = inner.tree_cursor.lock()
+        {
+            // 侧栏高亮跟随恢复的范围（目录行本身由下面的刷新重建）
+            *slot = Some(restore.view_key.clone());
+        }
         let (sort_index, sort_ascending) = inner
             .query
             .lock()
@@ -371,12 +380,31 @@ pub(super) fn open_library(
         let reset_weak = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = reset_weak.upgrade() {
-                ui.set_search_text(SharedString::default());
-                ui.set_sort_index(sort_index);
-                ui.set_sort_ascending(sort_ascending);
-                ui.set_view_title(SharedString::from(crate::tr!("全部漫画")));
-                ui.set_selected_id(-1);
-                ui.set_has_selection(false);
+                match &nav_restore {
+                    Some(restore) => {
+                        // 上次退出时的视图状态（LIB-38 跨重启恢复）
+                        ui.set_search_text(SharedString::from(restore.search_text.clone()));
+                        ui.set_view_title(SharedString::from(restore.view_title.clone()));
+                        ui.set_sort_index(restore.sort_index);
+                        ui.set_sort_ascending(restore.sort_ascending);
+                        ui.set_selected_id(restore.selected_id);
+                        ui.set_has_selection(restore.selected_id > 0);
+                        ui.set_grid_scroll_y(restore.scroll_y);
+                        ui.set_can_go_back(restore.can_go_back);
+                        ui.set_can_go_forward(restore.can_go_forward);
+                        if let Some(notice) = restore.folder_fallback_notice() {
+                            set_toast(&reset_weak, notice);
+                        }
+                    }
+                    None => {
+                        ui.set_search_text(SharedString::default());
+                        ui.set_sort_index(sort_index);
+                        ui.set_sort_ascending(sort_ascending);
+                        ui.set_view_title(SharedString::from(crate::tr!("全部漫画")));
+                        ui.set_selected_id(-1);
+                        ui.set_has_selection(false);
+                    }
+                }
             }
         });
 

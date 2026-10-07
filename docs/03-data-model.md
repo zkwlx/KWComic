@@ -630,7 +630,9 @@ CREATE TABLE recent_file (
 
 **当前实现实际写入的键**（`comic-library-core` 的 `setting` 表；键名不做兼容保证）：
 `sortKey` / `sortDirection`（侧栏排序，LIB-11）、`sidebarExpandedFolders`（目录树展开状态，
-JSON 数组形式的目录 id，见 LIB-09；存库内而不是全局 settings.json —— 目录 id 只在本库里有效）。
+JSON 数组形式的目录 id，见 LIB-09；存库内而不是全局 settings.json —— 目录 id 只在本库里有效）、
+`lastNavigationState`（导航历史快照：当前视图 + 前进/后退栈的 JSON，上限 64 KB，见 LIB-38 跨重启恢复；
+2026-10-07 起由书库每秒看门狗 / 导航变化 / 关窗时写回，打开库时恢复目录、搜索、排序、选中与滚动位置）。
 
 ---
 

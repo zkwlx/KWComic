@@ -292,6 +292,18 @@ impl App {
             })
             .unwrap_or_default();
         crate::library::nav_stack::NavEntry {
+            folder_path: query
+                .folder_id
+                .and_then(|id| {
+                    self.inner
+                        .folders
+                        .lock()
+                        .ok()?
+                        .iter()
+                        .find(|folder| folder.id == id)
+                        .map(|folder| folder.path.clone())
+                })
+                .unwrap_or_default(),
             view_key: query.view_key,
             // 关键词以查询状态为准（输入框可能还在防抖窗口里；恢复历史必须恢复「实际查的东西」）
             search_text: query.keyword,
@@ -309,6 +321,30 @@ impl App {
             nav.push(self.nav_entry());
         }
         self.refresh_nav_buttons();
+        self.persist_nav_state();
+    }
+
+    /// 把当前导航状态写回库设置（`docs/05` LIB-38 跨重启恢复）。
+    ///
+    /// 这是持久化的**唯一写入口**（`nav_stack::save_nav_state`）：导航变化、滚动 / 选中 /
+    /// 搜索变化（1s 看门狗）与关窗前都会调它。写失败只记日志——浏览不该被一次写盘失败打断。
+    pub(super) fn persist_nav_state(self: &Rc<Self>) {
+        let Some(store) = self
+            .inner
+            .store
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(Arc::clone))
+        else {
+            return;
+        };
+        let current = self.nav_entry();
+        let Some(state) = self.inner.nav.lock().ok().map(|nav| nav.snapshot(current)) else {
+            return;
+        };
+        if let Err(error) = crate::library::nav_stack::save_nav_state(&store, &state) {
+            tracing::warn!(%error, "导航状态写回失败（不影响浏览）");
+        }
     }
 
     /// 后退（LIB-38）。
@@ -323,6 +359,7 @@ impl App {
         if let Some(entry) = entry {
             self.apply_nav_entry(entry);
         }
+        self.persist_nav_state();
     }
 
     /// 前进（LIB-38）。
@@ -337,11 +374,16 @@ impl App {
         if let Some(entry) = entry {
             self.apply_nav_entry(entry);
         }
+        self.persist_nav_state();
     }
 
     /// 恢复一层导航记录：范围 + 搜索/范围标记/排序/选中/滚动，最后只刷新一次。
-    fn apply_nav_entry(self: &Rc<Self>, entry: crate::library::nav_stack::NavEntry) {
+    fn apply_nav_entry(self: &Rc<Self>, mut entry: crate::library::nav_stack::NavEntry) {
         let sources = scope_sources(&self.inner);
+        // 目录被删除 / 改名后的回退（`docs/05` LIB-38 边界）
+        if let Some(fallback) = entry.remap_folder(&sources.folders) {
+            set_toast(&self.ui, folder_fallback_notice(&fallback));
+        }
         {
             // 先把关键词 / 排序 / 范围标记全部写好，再按 key 设置范围——
             // 这样刷新线程读到的就是还原后的完整状态（不会出现「模型重建早于状态恢复」的竞态）。
@@ -393,6 +435,136 @@ impl App {
             ui.set_can_go_forward(forward);
         }
     }
+
+    /// 导航状态的滚动 / 选中 / 搜索看门狗（`docs/05` LIB-38 跨重启恢复）。
+    ///
+    /// 每秒比对一次「当前导航记录」与上次写回的记录：变了才写库（滚动这类高频状态
+    /// 因此最多 1s 落一次盘），没变一个锁都不拿写盘路径。
+    pub(super) fn start_nav_state_watch(self: &Rc<Self>) {
+        let this = Rc::clone(self);
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(1000),
+            move || {
+                let current = this.nav_entry();
+                let changed = this
+                    .inner
+                    .last_nav_entry
+                    .lock()
+                    .map(|last| last.as_ref() != Some(&current))
+                    .unwrap_or(false);
+                if !changed {
+                    return;
+                }
+                if let Ok(mut last) = this.inner.last_nav_entry.lock() {
+                    *last = Some(current);
+                }
+                this.persist_nav_state();
+            },
+        );
+        // Timer 由 App 持有：slint::Timer 一旦 drop 就停（`scan_timer` 同一模式）
+        *self.nav_state_watch.borrow_mut() = Some(timer);
+    }
+}
+
+/// 打开库时回投 UI 的恢复结果（行模型是异步重建的，滚动位置由 `pending_scroll` 兜底）。
+pub(super) struct NavRestore {
+    pub view_key: String,
+    /// 范围标题（`apply_view_key` 算好的，UI 直接显示）
+    pub view_title: String,
+    pub search_text: String,
+    pub sort_index: i32,
+    pub sort_ascending: bool,
+    pub selected_id: i32,
+    pub scroll_y: f32,
+    /// 恢复后的前进 / 后退可用性（工具栏按钮状态）
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    /// 目录被删除 / 改名时的回退结果（UI 线程据此提示，见 [`Self::folder_fallback_notice`]）。
+    pub folder_fallback: Option<crate::library::nav_stack::FolderFallback>,
+}
+
+impl NavRestore {
+    /// 目录回退提示（`None` = 没发生回退）。
+    pub(super) fn folder_fallback_notice(&self) -> Option<String> {
+        self.folder_fallback.as_ref().map(folder_fallback_notice)
+    }
+}
+
+/// 目录回退（`FolderFallback`）→ 给用户的提示文案。
+fn folder_fallback_notice(fallback: &crate::library::nav_stack::FolderFallback) -> String {
+    match fallback {
+        crate::library::nav_stack::FolderFallback::Parent(name) => {
+            crate::tr!("上次看的目录已不存在，已回到最近的可用父目录「{}」", name)
+        }
+        crate::library::nav_stack::FolderFallback::Missing => {
+            crate::tr!("上次看的目录已不存在，已回到「全部漫画」")
+        }
+    }
+}
+
+/// 跨重启恢复（`docs/05` LIB-38）：把 `lastNavigationState` 恢复进查询状态与导航栈。
+///
+/// 调用方：`lifecycle::open_library`（后台线程，`inner.store` 已指向本库、
+/// `refresh_all_async` 之前）。没有快照 / 快照坏了返回 `None`，调用方走新库的默认状态。
+pub(super) fn restore_nav_state(
+    inner: &Arc<Inner>,
+    store: &comic_library_core::LibraryStore,
+) -> Option<NavRestore> {
+    let mut state = crate::library::nav_stack::load_nav_state(store)?;
+    // 目录直接读库：`inner.folders` 是侧栏刷新的缓存，这一步还在它之前（见 refresh_all_async）
+    let mut sources = scope_sources(inner);
+    sources.folders = store.list_folders().unwrap_or_default();
+    // 目录被删除 / 改名：回退到最近可用的父目录（提示由 UI 线程按 `view_key` 差异补）
+    let folder_fallback = state.current.remap_folder(&sources.folders);
+    for entry in state.back.iter_mut().chain(state.forward.iter_mut()) {
+        entry.remap_folder(&sources.folders);
+    }
+    let current = state.current.clone();
+    let view_title;
+    {
+        let Ok(mut query) = inner.query.lock() else {
+            return None;
+        };
+        query.keyword = current.search_text.clone();
+        query.search_scope_set = current.search_scope_set;
+        query.sort = SORT_KEYS
+            .get(current.sort_index.max(0) as usize)
+            .copied()
+            .unwrap_or(SortKey::FileName);
+        query.direction = if current.sort_ascending {
+            SortDirection::Asc
+        } else {
+            SortDirection::Desc
+        };
+        let title = apply_view_key(&mut query, &current.view_key, &sources);
+        query.view_key = current.view_key.clone();
+        query.view_title = title.clone();
+        view_title = title;
+    }
+    let (can_go_back, can_go_forward) = match inner.nav.lock() {
+        Ok(mut nav) => {
+            let _ = nav.restore(state);
+            (nav.can_go_back(), nav.can_go_forward())
+        }
+        Err(_) => (false, false),
+    };
+    if let Ok(mut pending) = inner.pending_scroll.lock() {
+        *pending = Some(current.scroll_y);
+    }
+    Some(NavRestore {
+        view_key: current.view_key,
+        view_title,
+        search_text: current.search_text,
+        sort_index: current.sort_index,
+        sort_ascending: current.sort_ascending,
+        selected_id: current.selected_id,
+        scroll_y: current.scroll_y,
+        can_go_back,
+        can_go_forward,
+        folder_fallback,
+    })
 }
 
 /// 范围切换用到的侧栏数据快照（目录 / 标签 / 阅读列表）。

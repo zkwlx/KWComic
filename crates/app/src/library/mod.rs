@@ -93,12 +93,17 @@ pub fn run() -> Result<(), slint::PlatformError> {
     });
 
     // 关闭窗口即退出（用户 2026-10-04：去掉系统状态栏图标 / 托盘功能）。
-    ui.window().on_close_requested(move || {
-        tracing::info!("关闭窗口：退出应用");
-        if let Err(error) = slint::quit_event_loop() {
-            tracing::warn!(%error, "退出事件循环失败");
+    ui.window().on_close_requested({
+        let application = std::rc::Rc::clone(&application);
+        move || {
+            tracing::info!("关闭窗口：退出应用");
+            // 退出前把导航状态写回库设置（`docs/05` LIB-38 跨重启恢复）
+            application.shutdown();
+            if let Err(error) = slint::quit_event_loop() {
+                tracing::warn!(%error, "退出事件循环失败");
+            }
+            slint::CloseRequestResponse::HideWindow
         }
-        slint::CloseRequestResponse::HideWindow
     });
 
     // 先设「铺满工作区」再映射窗口（docs/12 P2-6）：最大化会作为窗口创建属性生效，

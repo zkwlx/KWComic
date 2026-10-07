@@ -315,6 +315,8 @@ struct Inner {
     nav: Mutex<crate::library::nav_stack::NavStack>,
     /// 待恢复的网格滚动位置（行模型是异步重建的，刷新完再落这个值）
     pending_scroll: Mutex<Option<f32>>,
+    /// 上次写回库设置的导航记录（`docs/05` LIB-38 跨重启恢复：看门狗比对基准）
+    last_nav_entry: Mutex<Option<crate::library::nav_stack::NavEntry>>,
     /// Comic Vine 向导的会话状态（LIB-24；打开对话框时重建）
     comicvine: Mutex<comicvine::ComicVineState>,
     /// 「继续阅读」横幅当前展示的漫画 id（顺序与 `ui.on-deck` 模型一致；封面回投按它定位）
@@ -386,6 +388,8 @@ pub struct App {
         RefCell<Option<(String, Arc<comic_library_core::comicvine::ComicVineClient>)>>,
     /// 定时扫描的分钟级看门狗（只在 `start()` 里启动；`App` 是 Rc，Timer 不能放 Inner）
     scan_timer: RefCell<Option<slint::Timer>>,
+    /// 导航状态的秒级看门狗（同上：`Timer` 不是 `Send`，只能挂在 UI 线程的 `App` 上）
+    nav_state_watch: RefCell<Option<slint::Timer>>,
 }
 
 impl App {
@@ -464,6 +468,7 @@ impl App {
             auto_scan_paused: AtomicBool::new(false),
             nav: Mutex::new(crate::library::nav_stack::NavStack::new(NAV_STACK_LIMIT)),
             pending_scroll: Mutex::new(None),
+            last_nav_entry: Mutex::new(None),
             comicvine: Mutex::new(comicvine::ComicVineState::default()),
             on_deck: Mutex::new(Vec::new()),
             smart_lists: Mutex::new(Vec::new()),
@@ -482,6 +487,7 @@ impl App {
             comicvine_key_store,
             comicvine_client: RefCell::new(None),
             scan_timer: RefCell::new(None),
+            nav_state_watch: RefCell::new(None),
         });
         app.wire(ui);
         app.apply_settings(ui);
@@ -757,6 +763,7 @@ impl App {
     /// 启动：命令行给了目录就打开/建库，否则恢复最近打开的库。
     pub fn start(self: &Rc<Self>) {
         self.start_scan_scheduler();
+        self.start_nav_state_watch();
         let argument = std::env::args()
             .skip(1)
             .find(|argument| !argument.starts_with('-'));
@@ -793,5 +800,11 @@ impl App {
                 crate::tr!("还没有漫画库：点「打开库」或「新建库」"),
             ),
         }
+    }
+
+    /// 退出前的收尾（`library::run` 的关窗回调）：把导航状态写回库设置
+    /// （`docs/05` LIB-38 跨重启恢复），这样滚动位置这类只在最后才变化的状态也能留住。
+    pub fn shutdown(self: &Rc<Self>) {
+        self.persist_nav_state();
     }
 }

@@ -267,6 +267,14 @@ static ENTRIES: &[(&str, &str)] = &[
         "单实例：关（下次启动生效：每次打开都新开一个阅读器）",
         "Single instance: off (takes effect next launch: every open starts a new reader)",
     ),
+    (
+        "上次看的目录已不存在，已回到最近的可用父目录「{}」",
+        "The folder you were viewing no longer exists; went back to the nearest available parent folder “{}”",
+    ),
+    (
+        "上次看的目录已不存在，已回到「全部漫画」",
+        "The folder you were viewing no longer exists; went back to “All comics”",
+    ),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),
