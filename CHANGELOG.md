@@ -215,6 +215,31 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 放大镜默认值设置（`docs/17` #23 第一项，0.1.89）
+
+- **背景**：`docs/03` §7.1 早已列出 `magnifier.*` 六个键，但实现只有会话内规格
+  （`[` / `]`、`⌥[` / `⌥]` 调完即丢），设置面板也没有入口（`docs/06` R5「仍待补」、`docs/17` #23）。
+- **实现**：
+  - `AppSettings` 新增 `magnifierEnabled / magnifierShape / magnifierRing / magnifierWidth /
+    magnifierZoom / magnifierEdgeEase`（默认 `false / rectangle / true / 220 / 2.0 / true`），
+    6 个 `SettingKey` 各自校验（形状白名单、宽度 120–420 整数、倍数 1.5–8），非法值拒绝且不落盘。
+  - 启动：`App::new` 用设置构造会话初始规格（`magnifier_spec_from_settings`，越界值收口到会话范围）；
+    面板改默认值走 `settings_ui` 的新 setter——落盘 + `update_magnifier` 同步当前镜片
+    （尺寸 / 倍数 / 边缘缓动变化会重取切片，与会话控件同一规则）。
+  - 面板新增「放大镜默认值」区块：启动时默认开启 / 默认形状（矩形·圆形·圆环 = `shape` + `ring`）/
+    默认尺寸（±40px）/ 默认倍数（±0.5×）/ 边缘缓动；会话内那组控件保持不变。
+  - 规格对齐实现：`docs/03` §7.1 的 `magnifier.size`（`"220x160"` 字符串，从未实现）改为
+    `magnifier.width`（整数），`magnifier.zoom` 范围按实现改为 1.5–8。
+- **旧数据**：无变化（新键有默认值；旧 settings.json 缺这些键时按默认值读，不需要重建）。
+- **验证**：
+  - 单测：`settings::magnifier_defaults_persist_and_validate`（默认值 / 落盘 / 六键校验）、
+    `magnifier::settings_defaults_convert_to_session_spec`（形状 ↔ `shape` + `ring`、越界收口）。
+  - 集成 `reader_magnifier_defaults`：预设 settings → 启动后会话规格与面板回显一致（300px / 圆环 / 3.5×）→
+    面板改默认值（矩形、260px、4.0×、开边缘缓动）落盘且同步当前镜片 → 关「启动时默认开启」关掉当前镜片。
+  - 截图：新增本地基线 `reader-panel-magnifier-defaults`（真实滚轮滚到该区块）并肉眼复核；
+    `reader-panel` 基线不变（新区块在首屏之下）。`check-i18n.sh` 通过（新增 .slint 6 条 + Rust 5 条译文）。
+  - 版本号 0.1.88 → 0.1.89（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 阅读统计增强：单本平均时长 / 完成率 / 系列进度（`docs/17` #12 收口，0.1.88）
 
 - **背景**：`docs/17` 第二梯队 #12「阅读统计增强」只落了「连续阅读天数」（0.1.79）——

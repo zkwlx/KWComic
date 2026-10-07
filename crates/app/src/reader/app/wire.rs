@@ -347,6 +347,24 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_magnifier_edge_ease(move || this.toggle_magnifier_edge_ease());
 
+        // 放大镜默认值（docs/03 §7.1 `magnifier.*`）：写 settings.json + 同步本次会话
+        let this = Rc::clone(self);
+        ui.on_toggle_magnifier_default_enabled(move || this.toggle_magnifier_default_enabled());
+
+        let this = Rc::clone(self);
+        ui.on_set_magnifier_default_shape(move |shape| this.set_magnifier_default_shape(shape));
+
+        let this = Rc::clone(self);
+        ui.on_magnifier_default_size(move |delta| this.magnifier_default_size(delta as f32));
+
+        let this = Rc::clone(self);
+        ui.on_magnifier_default_zoom_step(move |delta| {
+            this.magnifier_default_zoom_step(delta as f32)
+        });
+
+        let this = Rc::clone(self);
+        ui.on_toggle_magnifier_default_edge_ease(move || this.toggle_magnifier_default_edge_ease());
+
         let this = Rc::clone(self);
         ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));
 

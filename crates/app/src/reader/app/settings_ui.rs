@@ -186,4 +186,102 @@ impl App {
             stats.entries,
         )));
     }
+
+    /// 放大镜默认值（`docs/03` §7.1 `magnifier.*`）：写 settings.json，同时同步本次会话的镜片
+    ///（改完立刻能看到效果），下次启动也按它初始化。
+    pub(super) fn toggle_magnifier_default_enabled(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().magnifier_enabled;
+        if !self.update_setting(SettingKey::MagnifierEnabled, SettingValue::Flag(next)) {
+            return;
+        }
+        // 立即同步本次会话：复用会话开关的模式 / 低性能守卫（无漫画时它会自己关回去）
+        let session_on = self
+            .inner
+            .magnifier
+            .lock()
+            .map(|spec| spec.on)
+            .unwrap_or(false);
+        if session_on != next {
+            self.toggle_magnifier();
+        }
+    }
+
+    /// 默认形状：0 = 矩形，1 = 圆形，2 = 圆环（= `circle` + 外环，写 `shape` 与 `ring` 两个键）。
+    pub(super) fn set_magnifier_default_shape(self: &Rc<Self>, index: i32) {
+        let (shape, ring) = magnifier::magnifier_shape_setting(index);
+        if !self.update_setting(
+            SettingKey::MagnifierShape,
+            SettingValue::Text(shape.to_string()),
+        ) {
+            return;
+        }
+        if !self.update_setting(SettingKey::MagnifierRing, SettingValue::Flag(ring)) {
+            return;
+        }
+        self.update_magnifier(|spec| spec.shape = index.clamp(0, 2));
+    }
+
+    /// 默认尺寸（±40 px，120–420）：写入设置并同步当前镜片。
+    pub(super) fn magnifier_default_size(self: &Rc<Self>, delta: f32) {
+        let current = self.settings.borrow().value().magnifier_width;
+        let step = if delta < 0.0 {
+            -magnifier::MAGNIFIER_SIZE_STEP
+        } else {
+            magnifier::MAGNIFIER_SIZE_STEP
+        };
+        let next =
+            (current + step).clamp(magnifier::MAGNIFIER_MIN_SIZE, magnifier::MAGNIFIER_MAX_SIZE);
+        if !self.update_setting(
+            SettingKey::MagnifierWidth,
+            SettingValue::Number(f64::from(next)),
+        ) {
+            return;
+        }
+        let Some(spec) = self.update_magnifier(|spec| spec.width = next) else {
+            return;
+        };
+        // 切片大小 = 镜片 ÷ 倍数：尺寸变了要重取（与会话的 `magnifier_size` 同一规则）
+        if spec.on
+            && let Some(ui) = self.ui.upgrade()
+        {
+            magnifier::request_magnifier_render(&ui, &self.inner);
+        }
+    }
+
+    /// 默认倍数（`delta` 以 0.1× 为单位，1.5–8）：写入设置并同步当前镜片。
+    pub(super) fn magnifier_default_zoom_step(self: &Rc<Self>, delta: f32) {
+        let current = self.settings.borrow().value().magnifier_zoom as f32;
+        let stepped = ((current * 10.0 + delta).round() / 10.0)
+            .clamp(magnifier::MAGNIFIER_MIN_ZOOM, magnifier::MAGNIFIER_MAX_ZOOM);
+        if !self.update_setting(
+            SettingKey::MagnifierZoom,
+            SettingValue::Number(f64::from(stepped)),
+        ) {
+            return;
+        }
+        let Some(spec) = self.update_magnifier(|spec| spec.zoom = stepped) else {
+            return;
+        };
+        if spec.on
+            && let Some(ui) = self.ui.upgrade()
+        {
+            magnifier::request_magnifier_render(&ui, &self.inner);
+        }
+    }
+
+    /// 默认边缘缓动：写入设置并同步当前镜片（切片按新规则重取）。
+    pub(super) fn toggle_magnifier_default_edge_ease(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().magnifier_edge_ease;
+        if !self.update_setting(SettingKey::MagnifierEdgeEase, SettingValue::Flag(next)) {
+            return;
+        }
+        let Some(spec) = self.update_magnifier(|spec| spec.edge_ease = next) else {
+            return;
+        };
+        if spec.on
+            && let Some(ui) = self.ui.upgrade()
+        {
+            magnifier::request_magnifier_render(&ui, &self.inner);
+        }
+    }
 }

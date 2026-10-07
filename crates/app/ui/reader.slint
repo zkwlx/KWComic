@@ -111,6 +111,14 @@ export component ReaderWindow inherits Window {
     in-out property <int> magnifier-shape: 0;
     /// 边缘缓动：指针到页面外时把放大区域夹在页面边界内（docs/03 `magnifier.edgeEase`）
     in-out property <bool> magnifier-edge-ease: true;
+    /// 放大镜默认值（`docs/03` §7.1 `magnifier.*`）：设置面板里编辑，写 settings.json，
+    /// 会话开始的初始规格由 Rust 侧用它们构造
+    in-out property <bool> magnifier-default-enabled: false;
+    /// 0 = 矩形，1 = 圆形，2 = 圆环
+    in-out property <int> magnifier-default-shape: 0;
+    in-out property <length> magnifier-default-width: 220px;
+    in-out property <float> magnifier-default-zoom: 2.0;
+    in-out property <bool> magnifier-default-edge-ease: true;
     /// 放大镜专用交付图（Rust 按「当前屏 × 倍数」渲染）；未就绪时回退到主图放大
     in-out property <image> magnifier-image;
     in-out property <bool> magnifier-ready: false;
@@ -280,6 +288,12 @@ export component ReaderWindow inherits Window {
     /// 设置面板：形状（0 = 矩形 / 1 = 圆形 / 2 = 圆环）与边缘缓动开关
     callback set-magnifier-shape(int);
     callback toggle-magnifier-edge-ease();
+    /// 放大镜默认值（写 settings.json）：开关 / 形状 / 尺寸（±40px）/ 倍数（±5 = ±0.5×）/ 边缘缓动
+    callback toggle-magnifier-default-enabled();
+    callback set-magnifier-default-shape(int);
+    callback magnifier-default-size(int);
+    callback magnifier-default-zoom-step(int);
+    callback toggle-magnifier-default-edge-ease();
     callback request-thumb(int);
     callback toggle-thumbs();
     callback toggle-outline();
@@ -913,6 +927,11 @@ export component ReaderWindow inherits Window {
                 magnifier-zoom: root.magnifier-zoom;
                 magnifier-shape: root.magnifier-shape;
                 magnifier-edge-ease: root.magnifier-edge-ease;
+                magnifier-default-enabled: root.magnifier-default-enabled;
+                magnifier-default-shape: root.magnifier-default-shape;
+                magnifier-default-width: root.magnifier-default-width;
+                magnifier-default-zoom: root.magnifier-default-zoom;
+                magnifier-default-edge-ease: root.magnifier-default-edge-ease;
                 cache-stats: root.cache-stats;
                 bookmark1: root.bookmark1;
                 bookmark2: root.bookmark2;
@@ -939,6 +958,11 @@ export component ReaderWindow inherits Window {
                 magnifier-zoom-step(delta) => { root.magnifier-zoom-step(delta); }
                 set-magnifier-shape(shape) => { root.set-magnifier-shape(shape); }
                 toggle-magnifier-edge-ease => { root.toggle-magnifier-edge-ease(); }
+                toggle-magnifier-default-enabled => { root.toggle-magnifier-default-enabled(); }
+                set-magnifier-default-shape(shape) => { root.set-magnifier-default-shape(shape); }
+                magnifier-default-size(delta) => { root.magnifier-default-size(delta); }
+                magnifier-default-zoom-step(delta) => { root.magnifier-default-zoom-step(delta); }
+                toggle-magnifier-default-edge-ease => { root.toggle-magnifier-default-edge-ease(); }
                 clear-page-cache => { root.clear-page-cache(); }
                 save-filters-default => { root.save-filters-default(); }
                 set-direction(index) => { root.set-direction(index); }

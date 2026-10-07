@@ -1025,6 +1025,21 @@ fn screenshots_match_baseline() {
         assert!(ui.get_show_settings(), "设置面板应打开");
         let snapshot = ui.window().take_snapshot().expect("设置面板截图");
         assert_matches_baseline("reader-panel", &snapshot);
+        // 面板下半（滚动后）：放大镜默认值（docs/17 #23）——真实滚轮事件滚到该区块
+        for _ in 0..3 {
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(1150.0, 420.0),
+                    delta_x: 0.0,
+                    delta_y: -200.0,
+                });
+        }
+        settle(250);
+        let snapshot = ui
+            .window()
+            .take_snapshot()
+            .expect("设置面板（放大镜默认值）截图");
+        assert_matches_baseline("reader-panel-magnifier-defaults", &snapshot);
         ui.invoke_toggle_settings();
         settle(100);
 

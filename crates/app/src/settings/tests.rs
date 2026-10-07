@@ -56,11 +56,12 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
     }
     // 2026-09-29 起按 docs/03 §7.1 增加阅读偏好键；2026-10-04 增加 libraryCardTargetWidth
     // （缩略图大小滑块）；2026-10-06 增加 networkEnabled（Comic Vine 网络功能开关）；
-    // 2026-10-07 增加 imageCropBorders（READ-32 自动裁白边）。除这几个之外不允许再漂移。
+    // 2026-10-07 增加 imageCropBorders（READ-32 自动裁白边）与 6 个放大镜默认值键
+    // （magnifier*，`docs/03` §7.1）。除这几个之外不允许再漂移。
     assert_eq!(
         our_keys.len(),
-        legacy_keys.len() + 11,
-        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders"
+        legacy_keys.len() + 17,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders + 六个 magnifier 默认值"
     );
     assert_eq!(
         our_keys.get("imageCropBorders"),
@@ -124,6 +125,82 @@ fn view_mode_and_fullscreen_persist() {
     let reloaded = reader_settings(dir.path());
     assert_eq!(reloaded.value().view_mode, "tile");
     assert!(reloaded.value().fullscreen_on_start, "全屏状态应落盘");
+}
+
+/// 放大镜默认值（`docs/17` #23：「放大镜默认值」设置入口）：默认值 / 落盘 / 越界拒绝。
+#[test]
+fn magnifier_defaults_persist_and_validate() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    {
+        let value = settings.value();
+        assert!(!value.magnifier_enabled, "默认不在启动时开启");
+        assert_eq!(value.magnifier_shape, "rectangle");
+        assert!(value.magnifier_ring);
+        assert_eq!(value.magnifier_width, 220.0);
+        assert_eq!(value.magnifier_zoom, 2.0);
+        assert!(value.magnifier_edge_ease);
+    }
+
+    settings
+        .set(SettingKey::MagnifierEnabled, SettingValue::Flag(true))
+        .expect("默认开关");
+    settings
+        .set(
+            SettingKey::MagnifierShape,
+            SettingValue::Text("circle".into()),
+        )
+        .expect("默认形状");
+    settings
+        .set(SettingKey::MagnifierRing, SettingValue::Flag(true))
+        .expect("外环");
+    settings
+        .set(SettingKey::MagnifierWidth, SettingValue::Number(300.0))
+        .expect("默认尺寸");
+    settings
+        .set(SettingKey::MagnifierZoom, SettingValue::Number(3.5))
+        .expect("默认倍数");
+    settings
+        .set(SettingKey::MagnifierEdgeEase, SettingValue::Flag(false))
+        .expect("边缘缓动");
+
+    let reloaded = reader_settings(dir.path());
+    let value = reloaded.value();
+    assert!(value.magnifier_enabled);
+    assert_eq!(value.magnifier_shape, "circle");
+    assert!(value.magnifier_ring);
+    assert_eq!(value.magnifier_width, 300.0);
+    assert_eq!(value.magnifier_zoom, 3.5);
+    assert!(!value.magnifier_edge_ease, "边缘缓动应落盘");
+
+    // 未知形状 / 越界尺寸与倍数：拒绝且内存值不变
+    assert!(
+        settings
+            .set(
+                SettingKey::MagnifierShape,
+                SettingValue::Text("star".into())
+            )
+            .is_err(),
+        "未知形状应被拒绝"
+    );
+    for bad in [60.0, 500.0, 260.5] {
+        assert!(
+            settings
+                .set(SettingKey::MagnifierWidth, SettingValue::Number(bad))
+                .is_err(),
+            "尺寸 {bad} 应被拒绝（120–420 的整数）"
+        );
+    }
+    for bad in [1.0, 9.0] {
+        assert!(
+            settings
+                .set(SettingKey::MagnifierZoom, SettingValue::Number(bad))
+                .is_err(),
+            "倍数 {bad} 应被拒绝（1.5–8）"
+        );
+    }
+    assert_eq!(settings.value().magnifier_width, 300.0);
+    assert_eq!(settings.value().magnifier_zoom, 3.5);
 }
 
 #[test]

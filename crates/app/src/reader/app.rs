@@ -452,6 +452,20 @@ impl App {
             disk_cache.clone(),
         );
 
+        // 放大镜默认值（`docs/03` §7.1 `magnifier.*`）：启动时作为会话初始规格；
+        // 面板里的「放大镜默认值」改完会同时更新会话与 settings.json。
+        let magnifier_spec = {
+            let value = settings.value();
+            magnifier::magnifier_spec_from_settings(
+                value.magnifier_enabled,
+                &value.magnifier_shape,
+                value.magnifier_ring,
+                value.magnifier_width,
+                value.magnifier_zoom as f32,
+                value.magnifier_edge_ease,
+            )
+        };
+
         let inner = Arc::new(Inner {
             manager,
             data_root,
@@ -467,7 +481,7 @@ impl App {
             export_cancel: Mutex::new(None),
             pending_locked_open: Mutex::new(None),
             tile_start: Mutex::new(1),
-            magnifier: Mutex::new(MagnifierSpec::default()),
+            magnifier: Mutex::new(magnifier_spec),
             magnifier_key: Mutex::new(None),
             magnifier_region: Mutex::new(None),
             continuous_window: Mutex::new(slices::ContinuousWindow::default()),
@@ -583,6 +597,20 @@ impl App {
         }
         if let Ok(spec) = self.inner.magnifier.lock() {
             push_magnifier_ui(&ui, &spec);
+        }
+        // 面板里的「放大镜默认值」（`docs/03` §7.1 `magnifier.*`）：只回显设置文件里的值；
+        // 会话规格（上面那份）只有在启动与面板改默认值时才与它同步。
+        {
+            let settings = self.settings.borrow();
+            let value = settings.value();
+            ui.set_magnifier_default_enabled(value.magnifier_enabled);
+            ui.set_magnifier_default_shape(magnifier::magnifier_shape_index(
+                &value.magnifier_shape,
+                value.magnifier_ring,
+            ));
+            ui.set_magnifier_default_width(value.magnifier_width);
+            ui.set_magnifier_default_zoom(value.magnifier_zoom as f32);
+            ui.set_magnifier_default_edge_ease(value.magnifier_edge_ease);
         }
         self.refresh_cache_stats();
     }

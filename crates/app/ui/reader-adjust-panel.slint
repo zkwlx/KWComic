@@ -73,6 +73,18 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback magnifier-zoom-step(int);
     callback set-magnifier-shape(int);
     callback toggle-magnifier-edge-ease();
+    /// 放大镜默认值（`docs/03` §7.1 `magnifier.*`）：写入 settings.json，下次启动按它初始化
+    in-out property <bool> magnifier-default-enabled: false;
+    /// 0 = 矩形，1 = 圆形，2 = 圆环
+    in-out property <int> magnifier-default-shape: 0;
+    in-out property <length> magnifier-default-width: 220px;
+    in-out property <float> magnifier-default-zoom: 2.0;
+    in-out property <bool> magnifier-default-edge-ease: true;
+    callback toggle-magnifier-default-enabled();
+    callback set-magnifier-default-shape(int);
+    callback magnifier-default-size(int);
+    callback magnifier-default-zoom-step(int);
+    callback toggle-magnifier-default-edge-ease();
 
     visible: root.show-settings && root.has-comic;
     width: 248px;
@@ -253,6 +265,82 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: root.magnifier-edge-ease ? @tr("边缘缓动：开") : @tr("边缘缓动：关");
                     active: root.magnifier-edge-ease;
                     clicked => { root.toggle-magnifier-edge-ease(); }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: @tr("放大镜默认值（写入 settings.json，改完立即生效并用于下次启动）");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                ToolButton {
+                    text: root.magnifier-default-enabled
+                        ? @tr("启动时默认开启：开")
+                        : @tr("启动时默认开启：关");
+                    active: root.magnifier-default-enabled;
+                    clicked => { root.toggle-magnifier-default-enabled(); }
+                }
+                Text { text: @tr("默认形状"); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("矩形");
+                        active: root.magnifier-default-shape == 0;
+                        clicked => { root.set-magnifier-default-shape(0); }
+                    }
+                    ToolButton {
+                        text: @tr("圆形");
+                        active: root.magnifier-default-shape == 1;
+                        clicked => { root.set-magnifier-default-shape(1); }
+                    }
+                    ToolButton {
+                        text: @tr("圆环");
+                        active: root.magnifier-default-shape == 2;
+                        clicked => { root.set-magnifier-default-shape(2); }
+                    }
+                }
+                Text {
+                    text: @tr("默认尺寸 {} px", Math.round(root.magnifier-default-width / 1px));
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("尺寸 −");
+                        clicked => { root.magnifier-default-size(-40); }
+                    }
+                    ToolButton {
+                        text: @tr("尺寸 ＋");
+                        clicked => { root.magnifier-default-size(40); }
+                    }
+                }
+                Text {
+                    text: @tr("默认倍数 {}×", root.magnifier-default-zoom);
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("倍数 −");
+                        clicked => { root.magnifier-default-zoom-step(-5); }
+                    }
+                    ToolButton {
+                        text: @tr("倍数 ＋");
+                        clicked => { root.magnifier-default-zoom-step(5); }
+                    }
+                }
+                ToolButton {
+                    text: root.magnifier-default-edge-ease
+                        ? @tr("边缘缓动：开")
+                        : @tr("边缘缓动：关");
+                    active: root.magnifier-default-edge-ease;
+                    clicked => { root.toggle-magnifier-default-edge-ease(); }
                 }
 
                 Rectangle { height: 1px; background: Theme.border; }

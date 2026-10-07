@@ -63,6 +63,47 @@ impl MagnifierSpec {
     }
 }
 
+/// 设置（`magnifier.shape` + `magnifier.ring`，`docs/03` §7.1）→ 镜片形状索引。
+///
+/// 形状索引与 Slint 侧同一口径：0 = 矩形，1 = 圆形，2 = 圆环（圆形 + 外环）。
+pub(super) fn magnifier_shape_index(shape: &str, ring: bool) -> i32 {
+    match shape {
+        "circle" if ring => 2,
+        "circle" => 1,
+        _ => 0,
+    }
+}
+
+/// 形状索引 →（`magnifier.shape`, `magnifier.ring`）；未知索引按矩形。
+pub(super) fn magnifier_shape_setting(index: i32) -> (&'static str, bool) {
+    match index {
+        1 => ("circle", false),
+        2 => ("circle", true),
+        _ => ("rectangle", false),
+    }
+}
+
+/// 设置里的默认值 → 会话初始规格（启动时用；面板改默认值也走同一换算）。
+///
+/// 尺寸 / 倍数按会话的有效范围收口（`[` / `]` 与 `⌥[` / `⌥]` 的边界一致），
+/// 文件里手写的越界值不会让镜片跑出可用范围。
+pub(super) fn magnifier_spec_from_settings(
+    enabled: bool,
+    shape: &str,
+    ring: bool,
+    width: f32,
+    zoom: f32,
+    edge_ease: bool,
+) -> MagnifierSpec {
+    MagnifierSpec {
+        on: enabled,
+        width: width.clamp(MAGNIFIER_MIN_SIZE, MAGNIFIER_MAX_SIZE),
+        zoom: zoom.clamp(MAGNIFIER_MIN_ZOOM, MAGNIFIER_MAX_ZOOM),
+        shape: magnifier_shape_index(shape, ring),
+        edge_ease,
+    }
+}
+
 /// 镜片内容区域（页面显示坐标，逻辑像素）：镜片中心 → 页面矩形。
 ///
 /// 尺寸 = 镜片 ÷ 倍数（镜片里显示的正是页面上这么一块），位置以指针为中心；
@@ -421,6 +462,33 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+
+    /// 设置里的默认值（`docs/03` §7.1 `magnifier.*`）↔ 会话规格的换算。
+    #[test]
+    fn settings_defaults_convert_to_session_spec() {
+        assert_eq!(magnifier_shape_index("rectangle", true), 0, "矩形忽略外环");
+        assert_eq!(magnifier_shape_index("circle", false), 1);
+        assert_eq!(
+            magnifier_shape_index("circle", true),
+            2,
+            "圆环 = 圆形 + 外环"
+        );
+        assert_eq!(magnifier_shape_setting(0), ("rectangle", false));
+        assert_eq!(magnifier_shape_setting(1), ("circle", false));
+        assert_eq!(magnifier_shape_setting(2), ("circle", true));
+
+        let spec = magnifier_spec_from_settings(true, "circle", true, 300.0, 3.5, false);
+        assert!(spec.on);
+        assert_eq!(spec.shape, 2);
+        assert_eq!(spec.width, 300.0);
+        assert_eq!(spec.zoom, 3.5);
+        assert!(!spec.edge_ease);
+
+        // 手写进 settings.json 的越界值收口到会话范围（[ / ] 与 ⌥[ / ⌥] 的边界）
+        let clamped = magnifier_spec_from_settings(false, "rectangle", false, 999.0, 99.0, true);
+        assert_eq!(clamped.width, MAGNIFIER_MAX_SIZE);
+        assert_eq!(clamped.zoom, MAGNIFIER_MAX_ZOOM);
+    }
 
     /// 镜片 220×160、倍数 2 → 区域 110×80，居中于指针。
     #[test]

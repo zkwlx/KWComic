@@ -103,6 +103,19 @@ pub struct AppSettings {
     pub reading_direction: String,
     /// 双页模式封面单独成页（`doublePage.showCoverSingle`）。
     pub show_cover_single: bool,
+    /// 放大镜默认值（`docs/03` §7.1 `magnifier.*`）：启动时作为会话初始规格；
+    /// 会话内 `[` / `]` 等调整仍然只影响本次会话（不改设置）。
+    pub magnifier_enabled: bool,
+    /// `rectangle`（默认）/ `circle`；界面上的「圆环」= `circle` + `magnifierRing`。
+    pub magnifier_shape: String,
+    /// 圆形放大镜外环（`magnifier_shape = circle` 时有效）。
+    pub magnifier_ring: bool,
+    /// 镜片宽度（逻辑像素，120–420，默认 220；高度按 220:160 推导）。
+    pub magnifier_width: f32,
+    /// 放大倍数（1.5–8，默认 2.0，步进 0.5）。
+    pub magnifier_zoom: f64,
+    /// 指针到页面外时把放大区域夹在页面边界内（`docs/06` 的边缘缓动）。
+    pub magnifier_edge_ease: bool,
 }
 
 impl Default for AppSettings {
@@ -143,6 +156,12 @@ impl Default for AppSettings {
             fullscreen_on_start: false,
             reading_direction: "leftToRight".to_string(),
             show_cover_single: true,
+            magnifier_enabled: false,
+            magnifier_shape: "rectangle".to_string(),
+            magnifier_ring: true,
+            magnifier_width: 220.0,
+            magnifier_zoom: 2.0,
+            magnifier_edge_ease: true,
         }
     }
 }
@@ -191,6 +210,15 @@ impl SettingsSpec for AppSettings {
         }
         if !(0.0..=40.0).contains(&self.library_background_blur) {
             return Err(crate::tr!("libraryBackgroundBlur 必须在 0..=40"));
+        }
+        if !matches!(self.magnifier_shape.as_str(), "rectangle" | "circle") {
+            return Err(crate::tr!("未知放大镜形状: {}", self.magnifier_shape));
+        }
+        if !(120.0..=420.0).contains(&self.magnifier_width) {
+            return Err(crate::tr!("magnifierWidth 必须在 120..=420"));
+        }
+        if !(1.5..=8.0).contains(&self.magnifier_zoom) {
+            return Err(crate::tr!("magnifierZoom 必须在 1.5..=8"));
         }
         validate_shortcuts(&self.shortcuts)?;
         Ok(())
@@ -245,6 +273,13 @@ pub enum SettingKey {
     /// 快捷键自定义（`docs/17` #6 / `docs/07` §5）：JSON 对象，动作 id → 键名；
     /// 只保存与默认值不同的项（空串 = 全默认）。
     Shortcuts,
+    /// 放大镜默认值（`docs/03` §7.1 `magnifier.*`；启动时套用）
+    MagnifierEnabled,
+    MagnifierShape,
+    MagnifierRing,
+    MagnifierWidth,
+    MagnifierZoom,
+    MagnifierEdgeEase,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -424,6 +459,33 @@ fn apply_setting(
         (SettingKey::Shortcuts, SettingValue::Text(text)) => {
             validate_shortcuts(&text)?;
             settings.shortcuts = text;
+        }
+        (SettingKey::MagnifierEnabled, SettingValue::Flag(flag)) => {
+            settings.magnifier_enabled = flag;
+        }
+        (SettingKey::MagnifierShape, SettingValue::Text(text)) => {
+            if !matches!(text.as_str(), "rectangle" | "circle") {
+                return Err(crate::tr!(
+                    "magnifierShape 只能是 rectangle / circle：{}",
+                    text
+                ));
+            }
+            settings.magnifier_shape = text;
+        }
+        (SettingKey::MagnifierRing, SettingValue::Flag(flag)) => {
+            settings.magnifier_ring = flag;
+        }
+        (SettingKey::MagnifierWidth, SettingValue::Number(number)) => {
+            settings.magnifier_width = whole_number(number, 120.0, 420.0, "magnifierWidth")? as f32;
+        }
+        (SettingKey::MagnifierZoom, SettingValue::Number(number)) => {
+            if !number.is_finite() || !(1.5..=8.0).contains(&number) {
+                return Err(crate::tr!("magnifierZoom 必须在 1.5..=8：{}", number));
+            }
+            settings.magnifier_zoom = number;
+        }
+        (SettingKey::MagnifierEdgeEase, SettingValue::Flag(flag)) => {
+            settings.magnifier_edge_ease = flag;
         }
         (key, value) => {
             return Err(format!(

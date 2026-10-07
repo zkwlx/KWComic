@@ -242,6 +242,23 @@ static ENTRIES: &[(&str, &str)] = &[
     ("{} 天前", "{} days ago"),
     ("{} 小时前", "{} hours ago"),
     ("{} 必须在 {}..={}", "{} must be within {}..={}"),
+    ("未知放大镜形状: {}", "Unknown magnifier shape: {}"),
+    (
+        "magnifierWidth 必须在 120..=420",
+        "magnifierWidth must be within 120..=420",
+    ),
+    (
+        "magnifierZoom 必须在 1.5..=8",
+        "magnifierZoom must be within 1.5..=8",
+    ),
+    (
+        "magnifierShape 只能是 rectangle / circle：{}",
+        "magnifierShape must be rectangle / circle: {}",
+    ),
+    (
+        "magnifierZoom 必须在 1.5..=8：{}",
+        "magnifierZoom must be within 1.5..=8: {}",
+    ),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),

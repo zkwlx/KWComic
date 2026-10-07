@@ -554,14 +554,17 @@ CREATE TABLE recent_file (
 | `scroll.singleStep` | `false` | 单步滚动翻页（触控板友好） |
 | `mouseMode` | `clickZones` | `clickZones`（点左右半边翻页） / `buttons`（仅鼠标侧键） |
 | `escapeAction` | `quit` | `quit` / `cancelMode` |
-| `magnifier.enabled` | `false` | 放大镜默认开关 |
+| `magnifier.enabled` | `false` | 放大镜默认开关（会话开始时的初始状态，2026-10-07） |
 | `shortcuts` | `""`（全默认） | 快捷键覆盖（`docs/17` #6）：JSON 对象 `动作 id → 键名`，**只保存与默认值不同的项**；键名 = Slint `KeyEvent.text` 的可读写法（`f` / `[` / `1` / `Space` / `ArrowUp` / `Escape` …）。只覆盖**裸键**，⌘/⌥ 组合走 macOS 原生菜单（`docs/12` R8）。动作 id 与默认键位见 `crates/app/src/reader/shortcuts.rs` |
 | `imageCropBorders` | `false` | 自动裁白边（`docs/06` READ-32）：缩放前逐页裁掉四边留白（纯白 / 纯黑边，每边最多 25%，只影响显示不改文件） |
-| `magnifier.shape` | `rectangle` | `rectangle` / `circle` |
-| `magnifier.ring` | `true` | 圆形放大镜外环 |
+| `magnifier.shape` | `rectangle` | `rectangle` / `circle`；界面第三档「圆环」= `circle` + `magnifier.ring` |
+| `magnifier.ring` | `true` | 圆形放大镜外环（`circle` 时有效） |
 | `magnifier.edgeEase` | `true` | 边缘缓动 |
-| `magnifier.size` | `"220x160"` | 放大区域尺寸（px） |
-| `magnifier.zoom` | `2.0` | 放大倍数（1.5–6） |
+| `magnifier.width` | `220` | 镜片宽度（逻辑像素，120–420；高度按 220:160 推导） |
+| `magnifier.zoom` | `2.0` | 放大倍数（1.5–8，步进 0.5） |
+
+> `magnifier.*` 是**启动时的初始规格**（2026-10-07，0.1.89）：设置面板「放大镜默认值」写这里，
+> 会话内 `[` / `]`、`⌥[` / `⌥]` 的调整仍然只影响本次会话，不回写设置。
 | `image.brightness` / `contrast` / `gamma` | `0` | 全局默认图像调整（-100..100） |
 | `image.scaling` | `lanczos3` | `nearest` / `bilinear` / `lanczos3` |
 | `image.enlargeToFit` | `true` | 小图允许放大到适配尺寸 |

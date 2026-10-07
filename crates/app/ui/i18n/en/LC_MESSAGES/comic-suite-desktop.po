@@ -1032,6 +1032,25 @@ msgstr "Edge easing: on"
 msgid "边缘缓动：关"
 msgstr "Edge easing: off"
 
+# ── 放大镜默认值（docs/03 §7.1 magnifier.*）──
+msgid "放大镜默认值（写入 settings.json，改完立即生效并用于下次启动）"
+msgstr "Magnifier defaults (saved to settings.json; applied right away and used on next launch)"
+
+msgid "启动时默认开启：开"
+msgstr "On by default at launch: on"
+
+msgid "启动时默认开启：关"
+msgstr "On by default at launch: off"
+
+msgid "默认形状"
+msgstr "Default shape"
+
+msgid "默认尺寸 {} px"
+msgstr "Default size {} px"
+
+msgid "默认倍数 {}×"
+msgstr "Default zoom {}×"
+
 msgid "自动滚动速度（连续模式 ⇧⌘↓ 开关）"
 msgstr "Auto-scroll speed (toggle with ⇧⌘↓ in continuous mode)"
 
