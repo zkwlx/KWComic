@@ -215,6 +215,23 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 阅读器界面语言入口（`docs/17` #23 第三项，0.1.92）
+
+- **背景**：两个应用各有一份 `settings.json`，界面语言也就各存各的；书库有「设置 → 界面语言」，
+  阅读器的设置面板没有入口（只能手改 `reader/settings.json` 或跟随系统）。
+- **实现**：
+  - 阅读器调整面板「启动与实例」区块补「界面语言（重启后生效）」三档（跟随系统 / 简体中文 / English），
+    复用书库同一条链路：`crate::i18n::set_language` 写 `SettingKey::Language` + toast
+    「界面语言已保存，重启后生效」（Slint 翻译是全局的，运行时切换要重建窗口）。
+  - `apply_settings` 把设置回显到面板（`language-mode`），启动时仍由 `reader::run` 的 `i18n::apply` 生效。
+- **旧数据**：无变化（`language` 键早就存在，默认 `system`）。
+- **验证**：
+  - 集成 `reader_language_setting`：默认跟随系统 → 选 English 即时回显 + 落盘 `"en"` + 重启提示 →
+    非法索引（9）回落 `system`。
+  - 截图基线 `reader-panel-startup` 重生成（面板底部多一行语言三档）并肉眼复核；
+    `check-i18n.sh` 通过（复用已有译文，无新增 msgid）；fmt / clippy -D warnings / workspace 全量测试全绿。
+  - 版本号 0.1.91 → 0.1.92（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 导航栈跨重启恢复（`docs/05` LIB-38 收口，0.1.91）
 
 - **背景**：`docs/05` LIB-38 的验收标准要求「重启应用恢复到退出前的目录、滚动位置与筛选条件」，

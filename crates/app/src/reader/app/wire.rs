@@ -369,6 +369,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_single_instance(move || this.toggle_single_instance());
 
+        // 界面语言（docs/07 §7）：只写设置，重启后生效
+        let this = Rc::clone(self);
+        ui.on_set_language(move |index| this.set_language_mode(index));
+
         let this = Rc::clone(self);
         ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));
 

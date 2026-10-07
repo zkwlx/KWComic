@@ -338,7 +338,8 @@
   由 `scripts/check-i18n.sh` 锁着只降不升。
 - 语言设置：`SettingKey::Language`（`system` / `zh-CN` / `en`，默认 `system`）；
   `crates/app/src/i18n.rs` 在**第一个组件创建之后**调 `slint::select_bundled_translation`，
-  书库「设置 → 界面语言」可切换并持久化，**重启后生效**（Slint 的翻译是全局的，运行时切换要重建窗口）。
+  书库「设置 → 界面语言」与阅读器「调整面板 → 启动与实例 → 界面语言」（2026-10-07，0.1.92）都可切换并持久化，
+  **重启后生效**（Slint 的翻译是全局的，运行时切换要重建窗口）；两个应用各有一份 `settings.json`，语言互不影响。
 - `system` 交给 Slint 按系统 locale 选：匹配不到系统语言的目录就用中文原文。
 - 日期/时间/数字：存储永远是 UTC 秒；展示走 `common::format_*`（`docs/04` §7）。
 - **门禁**：`./scripts/check-i18n.sh` 检查三件事——`.slint` 文案是否都有 `en` 翻译、

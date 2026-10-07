@@ -301,4 +301,22 @@ impl App {
             },
         );
     }
+
+    /// 界面语言（`docs/07` §7 / `docs/17` #23）：只落盘 + 提示重启——Slint 的翻译是全局的
+    /// （`select_bundled_translation`），运行时切换要重建窗口，下次启动由 `i18n::apply` 生效。
+    pub(super) fn set_language_mode(self: &Rc<Self>, index: i32) {
+        let language = crate::i18n::Language::from_index(index);
+        match crate::i18n::set_language(&mut self.settings.borrow_mut(), language) {
+            Ok(()) => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_language_mode(language.index());
+                }
+                set_status_toast(
+                    &self.ui,
+                    crate::tr!("界面语言已保存，重启后生效").to_string(),
+                );
+            }
+            Err(error) => set_status_toast(&self.ui, crate::tr!("设置未保存：{}", error)),
+        }
+    }
 }

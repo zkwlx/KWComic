@@ -88,6 +88,9 @@ export component ReaderAdjustPanel inherits Rectangle {
     /// 单实例开关（`reader.singleInstance`，下次启动生效）
     in-out property <bool> single-instance: true;
     callback toggle-single-instance();
+    /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效）
+    in-out property <int> language-mode: 0;
+    callback set-language(int);
 
     visible: root.show-settings && root.has-comic;
     width: 248px;
@@ -598,6 +601,30 @@ export component ReaderAdjustPanel inherits Rectangle {
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;
+                }
+                Text {
+                    text: @tr("界面语言（重启后生效）");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("跟随系统");
+                        active: root.language-mode == 0;
+                        clicked => { root.set-language(0); }
+                    }
+                    ToolButton {
+                        text: @tr("简体中文");
+                        active: root.language-mode == 1;
+                        clicked => { root.set-language(1); }
+                    }
+                    ToolButton {
+                        text: @tr("English");
+                        active: root.language-mode == 2;
+                        clicked => { root.set-language(2); }
+                    }
                 }
                 Rectangle { height: 1px; background: Theme.border; }
                 ToolButton {
