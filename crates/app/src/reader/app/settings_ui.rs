@@ -95,6 +95,14 @@ impl App {
         }
     }
 
+    /// 自动裁白边（`docs/06` READ-32）：开 / 关都要重渲染（交付尺寸会变）。
+    pub(super) fn toggle_crop_borders(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().image_crop_borders;
+        if self.update_setting(SettingKey::ImageCropBorders, SettingValue::Flag(next)) {
+            self.rerender();
+        }
+    }
+
     /// 连续滚动呈现方式：0 = 普通（页间距 8px），1 = 条漫（无间距，READ-28）。
     pub(super) fn set_continuous_mode(self: &Rc<Self>, index: i32) {
         let name = if index == 1 { "webtoon" } else { "normal" };

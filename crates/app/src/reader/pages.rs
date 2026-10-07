@@ -136,6 +136,8 @@ pub struct RenderSpec {
     pub algorithm: ResizeAlgorithm,
     /// 低性能模式：交付分辨率 -30%、不做 Retina 超采样（设置 `lowPerformanceMode`）。
     pub low_performance: bool,
+    /// 自动裁白边（`docs/06` READ-32）：缩放前逐页裁掉四边留白（设置 `imageCropBorders`）。
+    pub crop_borders: bool,
     /// 只交付这块区域（`docs/17` #5）；`None` = 交付整图（翻页 / 缩略图 / 平铺 / 连续）。
     ///
     /// 坐标是第 5 步（缩放）**输入图**的 0..1 —— 逐页旋转 + 双页合成 + 滤镜之后的那张图；
@@ -198,6 +200,8 @@ pub struct RenderKey {
     /// 0 = nearest，1 = bilinear，2 = lanczos3。
     pub algorithm: u8,
     pub low_performance: u8,
+    /// 自动裁白边（READ-32）也进缓存键：裁与不裁是两份不同的交付。
+    pub crop_borders: u8,
     /// 量化后的交付区域（见 [`NormalizedRegion`] 与 [`region_key`]）；`None` = 整图。
     pub region: Option<RegionKey>,
 }
@@ -263,7 +267,7 @@ impl RenderKey {
     /// 规范串本身（排障用：日志里能看到两次运行到底哪个字段不一样）。
     pub fn cache_canonical(&self) -> String {
         format!(
-            "content={}|pages={:?}|viewport={}x{}|scale={}|fit={}|original={}|continuous={}|purpose={}|zoom={}|filters={}-{}-{}|rotations={}-{}|direction={}|algorithm={}|low_performance={}|region={}",
+            "content={}|pages={:?}|viewport={}x{}|scale={}|fit={}|original={}|continuous={}|purpose={}|zoom={}|filters={}-{}-{}|rotations={}-{}|direction={}|algorithm={}|low_performance={}|crop_borders={}|region={}",
             self.content_hash,
             self.pages,
             self.viewport.0,
@@ -282,6 +286,7 @@ impl RenderKey {
             self.direction,
             self.algorithm,
             self.low_performance,
+            self.crop_borders,
             match self.region {
                 Some((x, y, width, height)) => format!("{x},{y},{width},{height}"),
                 None => "-".to_string(),
@@ -329,6 +334,7 @@ impl RenderKey {
                 ResizeAlgorithm::Lanczos3 => 2,
             },
             low_performance: u8::from(spec.low_performance),
+            crop_borders: u8::from(spec.crop_borders),
             region: region_key(spec.region),
         }
     }

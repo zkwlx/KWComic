@@ -108,6 +108,19 @@ pub(super) fn render(
         }
     }
 
+    // 2.5 自动裁白边（READ-32）：旋转之后、双页合成与缩放之前逐页裁——每页有自己的留白，
+    // 裁完再拼/缩放，交付尺寸与显示比例都按内容框算。
+    if job.spec.crop_borders {
+        for image in images.iter_mut() {
+            let (x, y, width, height) = comic_imaging::detect_content_box(image);
+            if (x, y, width, height) != (0, 0, image.width(), image.height()) {
+                *image = Arc::new(
+                    image::imageops::crop_imm(image.as_ref(), x, y, width, height).to_image(),
+                );
+            }
+        }
+    }
+
     // 3. 双页合成（RTL 时第一页在右）
     //
     // 「适应页面」（默认）走**两页各自尽量大**的合成（用户 2026-10-05）：比例不同的两页

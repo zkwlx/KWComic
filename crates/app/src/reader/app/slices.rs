@@ -336,6 +336,7 @@ fn request_band(
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
+        crop_borders: spec_state.crop_borders,
         region: Some(region),
     };
     let generation = inner.generation.load(Ordering::SeqCst);

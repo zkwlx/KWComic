@@ -232,6 +232,9 @@ impl App {
         ui.on_toggle_low_performance(move || this.toggle_low_performance());
 
         let this = Rc::clone(self);
+        ui.on_toggle_crop_borders(move || this.toggle_crop_borders());
+
+        let this = Rc::clone(self);
         ui.on_set_continuous_mode(move |index| this.set_continuous_mode(index));
 
         let this = Rc::clone(self);

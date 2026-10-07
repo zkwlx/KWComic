@@ -208,6 +208,8 @@ export component ReaderWindow inherits Window {
     in-out property <int> prefetch-pages: 2;
     in-out property <int> memory-budget-mb: 768;
     in-out property <bool> low-performance: false;
+    /// 自动裁白边（`docs/06` READ-32；设置 `imageCropBorders`）
+    in-out property <bool> crop-borders: false;
     /// 无痕阅读（`docs/06` READ-31）：本次会话不写进度 / 时长 / 已读 / 最近与打开次数；
     /// 会话级状态，不落 settings.json。
     in-out property <bool> incognito: false;
@@ -335,6 +337,8 @@ export component ReaderWindow inherits Window {
     callback set-prefetch(int);
     callback set-memory-budget(int);
     callback toggle-low-performance();
+    /// 自动裁白边（READ-32）
+    callback toggle-crop-borders();
     callback set-continuous-mode(int);
     callback set-thumb-preset(int);
     callback toggle-thumb-software();
@@ -896,6 +900,7 @@ export component ReaderWindow inherits Window {
                 prefetch-pages: root.prefetch-pages;
                 memory-budget-mb: root.memory-budget-mb;
                 low-performance: root.low-performance;
+                crop-borders: root.crop-borders;
                 incognito: root.incognito;
                 webtoon-mode: root.webtoon-mode;
                 thumb-preset-index: root.thumb-preset-index;
@@ -921,6 +926,7 @@ export component ReaderWindow inherits Window {
                 set-prefetch(pages) => { root.set-prefetch(pages); }
                 set-memory-budget(mb) => { root.set-memory-budget(mb); }
                 toggle-low-performance => { root.toggle-low-performance(); }
+                toggle-crop-borders => { root.toggle-crop-borders(); }
                 toggle-incognito => { root.toggle-incognito(); }
                 set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
                 set-thumb-preset(index) => { root.set-thumb-preset(index); }

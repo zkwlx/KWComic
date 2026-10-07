@@ -6,6 +6,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod border;
 pub mod compose;
 pub mod decode;
 pub mod encode;
@@ -13,6 +14,7 @@ pub mod filters;
 pub mod region;
 pub mod resize;
 
+pub use border::detect_content_box;
 pub use compose::{
     SpreadPlan, SpreadRegionRequest, compose_horizontal, compose_spread_maximized,
     deliver_spread_region, plan_spread_maximized,

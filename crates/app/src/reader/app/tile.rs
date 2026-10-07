@@ -241,6 +241,7 @@ fn request_tile_page_with(
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
+        crop_borders: spec_state.crop_borders,
         region: None,
     };
     let generation = inner.generation.load(Ordering::SeqCst);

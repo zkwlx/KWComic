@@ -197,6 +197,7 @@ pub(super) fn request_magnifier_render(ui: &ReaderWindow, inner: &Arc<Inner>) {
         direction: current.layout.direction,
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
+        crop_borders: spec_state.crop_borders,
         region: Some(region.to_source_region(display)),
     };
     let key = RenderKey::new(

@@ -71,6 +71,7 @@ mod inflight_tests {
                 direction: ReadingDirection::LeftToRight,
                 algorithm: ResizeAlgorithm::Bilinear,
                 low_performance: false,
+                crop_borders: false,
                 region: None,
             },
             false,
@@ -225,6 +226,7 @@ mod region_tests {
             direction: ReadingDirection::LeftToRight,
             algorithm: ResizeAlgorithm::Nearest,
             low_performance: false,
+            crop_borders: false,
             region,
         }
     }
@@ -501,5 +503,120 @@ mod region_tests {
             bottom_blue > top_blue,
             "横带内容应来自页面顶部这一段（蓝通道 {top_blue} → {bottom_blue}）"
         );
+    }
+}
+
+/// 自动裁白边（`docs/06` READ-32）：切开时按内容框交付，关着时原样。
+#[cfg(test)]
+mod crop_tests {
+    // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use comic_reader_core::{ReaderStateStore, SessionManager};
+    use std::io::Write;
+    use std::path::Path;
+
+    /// 400×600 的页：四周 40px 纯白留白 + 中间渐变内容（到内容边界为止）。
+    fn open_bordered_fixture(dir: &Path) -> (Arc<Mutex<ReaderSession>>, String) {
+        let path = dir.join("border.cbz");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file("001.png", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let mut page = RgbaImage::from_pixel(400, 600, image::Rgba([255, 255, 255, 255]));
+        for y in 40..560 {
+            for x in 40..360 {
+                page.put_pixel(
+                    x,
+                    y,
+                    image::Rgba([(x % 251) as u8, (y % 241) as u8, 32, 255]),
+                );
+            }
+        }
+        let mut png = Vec::new();
+        page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        writer.write_all(&png).unwrap();
+        writer.finish().unwrap();
+
+        let store = Arc::new(ReaderStateStore::in_memory().unwrap());
+        let manager = SessionManager::new(store);
+        let opened = manager.open(&path, None).unwrap();
+        let session = manager.session(&opened.session_id).unwrap();
+        (session, opened.session_id)
+    }
+
+    fn spec(crop_borders: bool) -> RenderSpec {
+        RenderSpec {
+            viewport: (400.0, 600.0),
+            scale: 1.0,
+            fit: FitMode::Contain,
+            zoom: 1.0,
+            // 用「原始尺寸」让显示尺寸直接等于交付图尺寸，断言最直观
+            original: true,
+            filters: Filters::NONE,
+            rotations: [Rotation::None, Rotation::None],
+            direction: ReadingDirection::LeftToRight,
+            algorithm: ResizeAlgorithm::Nearest,
+            low_performance: false,
+            crop_borders,
+            region: None,
+        }
+    }
+
+    fn render_once(
+        session: &Arc<Mutex<ReaderSession>>,
+        session_id: &str,
+        crop_borders: bool,
+    ) -> (RgbaImage, (f32, f32)) {
+        let decode_cache: SharedDecodeCache = Arc::new(Mutex::new(LruCache::new(DECODE_CACHE)));
+        let spec = spec(crop_borders);
+        let job = Job {
+            key: RenderKey::new(1, session_id, "f:test:border", &[1], &spec, false, 0),
+            session: Arc::clone(session),
+            pages: vec![1],
+            spec,
+            continuous: false,
+            prefetch: false,
+            request_id: 0,
+        };
+        render(&job, &decode_cache, None)
+            .unwrap_or_else(|failure| panic!("渲染失败：{}", failure.message()))
+    }
+
+    #[test]
+    fn crop_borders_delivers_the_content_box() {
+        let dir = tempfile::tempdir().unwrap();
+        let (session, id) = open_bordered_fixture(dir.path());
+
+        // 关着：整页 400×600
+        let (full, display) = render_once(&session, &id, false);
+        assert_eq!((full.width(), full.height()), (400, 600));
+        assert_eq!(display, (400.0, 600.0));
+        assert_eq!(full.get_pixel(0, 0).0, [255, 255, 255, 255], "留白是白的");
+
+        // 开着：按内容框 320×520 交付（40px 留白被裁掉）
+        let (cropped, display) = render_once(&session, &id, true);
+        assert_eq!(
+            (cropped.width(), cropped.height()),
+            (320, 520),
+            "裁剪后应剩内容框"
+        );
+        assert_eq!(display, (320.0, 520.0));
+        assert_eq!(
+            cropped.get_pixel(0, 0),
+            full.get_pixel(40, 40),
+            "裁剪图左上角应等于整图的 (40,40)"
+        );
+    }
+
+    /// 裁与不裁必须是两份不同的缓存键（否则第二次渲染会拿到旧交付）。
+    #[test]
+    fn crop_flag_enters_the_cache_key() {
+        let key_plain = RenderKey::new(1, "sess", "f:hash:1", &[1], &spec(false), false, 0);
+        let key_crop = RenderKey::new(1, "sess", "f:hash:1", &[1], &spec(true), false, 0);
+        assert_ne!(key_plain.cache_digest(), key_crop.cache_digest());
     }
 }

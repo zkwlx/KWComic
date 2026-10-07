@@ -69,6 +69,8 @@ pub struct AppSettings {
     pub shortcuts: String,
     /// 缩放算法：`nearest` / `bilinear` / `lanczos3`（默认）。
     pub image_scaling: String,
+    /// 自动裁白边（`docs/06` READ-32）：缩放前逐页裁掉四边留白。
+    pub image_crop_borders: bool,
     pub image_vsync: bool,
     pub low_performance_mode: bool,
     pub metadata_writeback_mode: String,
@@ -118,6 +120,7 @@ impl Default for AppSettings {
             continuous_mode: "normal".to_string(),
             shortcuts: String::new(),
             image_scaling: "lanczos3".to_string(),
+            image_crop_borders: false,
             image_vsync: true,
             low_performance_mode: false,
             metadata_writeback_mode: "sidecar".to_string(),
@@ -200,6 +203,8 @@ pub enum SettingKey {
     ThemeMode,
     BackgroundColor,
     ImageScaling,
+    /// 自动裁白边（READ-32）
+    ImageCropBorders,
     PrefetchPages,
     MemoryBudgetMb,
     /// 磁盘交付缓存上限（MB，0 = 关闭并清空；GAP-P0-4）。
@@ -327,6 +332,9 @@ fn apply_setting(
             settings.background_color = text;
         }
         (SettingKey::ImageScaling, SettingValue::Text(text)) => settings.image_scaling = text,
+        (SettingKey::ImageCropBorders, SettingValue::Flag(flag)) => {
+            settings.image_crop_borders = flag;
+        }
         (SettingKey::PrefetchPages, SettingValue::Number(number)) => {
             settings.prefetch_pages = whole_number(number, 0.0, 8.0, "prefetchPages")? as u8;
         }

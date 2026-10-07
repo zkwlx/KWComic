@@ -55,12 +55,17 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
         );
     }
     // 2026-09-29 起按 docs/03 §7.1 增加阅读偏好键；2026-10-04 增加 libraryCardTargetWidth
-    // （缩略图大小滑块）；2026-10-06 增加 networkEnabled（Comic Vine 网络功能开关）。
-    // 除这几个之外不允许再漂移。
+    // （缩略图大小滑块）；2026-10-06 增加 networkEnabled（Comic Vine 网络功能开关）；
+    // 2026-10-07 增加 imageCropBorders（READ-32 自动裁白边）。除这几个之外不允许再漂移。
     assert_eq!(
         our_keys.len(),
-        legacy_keys.len() + 10,
-        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键"
+        legacy_keys.len() + 11,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders"
+    );
+    assert_eq!(
+        our_keys.get("imageCropBorders"),
+        Some(&serde_json::Value::Bool(false)),
+        "自动裁白边默认关闭"
     );
     assert_eq!(
         our_keys.get("networkEnabled"),

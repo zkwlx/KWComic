@@ -152,6 +152,8 @@ struct SpecState {
     algorithm: ResizeAlgorithm,
     /// 低性能模式（设置 `lowPerformanceMode`）。
     low_performance: bool,
+    /// 自动裁白边（设置 `imageCropBorders`，READ-32）。
+    crop_borders: bool,
     /// 预取屏数（设置 `prefetchPages`，前后各取）。
     prefetch_pages: u8,
 }
@@ -167,6 +169,7 @@ impl Default for SpecState {
             zoom: 1.0,
             algorithm: ResizeAlgorithm::Lanczos3,
             low_performance: false,
+            crop_borders: false,
             prefetch_pages: 2,
         }
     }
@@ -506,6 +509,7 @@ impl App {
         let (
             algorithm,
             low_performance,
+            crop_borders,
             prefetch_pages,
             budget_mb,
             page_cache_mb,
@@ -520,6 +524,7 @@ impl App {
             (
                 scaling_from_setting(&value.image_scaling),
                 value.low_performance_mode,
+                value.image_crop_borders,
                 value.prefetch_pages,
                 value.memory_budget_mb,
                 value.page_cache_mb,
@@ -538,6 +543,7 @@ impl App {
         if let Ok(mut spec) = self.inner.spec.lock() {
             spec.algorithm = algorithm;
             spec.low_performance = low_performance;
+            spec.crop_borders = crop_borders;
             spec.prefetch_pages = prefetch_pages;
         }
         set_cache_budget_mb(budget_mb);
@@ -547,6 +553,7 @@ impl App {
         tracing::info!(
             ?algorithm,
             low_performance,
+            crop_borders,
             prefetch_pages,
             cache_budget_mb = budget_mb,
             page_cache_mb,
@@ -564,6 +571,7 @@ impl App {
         ui.set_prefetch_pages(i32::from(prefetch_pages));
         ui.set_memory_budget_mb(budget_mb as i32);
         ui.set_low_performance(low_performance);
+        ui.set_crop_borders(crop_borders);
         ui.set_webtoon_mode(webtoon);
         ui.set_continuous_gap(if webtoon { 0.0 } else { CONTINUOUS_GAP });
         ui.set_thumb_preset_index(if preset { 1 } else { 0 });
@@ -2047,6 +2055,7 @@ impl App {
             // 缩略图小、数量多，双线性足够且更快
             algorithm: ResizeAlgorithm::Bilinear,
             low_performance: false,
+            crop_borders: false,
             region: None,
         };
         let key = RenderKey::new(
