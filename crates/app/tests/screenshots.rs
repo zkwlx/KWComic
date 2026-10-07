@@ -992,13 +992,24 @@ fn screenshots_match_baseline() {
         // （镜片退回软图、启动停手重取），再等新切片就绪——否则快照可能落在「软图 / 旧切片」上。
         settle(50);
         let refreshed = ui.clone_strong();
+        let probed = ui.clone_strong();
         assert!(
-            wait_until(Duration::from_secs(20), move || refreshed
-                .get_magnifier_ready()),
-            "指针挪动后切片应重取"
+            wait_until(Duration::from_secs(20), move || {
+                // 切片就位 = ready + 交付尺寸等于镜片（软图回退时是主图 × 倍数，不等）
+                refreshed.get_magnifier_ready()
+                    && (refreshed.get_magnifier_image_width() - refreshed.get_magnifier_width())
+                        .abs()
+                        < 1.0
+            }),
+            "指针挪动后切片应重取（当前 {}×{}，镜片 {}×{}）",
+            probed.get_magnifier_image_width(),
+            probed.get_magnifier_image_height(),
+            probed.get_magnifier_width(),
+            probed.get_magnifier_height()
         );
         settle(200);
         assert!(ui.get_magnifier_visible(), "指针进窗口后放大镜应显示");
+        settle(200);
         let snapshot = ui.window().take_snapshot().expect("放大镜截图");
         assert_matches_baseline("reader-magnifier", &snapshot);
         ui.invoke_toggle_magnifier();

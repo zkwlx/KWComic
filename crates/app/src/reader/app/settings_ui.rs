@@ -319,4 +319,10 @@ impl App {
             Err(error) => set_status_toast(&self.ui, crate::tr!("设置未保存：{}", error)),
         }
     }
+
+    /// 鼠标模式（`docs/06` READ-12）：0 = clickZones（点左右半边 / 中间条），1 = buttons（左键只拖拽）。
+    pub(super) fn set_mouse_mode(self: &Rc<Self>, index: i32) {
+        let name = if index == 1 { "buttons" } else { "clickZones" };
+        self.update_setting(SettingKey::MouseMode, SettingValue::Text(name.to_string()));
+    }
 }

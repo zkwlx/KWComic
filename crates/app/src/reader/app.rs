@@ -51,6 +51,7 @@ const PAGE_WORKERS: usize = 3;
 const CONTINUOUS_MAX_SCALE: f32 = 1.5;
 mod auto_scroll;
 mod cli;
+mod click_zones;
 mod clock;
 mod export_ui;
 mod magnifier;
@@ -365,6 +366,9 @@ struct Inner {
     magnifier_key: Mutex<Option<RenderKey>>,
     /// 最近一次切片请求的区域（页面显示坐标）；指针挪出它就要重取（见放大镜子模块）。
     magnifier_region: Mutex<Option<MagnifierRegion>>,
+    /// 页面区最近一次单击（`docs/06` READ-12）：双击撤翻页需要「第一击前的页码」，
+    /// 唯一写入方是 `app/click_zones.rs`。
+    page_click: Mutex<Option<click_zones::PageClickRecord>>,
     /// 连续模式切片调度的锚点（唯一写入方是 `slices` 模块）。
     continuous_window: Mutex<slices::ContinuousWindow>,
     /// 无痕阅读（READ-31）：本次会话不写进度 / 时长 / 已读 / 最近与打开次数。
@@ -484,6 +488,7 @@ impl App {
             magnifier: Mutex::new(magnifier_spec),
             magnifier_key: Mutex::new(None),
             magnifier_region: Mutex::new(None),
+            page_click: Mutex::new(None),
             continuous_window: Mutex::new(slices::ContinuousWindow::default()),
             incognito: AtomicBool::new(false),
         });
@@ -612,6 +617,7 @@ impl App {
             ui.set_magnifier_default_zoom(value.magnifier_zoom as f32);
             ui.set_magnifier_default_edge_ease(value.magnifier_edge_ease);
             ui.set_single_instance(value.single_instance);
+            ui.set_page_click_zones(value.mouse_mode == "clickZones");
             ui.set_language_mode(crate::i18n::Language::from_setting(&value.language).index());
         }
         self.refresh_cache_stats();

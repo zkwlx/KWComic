@@ -275,6 +275,11 @@ static ENTRIES: &[(&str, &str)] = &[
         "上次看的目录已不存在，已回到「全部漫画」",
         "The folder you were viewing no longer exists; went back to “All comics”",
     ),
+    ("未知鼠标模式: {}", "Unknown mouse mode: {}"),
+    (
+        "mouseMode 只能是 clickZones / buttons：{}",
+        "mouseMode must be clickZones / buttons: {}",
+    ),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),

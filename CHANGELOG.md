@@ -215,6 +215,35 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 鼠标模式：点击左右半边翻页（`docs/06` READ-12，0.1.93）
+
+- **背景**：`docs/03` §7.1 的 `mouseMode`（默认 `clickZones`）一直没有实现——
+  单页 / 双页模式里左键点击不翻页（`docs/06` R5「仍待补」、`docs/17` #23）。
+- **实现**：
+  - 设置 `mouseMode`（`clickZones` 默认 / `buttons`）+ `SettingKey::MouseMode` 校验；
+    面板「鼠标模式」两档 + 按模式变化的说明行。
+  - 页面区点击区（放在单页 / 双页 `Flickable` 里、钉在视口上）：单击按横向分区——
+    左 / 右半屏翻页（RTL 互换）、中间 20% 切换工具栏（与 ⌘⇧T 共用状态机）、
+    双击在「适配整页 ↔ 2×」间切换（第一击翻的页在双击回调里撤回，两个回调同一次事件，无可见闪烁）；
+    拖动不算点击（放大后由 Flickable 的 8px 仲裁，未放大时 5px 阈值兜底）。
+  - 点击区盖住页面后 move 到不了底层活动探针：由它自己喂指针位置（窗口坐标 =
+    `mouse-x/y + absolute-position`）与悬停状态给放大镜；指针源不能按 hover 切换——
+    hover 在事件派发之后才更新，同一次 move 里 Rust 会读到旧值（实测放大镜会停在旧切片）。
+  - `buttons` 模式：左键留给拖拽平移。**鼠标侧键（X1/X2）Slint 事件层不提供**，
+    与原表的差异写进 `docs/06` READ-12（平台限制）。
+- **旧数据**：无变化（新键缺省 = `clickZones`）。
+- **验证**：
+  - 单测：`click_zones::zones_flip_with_reading_direction` / `zone_boundaries_are_stable`
+    （4 方向 × 3 分区 + 边界）、`settings::mouse_mode_defaults_to_click_zones_and_validates`。
+  - 集成 `reader_click_zones`：右 / 左半屏翻页、中间条收放工具栏、拖动不翻页、双击切缩放且页码不变、
+    RTL 左右互换、`buttons` 模式不翻页并落盘。
+  - 截图基线 `reader-magnifier` 重生成（镜片指针源换成页面点击区；测试后端菜单栏坐标系与真实指针
+    差一个固定偏移，基线随之更新）并肉眼复核；`reader-panel` / `reader-panel-magnifier-defaults` /
+    `reader-panel-startup` 三条重生成（面板新增「鼠标模式」区块）。
+  - `check-i18n.sh` 通过（新增 .slint 5 条 + Rust 2 条译文）；
+    fmt / clippy -D warnings / workspace 全量测试全绿。
+  - 版本号 0.1.92 → 0.1.93（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 阅读器界面语言入口（`docs/17` #23 第三项，0.1.92）
 
 - **背景**：两个应用各有一份 `settings.json`，界面语言也就各存各的；书库有「设置 → 界面语言」，

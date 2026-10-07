@@ -552,7 +552,7 @@ CREATE TABLE recent_file (
 | `scroll.smooth` | `true` | 连续滚动平滑动画 |
 | `scroll.pageTurnOnScroll` | `true` | 滚到底自动翻页 |
 | `scroll.singleStep` | `false` | 单步滚动翻页（触控板友好） |
-| `mouseMode` | `clickZones` | `clickZones`（点左右半边翻页） / `buttons`（仅鼠标侧键） |
+| `mouseMode` | `clickZones` | `clickZones`（点左右半边翻页、中间 20% 切工具栏、双击切缩放） / `buttons`（左键只用于拖拽平移；Slint 不暴露鼠标侧键 X1/X2，见 `docs/12`） |
 | `escapeAction` | `quit` | `quit` / `cancelMode` |
 | `magnifier.enabled` | `false` | 放大镜默认开关（会话开始时的初始状态，2026-10-07） |
 | `shortcuts` | `""`（全默认） | 快捷键覆盖（`docs/17` #6）：JSON 对象 `动作 id → 键名`，**只保存与默认值不同的项**；键名 = Slint `KeyEvent.text` 的可读写法（`f` / `[` / `1` / `Space` / `ArrowUp` / `Escape` …）。只覆盖**裸键**，⌘/⌥ 组合走 macOS 原生菜单（`docs/12` R8）。动作 id 与默认键位见 `crates/app/src/reader/shortcuts.rs` |

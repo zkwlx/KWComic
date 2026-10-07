@@ -123,6 +123,27 @@ impl App {
         tracing::info!(fullscreen = entering, "切换全屏");
     }
 
+    /// 手动切换工具栏显隐（⌘⇧T 与页面区中间 20% 的单击共用）。
+    ///
+    /// 全屏下这是临时唤出（空闲 2s 后再由看门狗收起）；窗口模式下收起后不会再自动弹出
+    /// （`docs/06` READ-14）。
+    pub(super) fn toggle_toolbar_visibility(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let next = {
+            let Ok(mut slot) = self.inner.toolbar_watch.lock() else {
+                return;
+            };
+            let next = slot.visibility.on_manual_toggle();
+            slot.visibility = next;
+            next
+        };
+        apply_toolbar_visibility(&ui, next);
+        tracing::debug!(show = next.is_visible(), "手动切换工具栏");
+        self.mark_activity();
+    }
+
     /// 全屏顶部 4px 热区被指针碰到（用户 2026-10-04）：临时唤出工具栏。
     ///
     /// 只处理「隐藏 → 显示」，并且只在全屏下生效：窗口模式工具栏本来就常显；

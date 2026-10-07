@@ -129,11 +129,26 @@ export component ReaderWindow inherits Window {
     in-out property <length> page-screen-x: 0px;
     in-out property <length> page-screen-y: 0px;
     /// 放大镜此刻是否显示（开着 + 有漫画 + 单页/双页 + 指针在窗口里）
+    // READ-12 的页面点击区盖在页面上：指针在页面上时 move / hover 到不了底层的活动探针，
+    // 所以由点击区自己喂指针位置与悬停状态（buttons 模式 / 没有点击区时退回探针）。
+    // 注意指针源不能按 `page-pointer-hover` 切换：hover 在事件派发之后才更新，
+    // 同一次 move 里 Rust 读到的会是回退分支的旧值（2026-10-07 实测「放大镜 480ms 后仍是旧切片」）。
+    in-out property <length> page-pointer-x: 0px;
+    in-out property <length> page-pointer-y: 0px;
+    /// 页面区点击区是否被指针悬停（放大镜的「指针在窗口里」判定用）
+    in-out property <bool> page-pointer-hover: false;
+    /// 页面点击区是否接管指针位置（单页 / 双页 + 有点击区）
+    private property <bool> page-pointer-active: root.page-click-zones && root.has-comic
+        && root.mode-index <= 1;
     out property <bool> magnifier-visible: root.show-magnifier && root.has-comic
-        && root.mode-index <= 1 && activity_probe.has-hover;
-    /// 指针在阅读区坐标里的位置（放大镜跟随用；由底层 activity_probe 更新）
-    out property <length> magnifier-pointer-x: activity_probe.mouse-x;
-    out property <length> magnifier-pointer-y: activity_probe.mouse-y;
+        && root.mode-index <= 1 && (activity_probe.has-hover || root.page-pointer-hover);
+    /// 指针在阅读区坐标里的位置（放大镜跟随用）：页面点击区在时用它的坐标，退回底层 activity_probe
+    out property <length> magnifier-pointer-x: root.page-pointer-active
+        ? root.page-pointer-x
+        : activity_probe.mouse-x;
+    out property <length> magnifier-pointer-y: root.page-pointer-active
+        ? root.page-pointer-y
+        : activity_probe.mouse-y;
     /// 镜片左上角：优先右下方 16px，越界翻到另一侧，再夹进窗口（排障 / 集成测试可读）
     out property <length> magnifier-lens-x: clamp(
         root.magnifier-pointer-x
@@ -300,6 +315,14 @@ export component ReaderWindow inherits Window {
     /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效，docs/07 §7）
     in-out property <int> language-mode: 0;
     callback set-language(int);
+    /// 页面区点击区域（docs/06 READ-12）：`clickZones` 模式才装点击区；
+    /// 单击左 / 右半屏翻页（RTL 互换）、中间 20% 切工具栏，双击切换缩放
+    in-out property <bool> page-click-zones: true;
+    callback page-clicked(float);
+    callback page-double-clicked();
+    /// 鼠标模式（0 = clickZones / 1 = buttons；docs/06 READ-12）
+    in-out property <int> mouse-mode: 0;
+    callback set-mouse-mode(int);
     callback request-thumb(int);
     callback toggle-thumbs();
     callback toggle-outline();
@@ -708,6 +731,43 @@ export component ReaderWindow inherits Window {
                         root.update-page-screen(single_flick.content-x, single_flick.content-y, single_flick.content-width, single_flick.content-height);
                     }
                 }
+                // 点击区域（docs/06 READ-12）：单击按左右 / 中间分区，双击切换缩放。
+                // 放在 Flickable 里：放大后拖动平移由 Flickable 的 8px 仲裁吃掉，不会触发点击；
+                // 未放大时 Flickable 不参与仲裁，这里用 5px 阈值兜底「拖动不算点击」。
+                // `mouse-cursor: default`：阅读页不显示手型（与主图一致）。
+                if (root.page-click-zones): page_click_zone := TouchArea {
+                    // 覆盖「视口」而不是内容：Flickable 的子元素坐标在内容空间，用
+                    // `-content-x / -content-y` 把点击区钉在视口上（放大平移后依然整屏可点）。
+                    x: -single_flick.content-x;
+                    y: -single_flick.content-y;
+                    width: single_flick.width;
+                    height: single_flick.height;
+                    mouse-cursor: default;
+                    property <length> press-x: 0px;
+                    property <length> press-y: 0px;
+                    init => { root.page-pointer-hover = self.has-hover; }
+                    changed has-hover => { root.page-pointer-hover = self.has-hover; }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            self.press-x = self.mouse-x;
+                            self.press-y = self.mouse-y;
+                        }
+                        if (event.kind == PointerEventKind.move) {
+                            // 指针位置喂给放大镜（点击区盖在页面上，底层探针收不到）。
+                            // `mouse-x/y` 是相对本控件的，换回窗口坐标（与底层探针同一口径）。
+                            root.page-pointer-x = self.mouse-x + self.absolute-position.x;
+                            root.page-pointer-y = self.mouse-y + self.absolute-position.y;
+                            root.ui-activity();
+                        }
+                    }
+                    clicked => {
+                        if (Math.abs(self.mouse-x - self.press-x) < 5px
+                            && Math.abs(self.mouse-y - self.press-y) < 5px) {
+                            root.page-clicked(self.mouse-x / self.width);
+                        }
+                    }
+                    double-clicked => { root.page-double-clicked(); }
+                }
                     init => {
                         root.viewport-changed(self.width, self.height);
                         root.update-page-screen(self.content-x, self.content-y, self.content-width, self.content-height);
@@ -940,6 +1000,7 @@ export component ReaderWindow inherits Window {
                 magnifier-default-edge-ease: root.magnifier-default-edge-ease;
                 single-instance: root.single-instance;
                 language-mode: root.language-mode;
+                mouse-mode: root.mouse-mode;
                 cache-stats: root.cache-stats;
                 bookmark1: root.bookmark1;
                 bookmark2: root.bookmark2;
@@ -973,6 +1034,7 @@ export component ReaderWindow inherits Window {
                 toggle-magnifier-default-edge-ease => { root.toggle-magnifier-default-edge-ease(); }
                 toggle-single-instance => { root.toggle-single-instance(); }
                 set-language(index) => { root.set-language(index); }
+                set-mouse-mode(index) => { root.set-mouse-mode(index); }
                 clear-page-cache => { root.clear-page-cache(); }
                 save-filters-default => { root.save-filters-default(); }
                 set-direction(index) => { root.set-direction(index); }
@@ -1257,7 +1319,8 @@ export component ReaderWindow inherits Window {
     // 内容优先用 Rust 预渲染的 magnifier-image：镜片中心那一块的**切片**（尺寸 = 镜片，
     // 与主视图同滤镜 / 旋转，见 docs/17 #5 第一步），直接铺满镜片。切片没跟上指针
     // （刚翻页 / 指针挪出切片）时回退成主图按倍数放大——位置永远跟手，停下再变清晰。
-    // 指针坐标用最底层 activity_probe 的 mouse-x/y（窗口坐标；页面上的移动会继续下传到这里）。
+    // 指针坐标：装了 READ-12 点击区时由它喂（页面上的 move 到不了底层探针），
+    // 否则用 activity_probe 的 mouse-x/y（都是窗口坐标）。
     if (root.magnifier-visible): magnifier_lens := Rectangle {
         width: root.magnifier-width;
         height: root.magnifier-height;

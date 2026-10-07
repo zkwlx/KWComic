@@ -91,6 +91,9 @@ export component ReaderAdjustPanel inherits Rectangle {
     /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效）
     in-out property <int> language-mode: 0;
     callback set-language(int);
+    /// 鼠标模式（0 = clickZones / 1 = buttons；docs/06 READ-12）
+    in-out property <int> mouse-mode: 0;
+    callback set-mouse-mode(int);
 
     visible: root.show-settings && root.has-comic;
     width: 248px;
@@ -179,6 +182,33 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: @tr("把旋转应用到全部页（R 只转当前页）");
                     enabled: root.has-comic;
                     clicked => { root.apply-rotation-to-all(); }
+                }
+                Text {
+                    text: @tr("鼠标模式（单页 / 双页）");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton {
+                        text: @tr("左右半边翻页");
+                        active: root.mouse-mode == 0;
+                        clicked => { root.set-mouse-mode(0); }
+                    }
+                    ToolButton {
+                        text: @tr("只按键 / 工具栏");
+                        active: root.mouse-mode == 1;
+                        clicked => { root.set-mouse-mode(1); }
+                    }
+                }
+                Text {
+                    text: root.mouse-mode == 0
+                        ? @tr("单击左 / 右半屏翻页（RTL 互换）、中间 20% 切工具栏、双击切换缩放；拖动不算点击")
+                        : @tr("左键只用于拖拽平移（放大时），翻页用键盘 / 工具栏 / 右键菜单");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
 
                 Rectangle { height: 1px; background: Theme.border; }

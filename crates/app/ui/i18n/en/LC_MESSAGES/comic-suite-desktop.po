@@ -1055,6 +1055,22 @@ msgstr "Default zoom {}×"
 msgid "启动与实例（写入 settings.json）"
 msgstr "Startup & instances (saved to settings.json)"
 
+# ── 鼠标模式（docs/06 READ-12）──
+msgid "鼠标模式（单页 / 双页）"
+msgstr "Mouse mode (single / double page)"
+
+msgid "左右半边翻页"
+msgstr "Side-click paging"
+
+msgid "只按键 / 工具栏"
+msgstr "Keys / toolbar only"
+
+msgid "单击左 / 右半屏翻页（RTL 互换）、中间 20% 切工具栏、双击切换缩放；拖动不算点击"
+msgstr "Click the left / right half to turn pages (swapped in RTL), the middle 20% toggles the toolbar, double-click toggles zoom; dragging never counts as a click"
+
+msgid "左键只用于拖拽平移（放大时），翻页用键盘 / 工具栏 / 右键菜单"
+msgstr "The left button only pans (when zoomed); turn pages with the keyboard, toolbar, or context menu"
+
 msgid "单实例：开"
 msgstr "Single instance: on"
 

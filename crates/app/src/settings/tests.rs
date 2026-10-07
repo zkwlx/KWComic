@@ -60,8 +60,8 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
     // （magnifier*，`docs/03` §7.1）。除这几个之外不允许再漂移。
     assert_eq!(
         our_keys.len(),
-        legacy_keys.len() + 18,
-        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders + 六个 magnifier 默认值 + singleInstance"
+        legacy_keys.len() + 19,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders + 六个 magnifier 默认值 + singleInstance + mouseMode"
     );
     assert_eq!(
         our_keys.get("imageCropBorders"),
@@ -201,6 +201,32 @@ fn magnifier_defaults_persist_and_validate() {
     }
     assert_eq!(settings.value().magnifier_width, 300.0);
     assert_eq!(settings.value().magnifier_zoom, 3.5);
+}
+
+#[test]
+fn mouse_mode_defaults_to_click_zones_and_validates() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    assert_eq!(
+        settings.value().mouse_mode,
+        "clickZones",
+        "默认点左右半边翻页（docs/03 §7.1）"
+    );
+    settings
+        .set(SettingKey::MouseMode, SettingValue::Text("buttons".into()))
+        .expect("切到 buttons");
+    assert_eq!(
+        reader_settings(dir.path()).value().mouse_mode,
+        "buttons",
+        "鼠标模式应落盘"
+    );
+    assert!(
+        settings
+            .set(SettingKey::MouseMode, SettingValue::Text("gesture".into()))
+            .is_err(),
+        "未知模式应被拒绝"
+    );
+    assert_eq!(settings.value().mouse_mode, "buttons", "拒绝后内存值不变");
 }
 
 #[test]

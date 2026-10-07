@@ -162,23 +162,14 @@ impl App {
         ui.on_close_window(move || this.close_window());
 
         let this = Rc::clone(self);
-        ui.on_toggle_toolbar(move || {
-            if let Some(ui) = this.ui.upgrade() {
-                // 手动切换：全屏下这是临时唤出（空闲 2s 后再由看门狗收起）；
-                // 窗口模式下收起后不会再自动弹出（docs/06 READ-14）
-                let next = {
-                    let Ok(mut slot) = this.inner.toolbar_watch.lock() else {
-                        return;
-                    };
-                    let next = slot.visibility.on_manual_toggle();
-                    slot.visibility = next;
-                    next
-                };
-                apply_toolbar_visibility(&ui, next);
-                tracing::debug!(show = next.is_visible(), "手动切换工具栏");
-                this.mark_activity();
-            }
-        });
+        ui.on_toggle_toolbar(move || this.toggle_toolbar_visibility());
+
+        // 页面区点击区域（docs/06 READ-12）：单击按分区翻页 / 切工具栏，双击切换缩放
+        let this = Rc::clone(self);
+        ui.on_page_clicked(move |fraction| this.page_clicked(fraction));
+
+        let this = Rc::clone(self);
+        ui.on_page_double_clicked(move || this.page_double_clicked());
 
         let this = Rc::clone(self);
         ui.on_toggle_fullscreen(move || this.toggle_fullscreen());
@@ -372,6 +363,9 @@ impl App {
         // 界面语言（docs/07 §7）：只写设置，重启后生效
         let this = Rc::clone(self);
         ui.on_set_language(move |index| this.set_language_mode(index));
+
+        let this = Rc::clone(self);
+        ui.on_set_mouse_mode(move |index| this.set_mouse_mode(index));
 
         let this = Rc::clone(self);
         ui.on_request_thumb(move |page| this.request_thumb(page.max(1) as u32));

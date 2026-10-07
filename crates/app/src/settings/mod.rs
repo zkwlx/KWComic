@@ -119,6 +119,9 @@ pub struct AppSettings {
     /// 单实例（`reader.singleInstance`，`docs/03` §7.1，默认开）：关掉后每次启动都新开
     /// 一个阅读器进程，不抢「打开通道」也不把路径转发给已在运行的实例（下次启动生效）。
     pub single_instance: bool,
+    /// 鼠标模式（`docs/03` §7.1 `mouseMode`，`docs/06` READ-12）：
+    /// `clickZones`（默认，点左右半边 / 中间条翻页与工具栏）/ `buttons`（左键只用于拖拽）。
+    pub mouse_mode: String,
 }
 
 impl Default for AppSettings {
@@ -166,6 +169,7 @@ impl Default for AppSettings {
             magnifier_zoom: 2.0,
             magnifier_edge_ease: true,
             single_instance: true,
+            mouse_mode: "clickZones".to_string(),
         }
     }
 }
@@ -223,6 +227,9 @@ impl SettingsSpec for AppSettings {
         }
         if !(1.5..=8.0).contains(&self.magnifier_zoom) {
             return Err(crate::tr!("magnifierZoom 必须在 1.5..=8"));
+        }
+        if !matches!(self.mouse_mode.as_str(), "clickZones" | "buttons") {
+            return Err(crate::tr!("未知鼠标模式: {}", self.mouse_mode));
         }
         validate_shortcuts(&self.shortcuts)?;
         Ok(())
@@ -286,6 +293,8 @@ pub enum SettingKey {
     MagnifierEdgeEase,
     /// 单实例开关（`reader.singleInstance`；下次启动生效）
     SingleInstance,
+    /// 鼠标模式（`mouseMode`；`clickZones` / `buttons`）
+    MouseMode,
 }
 
 /// 设置值（与 `settings.json` 的 JSON 表示同形）。
@@ -495,6 +504,15 @@ fn apply_setting(
         }
         (SettingKey::SingleInstance, SettingValue::Flag(flag)) => {
             settings.single_instance = flag;
+        }
+        (SettingKey::MouseMode, SettingValue::Text(text)) => {
+            if !matches!(text.as_str(), "clickZones" | "buttons") {
+                return Err(crate::tr!(
+                    "mouseMode 只能是 clickZones / buttons：{}",
+                    text
+                ));
+            }
+            settings.mouse_mode = text;
         }
         (key, value) => {
             return Err(format!(
