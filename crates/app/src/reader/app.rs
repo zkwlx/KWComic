@@ -416,6 +416,14 @@ impl App {
         cache_root: PathBuf,
         settings: Settings,
     ) -> Rc<Self> {
+        // 主题（`docs/12` R2：启动时确定）：`theme.mode = custom` 时先用 `theme.custom`
+        // 的 `basedOn` 定深浅，再覆盖 token（`docs/07` §6.2）。放这里而不是 `run()`：
+        // 集成测试直接构造 `App`，走的是同一条路径。
+        ui.set_dark_mode(crate::common::resolve_dark_mode_for(
+            &settings.value().theme_mode,
+            &settings.value().theme_custom,
+        ));
+        crate::common::theme::apply_to_reader(ui, settings.value());
         // 磁盘交付缓存（GAP-P0-4）：POC 存未编码 RGBA，目录见 disk_cache 模块头
         let disk_cache = {
             let capacity_mb = settings.value().page_cache_mb;

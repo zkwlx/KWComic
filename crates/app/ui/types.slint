@@ -161,6 +161,16 @@ export struct MetadataForm {
 }
 
 /// 统计面板里的一个条形行（LIB-43）。
+/// 主题编辑器的一行（自定义主题的 token 覆盖，`docs/07` §6.2）。
+export struct ThemeTokenRow {
+    /// 「背景（--cs-bg）」这样的标签
+    label: string,
+    /// 用户输入的颜色写法（空 = 跟随基底主题）
+    value: string,
+    /// 颜色预览块（解析失败 / 空 = transparent）
+    swatch: color,
+}
+
 /// 统计面板：一个分桶（评分档 / 出版社 / 年代 / 某一天）。
 export struct StatsBucketRow {
     label: string,

@@ -66,9 +66,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     crate::i18n::apply(settings.value());
     ui.set_language_mode(crate::i18n::Language::from_setting(&settings.value().language).index());
     // 主题在启动时确定（运行时整窗换色在 macOS + Skia 下有局部不重绘的问题，见 README）
-    ui.set_dark_mode(crate::common::resolve_dark_mode(
-        &settings.value().theme_mode,
-    ));
+    // 主题（含自定义 token）在 `App::new` 里应用：与集成测试走同一条路径
 
     let application: Rc<app::App> = app::App::new(&ui, settings, data_root);
 

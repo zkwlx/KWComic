@@ -317,6 +317,8 @@ struct Inner {
     pending_scroll: Mutex<Option<f32>>,
     /// 上次写回库设置的导航记录（`docs/05` LIB-38 跨重启恢复：看门狗比对基准）
     last_nav_entry: Mutex<Option<crate::library::nav_stack::NavEntry>>,
+    /// 自定义主题编辑器的草稿（`docs/07` §6.2；唯一写入方是 `app/theme_editor.rs`）
+    theme_editor: Mutex<Option<theme_editor::ThemeEditorState>>,
     /// Comic Vine 向导的会话状态（LIB-24；打开对话框时重建）
     comicvine: Mutex<comicvine::ComicVineState>,
     /// 「继续阅读」横幅当前展示的漫画 id（顺序与 `ui.on-deck` 模型一致；封面回投按它定位）
@@ -397,6 +399,14 @@ impl App {
     ///
     /// `data_root` 由上层注入（`docs/12` 的 P3-1：集成测试用临时目录，不碰真实 HOME 下的数据）。
     pub fn new(ui: &AppWindow, settings: Settings, data_root: PathBuf) -> Rc<Self> {
+        // 主题（`docs/12` R2：启动时确定）：`theme.mode = custom` 时先用 `theme.custom`
+        // 的 `basedOn` 定深浅，再覆盖 token（`docs/07` §6.2）。放这里而不是 `run()`：
+        // 集成测试直接构造 `App`，走的是同一条路径。
+        ui.set_dark_mode(crate::common::resolve_dark_mode_for(
+            &settings.value().theme_mode,
+            &settings.value().theme_custom,
+        ));
+        crate::common::theme::apply_to_library(ui, settings.value());
         Self::with_comicvine(
             ui,
             settings,
@@ -469,6 +479,7 @@ impl App {
             nav: Mutex::new(crate::library::nav_stack::NavStack::new(NAV_STACK_LIMIT)),
             pending_scroll: Mutex::new(None),
             last_nav_entry: Mutex::new(None),
+            theme_editor: Mutex::new(None),
             comicvine: Mutex::new(comicvine::ComicVineState::default()),
             on_deck: Mutex::new(Vec::new()),
             smart_lists: Mutex::new(Vec::new()),
@@ -554,6 +565,7 @@ impl App {
         let theme_index = match self.settings.borrow().value().theme_mode.as_str() {
             "light" => 1,
             "dark" => 2,
+            "custom" => 3,
             _ => 0,
         };
         tracing::debug!(
@@ -562,6 +574,8 @@ impl App {
             "设置已应用"
         );
         ui.set_theme_index(theme_index);
+        // 自定义主题编辑器（docs/07 §6.2）：草稿从设置里的 theme.custom 重建
+        self.push_theme_editor(ui);
         ui.set_settings_path(SharedString::from(
             self.settings.borrow().path().to_string_lossy().to_string(),
         ));
@@ -625,11 +639,12 @@ impl App {
         }
     }
 
-    /// 主题偏好（设置 `theme.mode`）：0 = 跟随系统，1 = 浅色，2 = 深色。
+    /// 主题偏好（设置 `theme.mode`）：0 = 跟随系统，1 = 浅色，2 = 深色，3 = 自定义。
     fn set_theme_mode(self: &Rc<Self>, index: i32) {
         let name = match index {
             1 => "light",
             2 => "dark",
+            3 => "custom",
             _ => "system",
         };
         let result = self
@@ -718,6 +733,7 @@ mod smart_lists;
 mod stats;
 mod status;
 mod taxonomy;
+mod theme_editor;
 mod tree_nav;
 mod view;
 mod watch;

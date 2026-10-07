@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SeriesCoverItem, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SeriesCoverItem, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, ThemeTokenRow } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -260,8 +260,12 @@ export component AppWindow inherits Window {
     in-out property <string> meta-error: "";
     in-out property <bool> meta-busy: false;
     in-out property <bool> meta-confirm-delete: false;
-    /// 0 = 跟随系统，1 = 浅色，2 = 深色（启动时生效）
+    /// 0 = 跟随系统，1 = 浅色，2 = 深色，3 = 自定义（启动时生效）
     in-out property <int> theme-index: 0;
+    /// 自定义主题编辑器（docs/07 §6.2）：基底 0 = 浅色 / 1 = 深色 + token 草稿
+    in-out property <int> theme-custom-based: 1;
+    in-out property <[ThemeTokenRow]> theme-custom-rows;
+    in-out property <string> theme-custom-status: "";
     /// 0 = 跟随系统，1 = 简体中文，2 = English（重启后生效，docs/07 §7）
     in-out property <int> language-mode: 0;
     /// 第三方阅读器（LIB-34）：配置了命令模板才显示右键项
@@ -319,6 +323,10 @@ export component AppWindow inherits Window {
     callback layout-changed(length);
     callback dismiss-toast();
     callback set-theme-mode(int);
+    callback set-theme-custom-based(int);
+    callback edit-theme-token(int, string);
+    callback save-theme-custom();
+    callback clear-theme-custom();
     /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效）
     callback set-language(int);
     /// 第三方阅读器命令模板（LIB-34）
@@ -838,6 +846,13 @@ export component AppWindow inherits Window {
         show-about <=> root.show-about;
         show-settings <=> root.show-settings;
         set-theme-mode(index) => { root.set-theme-mode(index); }
+        theme-custom-based <=> root.theme-custom-based;
+        theme-custom-rows <=> root.theme-custom-rows;
+        theme-custom-status <=> root.theme-custom-status;
+        set-theme-custom-based(index) => { root.set-theme-custom-based(index); }
+        edit-theme-token(index, text) => { root.edit-theme-token(index, text); }
+        save-theme-custom => { root.save-theme-custom(); }
+        clear-theme-custom => { root.clear-theme-custom(); }
         set-language(index) => { root.set-language(index); }
         set-third-party(text) => { root.set-third-party(text); }
         set-network-enabled(flag) => { root.set-network-enabled(flag); }

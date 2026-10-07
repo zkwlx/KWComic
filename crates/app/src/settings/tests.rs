@@ -60,8 +60,8 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
     // （magnifier*，`docs/03` §7.1）。除这几个之外不允许再漂移。
     assert_eq!(
         our_keys.len(),
-        legacy_keys.len() + 19,
-        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders + 六个 magnifier 默认值 + singleInstance + mouseMode"
+        legacy_keys.len() + 20,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders + 六个 magnifier 默认值 + singleInstance + mouseMode + themeCustom"
     );
     assert_eq!(
         our_keys.get("imageCropBorders"),

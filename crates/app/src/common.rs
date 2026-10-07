@@ -10,6 +10,7 @@ pub mod finder_open;
 pub mod keychain;
 pub mod pdfium;
 pub mod perf;
+pub mod theme;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -134,6 +135,12 @@ pub fn select_backend() -> Result<(), slint::PlatformError> {
 ///
 /// 运行时整窗换主题在 macOS + Skia 下有局部不重绘问题（`docs/12` R2），所以主题只在启动时定。
 pub fn resolve_dark_mode(theme_mode: &str) -> bool {
+    resolve_dark_mode_for(theme_mode, "")
+}
+
+/// 同 [`resolve_dark_mode`]，但 `theme.mode = custom` 时按 `theme.custom` 的 `basedOn`
+/// 决定深浅基底（`docs/07` §6.2）；自定义 JSON 坏了就按系统外观兜底。
+pub fn resolve_dark_mode_for(theme_mode: &str, theme_custom: &str) -> bool {
     if std::env::args().any(|argument| argument == "--light") {
         return false;
     }
@@ -148,7 +155,12 @@ pub fn resolve_dark_mode(theme_mode: &str) -> bool {
     match theme_mode {
         "light" => false,
         "dark" => true,
-        // `system` / `custom`：跟随系统外观；探测不到时保持 POC 一贯的深色
+        "custom" => theme::parse(theme_custom)
+            .ok()
+            .flatten()
+            .map(|custom| custom.based_on_dark)
+            .unwrap_or_else(|| system_prefers_dark().unwrap_or(true)),
+        // `system`：跟随系统外观；探测不到时保持 POC 一贯的深色
         _ => system_prefers_dark().unwrap_or(true),
     }
 }

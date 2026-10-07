@@ -2,19 +2,22 @@
 export global Theme {
     in-out property <bool> dark: true;
 
-    out property <color> bg: dark ? #1c1c1e : #f7f7f8;
-    out property <color> surface: dark ? #2a2a2c : #ffffff;
-    out property <color> surface-2: dark ? #333335 : #efeff1;
-    out property <color> surface-3: dark ? #3d3d40 : #e3e3e6;
-    out property <color> text: dark ? #f2f2f4 : #1b1b1d;
-    out property <color> text-2: dark ? #a0a0a6 : #6b6b70;
-    out property <color> border: dark ? #3a3a3c : #dddde0;
-    out property <color> accent: dark ? #5b9bff : #2f6feb;
-    out property <color> accent-soft: dark ? #2b3b57 : #dbe7ff;
-    out property <color> danger: dark ? #ff6b6b : #d93a3a;
-    out property <color> warning: dark ? #ffb020 : #c97a00;
-    out property <color> success: dark ? #4bd37b : #2e9e5b;
-    out property <color> on-accent: dark ? #10151f : #ffffff;
+    // 颜色 token 是 `in-out`：`theme.mode = custom` 时 Rust 在启动时用
+    // `theme.custom` 的 token 覆盖（`crates/app/src/common/theme.rs`）；
+    // 不覆盖时保持「跟随 dark 的两套默认色」这条绑定。
+    in-out property <color> bg: dark ? #1c1c1e : #f7f7f8;
+    in-out property <color> surface: dark ? #2a2a2c : #ffffff;
+    in-out property <color> surface-2: dark ? #333335 : #efeff1;
+    in-out property <color> surface-3: dark ? #3d3d40 : #e3e3e6;
+    in-out property <color> text: dark ? #f2f2f4 : #1b1b1d;
+    in-out property <color> text-2: dark ? #a0a0a6 : #6b6b70;
+    in-out property <color> border: dark ? #3a3a3c : #dddde0;
+    in-out property <color> accent: dark ? #5b9bff : #2f6feb;
+    in-out property <color> accent-soft: dark ? #2b3b57 : #dbe7ff;
+    in-out property <color> danger: dark ? #ff6b6b : #d93a3a;
+    in-out property <color> warning: dark ? #ffb020 : #c97a00;
+    in-out property <color> success: dark ? #4bd37b : #2e9e5b;
+    in-out property <color> on-accent: dark ? #10151f : #ffffff;
 
     out property <length> radius: 8px;
     out property <length> radius-s: 6px;

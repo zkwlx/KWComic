@@ -551,6 +551,19 @@ msgstr "Dark gray"
 msgid "深色"
 msgstr "Dark"
 
+# ── 自定义主题编辑器（docs/07 §6.2）──
+msgid "自定义"
+msgstr "Custom"
+
+msgid "基底（没覆盖的 token 跟随它）"
+msgstr "Base (tokens left empty follow it)"
+
+msgid "保存自定义主题"
+msgstr "Save custom theme"
+
+msgid "恢复默认主题"
+msgstr "Reset to the default theme"
+
 msgid "添加列表"
 msgstr "Add list"
 

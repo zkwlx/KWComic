@@ -215,6 +215,35 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-07 — 自定义主题编辑器（`docs/07` §6.2，0.1.94）
+
+- **背景**：`docs/03` §7.1 早有 `theme.custom` 与 `docs/07` §6.2 的 JSON 格式，
+  但实现只支持「跟随系统 / 浅色 / 深色」三档（`docs/06` R5「主题编辑器仍待补」）。
+- **实现**：
+  - `common::theme`：`theme.custom` 严格解析（`schema` 必须 1、`basedOn` 只认 light/dark、
+    未知 token 忽略并记日志、颜色非法直接报错并被设置层拒绝落盘）、13 个颜色 token 的
+    启动覆盖（`Theme` 全局的颜色 token 从 `out` 改成 `in-out`，Slint 侧照旧有深浅两套默认绑定）、
+    `resolve_dark_mode_for`（`theme.mode = custom` 时用 `basedOn` 定深浅基底）。
+  - 两个应用的 `App::new` 统一应用主题（含自定义 token）——放在这里而不是 `run()`，
+    集成测试走同一条路径。
+  - 书库「设置 → 主题」加第 4 档「自定义」+ 编辑器：基底（浅色 / 深色）+ 13 个 token 的
+    十六进制输入与色块预览（草稿在内存里、非法值当场标出）+「保存自定义主题」/「恢复默认主题」；
+    设置对话框改为滚动（高度贴合内容），展开编辑器不再溢出窗口。
+  - 阅读器读自己 `settings.json` 的 `theme.custom` 并在启动时应用（编辑器入口暂只在书库，
+    见 `docs/07` §6.2 状态说明）。
+- **旧数据**：无变化（新键缺省 = 空串；没有自定义主题时行为与之前完全一致）。
+- **验证**：
+  - 单测 6 条：文档形状的解析（未知 token 忽略 / 顺序按 TOKEN_KEYS）、schema / basedOn / 颜色非法、
+    序列化往返、token 显示名覆盖全表、行模型 swatch、状态文案。
+  - 集成 `library_theme_editor`：`theme.custom`（basedOn light）→ 启动后 `Theme.bg/accent`
+    被覆盖且 `dark_mode = false`、设置对话框选中「自定义」；改 token → 保存落盘；
+    非法颜色保存被拒；「恢复默认主题」清空并回到跟随系统。
+  - 截图基线 `library-settings` 重生成（多一档「自定义」）+ 新增本地基线 `library-theme-editor`
+    （13 行 token 表 + 状态 + 两个按钮），并肉眼复核。
+  - `check-i18n.sh` 通过（新增 .slint 4 条 + Rust 20 条译文）；
+    fmt / clippy -D warnings / workspace 全量测试全绿。
+  - 版本号 0.1.93 → 0.1.94（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 鼠标模式：点击左右半边翻页（`docs/06` READ-12，0.1.93）
 
 - **背景**：`docs/03` §7.1 的 `mouseMode`（默认 `clickZones`）一直没有实现——

@@ -1,13 +1,18 @@
 // 书库应用级对话框：关于 / 设置。
 // 属性与回调由 AppWindow 双向绑定并转发（AGENTS.md 规模控制：由 app.slint 拆出）。
 
-import { AboutSlint, CheckBox, LineEdit } from "std-widgets.slint";
+import { AboutSlint, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { ThemeTokenRow } from "types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component AppDialogs inherits Rectangle {
-    /// 0 = 跟随系统，1 = 浅色，2 = 深色（启动时生效）
+    /// 0 = 跟随系统，1 = 浅色，2 = 深色，3 = 自定义（启动时生效）
     in-out property <int> theme-index: 0;
+    /// 自定义主题（docs/07 §6.2）：基底 0 = 浅色 / 1 = 深色 + token 草稿
+    in-out property <int> theme-custom-based: 1;
+    in-out property <[ThemeTokenRow]> theme-custom-rows;
+    in-out property <string> theme-custom-status: "";
     /// 0 = 跟随系统，1 = 简体中文，2 = English（重启后生效，docs/07 §7）
     in-out property <int> language-mode: 0;
     /// 第三方阅读器（LIB-34）：命令模板 + 校验结果
@@ -28,6 +33,10 @@ export component AppDialogs inherits Rectangle {
     in-out property <bool> show-settings: false;
 
     callback set-theme-mode(int);
+    callback set-theme-custom-based(int);
+    callback edit-theme-token(int, string);
+    callback save-theme-custom();
+    callback clear-theme-custom();
     callback set-language(int);
     callback set-third-party(string);
     callback set-network-enabled(bool);
@@ -129,13 +138,16 @@ export component AppDialogs inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 460px;
-            // 高度按内容算：删掉「后台与托盘」区块后收窄（2026-10-04）
-            height: 396px;
+            // 高度贴合内容（展开「自定义主题」时更高），窗口装不下就滚动
+            height: min(parent.height - 40px, settings-content.preferred-height + 28px);
             border-radius: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            VerticalLayout {
+            ScrollView {
+                width: 100%;
+                height: 100%;
+                settings-content := VerticalLayout {
                 padding: 14px;
                 spacing: 8px;
                 Text {
@@ -167,6 +179,75 @@ export component AppDialogs inherits Rectangle {
                         text: @tr("深色");
                         active: root.theme-index == 2;
                         clicked => { root.set-theme-mode(2); }
+                    }
+                    ToolButton {
+                        text: @tr("自定义");
+                        active: root.theme-index == 3;
+                        clicked => { root.set-theme-mode(3); }
+                    }
+                }
+                // 自定义主题编辑器（docs/07 §6.2；运行时不换色，保存后提示重启）
+                if (root.theme-index == 3): VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: @tr("基底（没覆盖的 token 跟随它）");
+                        font-size: 11px;
+                        color: Theme.text-2;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ToolButton {
+                            text: @tr("浅色");
+                            active: root.theme-custom-based == 0;
+                            clicked => { root.set-theme-custom-based(0); }
+                        }
+                        ToolButton {
+                            text: @tr("深色");
+                            active: root.theme-custom-based == 1;
+                            clicked => { root.set-theme-custom-based(1); }
+                        }
+                    }
+                    for row[index] in root.theme-custom-rows: HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            width: 150px;
+                            text: row.label;
+                            font-size: 11px;
+                            color: Theme.text-2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 4px;
+                            background: row.swatch;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text: row.value;
+                            accepted(text) => { root.edit-theme-token(index, text); }
+                            edited(text) => { root.edit-theme-token(index, text); }
+                        }
+                    }
+                    Text {
+                        text: root.theme-custom-status;
+                        font-size: 11px;
+                        color: Theme.text-2;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ToolButton {
+                            text: @tr("保存自定义主题");
+                            clicked => { root.save-theme-custom(); }
+                        }
+                        ToolButton {
+                            text: @tr("恢复默认主题");
+                            clicked => { root.clear-theme-custom(); }
+                        }
                     }
                 }
                 Text {
@@ -275,6 +356,7 @@ export component AppDialogs inherits Rectangle {
                 ToolButton {
                     text: @tr("关闭");
                     clicked => { root.show-settings = false; }
+                }
                 }
             }
         }

@@ -542,7 +542,7 @@ CREATE TABLE recent_file (
 |---|---|---|
 | `language` | `system` | `system` / `zh-CN` / `en` |
 | `theme.mode` | `system` | `system` / `light` / `dark` / `custom` |
-| `theme.custom` | `{}` | 自定义主题 token 覆盖（见 `07`） |
+| `theme.custom` | `""` | 自定义主题 JSON（`07` §6.2：`schema:1` + `basedOn` + `tokens`；空串 = 没有）。书库「设置 → 主题 → 自定义」编辑器写它，两个应用启动时按 `theme.mode = custom` 应用 |
 | `background.color` | `#202020` | 阅读背景色 |
 | `comicsDir` | `~/Pictures` | "我的漫画"默认目录 |
 | `display.showPageTime` | `true` | 页码浮层显示当前时间 |

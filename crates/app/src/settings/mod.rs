@@ -55,6 +55,8 @@ impl AppScope {
 pub struct AppSettings {
     pub language: String,
     pub theme_mode: String,
+    /// 自定义主题（`theme.custom`，`docs/07` §6.2 的 JSON；空串 = 没有自定义）。
+    pub theme_custom: String,
     pub background_color: String,
     pub prefetch_pages: u8,
     pub memory_budget_mb: u32,
@@ -129,6 +131,7 @@ impl Default for AppSettings {
         Self {
             language: "system".into(),
             theme_mode: "system".into(),
+            theme_custom: String::new(),
             background_color: "#202020".into(),
             prefetch_pages: 2,
             memory_budget_mb: 768,
@@ -192,6 +195,7 @@ impl SettingsSpec for AppSettings {
         ) {
             return Err(crate::tr!("未知主题模式: {}", self.theme_mode));
         }
+        crate::common::theme::parse(&self.theme_custom).map(|_| ())?;
         parse_filters(&self.image_filters_default).map(|_| ())?;
         if !matches!(self.thumbnail_flow_preset.as_str(), "stripe" | "overlapped") {
             return Err(crate::tr!(
@@ -240,6 +244,8 @@ impl SettingsSpec for AppSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingKey {
     ThemeMode,
+    /// 自定义主题 JSON（`theme.custom`；空串 = 清除）
+    ThemeCustom,
     BackgroundColor,
     ImageScaling,
     /// 自动裁白边（READ-32）
@@ -377,6 +383,10 @@ fn apply_setting(
 ) -> Result<(), String> {
     match (key, value) {
         (SettingKey::ThemeMode, SettingValue::Text(text)) => settings.theme_mode = text,
+        (SettingKey::ThemeCustom, SettingValue::Text(text)) => {
+            crate::common::theme::parse(&text)?;
+            settings.theme_custom = text;
+        }
         (SettingKey::BackgroundColor, SettingValue::Text(text)) => {
             parse_hex_color(&text)?;
             settings.background_color = text;

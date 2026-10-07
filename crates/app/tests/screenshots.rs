@@ -575,6 +575,13 @@ fn screenshots_match_baseline() {
         settle(200);
         let snapshot = ui.window().take_snapshot().expect("设置对话框截图");
         assert_matches_baseline("library-settings", &snapshot);
+        // 自定义主题编辑器（docs/07 §6.2）：切到「自定义」时展开的 token 表
+        ui.invoke_set_theme_mode(3);
+        settle(200);
+        let snapshot = ui.window().take_snapshot().expect("自定义主题编辑器截图");
+        assert_matches_baseline("library-theme-editor", &snapshot);
+        ui.invoke_set_theme_mode(0);
+        settle(150);
         ui.set_show_settings(false);
 
         // 搜索语法帮助（LIB-10）：字段表来自 core，例图防止表格排版被改坏

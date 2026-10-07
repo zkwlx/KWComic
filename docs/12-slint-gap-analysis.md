@@ -128,7 +128,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 |---|---|---|---|
 | 设置持久化 | `settings.json`，30+ 键（`SettingKey` 枚举，见 `docs/03` 第 7 节） | ✅ 读写**同一份** `settings.json`（复用 `comic_core::settings::SettingsStore`）；POC 可改 10 个键，其余键原样保留（GAP-P0-1） | ✅ |
 | i18n | zh-CN / en 两套 locale JSON + provider + `check-i18n.sh` | ✅ `.slint` 全量 `@tr` + en `.po`（297 条）+ 语言设置 + `scripts/check-i18n.sh` 门禁；Rust 侧 445 行中文按基线只降不升（GAP-P2-4） | 🟡 |
-| 主题 | CSS token 深浅两套 + 低性能模式 | Slint `Theme` 深浅两套（**启动时选择**） | 🟡 运行时切换有 Skia 重绘问题（R2） |
+| 主题 | CSS token 深浅两套 + 低性能模式 | Slint `Theme` 深浅两套（**启动时选择**）+ ✅ **自定义主题（2026-10-07，0.1.94）**：`theme.custom`（docs/07 §6.2）解析 / 启动覆盖 13 个颜色 token，书库「设置 → 主题 → 自定义」编辑器 | 🟡 运行时切换有 Skia 重绘问题（R2）；自定义主题因此也在启动时应用 |
 | 快捷键 | 全表 + 用户覆盖 + 冲突检测编辑器 | 裸键走 Rust 侧「按键 → 动作」映射（`settings.shortcuts`，见 `docs/17` #6）、⌘/⌥ 组合走原生 `MenuBar`（见 R8）；书库 9 项 + 阅读器 24 项（GAP-P0-2）；**阅读器裸键的用户覆盖 + 冲突检测编辑器已做（2026-10-07，0.1.83）**；书库侧与 ⌘ 组合仍不可改（后者受 macOS 菜单限制） | 🟡 |
 | 无障碍 | Web 侧 aria 标注 | Slint `accessibility` 已开启，但未加 `accessible-label` | 🟡 |
 | 原生菜单 | 未使用（工具栏在页面内） | ✅ 两个应用都加了 macOS 原生 `MenuBar`（文件/编辑/显示…）；**不是为了对齐 Tauri，而是 ⌘ 组合键在 Slint 下唯一的可用通道**（见 R8） | 🟡 有意偏离 |

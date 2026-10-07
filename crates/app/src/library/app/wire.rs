@@ -25,6 +25,19 @@ impl App {
         let this = Rc::clone(self);
         ui.on_set_theme_mode(move |index| this.set_theme_mode(index));
 
+        // 自定义主题编辑器（docs/07 §6.2）：草稿只在内存里，点「保存」才落盘
+        let this = Rc::clone(self);
+        ui.on_set_theme_custom_based(move |index| this.set_theme_editor_based(index));
+
+        let this = Rc::clone(self);
+        ui.on_edit_theme_token(move |index, text| this.edit_theme_token(index, text.to_string()));
+
+        let this = Rc::clone(self);
+        ui.on_save_theme_custom(move || this.save_custom_theme());
+
+        let this = Rc::clone(self);
+        ui.on_clear_theme_custom(move || this.clear_custom_theme());
+
         let this = Rc::clone(self);
         ui.on_set_language(move |index| this.set_language_mode(index));
 
