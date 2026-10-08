@@ -192,6 +192,8 @@ export component AppWindow inherits Window {
     in-out property <int> folder-menu-id: 0;
     in-out property <length> folder-menu-x: 0px;
     in-out property <length> folder-menu-y: 0px;
+    /// 「显示根」（docs/12 R12）：设为根的目录 id，-1 = 完整目录树
+    in-out property <int> tree-root-id: -1;
     in-out property <bool> show-folder-edit: false;
     in-out property <string> folder-edit-title: "";
     in-out property <string> folder-edit-name: "";
@@ -489,6 +491,10 @@ export component AppWindow inherits Window {
     callback confirm-delete-folder();
     callback cancel-delete-folder();
     callback reveal-folder(int);
+    /// docs/12 R12：目录右键「更新此文件夹 / 设为根」+ 面包屑「← 返回全部目录」
+    callback update-folder(int);
+    callback set-tree-root(int);
+    callback clear-tree-root();
     callback dropped-files(data-transfer);
     callback rescan-comic(int);
     callback set-auto-update(bool);
@@ -1160,6 +1166,7 @@ export component AppWindow inherits Window {
             folder-menu-id <=> root.folder-menu-id;
             folder-menu-x <=> root.folder-menu-x;
             folder-menu-y <=> root.folder-menu-y;
+            tree-root-id <=> root.tree-root-id;
             show-folder-edit <=> root.show-folder-edit;
             folder-edit-title <=> root.folder-edit-title;
             folder-edit-name <=> root.folder-edit-name;
@@ -1170,6 +1177,9 @@ export component AppWindow inherits Window {
             begin-rename-folder(folder-id) => { root.begin-rename-folder(folder-id); }
             request-delete-folder(folder-id) => { root.request-delete-folder(folder-id); }
             reveal-folder(folder-id) => { root.reveal-folder(folder-id); }
+            update-folder(folder-id) => { root.update-folder(folder-id); }
+            set-tree-root(folder-id) => { root.set-tree-root(folder-id); }
+            clear-tree-root => { root.clear-tree-root(); }
             confirm-folder-edit(name) => { root.confirm-folder-edit(name); }
             cancel-folder-edit => { root.cancel-folder-edit(); }
             confirm-delete-folder => { root.confirm-delete-folder(); }

@@ -345,6 +345,10 @@ pub(super) fn open_library(
         if let Ok(mut slot) = inner.tree_cursor.lock() {
             *slot = None;
         }
+        // 「显示根」（docs/12 R12）是每个库的视图状态：换库清掉，免得指向上一个库的路径
+        if let Ok(mut slot) = inner.tree_root.lock() {
+            *slot = None;
+        }
         if let Ok(mut slot) = inner.query.lock() {
             // 恢复该库上次的排序偏好（LIB-11；键见 docs/03 第 7 节）
             let mut query = QueryState::default();
@@ -403,6 +407,7 @@ pub(super) fn open_library(
                         ui.set_view_title(SharedString::from(crate::tr!("全部漫画")));
                         ui.set_selected_id(-1);
                         ui.set_has_selection(false);
+                        ui.set_tree_root_id(-1);
                     }
                 }
             }

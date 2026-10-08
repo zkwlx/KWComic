@@ -87,10 +87,12 @@ pub(crate) fn ensure_folder(
 
 /// 扫描后同步目录层级：补建缺失行，并清理“磁盘上已不存在且不含任何漫画”的空目录。
 ///
-/// 参数 `seen_directories` 是本次扫描枚举到的目录相对路径（不含库根本身）。
+/// 参数 `seen_directories` 是本次扫描枚举到的目录相对路径（不含库根本身）；
+/// `under` 是子树范围（`docs/12` R12）：只清理该前缀内的空目录，前缀外一律不动。
 pub(crate) fn sync_folders(
     store: &LibraryStore,
     seen_directories: &[String],
+    under: Option<&str>,
 ) -> Result<(), LibraryError> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for directory in seen_directories {
@@ -113,9 +115,15 @@ pub(crate) fn sync_folders(
                  WHERE NOT EXISTS (SELECT 1 FROM comic c WHERE c.parent_id = f.id)
                    AND NOT EXISTS (SELECT 1 FROM folder child WHERE child.parent_id = f.id)",
             )?;
-            let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let rows = statement.query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?;
             for row in rows {
                 let (id, path) = row?;
+                // 子树扫描：只清理前缀内的空目录（前缀外这次没扫，不能当成空）
+                if !crate::scan::path_in_subtree(&path, under) {
+                    continue;
+                }
                 if !seen.contains(&path) {
                     empty_folders.push((id, path));
                 }

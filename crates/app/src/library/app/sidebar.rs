@@ -27,6 +27,42 @@ pub(super) const KIND_SERIES: i32 = 6;
 /// 目录树每层的缩进（与 `sidebar.slint` 的参考线间距一致）。
 const INDENT_STEP: f32 = 14.0;
 
+/// 面包屑首项在「显示根」下的特殊 key（`docs/12` R12）：点它 = 退出子树、恢复完整目录树，
+/// 不是切到「全部目录」视图（`select_item` 里拦下来）。
+pub(super) const TREE_ROOT_CLEAR_KEY: &str = "tree-root:clear";
+
+/// 显示用的目录树（`docs/12` R12「设为根」）：设了显示根时只留它的子树，
+/// 并把根的**直接子目录**当成顶层（`parent_id` 归 0），深度 / 缩进与全库视图一致。
+///
+/// 根目录已被外部删掉时退回完整树（免得侧栏整段空掉）。
+pub(super) fn display_folders(inner: &Arc<Inner>, folders: &[FolderNode]) -> Vec<FolderNode> {
+    let Some(root_path) = inner.tree_root.lock().ok().and_then(|root| root.clone()) else {
+        return folders.to_vec();
+    };
+    let Some(root_id) = folders
+        .iter()
+        .find(|folder| folder.path == root_path)
+        .map(|folder| folder.id)
+    else {
+        return folders.to_vec();
+    };
+    folders
+        .iter()
+        .filter(|folder| {
+            folder.id != root_id
+                && comic_library_core::path_in_subtree(&folder.path, Some(&root_path))
+        })
+        .map(|folder| FolderNode {
+            parent_id: if folder.parent_id == root_id {
+                0
+            } else {
+                folder.parent_id
+            },
+            ..folder.clone()
+        })
+        .collect()
+}
+
 /// 侧栏统一行模型（分区标题 / 默认列表 / 标签 / 阅读列表 / 目录树）——只读内存缓存，UI 线程直接重建。
 pub(super) fn push_sidebar(ui: &AppWindow, inner: &Arc<Inner>) {
     let rows = build_sidebar_rows(inner);
@@ -200,6 +236,7 @@ fn build_sidebar_rows(inner: &Arc<Inner>) -> Vec<SidebarItem> {
         .lock()
         .map(|folders| folders.clone())
         .unwrap_or_default();
+    let folders = display_folders(inner, &folders);
     let expanded = inner
         .expanded
         .lock()
@@ -517,16 +554,31 @@ fn push_view_header(ui: &AppWindow, inner: &Arc<Inner>) {
         return;
     };
     // path 是相对库根的路径（如 "系列/卷一"），逐级映射回目录 id
+    // 「显示根」（docs/12 R12）下：根之上的层级不显示，首项变成「← 返回全部目录」
+    let tree_root = inner.tree_root.lock().ok().and_then(|root| root.clone());
     let mut crumbs = vec![CrumbItem {
-        label: SharedString::from(crate::tr!("全部目录")),
-        key: SharedString::from("folder:all"),
+        label: SharedString::from(if tree_root.is_some() {
+            crate::tr!("← 返回全部目录")
+        } else {
+            crate::tr!("全部目录")
+        }),
+        key: SharedString::from(if tree_root.is_some() {
+            TREE_ROOT_CLEAR_KEY
+        } else {
+            "folder:all"
+        }),
         current: false,
     }];
-    let mut prefix = String::new();
+    let root_segments = tree_root
+        .as_deref()
+        .map(|root| root.split('/').filter(|part| !part.is_empty()).count())
+        .unwrap_or(0);
+    let mut prefix = tree_root.clone().unwrap_or_default();
     let segments: Vec<&str> = node
         .path
         .split('/')
         .filter(|part| !part.is_empty())
+        .skip(root_segments)
         .collect();
     for (index, segment) in segments.iter().enumerate() {
         if !prefix.is_empty() {

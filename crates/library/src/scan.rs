@@ -47,6 +47,9 @@ pub struct ScanOptions {
     /// PDF 需要的 pdfium 动态库路径（`docs/16` P0）：`None` = 没找到，扫描阶段跳过 PDF
     /// 并计入 `skipped_pdf`（找到时 PDF 与其它格式一样入库）。
     pub pdfium_library: Option<std::path::PathBuf>,
+    /// 子树范围（`docs/12` R12「更新此文件夹」）：只枚举 / 判定这个相对路径前缀内的条目，
+    /// 缺失标记与空目录清理也限制在前缀内，前缀外一律不动；`None` = 全库。
+    pub under: Option<String>,
 }
 
 impl Default for ScanOptions {
@@ -65,6 +68,7 @@ impl ScanOptions {
             cancel: None,
             on_progress: None,
             pdfium_library: None,
+            under: None,
         }
     }
 }
@@ -165,6 +169,23 @@ pub fn scan_library(
             root.display()
         )));
     }
+    // 子树范围（docs/12 R12）：相对路径，去掉首尾 `/`；空串等于全库。
+    let under: Option<String> = options
+        .under
+        .as_deref()
+        .map(str::trim)
+        .map(|under| under.trim_matches('/').to_string())
+        .filter(|under| !under.is_empty());
+    let scan_root = match &under {
+        Some(prefix) => root.join(prefix),
+        None => root.clone(),
+    };
+    if !scan_root.is_dir() {
+        return Err(LibraryError::Invalid(format!(
+            "要更新的目录当前不可访问：{}",
+            scan_root.display()
+        )));
+    }
 
     // 第一阶段：枚举（先拿到总数，进度条才有百分比；也让取消能在开始前生效）
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
@@ -173,7 +194,7 @@ pub fn scan_library(
     // 目录项读取失败（权限、IO 抖动、盘掉线）时**不能**把没枚举到的书当缺失：walkdir 的错误
     // 以前被 `filter_map(Result::ok)` 直接吞掉，这里显式计数并在结束时放弃 missing 判定。
     let mut walk_errors = 0u32;
-    let walker = walkdir::WalkDir::new(&root)
+    let walker = walkdir::WalkDir::new(&scan_root)
         .follow_links(false)
         .into_iter()
         .filter_entry(|entry| {
@@ -252,11 +273,14 @@ pub fn scan_library(
     // - 有目录读失败：那部分书只是没被枚举到；
     // - 枚举到 0 个文件但库里原本有记录：几乎一定是盘没挂好/路径不对（真删光了也宁可让用户
     //   手动「清理缺失记录」，比误标整库安全）。
-    let enumerating_zero_files =
-        candidates.is_empty() && store.counts().map(|c| c.comics > 0).unwrap_or(false);
+    let enumerating_zero_files = match &under {
+        // 子树扫描：目录已确认存在，空子树是合法结果（该子树本来就没有漫画）
+        Some(_) => false,
+        None => candidates.is_empty() && store.counts().map(|c| c.comics > 0).unwrap_or(false),
+    };
     if !summary.cancelled && walk_errors == 0 && !enumerating_zero_files {
-        crate::folder::sync_folders(store, &seen_directories)?;
-        summary.removed = prune_unseen(store, &seen_paths)?;
+        crate::folder::sync_folders(store, &seen_directories, under.as_deref())?;
+        summary.removed = prune_unseen(store, &seen_paths, under.as_deref())?;
     } else {
         tracing::info!(
             scanned = seen_paths.len(),
@@ -276,6 +300,16 @@ fn is_cancelled(options: &ScanOptions) -> bool {
         .as_ref()
         .map(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
         .unwrap_or(false)
+}
+
+/// 相对路径是否落在子树前缀内（含前缀目录本身）；`under = None` = 全库。
+///
+/// 前缀按目录段比较：`系列/卷一` 不匹配 `系列/卷一另册`。
+pub fn path_in_subtree(path: &str, under: Option<&str>) -> bool {
+    let Some(under) = under else {
+        return true;
+    };
+    path == under || path.starts_with(&format!("{under}/"))
 }
 
 /// 第二阶段：所有工作线程跑完入库；返回是否因为取消而提前结束。
@@ -381,7 +415,11 @@ pub fn rescan_comic(
 /// 2026-10-03（用户要求）：缺失的漫画 / 目录通常是用户自己删除或重命名，不再以「缺失」形态
 /// 留在库里展示 —— 扫描时直接删记录（文件早在扫描前就没了，这里不碰磁盘上的任何文件）。
 /// 只在**枚举成功**后调用（库目录不可访问时直接报错返回，不会走到这里，见 `docs/05` LIB-03）。
-fn prune_unseen(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, LibraryError> {
+fn prune_unseen(
+    store: &LibraryStore,
+    seen_paths: &[String],
+    under: Option<&str>,
+) -> Result<u32, LibraryError> {
     let connection = store.connection()?;
     let transaction = connection
         .unchecked_transaction()
@@ -396,6 +434,10 @@ fn prune_unseen(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, Libr
         })?;
         for row in rows {
             let (id, path) = row?;
+            // 子树扫描：前缀外的目录行不属于这次判定范围（`docs/12` R12）
+            if !path_in_subtree(&path, under) {
+                continue;
+            }
             if !store.root().join(&path).is_dir() {
                 gone_folders.push(id);
             }
@@ -415,6 +457,9 @@ fn prune_unseen(store: &LibraryStore, seen_paths: &[String]) -> Result<u32, Libr
         })?;
         for row in rows {
             let (id, path) = row?;
+            if !path_in_subtree(&path, under) {
+                continue;
+            }
             if !seen.contains(path.as_str()) {
                 gone_comics.push(id);
             }
@@ -751,6 +796,58 @@ mod tests {
         assert!(comics[0].path.ends_with("kept.cbz"));
     }
 
+    /// 子树扫描（`docs/12` R12「更新此文件夹」）：只判定前缀内的条目，
+    /// 前缀外的记录（同级的另一棵树）一根汗毛都不动。
+    #[test]
+    fn subtree_scan_never_touches_siblings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        std::fs::create_dir_all(dir.path().join("甲/卷一")).expect("甲");
+        std::fs::create_dir_all(dir.path().join("乙")).expect("乙");
+        write_cbz(&dir.path().join("甲/卷一"), "a.cbz", 2);
+        let sibling = write_cbz(&dir.path().join("乙"), "b.cbz", 2);
+        scan_library(&store, ScanOptions::default()).expect("首扫");
+        assert_eq!(store.counts().expect("计数").comics, 2);
+
+        // 乙/ 里删掉文件，但这次只更新「甲」（under = 甲）：乙的记录必须保留
+        std::fs::remove_file(&sibling).expect("删除乙里的文件");
+        let summary = scan_library(
+            &store,
+            ScanOptions {
+                under: Some("甲".to_string()),
+                ..ScanOptions::default()
+            },
+        )
+        .expect("子树扫描");
+        assert_eq!(summary.removed, 0, "前缀外（乙）的缺失不归这次扫描管");
+        assert_eq!(store.counts().expect("计数").comics, 2, "两条记录都在");
+
+        // 甲/ 里删掉文件：这次要正常标缺失（prune 在前缀内生效）
+        std::fs::remove_file(dir.path().join("甲/卷一/a.cbz")).expect("删除甲里的文件");
+        let summary = scan_library(
+            &store,
+            ScanOptions {
+                under: Some("甲/卷一".to_string()),
+                ..ScanOptions::default()
+            },
+        )
+        .expect("子树扫描");
+        assert_eq!(summary.removed, 1, "前缀内的缺失应被清理");
+        let comics = store.list_comics(0).expect("列表");
+        assert_eq!(comics.len(), 1);
+        assert!(comics[0].path.ends_with("b.cbz"), "剩下的是乙里的那本");
+    }
+
+    /// 子树前缀按目录段比较：`系列/卷一` 不能匹配 `系列/卷一另册`。
+    #[test]
+    fn subtree_prefix_matches_whole_path_segments_only() {
+        assert!(path_in_subtree("系列/卷一", Some("系列/卷一")));
+        assert!(path_in_subtree("系列/卷一/子目录", Some("系列/卷一")));
+        assert!(!path_in_subtree("系列/卷一另册", Some("系列/卷一")));
+        assert!(!path_in_subtree("系列", Some("系列/卷一")));
+        assert!(path_in_subtree("任意", None), "None = 全库");
+    }
+
     #[test]
     fn broken_archive_counts_as_failed_without_aborting_scan() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -849,6 +946,7 @@ mod tests {
                         .expect("锁")
                         .push((progress.scanned, progress.total));
                 })),
+                under: None,
             },
         )
         .expect("扫描");
@@ -870,6 +968,7 @@ mod tests {
                 max_files: 0,
                 cancel: Some(Arc::clone(&cancel)),
                 on_progress: None,
+                under: None,
             },
         )
         .expect("取消扫描");

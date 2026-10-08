@@ -8,7 +8,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::sidebar::{KIND_FOLDER, push_sidebar, visible_folder_rows};
+use super::sidebar::{KIND_FOLDER, display_folders, push_sidebar, visible_folder_rows};
 use super::tree_nav::{TreeNav, TreeStep, VisibleRow, compute_step};
 use super::*;
 
@@ -74,6 +74,8 @@ pub(super) fn folder_key_nav(app: &Rc<App>, action: &str) {
         .lock()
         .map(|folders| folders.clone())
         .unwrap_or_default();
+    // 与侧栏渲染共用同一份「显示根」过滤（docs/12 R12）：否则键盘游标会走到看不见的行上
+    let folders = display_folders(&app.inner, &folders);
     if folders.is_empty() {
         return;
     }

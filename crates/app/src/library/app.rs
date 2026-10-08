@@ -331,6 +331,9 @@ struct Inner {
     comicvine_api_key: Mutex<String>,
     /// 系列汇总缓存（docs/17 #2；`refresh_all_async` 是唯一写入方，侧栏直接重建模型）
     series: Mutex<Vec<comic_library_core::SeriesSummary>>,
+    /// 侧栏「显示根」（docs/12 R12「设为根」）：`Some(相对路径)` 时目录树只显示这个子树。
+    /// **视图状态，不写库**；换库时清空（见 lifecycle）。
+    tree_root: Mutex<Option<String>>,
     /// 当前选中的系列名（侧栏「系列」分区；`app/view.rs` 是唯一写入方）——
     /// 网格头部（封面墙 / 总进度条）按它取汇总。
     series_view: Mutex<Option<String>>,
@@ -487,6 +490,7 @@ impl App {
             smart_lists: Mutex::new(Vec::new()),
             comicvine_api_key: Mutex::new(String::new()),
             series: Mutex::new(Vec::new()),
+            tree_root: Mutex::new(None),
             series_view: Mutex::new(None),
             last_scan_at: Mutex::new(None),
         });

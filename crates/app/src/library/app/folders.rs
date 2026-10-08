@@ -8,6 +8,7 @@
 
 use super::refresh::*;
 use super::scan::*;
+use super::sidebar::push_sidebar;
 use super::sidebar_tree::*;
 use super::status::*;
 use super::*;
@@ -22,6 +23,55 @@ pub(super) enum FolderEdit {
 }
 
 impl App {
+    /// 目录右键「更新此文件夹」（`docs/12` R12）：只扫描这个目录的子树——
+    /// 缺失标记与空目录清理都限制在前缀内（`ScanOptions.under`），前缀外一律不动。
+    pub(super) fn update_folder_subtree(self: &Rc<Self>, folder_id: i32) {
+        if folder_id <= 0 {
+            return;
+        }
+        scan_subtree_async(
+            Arc::clone(&self.inner),
+            self.ui.clone(),
+            i64::from(folder_id),
+        );
+    }
+
+    /// 目录右键「设为根」（`docs/12` R12）：侧栏目录树只显示这个子树（**视图状态，不写库**），
+    /// 并切到该目录；面包屑首项变成「← 返回全部目录」。
+    pub(super) fn set_tree_root(self: &Rc<Self>, folder_id: i32) {
+        if folder_id <= 0 {
+            return;
+        }
+        let path = self.inner.folders.lock().ok().and_then(|folders| {
+            folders
+                .iter()
+                .find(|folder| folder.id == i64::from(folder_id))
+                .map(|folder| folder.path.clone())
+        });
+        let Some(path) = path else {
+            return;
+        };
+        if let Ok(mut slot) = self.inner.tree_root.lock() {
+            *slot = Some(path);
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_tree_root_id(folder_id);
+        }
+        self.select_item_without_nav(format!("folder:{folder_id}"));
+    }
+
+    /// 面包屑「← 返回全部目录」（`docs/12` R12）：恢复完整目录树，当前范围不变。
+    pub(super) fn clear_tree_root(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if let Ok(mut slot) = self.inner.tree_root.lock() {
+            *slot = None;
+        }
+        ui.set_tree_root_id(-1);
+        push_sidebar(&ui, &self.inner);
+    }
+
     /// 目录节点（侧栏缓存里查，找不到返回 None）。
     fn folder_node(&self, folder_id: i64) -> Option<FolderNode> {
         self.inner
@@ -382,6 +432,16 @@ pub(super) fn wire_folders(ui: &AppWindow, app: &Rc<App>) {
 
     let this = Rc::clone(app);
     ui.on_reveal_folder(move |folder_id| this.reveal_folder(folder_id));
+
+    // docs/12 R12：目录右键「更新此文件夹 / 设为根」+ 面包屑「← 返回全部目录」
+    let this = Rc::clone(app);
+    ui.on_update_folder(move |folder_id| this.update_folder_subtree(folder_id));
+
+    let this = Rc::clone(app);
+    ui.on_set_tree_root(move |folder_id| this.set_tree_root(folder_id));
+
+    let this = Rc::clone(app);
+    ui.on_clear_tree_root(move || this.clear_tree_root());
 
     let this = Rc::clone(app);
     ui.on_dropped_files(move |transfer| this.import_transfer(&transfer));

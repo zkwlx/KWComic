@@ -141,16 +141,27 @@ impl App {
 }
 
 pub(super) fn scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
-    scan_async_inner(inner, weak, false);
+    scan_async_inner(inner, weak, false, None);
 }
 
 /// 文件监听触发的自动增量扫描（GAP-P2-5）：不弹「已经在扫描」这类打扰性提示，
 /// 且已有扫描在跑时直接跳过（那次扫描本来就会带上新文件）。
 pub(super) fn auto_scan_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
-    scan_async_inner(inner, weak, true);
+    scan_async_inner(inner, weak, true, None);
 }
 
-fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool) {
+/// 子树扫描（`docs/12` R12「更新此文件夹」）：只枚举 / 判定这个目录的子树，
+/// 缺失标记与空目录清理都限制在前缀内（`ScanOptions.under`）。
+pub(super) fn scan_subtree_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, folder_id: i64) {
+    scan_async_inner(inner, weak, false, Some(folder_id));
+}
+
+fn scan_async_inner(
+    inner: Arc<Inner>,
+    weak: slint::Weak<AppWindow>,
+    quiet: bool,
+    subtree_folder: Option<i64>,
+) {
     let Some(store) = inner.store() else {
         if !quiet {
             toast_async(&weak, crate::tr!("请先打开漫画库").to_string());
@@ -192,6 +203,35 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
         }
     });
     std::thread::spawn(move || {
+        // 子树扫描（R12）：把目录 id 换成相对路径；目录已经不在了就提示并收尾
+        let (under, scope_name) = match subtree_folder {
+            Some(folder_id) => {
+                let folder = store
+                    .list_folders()
+                    .ok()
+                    .and_then(|folders| folders.into_iter().find(|folder| folder.id == folder_id));
+                match folder {
+                    Some(folder) => (Some(folder.path.clone()), Some(folder.name)),
+                    None => {
+                        if let Ok(mut slot) = inner.scan_cancel.lock() {
+                            *slot = None;
+                        }
+                        let weak = weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = weak.upgrade() {
+                                ui.set_scanning(false);
+                                ui.set_show_loading(false);
+                                ui.set_toast_text(SharedString::from(crate::tr!(
+                                    "这个目录已经不存在了（可能在别处删掉了）"
+                                )));
+                            }
+                        });
+                        return;
+                    }
+                }
+            }
+            None => (None, None),
+        };
         let last = Arc::new(AtomicU64::new(0));
         let progress_weak = weak.clone();
         let options = ScanOptions {
@@ -201,6 +241,7 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
             // PDF（docs/16 P0）：把 pdfium 路径交给扫描，PDF 才能数页数 / 抽封面；
             // 没找到时扫描会跳过 PDF 并计数（界面提示「跳过 N 个 PDF」）。
             pdfium_library: crate::common::pdfium::locate_library(),
+            under: under.clone(),
             on_progress: Some(Box::new(move |progress| {
                 let now = now_millis();
                 let previous = last.load(Ordering::Relaxed);
@@ -285,9 +326,9 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
             );
         }
         let (message, changed) = match summary {
-            Ok(summary) => (
-                crate::tr!(
-                    "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 移除 {}{}{}",
+            Ok(summary) => {
+                let detail = crate::tr!(
+                    "新增 {} · 更新 {} · 跳过 {} · 失败 {} · 移除 {}{}{}",
                     summary.added,
                     summary.updated,
                     summary.skipped,
@@ -304,9 +345,16 @@ fn scan_async_inner(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, quiet: bool
                     } else {
                         ""
                     },
-                ),
-                summary.added > 0 || summary.updated > 0 || summary.removed > 0,
-            ),
+                );
+                let message = match &scope_name {
+                    Some(name) => crate::tr!("「{}」更新完成：{}", name, detail),
+                    None => crate::tr!("扫描完成：{}", detail),
+                };
+                (
+                    message,
+                    summary.added > 0 || summary.updated > 0 || summary.removed > 0,
+                )
+            }
             Err(error) => (crate::tr!("扫描失败：{}", error), true),
         };
         tracing::info!("{message}");

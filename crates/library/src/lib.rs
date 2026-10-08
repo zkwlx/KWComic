@@ -63,7 +63,7 @@ pub use metadata_writeback::{
 pub use organize::{RenameRow, RenameStatus, RenameSummary, UndoSummary, render_template};
 pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortDirection, SortKey};
 pub use registry::{LibraryEntry, LibraryRegistry};
-pub use scan::{ScanOptions, ScanSummary, rescan_comic, scan_library};
+pub use scan::{ScanOptions, ScanSummary, path_in_subtree, rescan_comic, scan_library};
 pub use search::{
     FIELDS as SEARCH_FIELDS, FieldKind as SearchFieldKind, FieldSpec as SearchFieldSpec,
 };

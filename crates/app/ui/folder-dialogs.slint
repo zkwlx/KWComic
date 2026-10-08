@@ -12,6 +12,8 @@ export component LibraryFolderDialogs inherits Rectangle {
     in-out property <int> folder-menu-id: 0;
     in-out property <length> folder-menu-x: 0px;
     in-out property <length> folder-menu-y: 0px;
+    /// 「显示根」（docs/12 R12）：设为根的目录 id，-1 = 没设（显示完整目录树）
+    in-out property <int> tree-root-id: -1;
     in-out property <bool> show-folder-edit: false;
     in-out property <string> folder-edit-title: "";
     in-out property <string> folder-edit-name: "";
@@ -23,6 +25,10 @@ export component LibraryFolderDialogs inherits Rectangle {
     callback begin-rename-folder(int);
     callback request-delete-folder(int);
     callback reveal-folder(int);
+    /// docs/12 R12：只更新这个目录的子树 / 设为显示根 / 退出显示根
+    callback update-folder(int);
+    callback set-tree-root(int);
+    callback clear-tree-root();
     callback confirm-folder-edit(string);
     callback cancel-folder-edit();
     callback confirm-delete-folder();
@@ -59,6 +65,30 @@ export component LibraryFolderDialogs inherits Rectangle {
             clicked => {
                 root.show-folder-menu = false;
                 root.reveal-folder(root.folder-menu-id);
+            }
+        }
+        if (root.folder-menu-id > 0): MenuItem {
+            icon: "refresh";
+            text: @tr("更新此文件夹");
+            clicked => {
+                root.show-folder-menu = false;
+                root.update-folder(root.folder-menu-id);
+            }
+        }
+        if (root.folder-menu-id > 0 && root.tree-root-id != root.folder-menu-id): MenuItem {
+            icon: "folder";
+            text: @tr("设为根");
+            clicked => {
+                root.show-folder-menu = false;
+                root.set-tree-root(root.folder-menu-id);
+            }
+        }
+        if (root.tree-root-id > 0): MenuItem {
+            icon: "back";
+            text: @tr("返回全部目录");
+            clicked => {
+                root.show-folder-menu = false;
+                root.clear-tree-root();
             }
         }
         if (root.folder-menu-id > 0): MenuDivider {}

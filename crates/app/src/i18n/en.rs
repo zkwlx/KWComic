@@ -362,6 +362,13 @@ static ENTRIES: &[(&str, &str)] = &[
         "libraryBackgroundBlur 必须在 0..=40：{}",
         "libraryBackgroundBlur must be within 0..=40: {}",
     ),
+    (
+        "这个目录已经不存在了（可能在别处删掉了）",
+        "This folder no longer exists (it may have been deleted elsewhere)",
+    ),
+    ("「{}」更新完成：{}", "“{}” updated: {}"),
+    ("扫描完成：{}", "Scan finished: {}"),
+    ("← 返回全部目录", "← Back to all folders"),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),
@@ -575,8 +582,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("手动改名", "Manual rename"),
     ("扫描失败：{}", "Scan failed: {}"),
     (
-        "扫描完成：新增 {} · 更新 {} · 跳过 {} · 失败 {} · 移除 {}{}{}",
-        "Scan finished: added {} · updated {} · skipped {} · failed {} · removed {}{}{}",
+        "新增 {} · 更新 {} · 跳过 {} · 失败 {} · 移除 {}{}{}",
+        "{} added · {} updated · {} skipped · {} failed · {} removed{}{}",
     ),
     (
         " · 跳过 {} 个 PDF（缺少 pdfium）",

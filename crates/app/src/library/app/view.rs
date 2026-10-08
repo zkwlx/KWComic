@@ -133,6 +133,11 @@ impl App {
     }
 
     pub(super) fn select_item(self: &Rc<Self>, key: String) {
+        // 「显示根」下，面包屑首项（「← 返回全部目录」）是退出子树而不是切范围（docs/12 R12）
+        if key == TREE_ROOT_CLEAR_KEY {
+            self.clear_tree_root();
+            return;
+        }
         // 导航历史（LIB-38）：范围切换前先把当前视图压栈（搜索/排序属于就地替换，不压）
         self.push_nav_entry();
         self.select_item_without_nav(key);

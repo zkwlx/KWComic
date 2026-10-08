@@ -563,6 +563,19 @@ msgstr "Check for updates at launch (only notifies, never downloads)"
 msgid "外观"
 msgstr "Appearance"
 
+# ── 目录树右键：更新此文件夹 / 设为根（docs/12 R12）──
+msgid "更新此文件夹"
+msgstr "Update this folder"
+
+msgid "设为根"
+msgstr "Set as root"
+
+msgid "返回全部目录"
+msgstr "Back to all folders"
+
+msgid "← 返回全部目录"
+msgstr "← Back to all folders"
+
 msgid "用当前封面做背景"
 msgstr "Use the current cover as background"
 

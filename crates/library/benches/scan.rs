@@ -47,6 +47,7 @@ fn bench_scan(c: &mut Criterion) {
         cancel: None,
         on_progress: None,
         pdfium_library: None,
+        under: None,
     };
     c.bench_function("scan_2000_files", |bench| {
         bench.iter(|| {
