@@ -103,6 +103,17 @@ impl App {
         }
     }
 
+    /// 跨页拆分（`docs/06` READ-32 附）：单页模式下横向页按左右两半显示。
+    ///
+    /// 开关变化回到整页（避免停在上一次的半页），并重渲染。
+    pub(super) fn toggle_split_wide_pages(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().image_split_wide_pages;
+        if self.update_setting(SettingKey::ImageSplitWidePages, SettingValue::Flag(next)) {
+            self.set_page_half(0);
+            self.rerender();
+        }
+    }
+
     /// 连续滚动呈现方式：0 = 普通（页间距 8px），1 = 条漫（无间距，READ-28）。
     pub(super) fn set_continuous_mode(self: &Rc<Self>, index: i32) {
         let name = if index == 1 { "webtoon" } else { "normal" };

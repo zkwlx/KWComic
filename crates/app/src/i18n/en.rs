@@ -369,6 +369,8 @@ static ENTRIES: &[(&str, &str)] = &[
     ("「{}」更新完成：{}", "“{}” updated: {}"),
     ("扫描完成：{}", "Scan finished: {}"),
     ("← 返回全部目录", "← Back to all folders"),
+    ("左半", "Left half"),
+    ("右半", "Right half"),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),

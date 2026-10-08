@@ -11,6 +11,8 @@ export component ReaderBottomBar inherits Rectangle {
     /// 平铺模式（READ-29）的页码提示；非空时优先显示（例如「第 1–8 页 · 共 300 页」）
     in-out property <string> page-hint: "";
     in-out property <int> page-index: 1;
+    /// 半页提示（「左半」/「右半」；空 = 整页）——跨页拆分（READ-32 附）
+    in-out property <string> page-half-side: "";
     in-out property <int> page-count: 0;
     in-out property <float> page-slider: 1;
     /// 三格书签（1 起页码；-1 = 空）——进度条上的标记点（READ-17）
@@ -108,6 +110,12 @@ export component ReaderBottomBar inherits Rectangle {
                             : ("第 " + root.page-index + " / " + root.page-count + " 页"));
                     font-size: 11px;
                     color: Theme.text;
+                    vertical-alignment: center;
+                }
+                if (root.page-half-side != ""): Text {
+                    text: root.page-half-side;
+                    font-size: 10px;
+                    color: Theme.text-2;
                     vertical-alignment: center;
                 }
             }

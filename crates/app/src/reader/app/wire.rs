@@ -225,6 +225,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_crop_borders(move || this.toggle_crop_borders());
 
+        // 跨页拆分（READ-32 附）
+        let this = Rc::clone(self);
+        ui.on_toggle_split_wide_pages(move || this.toggle_split_wide_pages());
+
         let this = Rc::clone(self);
         ui.on_set_continuous_mode(move |index| this.set_continuous_mode(index));
 

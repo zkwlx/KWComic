@@ -60,6 +60,7 @@ mod render;
 mod settings_ui;
 mod shortcuts;
 mod slices;
+mod split;
 mod tile;
 mod toast;
 mod window;
@@ -599,6 +600,7 @@ impl App {
         ui.set_memory_budget_mb(budget_mb as i32);
         ui.set_low_performance(low_performance);
         ui.set_crop_borders(crop_borders);
+        ui.set_split_wide_pages(self.settings.borrow().value().image_split_wide_pages);
         ui.set_webtoon_mode(webtoon);
         ui.set_continuous_gap(if webtoon { 0.0 } else { CONTINUOUS_GAP });
         ui.set_thumb_preset_index(if preset { 1 } else { 0 });
@@ -978,6 +980,9 @@ impl App {
                 ui.set_subtitle_text(SharedString::from(subtitle));
                 ui.set_page_count(opened.page_count as i32);
                 ui.set_page_index(opened.current_page as i32);
+                // 打开新书回到整页（跨页拆分的半页不跨漫画；READ-32 附）
+                ui.set_page_half(0);
+                ui.set_page_half_side(SharedString::default());
                 ui.set_page_slider(opened.current_page as f32);
                 ui.set_page_error(SharedString::default());
                 ui.set_page_loading(true);
@@ -1168,6 +1173,11 @@ impl App {
     }
 
     fn goto_page(self: &Rc<Self>, page: u32) {
+        self.goto_page_with_half(page, 0);
+    }
+
+    /// 跳页 + 指定半页（跨页拆分：`step_page` 往前翻落在横向页的第二半时用；READ-32 附）。
+    fn goto_page_with_half(self: &Rc<Self>, page: u32, half: i32) {
         let Some(current) = self.current() else {
             return;
         };
@@ -1176,6 +1186,7 @@ impl App {
             return;
         };
         ui.set_page_index(page as i32);
+        self.set_page_half(half);
         ui.set_page_slider(page as f32);
         ui.set_at_end(page >= current.page_count);
         ui.set_rotation(i32::from(rotation_degrees(current.rotation_for(page))));
@@ -1227,6 +1238,21 @@ impl App {
             ui.set_show_end_prompt(false);
         }
         let page = ui.get_page_index().max(1) as u32;
+        // 跨页拆分（READ-32 附）：单页模式 + 开关 + 横向页 → 先在页内翻半页
+        match split::split_step(
+            ui.get_split_wide_pages(),
+            current.layout.mode == ViewMode::Single,
+            current.wide_pages.contains(&page),
+            ui.get_page_half(),
+            delta,
+        ) {
+            split::SplitStep::Half(half) => {
+                self.set_page_half(half);
+                render_current(&ui, &self.inner);
+                return;
+            }
+            split::SplitStep::WholePage => {}
+        }
         let next = if current.layout.mode == ViewMode::Tile {
             // 平铺模式（READ-29）：一次翻一屏（一屏 = 上下两条带装下的所有页）
             let start = tile_screen_start(&ui, &self.inner, &current, page);
@@ -1253,7 +1279,17 @@ impl App {
             )
         };
         if next != page {
-            self.goto_page(next);
+            // 往阅读方向「前」翻时落在横向页的第二半（回读自然）；其它情况回整页
+            let landing_half = if delta < 0
+                && ui.get_split_wide_pages()
+                && current.layout.mode == ViewMode::Single
+                && current.wide_pages.contains(&next)
+            {
+                2
+            } else {
+                0
+            };
+            self.goto_page_with_half(next, landing_half);
             return;
         }
         // 已是最后一屏、用户还在往后翻：第一次提示「下一部」，再按一次才真的切换（READ-03）
@@ -1312,6 +1348,8 @@ impl App {
             return;
         };
         ui.set_mode_index(index);
+        // 换模式回到整页（拆页只在单页模式里用；READ-32 附）
+        self.set_page_half(0);
         ui.set_zoom(1.0);
         if let Ok(mut spec) = self.inner.spec.lock() {
             spec.zoom = 1.0;

@@ -54,7 +54,7 @@
 
 | # | 功能 | 谁在用 | 我们的现状 | 备注 |
 |---|---|---|---|---|
-| 9 | **自动裁白边 / 跨页拆分** | Mihon「Crop borders / Split wide pages」、Perfect Viewer、CDisplayEx | 🟡 **裁白边已落地（2026-10-07，0.1.87）**：`comic_imaging::detect_content_box` + 管线缩放前逐页裁（设置 `imageCropBorders`，默认关）；❌ 跨页拆分未做（需要逐页宽高比 + 图像切分 + 逻辑页展开） | 扫描件常见 | 拆分仍落 `imaging` + 阅读器逻辑页 |
+| 9 | **自动裁白边 / 跨页拆分** | Mihon「Crop borders / Split wide pages」、Perfect Viewer、CDisplayEx | ✅ **两项都已落地**：裁白边（2026-10-07，0.1.87）`comic_imaging::detect_content_box` + 管线缩放前逐页裁（`imageCropBorders`，默认关）；**跨页拆分**（2026-10-08，0.1.98）单页模式把横向页（宽 > 高，复用 `wide_pages::detect`）按左右两半显示——逐半翻页（LTR 先左、RTL 先右）、底部条标「左半 / 右半」、`RenderSpec.region` 交付半边（`imageSplitWidePages`，默认关）；双页 / 连续 / 平铺不拆（见 `docs/06` READ-32 附） | —— | —— | `docs/06` READ-32 附 |
 | 10 | **无痕阅读**（本次不写进度/统计） | Komga「Incognito」、Mihon「Incognito」 | ✅ **已落地（2026-10-07，0.1.85）**：会话级开关（菜单 / 右键 / 调整面板三处入口），开着时翻页进度、阅读时长、最近列表都不写，书签与旋转照常保存 | —— |
 | 11 | **命名书签 / 无限书签位** | Komga、Kavita 的书签与批注 | 只有 3 个快捷书签位（对齐 YACReader） | 漫画场景需求低；PDF/EPUB 的批注可一并考虑 |
 | 12 | **阅读统计增强**（连续阅读天数、单本平均时长、完成率、按系列的进度） | Mihon 的统计页、Kavita 的阅读记录 | ✅ **已落地（2026-10-06 连续天数 0.1.79；2026-10-07 单本平均时长 / 完成率 / 系列进度 0.1.88）**：平均时长 = 总时长 ÷ 有阅读记录本数（KPI 注释）、完成率 = 已读 ÷ 翻开过（阅读进度标题右侧）、系列进度前 10 两栏（条形 = 已读卷数 ÷ 总卷数） | 数据都在，纯聚合 + 图表；落 `docs/05` LIB-43 |

@@ -124,6 +124,8 @@ pub struct AppSettings {
     /// 启动时检查更新（`updates.checkOnStart`，默认开）：只查 GitHub Releases 的最新 tag
     /// 并提示，不下载、不安装（见 `crate::common::update_check`）。
     pub check_on_start: bool,
+    /// 跨页拆分（`docs/06` READ-32 附）：单页模式下把横向页按左右两半显示（默认关）。
+    pub image_split_wide_pages: bool,
     /// 鼠标模式（`docs/03` §7.1 `mouseMode`，`docs/06` READ-12）：
     /// `clickZones`（默认，点左右半边 / 中间条翻页与工具栏）/ `buttons`（左键只用于拖拽）。
     pub mouse_mode: String,
@@ -176,6 +178,7 @@ impl Default for AppSettings {
             magnifier_edge_ease: true,
             single_instance: true,
             check_on_start: true,
+            image_split_wide_pages: false,
             mouse_mode: "clickZones".to_string(),
         }
     }
@@ -311,6 +314,8 @@ pub enum SettingKey {
     SingleInstance,
     /// 启动时检查更新（`updates.checkOnStart`）
     CheckOnStart,
+    /// 跨页拆分（`imageSplitWidePages`）
+    ImageSplitWidePages,
     /// 鼠标模式（`mouseMode`；`clickZones` / `buttons`）
     MouseMode,
 }
@@ -550,6 +555,9 @@ fn apply_setting(
         }
         (SettingKey::CheckOnStart, SettingValue::Flag(flag)) => {
             settings.check_on_start = flag;
+        }
+        (SettingKey::ImageSplitWidePages, SettingValue::Flag(flag)) => {
+            settings.image_split_wide_pages = flag;
         }
         (SettingKey::MouseMode, SettingValue::Text(text)) => {
             if !matches!(text.as_str(), "clickZones" | "buttons") {

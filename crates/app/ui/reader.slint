@@ -233,6 +233,12 @@ export component ReaderWindow inherits Window {
     in-out property <bool> low-performance: false;
     /// 自动裁白边（`docs/06` READ-32；设置 `imageCropBorders`）
     in-out property <bool> crop-borders: false;
+    /// 跨页拆分（READ-32 附）：单页模式下横向页按左右两半显示
+    in-out property <bool> split-wide-pages: false;
+    /// 当前半页（0 = 整页 / 1 = 第一半 / 2 = 第二半；阅读方向决定左右）
+    in-out property <int> page-half: 0;
+    /// 底部条的半页提示（「左半」/「右半」，空 = 整页）
+    in-out property <string> page-half-side: "";
     /// 无痕阅读（`docs/06` READ-31）：本次会话不写进度 / 时长 / 已读 / 最近与打开次数；
     /// 会话级状态，不落 settings.json。
     in-out property <bool> incognito: false;
@@ -385,6 +391,7 @@ export component ReaderWindow inherits Window {
     callback toggle-low-performance();
     /// 自动裁白边（READ-32）
     callback toggle-crop-borders();
+    callback toggle-split-wide-pages();
     callback set-continuous-mode(int);
     callback set-thumb-preset(int);
     callback toggle-thumb-software();
@@ -984,6 +991,7 @@ export component ReaderWindow inherits Window {
                 memory-budget-mb: root.memory-budget-mb;
                 low-performance: root.low-performance;
                 crop-borders: root.crop-borders;
+                split-wide-pages: root.split-wide-pages;
                 incognito: root.incognito;
                 webtoon-mode: root.webtoon-mode;
                 thumb-preset-index: root.thumb-preset-index;
@@ -1019,6 +1027,7 @@ export component ReaderWindow inherits Window {
                 set-memory-budget(mb) => { root.set-memory-budget(mb); }
                 toggle-low-performance => { root.toggle-low-performance(); }
                 toggle-crop-borders => { root.toggle-crop-borders(); }
+                toggle-split-wide-pages => { root.toggle-split-wide-pages(); }
                 toggle-incognito => { root.toggle-incognito(); }
                 set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
                 set-thumb-preset(index) => { root.set-thumb-preset(index); }
@@ -1208,6 +1217,7 @@ export component ReaderWindow inherits Window {
     bottom := ReaderBottomBar {
         has-comic: root.has-comic;
         page-hint: root.page-hint;
+        page-half-side: root.page-half-side;
         page-index: root.page-index;
         page-count: root.page-count;
         page-slider <=> root.page-slider;

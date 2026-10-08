@@ -567,14 +567,21 @@ msgstr "Appearance"
 msgid "更新此文件夹"
 msgstr "Update this folder"
 
+# ── 跨页拆分（READ-32 附）──
+msgid "拆分宽页：开"
+msgstr "Split wide pages: on"
+
+msgid "拆分宽页：关"
+msgstr "Split wide pages: off"
+
+msgid "开着时单页模式把横向（宽 > 高）的扫描页按左右两半显示：往后翻先看阅读方向的第一半，底部条会标「左半 / 右半」；双页 / 连续 / 平铺不拆"
+msgstr "While on, single-page mode shows landscape scans (width > height) as left/right halves: paging forward shows the first half in reading order first, and the bottom bar labels Left/Right half; double-page, continuous, and grid modes are not split"
+
 msgid "设为根"
 msgstr "Set as root"
 
 msgid "返回全部目录"
 msgstr "Back to all folders"
-
-msgid "← 返回全部目录"
-msgstr "← Back to all folders"
 
 msgid "用当前封面做背景"
 msgstr "Use the current cover as background"

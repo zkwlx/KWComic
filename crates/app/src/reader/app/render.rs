@@ -59,6 +59,22 @@ fn submit_unit(
     prefetch: bool,
 ) {
     let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
+    // 跨页拆分（READ-32 附）：单页模式 + 开关 + 横向页 → 只交付半边；
+    // 预取不拆（半页是临时视图，翻到再取）。
+    let region = if !prefetch
+        && ui.get_split_wide_pages()
+        && current.layout.mode == ViewMode::Single
+        && pages.len() == 1
+        && current.wide_pages.contains(&pages[0])
+        && ui.get_page_half() != 0
+    {
+        Some(split::half_region(
+            current.layout.direction,
+            ui.get_page_half(),
+        ))
+    } else {
+        None
+    };
     let spec = RenderSpec {
         viewport: spec_state.viewport,
         scale: spec_state.scale.clamp(1.0, MAX_SCALE),
@@ -71,7 +87,7 @@ fn submit_unit(
         algorithm: spec_state.algorithm,
         low_performance: spec_state.low_performance,
         crop_borders: spec_state.crop_borders,
-        region: None,
+        region,
     };
     let generation = inner.generation.load(Ordering::SeqCst);
     let key = RenderKey::new(

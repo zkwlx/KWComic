@@ -47,6 +47,9 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback toggle-low-performance();
     /// 自动裁白边（READ-32）
     callback toggle-crop-borders();
+    /// 跨页拆分（READ-32 附）：单页模式横向页按左右两半显示
+    in-out property <bool> split-wide-pages: false;
+    callback toggle-split-wide-pages();
     /// 无痕阅读（READ-31）：本次会话不记进度 / 时长 / 最近
     callback toggle-incognito();
     callback set-continuous-mode(int);
@@ -494,6 +497,18 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: root.crop-borders ? @tr("自动裁白边：开") : @tr("自动裁白边：关");
                     active: root.crop-borders;
                     clicked => { root.toggle-crop-borders(); }
+                }
+                ToolButton {
+                    text: root.split-wide-pages ? @tr("拆分宽页：开") : @tr("拆分宽页：关");
+                    active: root.split-wide-pages;
+                    enabled: root.mode-index == 0;
+                    clicked => { root.toggle-split-wide-pages(); }
+                }
+                Text {
+                    text: @tr("开着时单页模式把横向（宽 > 高）的扫描页按左右两半显示：往后翻先看阅读方向的第一半，底部条会标「左半 / 右半」；双页 / 连续 / 平铺不拆");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
                 Text {
                     text: @tr("开着时逐页裁掉四边留白（纯白 / 纯黑边，每边最多 25%）；只影响显示，不改文件");
