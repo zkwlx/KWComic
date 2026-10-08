@@ -29,6 +29,9 @@ pub enum CoverKind {
     Detail,
     /// 「继续阅读」横幅（LIB-17）：小图（2:3，Retina 余量已含在尺寸里）。
     Banner,
+    /// 窗口背景（LIB-37）：刻意交付**低分辨率**（宽度按模糊档量化），
+    /// 由 Slint 双线性放大成柔和的背景（Slint 端没有真正的模糊滤镜）。
+    Background(u32),
 }
 
 impl CoverKind {
@@ -40,8 +43,31 @@ impl CoverKind {
             CoverKind::Detail => (512, 768),
             // 横幅里每本只占 ~56×84 逻辑像素；交付 112×168 在 2x 屏上刚好够
             CoverKind::Banner => (112, 168),
+            CoverKind::Background(width) => (width, (width * 3).div_ceil(2)),
         }
     }
+}
+
+/// 背景封面的交付宽度：模糊值越大，交付分辨率越低（Slint 放大的插值就是「模糊」）。
+///
+/// 档位是固定枚举（缓存键有限）；模糊语义与 Tauri 版的 CSS `filter: blur()` 不同——
+/// 这里是**近似**：低分辨率 + 双线性放大，边缘不会有高斯核那么干净，配合不透明度与
+/// 遮罩在背景里看不出来（见 `docs/05` LIB-37 的 Slint 版说明）。
+pub fn background_cover_width(blur: f64) -> u32 {
+    const PRESETS: [(f64, u32); 6] = [
+        (4.0, 512),
+        (10.0, 256),
+        (18.0, 128),
+        (26.0, 96),
+        (34.0, 64),
+        (f64::INFINITY, 32),
+    ];
+    let blur = blur.max(0.0);
+    PRESETS
+        .into_iter()
+        .find(|(threshold, _)| blur <= *threshold)
+        .map(|(_, width)| width)
+        .unwrap_or(32)
 }
 
 /// 卡片封面的交付宽度：把「卡片逻辑宽度 × 屏幕像素比」量化到固定档位。
@@ -181,7 +207,7 @@ mod card_cover_width_tests {
     // 测试允许 unwrap/expect（AGENTS.md：仅测试与「不可能失败」的初始化）
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use super::card_cover_width;
+    use super::{background_cover_width, card_cover_width};
 
     #[test]
     fn quantizes_to_the_smallest_sufficient_preset() {
@@ -208,5 +234,20 @@ mod card_cover_width_tests {
                 assert!(width <= 512, "{target}px @{scale}x → {width}");
             }
         }
+    }
+
+    /// 背景封面：模糊越大交付越小（单调不增），且都在固定档位里。
+    #[test]
+    fn background_width_shrinks_with_blur_and_stays_quantized() {
+        const STEPS: [f64; 9] = [0.0, 4.0, 5.0, 10.0, 18.0, 26.0, 34.0, 40.0, 100.0];
+        let widths: Vec<u32> = STEPS
+            .iter()
+            .map(|blur| background_cover_width(*blur))
+            .collect();
+        assert_eq!(widths, vec![512, 512, 256, 256, 128, 96, 64, 32, 32]);
+        for pair in widths.windows(2) {
+            assert!(pair[1] <= pair[0], "模糊变大不能更清晰：{widths:?}");
+        }
+        assert_eq!(background_cover_width(-5.0), 512, "负值当 0（清晰）");
     }
 }

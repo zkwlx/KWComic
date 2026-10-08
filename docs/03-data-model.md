@@ -602,9 +602,9 @@ CREATE TABLE recent_file (
 | `content.showCurrentComicBanner` | `true` | 当前漫画横幅 |
 | `view.mode` | `grid` | `grid` / `flow` / `classic` |
 | `view.grid.itemSize` | `md` | sm / md / lg / xl |
-| `view.background.enabled` | `false` | 用当前封面做背景 |
-| `view.background.opacity` | `0.15` | 0–1 |
-| `view.background.blur` | `12` | px |
+| `view.background.enabled` | `false` | 用当前选中漫画的封面做背景（LIB-37，2026-10-08 起有消费方：信息面板「外观」） |
+| `view.background.opacity` | `0.35` | 0.05–0.8（背景层不透明度） |
+| `view.background.blur` | `24` | 0–40（映射成交付分辨率档，见 `docs/05` LIB-37） |
 | `metadata.importComicInfoXml` | `true` | 入库时读取 ComicInfo.xml |
 | `metadata.writebackMode` | `sidecar` | `sidecar` / `skip`（CBR/CB7） |
 | `metadata.recentDays` | `7` | "最近"判定天数 |

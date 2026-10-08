@@ -559,6 +559,22 @@ msgstr "Custom"
 msgid "启动时检查更新（只提示新版本，不下载）"
 msgstr "Check for updates at launch (only notifies, never downloads)"
 
+# ── 封面背景层（LIB-37）──
+msgid "外观"
+msgstr "Appearance"
+
+msgid "用当前封面做背景"
+msgstr "Use the current cover as background"
+
+msgid "背景不透明度 {}%"
+msgstr "Background opacity {}%"
+
+msgid "背景模糊 {}"
+msgstr "Background blur {}"
+
+msgid "背景取当前选中漫画的封面（没有封面时用主题背景兜底）；模糊是低分辨率近似，改完立即生效"
+msgstr "The background uses the selected comic's cover (falls back to the theme background when there is none); blur is approximated by a low-resolution image and applies immediately"
+
 msgid "启动时检查更新：开"
 msgstr "Check for updates at launch: on"
 

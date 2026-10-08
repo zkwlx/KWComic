@@ -276,6 +276,14 @@ export component AppWindow inherits Window {
     in-out property <bool> update-on-startup: true;
     /// 启动时检查更新（updates.checkOnStart；只提示新版本，不下载）
     in-out property <bool> check-on-start: true;
+    /// 封面背景层（LIB-37）：当前选中漫画的封面做窗口背景（两层交叉淡入淡出）
+    in-out property <bool> background-from-cover: false;
+    in-out property <float> background-opacity: 0.35;
+    in-out property <float> background-blur: 24;
+    in-out property <image> background-cover-a;
+    in-out property <image> background-cover-b;
+    /// true = A 层显示（Rust 写入新图后翻转）
+    in-out property <bool> background-layer-a: false;
     /// 定时扫描：off / interval / daily（默认 off）
     in-out property <string> scan-schedule: "off";
     in-out property <string> scan-interval-text: "60";
@@ -409,6 +417,10 @@ export component AppWindow inherits Window {
     /// 自动扫描（LIB-03）
     callback set-update-on-startup(bool);
     callback set-check-on-start(bool);
+    /// 封面背景层（LIB-37）
+    callback set-background-from-cover(bool);
+    callback set-background-opacity(float);
+    callback set-background-blur(float);
     callback set-scan-schedule(string);
     callback set-scan-interval(string);
     callback set-scan-daily-time(string);
@@ -745,6 +757,15 @@ export component AppWindow inherits Window {
             library-summary: root.library-summary;
             view-title: root.view-title;
             cover-cache-text: root.cover-cache-text;
+            background-from-cover <=> root.background-from-cover;
+            background-opacity <=> root.background-opacity;
+            background-blur <=> root.background-blur;
+            background-cover-a <=> root.background-cover-a;
+            background-cover-b <=> root.background-cover-b;
+            background-layer-a <=> root.background-layer-a;
+            set-background-from-cover(flag) => { root.set-background-from-cover(flag); }
+            set-background-opacity(value) => { root.set-background-opacity(value); }
+            set-background-blur(value) => { root.set-background-blur(value); }
             total-count: root.total-count;
             selected-id: root.selected-id;
             columns: root.columns;

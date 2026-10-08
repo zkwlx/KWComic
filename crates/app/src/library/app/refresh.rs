@@ -325,8 +325,51 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
                     }
                 }
             }
+            // 封面背景层（LIB-37）：写进「隐藏的那一层」再翻转 → 300ms 交叉淡入淡出
+            CoverKind::Background(_) => {
+                if ui.get_background_from_cover()
+                    && ui.get_has_selection()
+                    && ui.get_detail().id == comic_id as i32
+                {
+                    let show_a = !ui.get_background_layer_a();
+                    if show_a {
+                        ui.set_background_cover_a(image);
+                    } else {
+                        ui.set_background_cover_b(image);
+                    }
+                    ui.set_background_layer_a(show_a);
+                }
+            }
         }
     });
+}
+
+/// 清空两层背景封面（关掉开关 / 取消选中；LIB-37）。
+pub(super) fn clear_background_layer(ui: &AppWindow) {
+    ui.set_background_cover_a(Image::default());
+    ui.set_background_cover_b(Image::default());
+    ui.set_background_layer_a(false);
+}
+
+/// 给当前选中项请求一张背景封面（开关刚打开 / 模糊档变化时调用；LIB-37）。
+pub(super) fn request_background_cover_for_selection(ui: &AppWindow, inner: &Arc<Inner>) {
+    if !ui.get_background_from_cover() || !ui.get_has_selection() {
+        return;
+    }
+    let comic_id = i64::from(ui.get_detail().id);
+    let kind = CoverKind::Background(background_cover_width(f64::from(ui.get_background_blur())));
+    match cached_cover(inner, comic_id, kind) {
+        Some(cover) => {
+            let show_a = !ui.get_background_layer_a();
+            if show_a {
+                ui.set_background_cover_a(cover);
+            } else {
+                ui.set_background_cover_b(cover);
+            }
+            ui.set_background_layer_a(show_a);
+        }
+        None => request_cover_now(inner, comic_id, kind),
+    }
 }
 
 /// 读取一部漫画的详细信息（含 ComicInfo.xml）。
@@ -336,6 +379,8 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
                     ui.set_has_selection(false);
+                    // 选中项没了：背景层一起淡出（LIB-37）
+                    clear_background_layer(&ui);
                 }
             });
             return;
@@ -351,6 +396,24 @@ pub(super) fn refresh_detail_async(inner: Arc<Inner>, weak: slint::Weak<AppWindo
                 let has_cover = cover.is_some();
                 if detail_cover.is_none() {
                     request_cover_now(&inner, data.id, CoverKind::Detail);
+                }
+                // 封面背景层（LIB-37）：跟着选中项走；没缓存就请求（模糊档决定分辨率）
+                if ui.get_background_from_cover() {
+                    let kind = CoverKind::Background(background_cover_width(f64::from(
+                        ui.get_background_blur(),
+                    )));
+                    match cached_cover(&inner, data.id, kind) {
+                        Some(cover) => {
+                            let show_a = !ui.get_background_layer_a();
+                            if show_a {
+                                ui.set_background_cover_a(cover);
+                            } else {
+                                ui.set_background_cover_b(cover);
+                            }
+                            ui.set_background_layer_a(show_a);
+                        }
+                        None => request_cover_now(&inner, data.id, kind),
+                    }
                 }
                 ui.set_detail(ComicDetail {
                     id: data.id as i32,

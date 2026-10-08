@@ -375,6 +375,35 @@ fn screenshots_match_baseline() {
             });
         settle(120);
 
+        // 封面背景层（LIB-37）：选中第一本 → 它的封面做背景（低分辨率交付 + 交叉淡入）；
+        // 拍完关掉，后面的基线不带背景。
+        let background_target = ui.get_comics().row_data(0).expect("第一张卡片").id;
+        ui.invoke_select_comic_with(background_target, false, false);
+        let selected = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                selected.get_has_selection() && selected.get_detail().id == background_target
+            }),
+            "背景场景要先选中一部漫画"
+        );
+        ui.invoke_set_background_from_cover(true);
+        let background_ui = ui.clone_strong();
+        assert!(
+            wait_until(Duration::from_secs(20), move || {
+                if background_ui.get_background_layer_a() {
+                    background_ui.get_background_cover_a().size().width > 0
+                } else {
+                    background_ui.get_background_cover_b().size().width > 0
+                }
+            }),
+            "封面背景应就绪"
+        );
+        settle(400); // 交叉淡入 300ms
+        let snapshot = ui.window().take_snapshot().expect("封面背景截图");
+        assert_matches_baseline("library-background", &snapshot);
+        ui.invoke_set_background_from_cover(false);
+        settle(150);
+
         // 列表模式（用户 2026-10-04 选定的「右侧预览」方案）：文本列 + 选中项封面在右栏。
         // 列：名称 / 当前 / 总页 / 评分 / 大小 / 状态；选中行左侧 2px 强调条。
         // 基线要同时覆盖「在读 / 已读 / 有评分 / 未读」四种状态（fixture 默认全是未读）。

@@ -5,7 +5,7 @@
 // ② 「元数据」分区默认收起，点分区标题才展开（`metadata-expanded`，由 AppWindow 透传，可回归）；
 // ③ 「文件」一节改成单行键值（InfoLine），路径自动换行；文件名与漫画名重复，已从详情移除。
 
-import { ScrollView } from "std-widgets.slint";
+import { CheckBox, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ComicDetail } from "types.slint";
 import { Chip, InfoCell, InfoLine, SectionTitle, StarRating, ToolButton } from "widgets.slint";
@@ -71,6 +71,10 @@ export component Inspector inherits Rectangle {
     in property <bool> has-selection: false;
     /// 「元数据」分区是否展开（默认收起，点分区标题切换）
     in-out property <bool> metadata-expanded: false;
+    /// 封面背景层（LIB-37）：开关 + 不透明度 + 模糊（写入设置，立即生效）
+    in-out property <bool> background-from-cover: false;
+    in-out property <float> background-opacity: 0.35;
+    in-out property <float> background-blur: 24;
     /// 封面缓存占用文案（LIB-22，GAP-P1-6）
     in property <string> cover-cache-text: "";
 
@@ -85,6 +89,9 @@ export component Inspector inherits Rectangle {
     callback reset-cover(int);
     callback export-covers(int);
     callback clear-cover-cache();
+    callback set-background-from-cover(bool);
+    callback set-background-opacity(float);
+    callback set-background-blur(float);
 
     background: Theme.surface;
 
@@ -318,6 +325,44 @@ export component Inspector inherits Rectangle {
             FillButton {
                 text: @tr("清理封面缓存");
                 clicked => { root.clear-cover-cache(); }
+            }
+
+            // ── 外观（封面背景层，LIB-37）──
+            SectionTitle { text: @tr("外观"); }
+            CheckBox {
+                text: @tr("用当前封面做背景");
+                checked: root.background-from-cover;
+                toggled => { root.set-background-from-cover(self.checked); }
+            }
+            Text {
+                text: @tr("背景不透明度 {}%", Math.round(root.background-opacity * 100));
+                font-size: 10px;
+                color: Theme.text-2;
+            }
+            Slider {
+                minimum: 0.05;
+                maximum: 0.8;
+                value <=> root.background-opacity;
+                enabled: root.background-from-cover;
+                changed(value) => { root.set-background-opacity(value); }
+            }
+            Text {
+                text: @tr("背景模糊 {}", Math.round(root.background-blur));
+                font-size: 10px;
+                color: Theme.text-2;
+            }
+            Slider {
+                minimum: 0;
+                maximum: 40;
+                value <=> root.background-blur;
+                enabled: root.background-from-cover;
+                changed(value) => { root.set-background-blur(value); }
+            }
+            Text {
+                text: @tr("背景取当前选中漫画的封面（没有封面时用主题背景兜底）；模糊是低分辨率近似，改完立即生效");
+                font-size: 10px;
+                color: Theme.text-2;
+                wrap: word-wrap;
             }
         }
     }

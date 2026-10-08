@@ -24,6 +24,14 @@ export component LibraryBody inherits HorizontalLayout {
     in-out property <string> library-summary: "";
     in-out property <string> view-title: "";
     in-out property <string> cover-cache-text: "";
+    /// 封面背景层（LIB-37）：两层交叉淡入淡出（Rust 交替写 a / b）
+    in-out property <bool> background-from-cover: false;
+    in-out property <float> background-opacity: 0.35;
+    in-out property <float> background-blur: 24;
+    in-out property <image> background-cover-a;
+    in-out property <image> background-cover-b;
+    /// true = A 显示（Rust 每次写入新图后翻转）
+    in-out property <bool> background-layer-a: false;
     in-out property <int> total-count: 0;
     in-out property <int> selected-id: -1;
     in-out property <int> columns: 5;
@@ -99,6 +107,10 @@ export component LibraryBody inherits HorizontalLayout {
     callback reset-cover(int);
     callback export-covers(int);
     callback clear-cover-cache();
+    /// 封面背景层（LIB-37）
+    callback set-background-from-cover(bool);
+    callback set-background-opacity(float);
+    callback set-background-blur(float);
     callback layout-changed(length);
     callback move-in-list(int, int);
     /// 列表模式的键盘导航（↑↓/Home/End/Return，Rust 侧改选中项）
@@ -133,6 +145,37 @@ export component LibraryBody inherits HorizontalLayout {
             Rectangle {
                 horizontal-stretch: 1;
                 background: Theme.bg;
+                // ── 封面背景层（LIB-37）──
+                // 两层交叉淡入淡出（Rust 交替写入 a / b 后翻转 background-layer-a），
+                // 再叠一层主题色遮罩保证前景（卡片 / 文字）对比度；封面缺失时两层都是空图，
+                // 只剩底色 = 中性兜底。模糊在 Rust 侧用低分辨率近似（Slint 没有模糊滤镜）。
+                if (root.background-from-cover): Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    clip: true;
+                    Image {
+                        source: root.background-cover-a;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: cover;
+                        opacity: root.background-layer-a ? root.background-opacity : 0;
+                        animate opacity { duration: 300ms; easing: ease-in-out; }
+                    }
+                    Image {
+                        source: root.background-cover-b;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: cover;
+                        opacity: root.background-layer-a ? 0 : root.background-opacity;
+                        animate opacity { duration: 300ms; easing: ease-in-out; }
+                    }
+                    Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        background: Theme.bg;
+                        opacity: 0.55;
+                    }
+                }
                 VerticalLayout {
                     spacing: 0px;
 
@@ -429,5 +472,11 @@ export component LibraryBody inherits HorizontalLayout {
                 reset-cover(id) => { root.reset-cover(id); }
                 export-covers(id) => { root.export-covers(id); }
                 clear-cover-cache() => { root.clear-cover-cache(); }
+                background-from-cover <=> root.background-from-cover;
+                background-opacity <=> root.background-opacity;
+                background-blur <=> root.background-blur;
+                set-background-from-cover(flag) => { root.set-background-from-cover(flag); }
+                set-background-opacity(value) => { root.set-background-opacity(value); }
+                set-background-blur(value) => { root.set-background-blur(value); }
             }
 }

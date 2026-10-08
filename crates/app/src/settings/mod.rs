@@ -279,6 +279,12 @@ pub enum SettingKey {
     ReadingDirection,
     /// 封面单独成页（`doublePage.showCoverSingle`）
     ShowCoverSingle,
+    /// 封面背景层（LIB-37）：用当前选中漫画的封面做窗口背景
+    LibraryBackgroundFromCover,
+    /// 背景不透明度（0.05–0.8）
+    LibraryBackgroundOpacity,
+    /// 背景模糊（0–40，越大交付分辨率越低）
+    LibraryBackgroundBlur,
     /// Comic Vine API Key（LIB-24；存设置文件，Keychain 仍待补）
     ComicVineApiKey,
     /// 网络功能开关（默认开；关闭后 Comic Vine 抓取入口不出现、也不会发请求）
@@ -458,6 +464,27 @@ fn apply_setting(
         }
         (SettingKey::ShowCoverSingle, SettingValue::Flag(flag)) => {
             settings.show_cover_single = flag;
+        }
+        (SettingKey::LibraryBackgroundFromCover, SettingValue::Flag(flag)) => {
+            settings.library_background_from_cover = flag;
+        }
+        (SettingKey::LibraryBackgroundOpacity, SettingValue::Number(number)) => {
+            if !number.is_finite() || !(0.05..=0.8).contains(&number) {
+                return Err(crate::tr!(
+                    "libraryBackgroundOpacity 必须在 0.05..=0.8：{}",
+                    number
+                ));
+            }
+            settings.library_background_opacity = number;
+        }
+        (SettingKey::LibraryBackgroundBlur, SettingValue::Number(number)) => {
+            if !number.is_finite() || !(0.0..=40.0).contains(&number) {
+                return Err(crate::tr!(
+                    "libraryBackgroundBlur 必须在 0..=40：{}",
+                    number
+                ));
+            }
+            settings.library_background_blur = number;
         }
         (SettingKey::ComicVineApiKey, SettingValue::Text(text)) => {
             settings.comic_vine_api_key = text.trim().to_string();

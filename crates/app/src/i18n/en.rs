@@ -354,6 +354,14 @@ static ENTRIES: &[(&str, &str)] = &[
         "Check for updates at launch: on (only notifies, never downloads)",
     ),
     ("启动时检查更新：关", "Check for updates at launch: off"),
+    (
+        "libraryBackgroundOpacity 必须在 0.05..=0.8：{}",
+        "libraryBackgroundOpacity must be within 0.05..=0.8: {}",
+    ),
+    (
+        "libraryBackgroundBlur 必须在 0..=40：{}",
+        "libraryBackgroundBlur must be within 0..=40: {}",
+    ),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),

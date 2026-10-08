@@ -216,6 +216,16 @@ impl App {
         let this = Rc::clone(self);
         ui.on_clear_cover_cache(move || this.clear_cover_cache());
 
+        // 封面背景层（LIB-37）：开关 / 不透明度 / 模糊
+        let this = Rc::clone(self);
+        ui.on_set_background_from_cover(move |enabled| this.set_background_from_cover(enabled));
+
+        let this = Rc::clone(self);
+        ui.on_set_background_opacity(move |value| this.set_background_opacity(value));
+
+        let this = Rc::clone(self);
+        ui.on_set_background_blur(move |value| this.set_background_blur(value));
+
         let this = Rc::clone(self);
         ui.on_confirm_cover_page(move || this.confirm_cover_page());
 

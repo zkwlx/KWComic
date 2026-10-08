@@ -231,6 +231,59 @@ impl App {
             });
         });
     }
+
+    /// 封面背景层开关（LIB-37）：写设置；打开时立刻给当前选中项取一张背景图，
+    /// 关闭时清空两层（`docs/05` LIB-37 的 300ms 交叉淡入由 Slint 侧动画完成）。
+    pub(super) fn set_background_from_cover(self: &Rc<Self>, enabled: bool) {
+        if let Err(error) = self.settings.borrow_mut().set(
+            SettingKey::LibraryBackgroundFromCover,
+            SettingValue::Flag(enabled),
+        ) {
+            toast_async(&self.ui, crate::tr!("保存设置失败：{}", error));
+            return;
+        }
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_background_from_cover(enabled);
+        if enabled {
+            request_background_cover_for_selection(&ui, &self.inner);
+        } else {
+            clear_background_layer(&ui);
+        }
+    }
+
+    /// 背景不透明度（0.05–0.8）：写设置 + 立刻改 UI（不重取图）。
+    pub(super) fn set_background_opacity(self: &Rc<Self>, value: f32) {
+        let value = value.clamp(0.05, 0.8);
+        if let Err(error) = self.settings.borrow_mut().set(
+            SettingKey::LibraryBackgroundOpacity,
+            SettingValue::Number(f64::from(value)),
+        ) {
+            toast_async(&self.ui, crate::tr!("保存设置失败：{}", error));
+            return;
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_background_opacity(value);
+        }
+    }
+
+    /// 背景模糊（0–40）：写设置后按新档重取背景图（交付分辨率随档位变化）。
+    pub(super) fn set_background_blur(self: &Rc<Self>, value: f32) {
+        let value = value.clamp(0.0, 40.0);
+        if let Err(error) = self.settings.borrow_mut().set(
+            SettingKey::LibraryBackgroundBlur,
+            SettingValue::Number(f64::from(value)),
+        ) {
+            toast_async(&self.ui, crate::tr!("保存设置失败：{}", error));
+            return;
+        }
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_background_blur(value);
+        request_background_cover_for_selection(&ui, &self.inner);
+    }
 }
 
 /// 网格「上一张 / 下一张封面」的目标页；越界返回 `None`（调用方只提示、不写库）。

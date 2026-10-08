@@ -21,7 +21,9 @@ use comic_library_core::{
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 
 use crate::common as util;
-use crate::library::covers::{CoverKey, CoverKind, CoverReady, CoverService, card_cover_width};
+use crate::library::covers::{
+    CoverKey, CoverKind, CoverReady, CoverService, background_cover_width, card_cover_width,
+};
 use crate::library::meta_form::{form_from_detail, patch_from_form};
 use crate::library::preference;
 use crate::library::selection::{apply_click, select_all};
@@ -591,6 +593,13 @@ impl App {
         // 自动扫描（LIB-03）：启动时更新 + 定时扫描
         ui.set_update_on_startup(value.update_on_startup);
         ui.set_check_on_start(value.check_on_start);
+        // 封面背景层（LIB-37）：设置回显；关掉时清掉两层（打开时等选中项触发请求）
+        ui.set_background_from_cover(value.library_background_from_cover);
+        ui.set_background_opacity(value.library_background_opacity as f32);
+        ui.set_background_blur(value.library_background_blur as f32);
+        if !value.library_background_from_cover {
+            refresh::clear_background_layer(ui);
+        }
         ui.set_scan_schedule(SharedString::from(value.scan_schedule.clone()));
         ui.set_scan_interval_text(SharedString::from(value.scan_interval_minutes.to_string()));
         ui.set_scan_daily_time_text(SharedString::from(value.scan_daily_time.clone()));
