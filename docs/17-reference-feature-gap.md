@@ -40,13 +40,13 @@
 
 | # | 功能 | 谁在用 | 我们的现状（证据） | 价值 | 粗估成本 | 落点 |
 |---|---|---|---|---|---|---|
-| 1 | **在线元数据抓取接线**（ComicVine 三步向导：选卷 → 选期 → 批量写入/下封面） | ComicRack、Komga、Kavita、Calibre；我们自己的 `LIB-24/25` 早已规划 | ✅ **已接线（2026-10-05，0.1.63）**：右键「元数据 → 从 Comic Vine 获取…」，三步向导 + 期号自动匹配 + 可选下载自定义封面；仍待补卷/期号封面缩略图、`comic_vine_id` 落库 | —— | —— | `docs/05` LIB-24 |
+| 1 | **在线元数据抓取接线**（ComicVine 三步向导：选卷 → 选期 → 批量写入/下封面） | ComicRack、Komga、Kavita、Calibre；我们自己的 `LIB-24/25` 早已规划 | ✅ **已接线（2026-10-05，0.1.63）**：右键「元数据 → 从 Comic Vine 获取…」，三步向导 + 期号自动匹配 + 可选下载自定义封面；`comic_vine_id` 已落库、API Key 已进 Keychain（0.1.68）；仍待补卷/期号列表的封面缩略图与批量「只匹配未填元数据」入口 | —— | —— | `docs/05` LIB-24 |
 | 2 | **系列 / 卷 分组浏览 + 系列详情页** | Komga、Kavita 的核心模型；Calibre 的 series 列；ComicRack 的书库视图 | ✅ **已落地（0.1.71 / 0.1.76 / 0.1.86）**：侧栏「系列」分区（系列名 + 卷数 + 已读），点系列 = `series:"名字"` 全库过滤网格（复用现有卡片/排序/封面）；缺卷角标「缺 N」；**系列详情页头部**（系列名 + 总进度条 + 缺卷提示 + 前 6 卷封面墙，点封面打开这一卷） | —— | —— | `docs/05` LIB-11 |
 | 3 | **「继续阅读 / On Deck」首屏入口**（打开库即见最近在读的 3 部 + 进度，可直接续读；可选封面背景） | Komga「On Deck」、Kavita 首页、YACReader 首页横幅；`docs/05` LIB-17 规格里写了「顶部横幅」、LIB-37「背景图」 | ✅ **横幅已落地（2026-10-05，0.1.64）**：最近在读 3 部（封面 + `第 N / M 页` + 进度条）、点击续读、`✕` 关闭并按库记忆、「显示」菜单可再开；❌ 封面背景层（LIB-37）未做 | —— | —— | `docs/05` LIB-17 / LIB-37 |
 | 4 | **智能列表 / 保存的搜索**（把 `rating>=4 AND read:false` 这类查询存成侧栏条目，随库实时刷新） | Calibre 的虚拟库 + 保存搜索、ComicRack 的 Smart Lists；Komga 也有「read lists / collections」的组合视图 | ✅ **已落地（2026-10-05，0.1.65）**：「编辑 → 智能列表…」保存当前搜索（库内设置 `smartLists`，同名覆盖），侧栏「智能列表」分区点击即回到该筛选，对话框可删除；仍待补拖拽排序与导入/导出 | —— | —— | `docs/05` LIB-10 |
 | 5 | **瓦片交付 + 长图纵向切片**（高倍放大不糊；条漫超长页不整页降采样） | Komga/Kavita 的 Web 阅读器都按瓦片交付；YACReader 高倍缩放也走裁剪 | ✅ **已落地（2026-10-06，0.1.81 + 0.1.82）**：`RenderSpec`/`RenderKey` 加 `region` + 管线「先裁后缩」；放大镜走切片（交付 = 镜片 × 设备像素比）；连续 / 条漫长页按滚动位置取 1024 px 横带并在 Slint 侧拼接 / 占位；双页最大化合成按区域 | 超高清扫描页（4000×6000+）放大清晰度、条漫长图的直接短板 | ——（剩余仅 PDF 渲染成本，见 `docs/17` §5） | `docs/12` R3、`docs/06` READ-28 段 |
-| 6 | **快捷键自定义 + 冲突检测** | YACReader、Calibre、Komga/Kavita 的 Web 阅读器都可改键 | `docs/07` §5 明确「所有快捷键可在设置中修改」，但 Slint 版只落地了固定表（`docs/12` §2「用户覆盖与冲突编辑器未做」）；设置面板也没有入口 | 高频用户的第一诉求；规格里已经承诺 | 中（编辑器 UI + 配置持久化 + 冲突校验） | `docs/01` INF-08、`docs/07` §5 |
-| 7a | **元数据字段补全**（Age Rating/Language/Imprint/Format/Color/Month/Day/Story Arc/Characters/Teams/Locations/Main Character/Review/Tags/Series Group 入库） | Komga/Kavita 的元数据面板、Calibre 的字段集、ComicRack 的 ComicInfo 全字段 | `docs/05` LIB-20「仍待补」列着这些字段未入库（schema 0015 未建、编辑器未显示、**Comic Vine 抓回来的** characters/teams/locations/storyArc 本地没有列可存） | 元数据编辑器的完整性；也让抓取结果能落到本地库 | 中（migration + 读/写/回写 + 编辑器） | `docs/05` LIB-20、`docs/03` §4 |
+| 6 | **快捷键自定义 + 冲突检测** | YACReader、Calibre、Komga/Kavita 的 Web 阅读器都可改键 | ✅ **已落地（2026-10-07，0.1.83）**：阅读器裸键的用户覆盖 + 冲突检测编辑器（`settings.shortcuts`，只存与默认不同的项，录制 / 恢复默认 / 冲突拒绝）；设置面板「快捷键…」入口 | —— | —— | `docs/01` INF-08、`docs/07` §5 |
+| 7a | **元数据字段补全**（Age Rating/Language/Imprint/Format/Color/Month/Day/Story Arc/Characters/Teams/Locations/Main Character/Review/Tags/Series Group 入库） | Komga/Kavita 的元数据面板、Calibre 的字段集、ComicRack 的 ComicInfo 全字段 | ✅ **已落地（2026-10-06，0.1.69 + 0.1.70）**：schema 0015 补齐 v2.0 全字段列，ComicInfo 读入 / 回写、Comic Vine 抓取（characters/teams/locations/storyArc + `comic_vine_id`）全部接通；编辑器按**用户 2026-10-06 拍板的取舍**露出月 / 日 / 分社 / 出版形式 / 语言 / 年龄分级 / 故事线 / 系列分组 8 个新字段，其余 9 个（web / 黑白 / 角色 / 团队 / 地点 / 扫描信息 / 社区评分 / 主角 / 评论）只由文件与抓取写入、仍参与搜索 | —— | —— | `docs/05` LIB-20、`docs/03` §4 |
 | 7b | **文件名启发式预填 series/number** | Komga/Kavita 从文件名解析系列/卷/章；Calibre 也从文件名猜 | ✅ **已落地（2026-10-05，0.1.66）**：`第03巻`/`第12話`/`v03`/`Vol.2`/`#7`/结尾数字 + 括号组清洗，只补空字段、没有编号就不猜 | —— | —— | `docs/05` LIB-03 |
 | 8 | **定时 / 启动时自动扫描** | Komga 定时扫描、Kavita 定时任务、Mihon 定时更新；`docs/05` LIB-03 的触发表 | ✅ **已落地（2026-10-06，0.1.74）**：打开库静默增量（`updateOnStartup`，默认开）+ 分钟级看门狗（`scanSchedule = off/interval/daily`，interval 默认 60 分钟、daily 默认 03:00，纯函数单测覆盖）；设置面板可自定义间隔（5–1440）与每日时刻（HH:MM） | —— | —— | `docs/05` LIB-03 |
 
@@ -55,12 +55,12 @@
 | # | 功能 | 谁在用 | 我们的现状 | 备注 |
 |---|---|---|---|---|
 | 9 | **自动裁白边 / 跨页拆分** | Mihon「Crop borders / Split wide pages」、Perfect Viewer、CDisplayEx | 🟡 **裁白边已落地（2026-10-07，0.1.87）**：`comic_imaging::detect_content_box` + 管线缩放前逐页裁（设置 `imageCropBorders`，默认关）；❌ 跨页拆分未做（需要逐页宽高比 + 图像切分 + 逻辑页展开） | 扫描件常见 | 拆分仍落 `imaging` + 阅读器逻辑页 |
-| 10 | **无痕阅读**（本次不写进度/统计） | Komga「Incognito」、Mihon「Incognito」 | 无（`rg 'incognito|无痕'` 为空） | 试读/回顾时不想污染进度；实现=会话级开关 |
+| 10 | **无痕阅读**（本次不写进度/统计） | Komga「Incognito」、Mihon「Incognito」 | ✅ **已落地（2026-10-07，0.1.85）**：会话级开关（菜单 / 右键 / 调整面板三处入口），开着时翻页进度、阅读时长、最近列表都不写，书签与旋转照常保存 | —— |
 | 11 | **命名书签 / 无限书签位** | Komga、Kavita 的书签与批注 | 只有 3 个快捷书签位（对齐 YACReader） | 漫画场景需求低；PDF/EPUB 的批注可一并考虑 |
 | 12 | **阅读统计增强**（连续阅读天数、单本平均时长、完成率、按系列的进度） | Mihon 的统计页、Kavita 的阅读记录 | ✅ **已落地（2026-10-06 连续天数 0.1.79；2026-10-07 单本平均时长 / 完成率 / 系列进度 0.1.88）**：平均时长 = 总时长 ÷ 有阅读记录本数（KPI 注释）、完成率 = 已读 ÷ 翻开过（阅读进度标题右侧）、系列进度前 10 两栏（条形 = 已读卷数 ÷ 总卷数） | 数据都在，纯聚合 + 图表；落 `docs/05` LIB-43 |
 | 13 | **翻页过渡动画**（淡入/滑动，低性能模式可关） | Mihon、CDisplayEx、部分 Web 阅读器 | 无；只有预取保证「无白屏闪烁」（`docs/06` 验收标准） | 纯 UX；Slint 侧实现成本可控 |
-| 14 | **最近列表增强**（单条移除 / 重新定位） | YACReader、Komga 的「继续阅读」条目管理 | `docs/12` GAP-P2-7 🟡：core 只有 `recent`/`clear_recent`，缺写入口 | 小缺口，顺手可补 |
-| 15 | **损坏库启动向导**（打开失败 → 修复 / 从备份恢复 / 重建） | Komga/Kavita 的库修复流程；YACReader 的库重建 | `docs/12` 🟡：「恢复走已打开库的 `restore_backup`」，`maintenance::restore_library`（不依赖 store）已就绪但没有 UI | core 都写好了，差一个对话框 |
+| 14 | **最近列表增强**（单条移除 / 重新定位） | YACReader、Komga 的「继续阅读」条目管理 | ✅ **已落地（0.1.72 / 0.1.73 / 0.1.78）**：空状态浮层的悬停「✕」单条移除（只删展示记录，保留进度与账本）+ 缺失项「重新定位」（选新位置后只改路径与哈希） | —— |
+| 15 | **损坏库启动向导**（打开失败 → 修复 / 从备份恢复 / 重建） | Komga/Kavita 的库修复流程；YACReader 的库重建 | ✅ **已落地（2026-10-07，0.1.84）**：打开失败弹「库受损」向导——体检（quick_check）→ 尝试修复 / 从备份恢复（恢复前把当前库另存 recovery/）/ 重新打开；不动漫画文件 | —— |
 | 16 | **加密压缩包（RAR/ZIP）密码输入** | Perfect Viewer、CDisplayEx | 只有加密 PDF 会弹密码框（`docs/16` P0 T3）；ZIP/RAR 加密走「报错跳过」 | 少见但真实存在；RAR 需要 `unrar` crate 的密码 API |
 | 17 | **多窗口同时阅读**（并排比对两本） | Calibre 可开多个阅读窗口 | 两个应用都是单窗口 | 架构上要允许 `App` 多实例；成本中等 |
 | 18 | **阅读进度便携导出 / 导入**（JSON，含进度/评分/标签/书签） | Mihon 的 `.tachibk` 备份、Komga 的 API 导出 | 有库级 DB 备份，但没有「跨机器搬家」的轻量格式 | 也为未来多设备铺路 |

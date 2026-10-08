@@ -292,8 +292,9 @@ CommunityRating / BlackAndWhite 已按 `docs/03` §4.1 落库（迁移 0015）�
 **三步向导已落地（2026-09-26）**：右键「从 Comic Vine 获取…」→ ①配置 Key（保存后立刻用预填关键词做连通性测试，Key 无效/限流都停在原步骤提示）
 ②选卷（关键词可改，列出卷名/起始年/出版社/期数）③匹配期号（按期号精确匹配、缺失时按顺序回退，可手工改或选「不写入」；
 「覆盖已有值」默认关闭、「把封面写为自定义封面」默认开启；完成后提示写入字段数并刷新网格）。
-**仍待补**：Keychain 存储（现为设置文件）、`comic_vine_id` 落库与批量「只匹配未填元数据」入口、
-characters/teams/locations/story arc 字段（依赖 M5-1 的全量字段列）、拖拽对齐（现为下拉选择）。
+**仍待补**（2026-10-08 更新：Keychain 0.1.68、`comic_vine_id` 落库 0.1.63、characters/teams/
+locations/story arc 字段列 0.1.69 都已落地）：卷 / 期号列表的封面缩略图、批量「只匹配未填元数据」
+入口、拖拽对齐（现为下拉选择）。
 
 **Slint 版已接线（2026-10-05，0.1.63）**：卡片右键 →「元数据 → 从 Comic Vine 获取…」打开三步向导
 （`ui/comicvine-dialogs.slint` + `crates/app/src/library/app/comicvine.rs`）：
@@ -836,7 +837,8 @@ IPC `library_organize_preview` / `_apply` / `_undo`（7 个新类型）。
 **对话框已落地（2026-09-26）**：右键「重命名文件…」→ 顶部填格式（默认 `{series} {number:000}`）、300ms 防抖实时预览、
 「只显示需要变更的项」开关、逐行手改目标名（转为 `manual_change`）、逐行「移出列表/移回列表」、
 应用后显示 `N 已处理 / M 跳过 / K 失败` 与「撤销本次操作」「复制失败明细」；`/` 路径模板属 LIB-27 的「整理到文件夹…」。
-**仍待补**：`organize_run` 的「上次未完成」提示入口（命令 `library_organize_unfinished` 已就绪，界面提示待接）。
+**「上次未完成」也已接线（2026-10-08 状态同步）**：`app/organize.rs`
+`refresh_organize_unfinished` 读未完成批次并显示在整理对话框（与「撤销本次整理」共用撤销入口）。
 
 **边界与错误**
 
