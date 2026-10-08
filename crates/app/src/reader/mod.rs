@@ -110,6 +110,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     ui.show()?;
     // 恢复上次的全屏状态必须在原生窗口映射之后（见 `App::restore_fullscreen_on_start`）。
     application.restore_fullscreen_on_start();
+    // 启动检查更新（`updates.checkOnStart`；网络在后台线程，发现新版本才提示）
+    application.check_updates_on_start();
     // 版本校验（书库 ↔ 阅读器必须同版本）：书库**拉起**阅读器时通过 `CS_LAUNCHER_VERSION`
     // 传自己的版本，这里比对后提示；书库**转发**给正在运行的阅读器的情况在下面的监听线程里处理。
     warn_if_launcher_version_differs(&ui);

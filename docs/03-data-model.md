@@ -579,7 +579,7 @@ CREATE TABLE recent_file (
 | `performance.decodeParallelism` | `auto` | `auto` = cores-1 |
 | `performance.memoryBudgetMB` | `768` | 图像 LRU 预算 |
 | `performance.prefetchPages` | `2` | 预取前后页数 |
-| `updates.checkOnStart` | `true` | 启动检查更新 |
+| `updates.checkOnStart` | `true` | 启动检查更新：只查 GitHub Releases（`zkwlx/KWComic`）的最新 tag 并提示新版本，不下载、不安装；`networkEnabled` 关闭时一个请求都不发 |
 
 ### 7.2 书库应用设置（`library/settings.json`）
 
@@ -620,7 +620,7 @@ CREATE TABLE recent_file (
 | `server.enabled` | `false` | 局域网服务器（P2） |
 | `server.port` | `8765` | 端口 |
 | `server.bindAllInterfaces` | `true` | 0.0.0.0 或仅本机 |
-| `updates.checkOnStart` | `true` | 检查更新 |
+| `updates.checkOnStart` | `true` | 启动检查更新（与阅读器同一条链路：GitHub Releases 最新 tag，只提示不下载；书库「设置」里可关） |
 
 > Comic Vine API Key **不写在此文件**，存 Keychain（见 `02` 第 10 节）。
 

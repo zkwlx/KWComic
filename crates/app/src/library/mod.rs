@@ -108,6 +108,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     // 窗口第一帧就是工作区尺寸——show 之后再最大化会走 macOS 的 Zoom 动画。
     crate::common::apply_work_area(ui.window());
     ui.show()?;
+    // 启动检查更新（`updates.checkOnStart`；网络在后台线程，发现新版本才提示）
+    application.check_updates_on_start();
     // 应用级性能探针（docs/12 GAP-P3-3）：只在 `--perf-probe` / `CS_PERF=1` 时创建
     let _probe_timer = crate::common::perf::enabled()
         .then(|| probe::run(&ui))

@@ -312,6 +312,9 @@ export component ReaderWindow inherits Window {
     /// 单实例开关（`reader.singleInstance`；下次启动生效）
     in-out property <bool> single-instance: true;
     callback toggle-single-instance();
+    /// 启动时检查更新（`updates.checkOnStart`；只提示新版本，不下载）
+    in-out property <bool> check-on-start: true;
+    callback toggle-check-on-start();
     /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效，docs/07 §7）
     in-out property <int> language-mode: 0;
     callback set-language(int);
@@ -999,6 +1002,7 @@ export component ReaderWindow inherits Window {
                 magnifier-default-zoom: root.magnifier-default-zoom;
                 magnifier-default-edge-ease: root.magnifier-default-edge-ease;
                 single-instance: root.single-instance;
+                check-on-start: root.check-on-start;
                 language-mode: root.language-mode;
                 mouse-mode: root.mouse-mode;
                 cache-stats: root.cache-stats;
@@ -1033,6 +1037,7 @@ export component ReaderWindow inherits Window {
                 magnifier-default-zoom-step(delta) => { root.magnifier-default-zoom-step(delta); }
                 toggle-magnifier-default-edge-ease => { root.toggle-magnifier-default-edge-ease(); }
                 toggle-single-instance => { root.toggle-single-instance(); }
+                toggle-check-on-start => { root.toggle-check-on-start(); }
                 set-language(index) => { root.set-language(index); }
                 set-mouse-mode(index) => { root.set-mouse-mode(index); }
                 clear-page-cache => { root.clear-page-cache(); }

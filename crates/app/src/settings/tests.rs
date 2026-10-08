@@ -60,8 +60,8 @@ fn defaults_keep_legacy_keys_and_add_view_prefs() {
     // （magnifier*，`docs/03` §7.1）。除这几个之外不允许再漂移。
     assert_eq!(
         our_keys.len(),
-        legacy_keys.len() + 20,
-        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders + 六个 magnifier 默认值 + singleInstance + mouseMode + themeCustom"
+        legacy_keys.len() + 21,
+        "新增键只能是这四个阅读偏好 + libraryCardTargetWidth + networkEnabled + 四个扫描键 + imageCropBorders + 六个 magnifier 默认值 + singleInstance + mouseMode + themeCustom + checkOnStart"
     );
     assert_eq!(
         our_keys.get("imageCropBorders"),
@@ -227,6 +227,23 @@ fn mouse_mode_defaults_to_click_zones_and_validates() {
         "未知模式应被拒绝"
     );
     assert_eq!(settings.value().mouse_mode, "buttons", "拒绝后内存值不变");
+}
+
+#[test]
+fn check_on_start_defaults_on_and_persists_the_switch() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut settings = reader_settings(dir.path());
+    assert!(
+        settings.value().check_on_start,
+        "启动检查更新默认开（docs/03 §7.1 updates.checkOnStart）"
+    );
+    settings
+        .set(SettingKey::CheckOnStart, SettingValue::Flag(false))
+        .expect("关掉启动检查更新");
+    assert!(
+        !reader_settings(dir.path()).value().check_on_start,
+        "开关应落盘（启动路径读它决定要不要查 GitHub Releases）"
+    );
 }
 
 #[test]

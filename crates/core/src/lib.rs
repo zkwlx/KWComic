@@ -5,6 +5,7 @@
 pub mod clock;
 pub mod error;
 pub mod fs;
+pub mod http;
 pub mod open_channel;
 pub mod panic;
 pub mod paths;

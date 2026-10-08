@@ -57,6 +57,30 @@ impl App {
         }
     }
 
+    /// 启动检查更新（`updates.checkOnStart`）：只落盘，下次启动时读它决定要不要查
+    /// GitHub Releases（`library::run` 在窗口显示后调用 `check_updates_on_start`）。
+    pub(super) fn set_check_on_start(self: &Rc<Self>, enabled: bool) {
+        match self.settings.borrow_mut().set(
+            crate::settings::SettingKey::CheckOnStart,
+            crate::settings::SettingValue::Flag(enabled),
+        ) {
+            Ok(()) => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.set_check_on_start(enabled);
+                }
+                set_toast(
+                    &self.ui,
+                    if enabled {
+                        crate::tr!("启动时检查更新：开（只提示新版本，不下载）")
+                    } else {
+                        crate::tr!("启动时检查更新：关")
+                    },
+                );
+            }
+            Err(error) => toast_async(&self.ui, crate::tr!("保存设置失败：{}", error)),
+        }
+    }
+
     /// 设置面板：定时扫描（`off` / `interval` / `daily`；立即生效）。
     pub(super) fn set_scan_schedule(self: &Rc<Self>, schedule: String) {
         match self.settings.borrow_mut().set(

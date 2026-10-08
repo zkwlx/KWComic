@@ -555,6 +555,19 @@ msgstr "Dark"
 msgid "自定义"
 msgstr "Custom"
 
+# ── 启动检查更新（updates.checkOnStart）──
+msgid "启动时检查更新（只提示新版本，不下载）"
+msgstr "Check for updates at launch (only notifies, never downloads)"
+
+msgid "启动时检查更新：开"
+msgstr "Check for updates at launch: on"
+
+msgid "启动时检查更新：关"
+msgstr "Check for updates at launch: off"
+
+msgid "只查 GitHub Releases 的最新版本并提示，不下载、不安装"
+msgstr "Only looks up the latest version on GitHub Releases and notifies; never downloads or installs"
+
 msgid "基底（没覆盖的 token 跟随它）"
 msgstr "Base (tokens left empty follow it)"
 

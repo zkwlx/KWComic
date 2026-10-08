@@ -335,6 +335,25 @@ static ENTRIES: &[(&str, &str)] = &[
     ("警告", "Warning"),
     ("成功", "Success"),
     ("主色上的文字", "Text on accent"),
+    (
+        "GitHub 响应解析失败：{}",
+        "Failed to parse the GitHub response: {}",
+    ),
+    (
+        "GitHub 响应里没有 tag_name",
+        "The GitHub response has no tag_name",
+    ),
+    (
+        "发现新版本 {}（当前 {}）· 见 https://github.com/{}/releases",
+        "New version {} available (current {}) · see https://github.com/{}/releases",
+    ),
+    ("仓库还没有 Release", "The repository has no releases yet"),
+    ("GitHub 返回状态码 {}", "GitHub returned status code {}"),
+    (
+        "启动时检查更新：开（只提示新版本，不下载）",
+        "Check for updates at launch: on (only notifies, never downloads)",
+    ),
+    ("启动时检查更新：关", "Check for updates at launch: off"),
     ("{} 必须是整数", "{} must be an integer"),
     ("{} 第 {} 页.jpg", "{} page {}.jpg"),
     ("{} 部", "{} comics"),

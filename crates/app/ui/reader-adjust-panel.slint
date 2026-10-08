@@ -88,6 +88,9 @@ export component ReaderAdjustPanel inherits Rectangle {
     /// 单实例开关（`reader.singleInstance`，下次启动生效）
     in-out property <bool> single-instance: true;
     callback toggle-single-instance();
+    /// 启动时检查更新（`updates.checkOnStart`；只提示新版本，不下载）
+    in-out property <bool> check-on-start: true;
+    callback toggle-check-on-start();
     /// 界面语言（0 = 跟随系统 / 1 = 简体中文 / 2 = English；重启后生效）
     in-out property <int> language-mode: 0;
     callback set-language(int);
@@ -628,6 +631,19 @@ export component ReaderAdjustPanel inherits Rectangle {
                 }
                 Text {
                     text: @tr("开着时重复打开漫画会复用同一窗口；关掉后每次新开一个阅读器（下次启动生效）");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                ToolButton {
+                    text: root.check-on-start
+                        ? @tr("启动时检查更新：开")
+                        : @tr("启动时检查更新：关");
+                    active: root.check-on-start;
+                    clicked => { root.toggle-check-on-start(); }
+                }
+                Text {
+                    text: @tr("只查 GitHub Releases 的最新版本并提示，不下载、不安装");
                     font-size: 10px;
                     color: Theme.text-2;
                     wrap: word-wrap;

@@ -215,6 +215,32 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-08 — 启动检查更新（`docs/17` #23 收口，0.1.95）
+
+- **背景**：`docs/03` §7.1/§7.2 的 `updates.checkOnStart` 一直没有实现（`docs/06` R5
+  「启动行为仍待补」）；用户 2026-10-08 决定更新二进制**暂放 GitHub**，所以这次只做
+  「查最新版本 + 提示」，不下载、不安装。
+- **实现**：
+  - `comic_core::http`：系统 curl 的极简 GET（状态码 + 原始字节，输出解析是纯函数带单测）；
+    `comic_library_core::comicvine::CurlTransport` 改为复用同一份（行为不变）——避免第二套 curl 实现。
+  - `common::update_check`：解析 GitHub `releases/latest` 的 `tag_name`（去掉 `v` 前缀）、
+    数字段版本比较（`0.1.9 < 0.1.10` 这种按数字而不是字符串）、提示文案带 Releases 地址；
+    启动检查在后台线程，失败只记日志。
+  - 两个应用都在窗口显示后调 `check_updates_on_start`；`updates.checkOnStart` 默认开，
+    书库「设置」勾选框与阅读器面板「启动与实例」开关都可关；`networkEnabled` 关闭时一个请求都不发。
+  - 发布仓库 = `git remote origin`（`zkwlx/KWComic`），仓库还没有 Release 时按「没得比」处理。
+- **旧数据**：无变化（新键缺省 = 开）。
+- **验证**：
+  - 单测 4 条（GitHub 响应解析 / 数字比较 / 只报更新且区分网络错误 / 提示带 Releases 地址）
+    + `comic_core::http` 3 条（curl 输出解析、缺状态行、二进制 body）。
+  - 真实 API 冒烟：`curl -H 'User-Agent: KWComic/0.1.94' .../repos/zkwlx/KWComic/releases/latest`
+    → 404（仓库还没有 Release，走「没得比」分支）；`slint-ui/slint` 的同类响应实测含
+    `"tag_name":"v1.18.1"`，与解析器的形状一致。
+  - 截图基线 `library-settings`（多一个勾选框）与 `reader-panel-startup`（多一个开关）重生成
+    并肉眼复核；`check-i18n.sh`（新增 .slint 3 条 + Rust 7 条）；fmt / clippy -D warnings /
+    workspace 全量测试全绿。
+  - 版本号 0.1.94 → 0.1.95（`Cargo.lock` 已同步）。
+
 ## 2026-10-07 — 自定义主题编辑器（`docs/07` §6.2，0.1.94）
 
 - **背景**：`docs/03` §7.1 早有 `theme.custom` 与 `docs/07` §6.2 的 JSON 格式，

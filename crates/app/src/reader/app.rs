@@ -625,6 +625,7 @@ impl App {
             ui.set_magnifier_default_zoom(value.magnifier_zoom as f32);
             ui.set_magnifier_default_edge_ease(value.magnifier_edge_ease);
             ui.set_single_instance(value.single_instance);
+            ui.set_check_on_start(value.check_on_start);
             ui.set_page_click_zones(value.mouse_mode == "clickZones");
             ui.set_language_mode(crate::i18n::Language::from_setting(&value.language).index());
         }
@@ -1770,6 +1771,16 @@ impl App {
     pub fn shutdown(self: &Rc<Self>) {
         self.flush_progress();
         self.flush_reading_clock();
+    }
+
+    /// 启动检查更新（`docs/03` §7.1 `updates.checkOnStart`）：只查 GitHub Releases 的最新
+    /// tag，发现新版本给一条 toast；网络请求在后台线程（`run()` 在窗口显示后调用）。
+    pub fn check_updates_on_start(self: &Rc<Self>) {
+        let weak = self.ui.clone();
+        crate::common::update_check::spawn_check_on_start(
+            self.settings.borrow().value(),
+            move |message| set_status_toast(&weak, message),
+        );
     }
 
     /// 把没落库的阅读时长同步写掉：进程马上结束，不能再交给后台线程。

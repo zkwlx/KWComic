@@ -302,6 +302,23 @@ impl App {
         );
     }
 
+    /// 启动检查更新（`updates.checkOnStart`）：只查 GitHub Releases 的最新 tag 并提示，
+    /// 下次启动生效（`reader::run` 在窗口显示后读这个开关）。
+    pub(super) fn toggle_check_on_start(self: &Rc<Self>) {
+        let next = !self.settings.borrow().value().check_on_start;
+        if !self.update_setting(SettingKey::CheckOnStart, SettingValue::Flag(next)) {
+            return;
+        }
+        set_status_toast(
+            &self.ui,
+            if next {
+                crate::tr!("启动时检查更新：开（只提示新版本，不下载）")
+            } else {
+                crate::tr!("启动时检查更新：关")
+            },
+        );
+    }
+
     /// 界面语言（`docs/07` §7 / `docs/17` #23）：只落盘 + 提示重启——Slint 的翻译是全局的
     /// （`select_bundled_translation`），运行时切换要重建窗口，下次启动由 `i18n::apply` 生效。
     pub(super) fn set_language_mode(self: &Rc<Self>, index: i32) {

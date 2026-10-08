@@ -116,6 +116,9 @@ impl App {
         ui.on_set_update_on_startup(move |enabled| this.set_update_on_startup(enabled));
 
         let this = Rc::clone(self);
+        ui.on_set_check_on_start(move |enabled| this.set_check_on_start(enabled));
+
+        let this = Rc::clone(self);
         ui.on_set_scan_schedule(move |schedule| this.set_scan_schedule(schedule.to_string()));
 
         let this = Rc::clone(self);

@@ -343,39 +343,13 @@ pub struct CurlTransport;
 
 impl ComicVineTransport for CurlTransport {
     fn get(&self, url: &str) -> Result<TransportResponse, LibraryError> {
-        let output = std::process::Command::new("/usr/bin/curl")
-            .args([
-                "--silent",
-                "--show-error",
-                "--location",
-                "--max-time",
-                "20",
-                "--write-out",
-                "\n%{http_code}",
-                url,
-            ])
-            .output()
-            .map_err(|err| LibraryError::Invalid(format!("无法执行 curl: {err}")))?;
-        if !output.status.success() && output.stdout.is_empty() {
-            return Err(LibraryError::Invalid(format!(
-                "请求失败：{}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
+        // 传输本体下沉到 `comic_core::http`（更新检查也用同一份）；这里只做错误类型转换。
         // 保留原始字节：同一传输既送 JSON 也送封面图（二进制）。
-        let stdout = output.stdout;
-        // 末行是 curl 写出的状态码
-        let (body, status) = match stdout.iter().rposition(|byte| *byte == b'\n') {
-            Some(index) => {
-                let status = String::from_utf8_lossy(&stdout[index + 1..])
-                    .trim()
-                    .parse::<u16>()
-                    .unwrap_or(0);
-                (stdout[..index].to_vec(), status)
-            }
-            None => (stdout, 0),
-        };
-        Ok(TransportResponse { status, body })
+        let response = comic_core::http::curl_get(url, "KWComic").map_err(LibraryError::Invalid)?;
+        Ok(TransportResponse {
+            status: response.status,
+            body: response.body,
+        })
     }
 }
 

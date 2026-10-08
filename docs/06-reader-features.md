@@ -478,7 +478,9 @@
   **主题**：`theme.mode` 的跟随系统 / 浅色 / 深色三档已有；**自定义主题**
   （2026-10-07，0.1.94）读自己 `settings.json` 的 `theme.custom` 并在启动时应用，
   编辑器入口在**书库**「设置 → 主题 → 自定义」（阅读器面板暂无）；源码见 `common/theme.rs`；
-  启动行为仍待补（见 `docs/03` 第 7.1 节，只剩「检查更新」这类未实现功能）。
+  **启动行为**（2026-10-08，0.1.95）：`updates.checkOnStart`（默认开）——启动时后台查
+  GitHub Releases 最新 tag，发现新版本给一条「去 Releases 看看」的提示，**不下载、不安装**；
+  面板「启动与实例」里可关，`networkEnabled` 关闭时一个请求都不发。
 
 **验收标准**：切换缩放算法后同一页的清晰度差异明显（截图对比）；低性能模式在 4K 页面上内存峰值下降 ≥ 20%。
 **实测**：`algo=lanczos3` 与 `algo=nearest` 同页交付字节不同（`cargo test -p comic-reader scaling_algorithm_changes_delivered_bytes`）；

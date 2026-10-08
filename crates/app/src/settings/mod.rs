@@ -121,6 +121,9 @@ pub struct AppSettings {
     /// 单实例（`reader.singleInstance`，`docs/03` §7.1，默认开）：关掉后每次启动都新开
     /// 一个阅读器进程，不抢「打开通道」也不把路径转发给已在运行的实例（下次启动生效）。
     pub single_instance: bool,
+    /// 启动时检查更新（`updates.checkOnStart`，默认开）：只查 GitHub Releases 的最新 tag
+    /// 并提示，不下载、不安装（见 `crate::common::update_check`）。
+    pub check_on_start: bool,
     /// 鼠标模式（`docs/03` §7.1 `mouseMode`，`docs/06` READ-12）：
     /// `clickZones`（默认，点左右半边 / 中间条翻页与工具栏）/ `buttons`（左键只用于拖拽）。
     pub mouse_mode: String,
@@ -172,6 +175,7 @@ impl Default for AppSettings {
             magnifier_zoom: 2.0,
             magnifier_edge_ease: true,
             single_instance: true,
+            check_on_start: true,
             mouse_mode: "clickZones".to_string(),
         }
     }
@@ -299,6 +303,8 @@ pub enum SettingKey {
     MagnifierEdgeEase,
     /// 单实例开关（`reader.singleInstance`；下次启动生效）
     SingleInstance,
+    /// 启动时检查更新（`updates.checkOnStart`）
+    CheckOnStart,
     /// 鼠标模式（`mouseMode`；`clickZones` / `buttons`）
     MouseMode,
 }
@@ -514,6 +520,9 @@ fn apply_setting(
         }
         (SettingKey::SingleInstance, SettingValue::Flag(flag)) => {
             settings.single_instance = flag;
+        }
+        (SettingKey::CheckOnStart, SettingValue::Flag(flag)) => {
+            settings.check_on_start = flag;
         }
         (SettingKey::MouseMode, SettingValue::Text(text)) => {
             if !matches!(text.as_str(), "clickZones" | "buttons") {

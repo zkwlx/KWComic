@@ -22,6 +22,8 @@ export component AppDialogs inherits Rectangle {
     in-out property <bool> network-enabled: true;
     /// 打开库时自动增量扫描 / 定时扫描（docs/05 LIB-03）
     in-out property <bool> update-on-startup: true;
+    /// 启动时检查更新（updates.checkOnStart；只提示新版本，不下载）
+    in-out property <bool> check-on-start: true;
     in-out property <string> scan-schedule: "off";
     /// 定时扫描的可调参数（文本形态，Rust 侧校验后落盘）
     in-out property <string> scan-interval-text: "60";
@@ -41,6 +43,7 @@ export component AppDialogs inherits Rectangle {
     callback set-third-party(string);
     callback set-network-enabled(bool);
     callback set-update-on-startup(bool);
+    callback set-check-on-start(bool);
     callback set-scan-schedule(string);
     callback set-scan-interval(string);
     callback set-scan-daily-time(string);
@@ -310,6 +313,11 @@ export component AppDialogs inherits Rectangle {
                     text: @tr("打开库时自动更新（静默增量扫描）");
                     checked: root.update-on-startup;
                     toggled => { root.set-update-on-startup(self.checked); }
+                }
+                CheckBox {
+                    text: @tr("启动时检查更新（只提示新版本，不下载）");
+                    checked: root.check-on-start;
+                    toggled => { root.set-check-on-start(self.checked); }
                 }
                 Text {
                     text: @tr("定时扫描");

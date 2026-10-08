@@ -360,6 +360,10 @@ impl App {
         let this = Rc::clone(self);
         ui.on_toggle_single_instance(move || this.toggle_single_instance());
 
+        // 启动检查更新（updates.checkOnStart）：只写设置
+        let this = Rc::clone(self);
+        ui.on_toggle_check_on_start(move || this.toggle_check_on_start());
+
         // 界面语言（docs/07 §7）：只写设置，重启后生效
         let this = Rc::clone(self);
         ui.on_set_language(move |index| this.set_language_mode(index));

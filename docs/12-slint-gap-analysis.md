@@ -136,7 +136,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 单实例 / 参数转发 | reader open socket + `pending_path` | ✅ 阅读器抢 `reader/open.sock`，第二个实例转发路径后退出；书库 `open_in_reader` socket 优先（GAP-P2-2）；**单实例开关已做（2026-10-07，0.1.90）**：`singleInstance = false` 时每次启动都新开进程、不抢通道也不转发（下次启动生效，见 `docs/06` R5） | ✅ |
 | 文件关联 | `tauri.conf.json`（实际未声明） | ✅ `package.sh` 给**阅读器**写 `CFBundleDocumentTypes`（cbz/cbr/cb7/cbt/epub/pdf）；双击/「打开方式」的 Apple Event 由 `crates/app/src/common/finder_open.rs` 给 winit 的 `NSApplicationDelegate` 补 `application:openURLs:` 收（`class_addMethod`，全仓唯一一处 `unsafe`）；书库拿到漫画文件转交阅读器、拿到库目录当库打开（GAP-P2-3） | ✅ |
 | 剪贴板 | 未接入 | 无 | 与 Tauri 对齐 |
-| 更新检查 | 计划中，未实现 | 无 | 与 Tauri 对齐 |
+| 更新检查 | 计划中，未实现 | ✅ **启动检查更新已做（2026-10-08，0.1.95）**：`updates.checkOnStart`（两个应用都可关）→ 后台线程查 GitHub Releases 最新 tag（`comic_core::http` 的系统 curl），只提示「发现新版本 x.y.z · GitHub Releases 地址」；**不下载、不安装**（更新二进制暂放 GitHub，见用户 2026-10-08 决定）；`networkEnabled` 关闭时一个请求都不发 | ✅（不做自动更新） |
 | 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/app.log`（`CS_LOG` 控制级别） | ✅ |
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
 | 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 单测 + 4 个集成用例（书库主链路、阅读器翻页、整理/重复、**截图回归**）+ criterion/应用级性能基线（2026-09-29 起） | ✅ |

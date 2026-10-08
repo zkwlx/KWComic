@@ -274,6 +274,8 @@ export component AppWindow inherits Window {
     in-out property <bool> network-enabled: true;
     /// 打开库时自动增量扫描（docs/05 LIB-03；默认开）
     in-out property <bool> update-on-startup: true;
+    /// 启动时检查更新（updates.checkOnStart；只提示新版本，不下载）
+    in-out property <bool> check-on-start: true;
     /// 定时扫描：off / interval / daily（默认 off）
     in-out property <string> scan-schedule: "off";
     in-out property <string> scan-interval-text: "60";
@@ -406,6 +408,7 @@ export component AppWindow inherits Window {
     callback set-network-enabled(bool);
     /// 自动扫描（LIB-03）
     callback set-update-on-startup(bool);
+    callback set-check-on-start(bool);
     callback set-scan-schedule(string);
     callback set-scan-interval(string);
     callback set-scan-daily-time(string);
@@ -839,6 +842,7 @@ export component AppWindow inherits Window {
         third-party-status <=> root.third-party-status;
         network-enabled <=> root.network-enabled;
         update-on-startup <=> root.update-on-startup;
+        check-on-start <=> root.check-on-start;
         scan-schedule <=> root.scan-schedule;
         scan-interval-text <=> root.scan-interval-text;
         scan-daily-time-text <=> root.scan-daily-time-text;
@@ -857,6 +861,7 @@ export component AppWindow inherits Window {
         set-third-party(text) => { root.set-third-party(text); }
         set-network-enabled(flag) => { root.set-network-enabled(flag); }
         set-update-on-startup(flag) => { root.set-update-on-startup(flag); }
+        set-check-on-start(flag) => { root.set-check-on-start(flag); }
         set-scan-schedule(schedule) => { root.set-scan-schedule(schedule); }
         set-scan-interval(text) => { root.set-scan-interval(text); }
         set-scan-daily-time(text) => { root.set-scan-daily-time(text); }

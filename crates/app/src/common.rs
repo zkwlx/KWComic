@@ -11,6 +11,7 @@ pub mod keychain;
 pub mod pdfium;
 pub mod perf;
 pub mod theme;
+pub mod update_check;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

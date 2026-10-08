@@ -590,6 +590,7 @@ impl App {
         ui.set_network_enabled(value.network_enabled);
         // 自动扫描（LIB-03）：启动时更新 + 定时扫描
         ui.set_update_on_startup(value.update_on_startup);
+        ui.set_check_on_start(value.check_on_start);
         ui.set_scan_schedule(SharedString::from(value.scan_schedule.clone()));
         ui.set_scan_interval_text(SharedString::from(value.scan_interval_minutes.to_string()));
         ui.set_scan_daily_time_text(SharedString::from(value.scan_daily_time.clone()));
@@ -822,5 +823,15 @@ impl App {
     /// （`docs/05` LIB-38 跨重启恢复），这样滚动位置这类只在最后才变化的状态也能留住。
     pub fn shutdown(self: &Rc<Self>) {
         self.persist_nav_state();
+    }
+
+    /// 启动检查更新（`docs/03` §7.1 `updates.checkOnStart`）：只查 GitHub Releases 的最新
+    /// tag，发现新版本给一条 toast；网络请求在后台线程（`run()` 在窗口显示后调用）。
+    pub fn check_updates_on_start(self: &Rc<Self>) {
+        let weak = self.ui.clone();
+        crate::common::update_check::spawn_check_on_start(
+            self.settings.borrow().value(),
+            move |message| set_toast(&weak, message),
+        );
     }
 }
