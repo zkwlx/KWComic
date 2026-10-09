@@ -43,7 +43,7 @@ PDF 页也不是「压缩包里的一张图片」——没有可直接抽取的�
 | pdfium 探测 spike | 🟡 已能动态加载 / 读页数 / 按目标宽度渲染 RGBA（1 项单测 + 真机） | `crates/app/src/reader/pdf.rs` |
 | 动态库查找顺序 | `CS_PDFIUM_LIB` → `<data>/pdfium/` → 仓库 `vendor/pdfium/lib/` → 可执行文件同级 / `../Frameworks` | 同上 |
 | 打开 PDF 的当前行为 | 探测 pdfium → 打日志（页数）→ **降级「用系统程序打开」** | `crates/app/src/reader/` |
-| 打包 | ❌ dylib 未随包分发（`package.sh` 没有 Frameworks 步骤）、许可清单未随包；只取过 macOS arm64 包 | `scripts/package.sh` |
+| 打包 | ✅ **dylib + 许可随包（2026-10-09，0.1.99）**：`package.sh` 拷到两个 `.app` 的 `Contents/Frameworks/` 与 `Resources/licenses/pdfium-LICENSE.txt`，命中的是 `locate_library` 的 `../Frameworks` 一条；仍只取 macOS arm64 包（通用二进制 / 其它平台待办，见 `docs/12` GAP-P3-4） | `scripts/package.sh` |
 | 数据 | PDF 的页数 / 封面 / 元数据在库里全是 0 或空 | `comic_info` |
 
 spike 结论（`docs/12` GAP-P0-6）：`pdfium-render 0.9.4` + bblanchon/pdfium-binaries 预编译包
@@ -114,8 +114,10 @@ spike 结论（`docs/12` GAP-P0-6）：`pdfium-render 0.9.4` + bblanchon/pdfium-
 
 ### P3 打包与分发（预估 2–4 天）
 
-- macOS：`libpdfium.dylib` 放 `Contents/Frameworks`，可执行文件加 `@rpath`，**dylib 单独签名 + 公证**；
-  `scripts/package.sh` 增加拷贝与校验步骤。
+- macOS：✅ **已做（2026-10-09，0.1.99）**——`libpdfium.dylib` 拷进 `Contents/Frameworks`、
+  许可进 `Resources/licenses/`（`package.sh`）；本实现按**绝对路径 dlopen**（`locate_library`），
+  不需要 `@rpath`；dylib 自带 ad-hoc 签名（`codesign -v` 通过）。**仍待办**：Developer ID
+  签名 + 公证（整个 `.app` 目前未签名，见 `docs/09` §5.2）、通用二进制 / Windows / Linux 包。
 - Windows：`pdfium.dll` 与 exe 同目录；Linux：`libpdfium.so` + `$ORIGIN` rpath。
 - CI：dylib 版本/校验和/架构断言 + 许可清单齐全。
 - **验收**：三端打开 PDF fixture 渲染正常；`codesign --verify` / `spctl` 与 `hdiutil verify` 通过。

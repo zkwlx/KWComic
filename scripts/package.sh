@@ -46,6 +46,19 @@ make_app() {
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$root/target/$profile/$binary" "$app/Contents/MacOS/$binary"
     cp "$icon_icns" "$app/Contents/Resources/AppIcon.icns"
+    # PDF（docs/16 P3）：pdfium 随包分发到 Contents/Frameworks ——
+    # `pdfium::locate_library` 的第 4 条查找路径就是「可执行文件 ../Frameworks」，
+    # 不需要改 rpath（动态库按绝对路径 dlopen）。许可一起进 Resources/licenses。
+    # 两个应用都要：书库扫描 PDF（页数 / 封面）也用它。
+    local pdfium="$root/crates/app/vendor/pdfium/lib/libpdfium.dylib"
+    if [ -f "$pdfium" ]; then
+        mkdir -p "$app/Contents/Frameworks" "$app/Contents/Resources/licenses"
+        cp "$pdfium" "$app/Contents/Frameworks/libpdfium.dylib"
+        cp "$root/assets/licenses/pdfium-LICENSE.txt" \
+            "$app/Contents/Resources/licenses/pdfium-LICENSE.txt"
+    else
+        echo "  ⚠ 没找到 $pdfium：这个包里的 PDF 会退化成「用系统程序打开」（docs/16 P3）"
+    fi
     # 图标/版本变了要让图标服务重新读 .app，否则 Finder / Dock 里可能还是旧缓存
     local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
     if [ -x "$lsregister" ]; then

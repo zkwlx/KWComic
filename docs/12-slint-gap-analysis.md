@@ -251,7 +251,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P3-1 🟡 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 见 §7.2 记录：书库主链路 + 阅读器翻页已覆盖；整理/维护对话框与事件级用例仍缺 | 3–4 天 |
 | GAP-P3-2 ✅ | 截图回归（同一 fixture 同一尺寸 + 阈值） | 见 §7.2：`crates/app/tests/screenshots.rs` + 基线 `tests/screenshots/*.png`（**本地资产，不进 git**）；基线缺失时该用例跳过（CI 因此不拦视觉回归）；阈值 0.5% 差异像素 | 2 天 |
 | GAP-P3-3 ✅ | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion（`bench-results/p3-3-*.txt`）+ 应用级探针（`bench-results/p3-3-app-*.json`）都跑通并入库；**帧时间**暂缺（Slint 的 rendering notifier 在该组合下不回调，见 R9） | 3–4 天 |
-| GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出「图标 + 文件关联声明 + DMG」的 `package.sh`；签名/公证（需 Developer ID）与 Windows/Linux 产物仍缺 | 3–5 天 |
+| GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出「图标 + 文件关联声明 + DMG + **pdfium dylib/许可随包**（2026-10-09，0.1.99）」的 `package.sh`；签名/公证（需 Developer ID，等用户证书）与 Windows/Linux 产物仍缺 | 3–5 天 |
 | GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test + i18n 门禁已接；打包与真机冒烟未接 | 2–3 天 |
 
 ### 7.1 建议的第一个迭代

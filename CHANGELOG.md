@@ -215,6 +215,30 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-09 — PDF 随包分发：pdfium 动态库 + 许可（`docs/16` P3 第一步，0.1.99）
+
+- **背景**：`docs/16` P3 的发布阻塞——`libpdfium.dylib` 没随包分发，发行版里 PDF 会静默
+  退化成「用系统程序打开」；许可清单也没随包（`docs/12` GAP-P3-4）。
+- **实现**：
+  - `scripts/package.sh` 在组装 `.app` 时把 `crates/app/vendor/pdfium/lib/libpdfium.dylib`
+    拷进两个应用（书库扫描 PDF 也要它）的 `Contents/Frameworks/`，并把 pdfium 的
+    BSD-3-Clause 许可拷进 `Contents/Resources/licenses/pdfium-LICENSE.txt`
+    （文本入库在 `assets/licenses/`）；vendor 里没有 dylib 时脚本给警告并跳过。
+  - 不需要 `@rpath` 改造：`pdfium::locate_library` 的「可执行文件 `../Frameworks`」一条
+    按绝对路径 dlopen；dylib 自带 ad-hoc（linker）签名。
+- **旧数据**：无变化（纯打包脚本）。
+- **验证**：
+  - `./scripts/package.sh --fast --skip-dmg` → 两个 `.app` 的 `Contents/Frameworks/` 有
+    7.3 MB dylib、`Resources/licenses/` 有许可；`codesign -v` 通过、`file` 报 arm64。
+  - 真机冒烟：打包后的 `comic-reader` 打开 `fixtures/sample-comic.pdf`（`CS_PERF=1` 自动退出）——
+    日志 `打开 PDF（pdfium 直接渲染）pages=3`、页渲染 1–16 ms、`page_ready_ms=831` ✓。
+  - 发行形态回退：临时把仓库 `vendor/pdfium` 改名后再跑，日志里的库路径变成
+    `KWComicReader.app/Contents/MacOS/../Frameworks/libpdfium.dylib` 且 PDF 正常打开 ✓
+    （随后已还原 vendor）。
+- **仍待办**（`docs/16` P3 剩余）：Developer ID 签名 + 公证（等用户证书）、通用二进制、
+  Windows/Linux 产物与 CI 断言。
+- 版本号 0.1.98 → 0.1.99（`Cargo.lock` 已同步）。
+
 ## 2026-10-08 — 跨页拆分（`docs/06` READ-32 附，0.1.98）
 
 - **背景**：`docs/17` #9 的后半——裁白边 0.1.87 已做，**跨页拆分**一直缺：扫描件把一张跨页

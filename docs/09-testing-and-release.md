@@ -149,6 +149,13 @@ jobs:
 产物：`dist/KWComic/KWComicReader.app` / `KWComic.app` 与 `dist/KWComic-<version>.dmg`
 （版本号取自根 `Cargo.toml`；`dist/` 不进 git）。本地迭代可只构建 `aarch64-apple-darwin` 以节省时间。
 
+**pdfium 随包（2026-10-09，0.1.99，`docs/16` P3）**：`package.sh` 会把
+`crates/app/vendor/pdfium/lib/libpdfium.dylib`（本地、gitignore）拷进两个 `.app` 的
+`Contents/Frameworks/`，许可文件拷进 `Contents/Resources/licenses/pdfium-LICENSE.txt`
+（`assets/licenses/`）；运行期由 `pdfium::locate_library` 的「可执行文件 `../Frameworks`」
+一条命中，不需要改 rpath（按绝对路径 dlopen）。vendor 里没有 dylib 时脚本会警告并跳过——
+那种包里的 PDF 会退化成「用系统程序打开」。
+
 ### 5.2 签名与公证（分发给他人时必须）
 
 1. 需要 Apple Developer Program 账号（$99/年），创建 **Developer ID Application** 证书并安装到钥匙串。
