@@ -16,32 +16,39 @@ use crate::source::{PageMeta, PageSource};
 struct EntryInfo {
     name: String,
     size: u64,
+    /// 该条目是否加密（读页时要带密码；`docs/04` §3.2）。
+    encrypted: bool,
 }
 
 #[derive(Debug)]
 pub struct RarPageSource {
     path: PathBuf,
     entries: Vec<EntryInfo>,
+    /// 用户密码（只在内存里；`docs/04` §3.2：不落盘、不写日志）。仅在读加密条目时用到。
+    password: Option<String>,
 }
 
 impl RarPageSource {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ArchiveError> {
+        Self::open_with_password(path, None)
+    }
+
+    /// 打开加密 RAR（`docs/04` §3.2）：密码缺失或不对时返回 `ArchiveError::Encrypted`。
+    pub fn open_with_password(
+        path: impl AsRef<Path>,
+        password: Option<&str>,
+    ) -> Result<Self, ArchiveError> {
         let path = path.as_ref().to_path_buf();
         if !path.exists() {
             return Err(ArchiveError::NotFound(path.display().to_string()));
         }
 
-        let listing = Archive::new(&path)
-            .open_for_listing()
-            .map_err(map_unrar_error)?;
+        let listing = open_listing(&path, password).map_err(map_unrar_error)?;
         let mut entries = Vec::new();
         for item in listing {
             let header = item.map_err(map_unrar_error)?;
             if header.is_directory() {
                 continue;
-            }
-            if header.is_encrypted() {
-                return Err(ArchiveError::Encrypted);
             }
             let name = header.filename.to_string_lossy().replace('\\', "/");
             if should_skip_entry(&name) || !is_image_entry(&name) {
@@ -50,6 +57,7 @@ impl RarPageSource {
             entries.push(EntryInfo {
                 name,
                 size: header.unpacked_size,
+                encrypted: header.is_encrypted(),
             });
         }
 
@@ -59,8 +67,20 @@ impl RarPageSource {
                 path.display()
             )));
         }
+        if let Some(entry) = entries.iter().find(|entry| entry.encrypted) {
+            let Some(password) = password else {
+                return Err(ArchiveError::Encrypted);
+            };
+            // 立刻验密码：数据加密的 RAR 只列目录不验密码，读一个加密条目才会暴露 BadPassword；
+            // 这样错密码在「打开」阶段就报 Encrypted，界面能回到密码框重试。
+            drop(read_entry_bytes(&path, Some(password), &entry.name, 1)?);
+        }
         entries.sort_by(|a, b| natural_cmp(&a.name, &b.name));
-        Ok(Self { path, entries })
+        Ok(Self {
+            path,
+            entries,
+            password: password.map(str::to_string),
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -112,27 +132,15 @@ impl PageSource for RarPageSource {
             index,
             total: self.entries.len(),
         })?;
-
-        let mut archive = Archive::new(&self.path)
-            .open_for_processing()
-            .map_err(map_unrar_error)?;
-        while let Some(header) = archive.read_header().map_err(map_unrar_error)? {
-            let matches =
-                header.entry().filename.to_string_lossy().replace('\\', "/") == entry.name;
-            archive = if matches {
-                let (data, _rest) = header.read().map_err(|_| ArchiveError::Corrupt {
-                    page: Some(index + 1),
-                    detail: "读取失败（可能损坏）".into(),
-                })?;
-                return Ok(data);
-            } else {
-                header.skip().map_err(map_unrar_error)?
+        let password = if entry.encrypted {
+            let Some(password) = self.password.as_deref() else {
+                return Err(ArchiveError::Encrypted);
             };
-        }
-        Err(ArchiveError::Corrupt {
-            page: Some(index + 1),
-            detail: format!("条目不存在: {}", entry.name),
-        })
+            Some(password)
+        } else {
+            None
+        };
+        read_entry_bytes(&self.path, password, &entry.name, index + 1)
     }
 
     fn page_meta(&self, index: usize) -> Option<PageMeta> {
@@ -147,6 +155,54 @@ impl PageSource for RarPageSource {
     fn format(&self) -> ArchiveFormat {
         ArchiveFormat::Rar
     }
+}
+
+/// 列目录（加密头 `-hp` 的包需要密码；只加密数据 `-p` 的包不需要）。
+fn open_listing<'a>(
+    path: &'a Path,
+    password: Option<&'a str>,
+) -> Result<unrar::OpenArchive<unrar::List, unrar::CursorBeforeHeader>, unrar::error::UnrarError> {
+    match password {
+        Some(password) => Archive::with_password(path, password).open_for_listing(),
+        None => Archive::new(path).open_for_listing(),
+    }
+}
+
+/// 按条目名找到并读出整页（`page_index` 是 1 起页码，只用于错误信息）。
+///
+/// `password` 在条目加密时必传（`docs/04` §3.2）；错密码映射成 `Encrypted`，
+/// 打开阶段的探测与读页共用这一条路径。
+fn read_entry_bytes(
+    path: &Path,
+    password: Option<&str>,
+    name: &str,
+    page_index: usize,
+) -> Result<Vec<u8>, ArchiveError> {
+    let mut archive = match password {
+        Some(password) => Archive::with_password(path, password).open_for_processing(),
+        None => Archive::new(path).open_for_processing(),
+    }
+    .map_err(map_unrar_error)?;
+    while let Some(header) = archive.read_header().map_err(map_unrar_error)? {
+        let matches = header.entry().filename.to_string_lossy().replace('\\', "/") == name;
+        if matches {
+            let (data, _rest) = header
+                .read()
+                .map_err(|error| match map_unrar_error(error) {
+                    ArchiveError::Corrupt { detail, .. } => ArchiveError::Corrupt {
+                        page: Some(page_index),
+                        detail,
+                    },
+                    other => other,
+                })?;
+            return Ok(data);
+        }
+        archive = header.skip().map_err(map_unrar_error)?;
+    }
+    Err(ArchiveError::Corrupt {
+        page: Some(page_index),
+        detail: format!("条目不存在: {name}"),
+    })
 }
 
 /// 把 unrar 错误映射到我们的错误模型。

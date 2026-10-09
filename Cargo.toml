@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.1.100"
+version = "0.1.101"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.85"
@@ -30,7 +30,8 @@ criterion = { version = "0.8.2", default-features = false, features = ["cargo_be
 base64 = "0.22.1"
 
 # 格式与图像（见 docs/04）
-zip = { version = "8.6.0", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd", "lzma"] }
+# aes-crypto：加密 ZIP（WinZip AES）解密用（docs/04 §3.1）；ZipCrypto 不需要特性。
+zip = { version = "8.6.0", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd", "lzma", "aes-crypto"] }
 sevenz-rust2 = "0.23.0"
 unrar = "0.5.8"
 walkdir = "2.5.0"

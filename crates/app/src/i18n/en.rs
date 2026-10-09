@@ -910,6 +910,10 @@ static ENTRIES: &[(&str, &str)] = &[
     ),
     ("请输入密码", "Enter the password"),
     ("密码不正确，再试一次", "Wrong password, try again"),
+    (
+        "密码连续错误 3 次，已停止打开",
+        "Wrong password 3 times in a row; opening stopped",
+    ),
     // ── Comic Vine 三步向导（LIB-24）──
     ("{} · {} 期", "{} · {} issues"),
     ("{} 期", "{} issues"),

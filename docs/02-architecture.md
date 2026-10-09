@@ -35,9 +35,9 @@
 
 | 领域 | crate | 版本 | 备注 |
 |---|---|---|---|
-| ZIP | `zip` | `8.6.0` | CBZ/EPUB/ZIP 读取与写回 |
-| RAR | `unrar` | `0.5.8` | 见风险 R3 与 D9 |
-| 7Z | `sevenz-rust2` | `0.23.0` | 纯 Rust，无需外部二进制 |
+| ZIP | `zip` | `8.6.0` | CBZ/EPUB/ZIP 读取与写回；`aes-crypto` 特性用于**解密** WinZip AES 加密包（2026-10-09，见 `04` 3.1）。该特性引入 `aes` / `hmac` / `pbkdf2` / `sha1 0.11` / `zeroize` / `constant_time_eq`（均 MIT 或 Apache-2.0；`constant_time_eq` 是三选一许可、含 Apache-2.0）与 `cmov` / `ctutils`（Apache-2.0 OR MIT），都是纯 Rust 密码学小库，编译期一次性成本，只在打开加密包时才走 |
+| RAR | `unrar` | `0.5.8` | 见风险 R3 与 D9；加密包走 `Archive::with_password`（`04` 3.2） |
+| 7Z | `sevenz-rust2` | `0.23.0` | 纯 Rust，无需外部二进制；默认特性自带 `aes256`，加密包走 `Archive::open_with_password`（`04` 3.3） |
 | TAR | `tar` + `flate2` | `0.4.46` / `1.1.10` | CBT |
 | SQLite | `rusqlite`（bundled） | `0.40.2` | 自带 SQLite，避免系统版本差异 |
 | 图像解码/编码 | `image` | `0.25.10` | 开启 jpeg/png/webp/gif/bmp/avif 特性（纯 Rust 兜底路径） |

@@ -16,15 +16,24 @@ const SNIFF_BYTES: usize = 16;
 
 /// 打开任意受支持的漫画路径。
 pub fn open_path(path: impl AsRef<Path>) -> Result<Box<dyn PageSource>, ArchiveError> {
-    open_path_with_fallback(path, false)
+    open_path_with_fallback_and_password(path, false, None)
+}
+
+/// 打开路径；`password` 用于加密 ZIP / RAR / 7Z（`docs/04` §3 的密码流程）。
+pub fn open_path_with_password(
+    path: impl AsRef<Path>,
+    password: Option<&str>,
+) -> Result<Box<dyn PageSource>, ArchiveError> {
+    open_path_with_fallback_and_password(path, false, password)
 }
 
 /// 打开任意受支持的漫画路径，并支持 PDF（`docs/16` P0）。
 ///
-/// - 目录 / ZIP / RAR / 7Z / TAR / EPUB：与 [`open_path`] 相同；
+/// - 目录 / ZIP / RAR / 7Z / TAR / EPUB：与 [`open_path`] 相同（`password` 交给加密的 ZIP / RAR / 7Z）；
 /// - PDF：返回 [`crate::PdfPageSource`]（`renders_directly() == true`，页没有字节）；
 ///   `pdfium_library` 为 `None`（没找到动态库）时明确报 `Unsupported`，不静默降级；
-///   加密 PDF 传 `password`（`None` 时返回 `ArchiveError::Encrypted`，由调用方去要密码）。
+///   加密 PDF 传 `password`（`None` 时返回 `ArchiveError::Encrypted`，由调用方去要密码——
+///   加密压缩包同理，见 `docs/04` §3 与 §9）。
 pub fn open_source_with_pdfium(
     path: impl AsRef<Path>,
     pdfium_library: Option<&Path>,
@@ -41,7 +50,7 @@ pub fn open_source_with_pdfium(
             library, path, password,
         )?));
     }
-    open_path(path)
+    open_path_with_password(path, password)
 }
 
 /// 打开路径；`external_fallback = true` 时，内置后端失败会退到系统 `7z`/`unrar`（M8-3）。
@@ -50,6 +59,15 @@ pub fn open_source_with_pdfium(
 pub fn open_path_with_fallback(
     path: impl AsRef<Path>,
     external_fallback: bool,
+) -> Result<Box<dyn PageSource>, ArchiveError> {
+    open_path_with_fallback_and_password(path, external_fallback, None)
+}
+
+/// [`open_path_with_fallback`] 的带密码版本（阅读器在密码框拿到密码后走这条）。
+pub fn open_path_with_fallback_and_password(
+    path: impl AsRef<Path>,
+    external_fallback: bool,
+    password: Option<&str>,
 ) -> Result<Box<dyn PageSource>, ArchiveError> {
     let path = path.as_ref();
     if path.is_dir() {
@@ -64,9 +82,14 @@ pub fn open_path_with_fallback(
         if let Some(format) = format {
             if matches!(format, ArchiveFormat::SevenZip | ArchiveFormat::Rar) {
                 // 先试内置后端；失败（或该格式内置不支持）再找外部工具
-                match open_builtin(path, format) {
+                match open_builtin(path, format, password) {
                     Ok(source) => return Ok(source),
                     Err(builtin_error) => {
+                        // 加密包不找外部工具：密码在密码框里输，外部 7z/unrar 只会当交互终端
+                        // 或直接失败；把 Encrypted 原样返回，阅读器才能弹密码框重试。
+                        if matches!(builtin_error, ArchiveError::Encrypted) {
+                            return Err(builtin_error);
+                        }
                         let Some(tool) = crate::external::detect(format) else {
                             return Err(builtin_error);
                         };
@@ -97,7 +120,7 @@ pub fn open_path_with_fallback(
             | ArchiveFormat::Rar
             | ArchiveFormat::Epub
             | ArchiveFormat::Tar),
-        ) => open_builtin(path, format),
+        ) => open_builtin(path, format, password),
         Some(other) => Err(ArchiveError::Unsupported(format!(
             "{} 暂不支持（M1 范围：zip/rar/7z/目录）",
             format_name(other)
@@ -110,11 +133,17 @@ pub fn open_path_with_fallback(
 }
 
 /// 内置后端分发。
-fn open_builtin(path: &Path, format: ArchiveFormat) -> Result<Box<dyn PageSource>, ArchiveError> {
+fn open_builtin(
+    path: &Path,
+    format: ArchiveFormat,
+    password: Option<&str>,
+) -> Result<Box<dyn PageSource>, ArchiveError> {
     match format {
-        ArchiveFormat::Zip => Ok(Box::new(ZipPageSource::open(path)?)),
-        ArchiveFormat::SevenZip => Ok(Box::new(SevenZipPageSource::open(path)?)),
-        ArchiveFormat::Rar => Ok(Box::new(RarPageSource::open(path)?)),
+        ArchiveFormat::Zip => Ok(Box::new(ZipPageSource::open_with_password(path, password)?)),
+        ArchiveFormat::SevenZip => Ok(Box::new(SevenZipPageSource::open_with_password(
+            path, password,
+        )?)),
+        ArchiveFormat::Rar => Ok(Box::new(RarPageSource::open_with_password(path, password)?)),
         ArchiveFormat::Epub => Ok(Box::new(EpubPageSource::open(path)?)),
         ArchiveFormat::Tar => Ok(Box::new(crate::tar::TarPageSource::open(path)?)),
         other => Err(ArchiveError::Unsupported(format!(
@@ -177,6 +206,22 @@ mod tests {
         let disguised = dir.path().join("mystery.bin");
         write_cbz(&disguised, &[("1.jpg", b"one"), ("2.jpg", b"two")]);
         let source = open_path(&disguised).expect("应能识别");
+        assert_eq!(source.page_count(), 2);
+        assert_eq!(source.format(), ArchiveFormat::Zip);
+    }
+
+    /// 密码贯通（`docs/04` §3）：加密 ZIP 走 `open_path_with_password` 时
+    /// 没密码 / 错密码 → `Encrypted`，对密码能打开。
+    #[test]
+    fn encrypted_zip_password_reaches_the_backend() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic-locked.cbz");
+        let err = open_path(&path).expect_err("没有密码应报 Encrypted");
+        assert!(matches!(err, ArchiveError::Encrypted), "{err:?}");
+        let err = open_path_with_password(&path, Some("wrong")).expect_err("错密码");
+        assert!(matches!(err, ArchiveError::Encrypted), "{err:?}");
+
+        let source = open_path_with_password(&path, Some("kwcomic")).expect("对密码应能打开");
         assert_eq!(source.page_count(), 2);
         assert_eq!(source.format(), ArchiveFormat::Zip);
     }

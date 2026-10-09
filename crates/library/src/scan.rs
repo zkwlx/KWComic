@@ -358,7 +358,18 @@ fn ingest_all(
                         options.pdfium_library.as_deref(),
                     );
                     if let Err(err) = &outcome {
-                        tracing::warn!(path = %path.display(), error = %err, "入库失败，已跳过");
+                        if matches!(
+                            err,
+                            LibraryError::Archive(comic_archive::ArchiveError::Encrypted)
+                        ) {
+                            // 加密包入库拿不到页数 / 封面：给可行动的理由（在阅读器里可以输密码）
+                            tracing::warn!(
+                                path = %path.display(),
+                                "入库失败，已跳过：压缩包已加密，需要在阅读器里输入密码"
+                            );
+                        } else {
+                            tracing::warn!(path = %path.display(), error = %err, "入库失败，已跳过");
+                        }
                     }
                     counters.add(&outcome);
                     if let Some(on_progress) = &options.on_progress {

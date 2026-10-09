@@ -113,6 +113,7 @@ fn write_cbz_with_sizes(path: &Path, sizes: &[(u32, u32)]) {
 /// 14. 逐页旋转（READ-10：R 只转当前页；应用全部页后重开保持）
 /// 15. 全局阅读配置（`viewMode` / 方向 / 封面单独成页：换书沿用）
 /// 16. 全屏不显示顶部工具栏与底部 bar
+/// 17. 加密压缩包密码（`docs/04` §3/§9：错密码可重试、连续 3 次停止、对密码能读）
 #[test]
 fn reader_flow_smoke() {
     i_slint_backend_testing::init_integration_test_with_system_time();
@@ -957,4 +958,65 @@ fn reader_flow_smoke() {
     );
     ui.invoke_toggle_toolbar();
     std::thread::sleep(Duration::from_millis(80));
+
+    // ── 加密压缩包密码（docs/04 §3/§9）：ZipCrypto CBZ → 弹密码框；
+    //    错密码可重试，连续 3 次停止；随后用对密码正常打开 ──
+    let locked = temp.path().join("locked.cbz");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-comic-locked.cbz"),
+        &locked,
+    )
+    .expect("复制加密夹具");
+
+    app.open_external_path(locked.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| ui
+            .get_show_password_dialog()),
+        "打开加密 CBZ 应弹出密码弹窗"
+    );
+    assert!(
+        ui.get_password_file_name().contains("locked.cbz"),
+        "弹窗要显示文件名，实际 {}",
+        ui.get_password_file_name()
+    );
+
+    // 错密码可重试：确认后弹窗留着并给出提示（连续 3 次之前的两次）
+    for attempt in 1..=2 {
+        ui.set_password_text(slint::SharedString::from("wrong"));
+        ui.invoke_confirm_password();
+        assert!(
+            wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+                ui.get_show_password_dialog() && !ui.get_password_status().is_empty()
+            }),
+            "第 {attempt} 次错密码应留在弹窗并给出提示"
+        );
+    }
+    // 第 3 次错密码：按 docs/04 §9 停止（不再弹窗，给一条提示）
+    ui.set_password_text(slint::SharedString::from("wrong"));
+    ui.invoke_confirm_password();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            !ui.get_show_password_dialog() && ui.get_toast_text().contains("停止")
+        }),
+        "连续 3 次错密码后应停止并提示，实际弹窗={} 提示={}",
+        ui.get_show_password_dialog(),
+        ui.get_toast_text()
+    );
+
+    // 重新打开（错误计数从头开始）：对密码正常打开
+    app.open_external_path(locked.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| ui
+            .get_show_password_dialog()),
+        "再次打开加密 CBZ 应重新弹密码弹窗"
+    );
+    ui.set_password_text(slint::SharedString::from("kwcomic"));
+    ui.invoke_confirm_password();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            !ui.get_show_password_dialog() && ui.get_page_count() == 2
+        }),
+        "对密码后应打开加密 CBZ，实际 {} 页",
+        ui.get_page_count()
+    );
 }

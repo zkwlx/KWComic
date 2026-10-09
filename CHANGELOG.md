@@ -215,6 +215,34 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-09 — 加密压缩包密码：ZIP（ZipCrypto / AES）、RAR、7Z 接进阅读器密码框（`docs/04` §3/§9，0.1.101）
+
+- **背景**：`docs/04` §3.2/§3.3 早就写了「检测到 `Encrypted` 时提示输入密码；错误密码可重试；连续 3 次失败
+  停止」，但只有加密 PDF 有密码框（`docs/16` P0 T3）；加密 ZIP/RAR/7Z 一律「报错跳过」，
+  ZIP 甚至会把「需要密码」错报成 `Unsupported`（`docs/17` #16）。
+- **实现**：
+  - archive 层：`ZipPageSource` / `RarPageSource` / `SevenZipPageSource` 新增
+    `open_with_password(path, Option<&str>)`；列目录改走不解密的元数据路径（ZIP `by_index_raw`、
+    RAR 只在有密码时 `with_password`、7Z 扫编码链里的 AES256），有加密条目时没密码 / 错密码都报
+    `Encrypted`；有密码的打开阶段先验证一次（ZIP 构造解密读取器即校验、RAR / 7Z 读一个加密条目），
+    错密码在「打开」阶段就回到密码框。`open_path_with_fallback_and_password` /
+    `open_path_with_password` 把密码贯通到阅读器；加密包不再尝试外部 `7z`/`unrar` 后备。
+  - 依赖：`zip` 打开 `aes-crypto` 特性（WinZip AES 解密；ZipCrypto 不用特性）。新增传递依赖均
+    MIT / Apache-2.0 类，已记入 `docs/02` 选型表。
+  - 阅读器：密码框从「加密 PDF」扩展成「加密文件」（标题改「这个文件有密码」），
+    `OpenRequest` 记「已输错次数」——错误密码可重试，**连续 3 次停止**（关窗 + 提示，`docs/04` §9）；
+    密码只在内存，不落盘、不写日志。
+  - 书库扫描遇加密包仍按失败跳过，日志改成可行动提示「需要在阅读器里输入密码」。
+- **旧数据**：无变化（纯读取路径与文案）。
+- **验证**：
+  - 单测：AES ZIP / ZipCrypto 夹具 / 加密 7z（含只加密数据、头部明文的形态）无密码 → `Encrypted`、
+    错密码 → `Encrypted`、对密码能列出并读页；未加密包不受多余密码影响。
+  - 端到端（`reader_flow_smoke` 第 17 阶段）：加密 CBZ → 弹密码框（显示文件名）→ 错密码两次留在弹窗
+    并提示 → 第 3 次停止并提示 → 重新打开输对密码 → 正常读到 2 页。
+  - `fmt` / `clippy -D warnings` / `check-i18n.sh` / workspace 全量测试全绿（截图基线里密码框标题
+    改字，`reader-password-dialog` 已本地重生成）。版本号 0.1.100 → 0.1.101（`Cargo.lock` 已同步）。
+  - 未验证项：RAR 缺真实加密样本（与既有 RAR happy path 同一限制）；「记住到 Keychain」未做（默认关闭）。
+
 ## 2026-10-09 — 宽页落库：`page_index` + 逐页尺寸缓存 + ComicInfo `<Pages>` 写回（`docs/12` R11 第②步，0.1.100）
 
 - **背景**：`docs/12` R11 第②步——宽幅跨页的启发式（宽 > 高）与独占一屏 0.1.98 前已做，

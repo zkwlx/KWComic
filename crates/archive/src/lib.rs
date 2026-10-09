@@ -31,7 +31,10 @@ pub use filter::{
 pub use folder::FolderPageSource;
 pub use hash::{HASH_PREFIX_BYTES, content_hash};
 pub use natural_sort::{natural_cmp, natural_sort_by};
-pub use open::{open_path, open_path_with_fallback, open_source_with_pdfium};
+pub use open::{
+    open_path, open_path_with_fallback, open_path_with_fallback_and_password,
+    open_path_with_password, open_source_with_pdfium,
+};
 pub use pdf::PdfPageSource;
 pub use rar::RarPageSource;
 pub use sevenz::SevenZipPageSource;

@@ -1230,8 +1230,8 @@ msgstr "Bar = read volumes / total volumes"
 msgid "跳转到页"
 msgstr "Go to page"
 
-msgid "这个 PDF 有密码"
-msgstr "This PDF is password-protected"
+msgid "这个文件有密码"
+msgstr "This file is password-protected"
 
 msgid "目录"
 msgstr "Contents"

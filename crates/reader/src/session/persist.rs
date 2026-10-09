@@ -170,7 +170,8 @@ pub(crate) fn hash_for(path: &Path) -> Result<String, ReaderError> {
 ///
 /// `pdfium_library` 由应用层查找后注入（核心层不读环境变量，AGENTS §4）：
 /// 没配 → PDF 明确报「需要 pdfium」；配了 → 交给 [`comic_archive::PdfPageSource`] 直接渲染
-/// （`docs/16` P0 / D-PDF-2）。`password` 只在加密 PDF 时用（`None` = 未加密 / 还没要到密码）。
+/// （`docs/16` P0 / D-PDF-2）。`password` 用于加密文件（PDF / ZIP / RAR / 7Z，`docs/04` §3/§9）：
+/// `None` = 未加密或还没要到密码；密码只在内存，不落盘、不写日志。
 pub(crate) fn open_source(
     path: &Path,
     external_fallback: bool,
@@ -186,8 +187,9 @@ pub(crate) fn open_source(
         )?);
     }
     // M8-3：设置开启时，内置后端失败会退到系统 7z/unrar（解到临时目录后按目录读）
-    Ok(comic_archive::open_path_with_fallback(
+    Ok(comic_archive::open_path_with_fallback_and_password(
         path,
         external_fallback,
+        password,
     )?)
 }

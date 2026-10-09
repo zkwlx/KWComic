@@ -268,7 +268,7 @@ export component ReaderWindow inherits Window {
     callback confirm-jump();
     callback jump-to-first();
     callback cancel-jump();
-    /// 加密 PDF 的密码弹窗（docs/16 P0 T3）：确认（带输入的密码）/ 取消
+    /// 加密文件（PDF / 压缩包）的密码弹窗（docs/16 P0 T3 / docs/04 §9）：确认（带输入的密码）/ 取消
     callback confirm-password();
     callback cancel-password();
     callback set-mode(int);
@@ -1420,7 +1420,7 @@ export component ReaderWindow inherits Window {
         cancel => { root.cancel-jump(); }
     }
 
-    // ── 加密 PDF 的密码弹窗（实现在 ui/reader-password-dialog.slint） ──
+    // ── 加密文件（PDF / 压缩包）的密码弹窗（实现在 ui/reader-password-dialog.slint） ──
     password_dialog := ReaderPasswordDialog {
         show-password: root.show-password-dialog;
         password-text <=> root.password-text;

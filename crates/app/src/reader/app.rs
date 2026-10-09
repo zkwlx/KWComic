@@ -49,6 +49,8 @@ pub(super) const CONTINUOUS_ROW_INSET_Y: f32 = 8.0;
 const PAGE_WORKERS: usize = 3;
 /// 连续滚动的设备像素比上限（一屏多页，2× 的目标太大）。
 const CONTINUOUS_MAX_SCALE: f32 = 1.5;
+/// 加密文件连续输错密码的上限（`docs/04` §9：错误密码可重试，连续 3 次失败停止）。
+const MAX_PASSWORD_ATTEMPTS: u8 = 3;
 mod auto_scroll;
 mod cli;
 mod click_zones;
@@ -334,8 +336,11 @@ struct OpenRequest {
     mode: Option<ViewMode>,
     /// 书库当前网格顺序（绝对路径；`None` = 没给 → 按同目录兜底）。用户 2026-10-05。
     queue: Option<Vec<PathBuf>>,
-    /// 加密 PDF 的用户密码（`None` = 未加密，或还没要到）。
+    /// 加密文件（PDF / ZIP / RAR / 7Z）的用户密码（`None` = 未加密，或还没要到；
+    /// 只在内存，不落盘、不写日志）。
     password: Option<String>,
+    /// 已经输错过几次密码（连续 3 次停止，`docs/04` §9）。
+    password_attempts: u8,
 }
 
 struct Inner {
@@ -357,7 +362,7 @@ struct Inner {
     toolbar_watch: Mutex<ToolbarWatch>,
     /// 正在进行的导出（READ-22）：取消标记；`None` = 没有导出在跑。
     export_cancel: Mutex<Option<Arc<AtomicBool>>>,
-    /// 加密 PDF 等待输入密码的请求（`docs/16` P0 T3）：确认后用它重开。
+    /// 加密文件（PDF / 压缩包）等待输入密码的请求（`docs/16` P0 T3 / `docs/04` §9）：确认后用它重开。
     pending_locked_open: Mutex<Option<OpenRequest>>,
     /// 平铺模式（READ-29）当前屏的起始页：窗口尺寸变化时按它重排
     tile_start: Mutex<u32>,
@@ -662,6 +667,7 @@ impl App {
                 mode,
                 queue: (!queue.is_empty()).then_some(queue),
                 password: None,
+                password_attempts: 0,
             });
         } else {
             self.load_recents();
@@ -684,6 +690,7 @@ impl App {
             mode: None,
             queue: (!queue.is_empty()).then_some(queue),
             password: None,
+            password_attempts: 0,
         });
     }
 
@@ -747,19 +754,22 @@ impl App {
             mode,
             queue: None,
             password: None,
+            password_attempts: 0,
         });
     }
 
-    /// 排一次打开（PDF 密码重试复用同一条链路，`docs/16` P0 T3）。
+    /// 排一次打开（加密文件的密码重试复用同一条链路，`docs/16` P0 T3 / `docs/04` §9）。
     fn request_open(self: &Rc<Self>, request: OpenRequest) {
         // PDF 与其它格式走同一条链路：会话层的 PdfPageSource 直接渲染（docs/16 P0 / D-PDF-2）；
-        // 失败时：加密 → 弹密码框（下面的错误分支）；缺 pdfium / 损坏 → 「用系统程序打开」。
+        // 失败时：加密（PDF / ZIP / RAR / 7Z）→ 弹密码框（下面的错误分支）
+        // （错密码可重试，连续 3 次停止）；缺 pdfium / 损坏 → 「用系统程序打开」。
         let OpenRequest {
             path,
             start_page,
             mode,
             queue,
             password,
+            password_attempts,
         } = request.clone();
         let path = path.canonicalize().unwrap_or(path);
         let inner = Arc::clone(&self.inner);
@@ -787,39 +797,48 @@ impl App {
             ) {
                 Ok(opened) => opened,
                 Err(error) => {
-                    if util::is_pdf(&path) {
-                        if matches!(
-                            error,
-                            comic_reader_core::ReaderError::Archive(
-                                comic_archive::ArchiveError::Encrypted
-                            )
-                        ) {
-                            // 加密 PDF：先要密码（docs/16 P0 T3），不要降级到系统程序。
-                            // 请求（含上一次试过的密码）留给确认回调重开；密码不对时换提示文案。
-                            let retried = request.password.is_some();
-                            if let Ok(mut slot) = inner.pending_locked_open.lock() {
-                                *slot = Some(request.clone());
-                            }
-                            let file_name = path
-                                .file_name()
-                                .and_then(|name| name.to_str())
-                                .unwrap_or_default()
-                                .to_string();
-                            let weak = weak.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                let Some(ui) = weak.upgrade() else { return };
-                                ui.set_password_file_name(slint::SharedString::from(file_name));
-                                ui.set_password_status(slint::SharedString::from(if retried {
-                                    crate::tr!("密码不正确，再试一次")
-                                } else {
-                                    String::new()
-                                }));
-                                ui.set_password_text(slint::SharedString::default());
-                                ui.set_show_password_dialog(true);
-                                ui.invoke_focus_password_input();
-                            });
+                    // 加密文件（PDF / ZIP / RAR / 7Z）：先要密码，不要降级到系统程序
+                    // （docs/16 P0 T3 / docs/04 §9）；错密码可重试，连续 3 次停止。
+                    if matches!(
+                        error,
+                        comic_reader_core::ReaderError::Archive(
+                            comic_archive::ArchiveError::Encrypted
+                        )
+                    ) {
+                        let attempts = password_attempts + u8::from(request.password.is_some());
+                        if attempts >= MAX_PASSWORD_ATTEMPTS {
+                            toast_async(&weak, crate::tr!("密码连续错误 3 次，已停止打开"));
                             return;
                         }
+                        // 请求（含上一次试过的密码与错误次数）留给确认回调重开；
+                        // 密码不对时换提示文案。
+                        let retried = request.password.is_some();
+                        let mut stashed = request.clone();
+                        stashed.password_attempts = attempts;
+                        if let Ok(mut slot) = inner.pending_locked_open.lock() {
+                            *slot = Some(stashed);
+                        }
+                        let file_name = path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        let weak = weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = weak.upgrade() else { return };
+                            ui.set_password_file_name(slint::SharedString::from(file_name));
+                            ui.set_password_status(slint::SharedString::from(if retried {
+                                crate::tr!("密码不正确，再试一次")
+                            } else {
+                                String::new()
+                            }));
+                            ui.set_password_text(slint::SharedString::default());
+                            ui.set_show_password_dialog(true);
+                            ui.invoke_focus_password_input();
+                        });
+                        return;
+                    }
+                    if util::is_pdf(&path) {
                         // 降级：如实说明打不开的原因，然后交给系统 PDF 程序（docs/16 P0 T3）
                         let message = match util::open_externally(&path) {
                             Ok(()) => crate::tr!("PDF 打不开：{}；已用系统程序打开", error),
@@ -1125,8 +1144,8 @@ impl App {
         ui.invoke_focus_keys();
     }
 
-    /// 加密 PDF：确认密码并用它重开（`docs/16` P0 T3）。
-    fn confirm_pdf_password(self: &Rc<Self>) {
+    /// 加密文件（PDF / 压缩包）：确认密码并用它重开（`docs/16` P0 T3 / `docs/04` §9）。
+    fn confirm_password(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else { return };
         let password = ui.get_password_text().to_string();
         if password.trim().is_empty() {
@@ -1147,8 +1166,8 @@ impl App {
         self.request_open(request);
     }
 
-    /// 加密 PDF：取消解锁（不降级到系统程序——用户已经明确不要打开它）。
-    fn cancel_pdf_password(self: &Rc<Self>) {
+    /// 加密文件：取消解锁（不降级到系统程序——用户已经明确不要打开它）。
+    fn cancel_password(self: &Rc<Self>) {
         if let Ok(mut slot) = self.inner.pending_locked_open.lock() {
             slot.take();
         }
