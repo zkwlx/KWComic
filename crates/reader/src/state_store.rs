@@ -154,6 +154,8 @@ impl ReaderStateStore {
                  -- 阅读账本（2026-10-01）：累计打开次数与阅读秒数，书库按 hash 对账
                  open_count        INTEGER NOT NULL DEFAULT 0,
                  reading_seconds   INTEGER NOT NULL DEFAULT 0,
+                 -- 逐页尺寸缓存（docs/12 R11 第②步）：JSON `[[w,h],…]`，空串 = 还没探测
+                 page_sizes        TEXT NOT NULL DEFAULT '',
                  last_time_opened  INTEGER
              );
              CREATE TABLE IF NOT EXISTS recent_file (
@@ -186,6 +188,45 @@ impl ReaderStateStore {
             "ALTER TABLE reader_state ADD COLUMN reading_seconds INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN page_sizes TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        Ok(())
+    }
+
+    /// 读取缓存的逐页尺寸（`None` = 还没探测过；JSON 坏了也按没有处理）。
+    pub fn cached_page_sizes(
+        &self,
+        hash: &str,
+    ) -> Result<Option<crate::session::PageSizes>, ReaderError> {
+        let connection = self.connection()?;
+        let stored: Option<String> = connection
+            .query_row(
+                "SELECT page_sizes FROM reader_state WHERE hash = ?1",
+                [hash],
+                |row| row.get(0),
+            )
+            .ok();
+        let Some(stored) = stored.filter(|value| !value.trim().is_empty()) else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_str::<crate::session::PageSizes>(&stored).ok())
+    }
+
+    /// 写入逐页尺寸缓存（首开探测后调用；`docs/12` R11 第②步）。
+    pub fn save_page_sizes(
+        &self,
+        hash: &str,
+        sizes: &[Option<(u32, u32)>],
+    ) -> Result<(), ReaderError> {
+        let json = serde_json::to_string(sizes)
+            .map_err(|error| ReaderError::State(format!("逐页尺寸序列化失败：{error}")))?;
+        let connection = self.connection()?;
+        connection.execute(
+            "UPDATE reader_state SET page_sizes = ?2 WHERE hash = ?1",
+            rusqlite::params![hash, json],
+        )?;
         Ok(())
     }
 
@@ -421,6 +462,48 @@ mod tests {
             store.load("hash-1").expect("读取").expect("应存在"),
             state()
         );
+    }
+
+    /// 逐页尺寸缓存（`docs/12` R11 第②步）：首开探测后写入，下次打开直接读回。
+    #[test]
+    fn page_sizes_cache_round_trips_and_survives_state_saves() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        store
+            .save(
+                "hash-1",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                3,
+                &state(),
+                1_700_000_000,
+            )
+            .expect("保存");
+        assert_eq!(store.cached_page_sizes("hash-1").expect("读取"), None);
+
+        let sizes = vec![Some((1600, 2400)), Some((3200, 2400)), None];
+        store.save_page_sizes("hash-1", &sizes).expect("写缓存");
+        assert_eq!(
+            store.cached_page_sizes("hash-1").expect("读取"),
+            Some(sizes.clone())
+        );
+
+        // 后续的状态保存不能把尺寸缓存冲掉（UPSERT 的列表里没有这一列）
+        store
+            .save(
+                "hash-1",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                3,
+                &PersistedState::default(),
+                1_700_000_100,
+            )
+            .expect("再保存");
+        assert_eq!(
+            store.cached_page_sizes("hash-1").expect("读取"),
+            Some(sizes),
+            "尺寸缓存要留着"
+        );
+        assert_eq!(store.cached_page_sizes("没有的-hash").expect("读取"), None);
     }
 
     #[test]

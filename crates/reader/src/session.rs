@@ -14,6 +14,9 @@ use crate::layout::{LayoutOptions, ReadingDirection, ViewMode, spreads};
 use crate::queue::{QueueDirection, ReadingQueue};
 use crate::state_store::{PersistedState, ReaderStateStore, RecentEntry};
 
+/// 逐页尺寸：`(宽, 高)`，索引 0 = 第 1 页；`None` = 该页没有尺寸（探测失败 / 来源不提供）。
+pub type PageSizes = Vec<Option<(u32, u32)>>;
+
 /// 会话内的可变状态。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionState {
@@ -56,7 +59,7 @@ pub struct ReaderSession {
     pub source: Arc<dyn PageSource>,
     pub state: SessionState,
     /// 逐页尺寸缓存（连续滚动占位用；惰性填充）。
-    pub page_sizes: Vec<Option<(u32, u32)>>,
+    pub page_sizes: PageSizes,
     /// 阅读中出现的问题页（READ-30：损坏/加密/截断的汇总）。
     pub problems: Vec<crate::problems::PageProblem>,
 }
@@ -91,6 +94,9 @@ pub struct OpenedComic {
     pub bookmarks: [i32; 3],
     pub layout: LayoutOptions,
     pub spreads: Vec<Vec<u32>>,
+    /// 缓存的逐页尺寸（`docs/12` R11 第②步）：非空 = 上次打开探测过，
+    /// 这次打开可以直接判宽页 / 算占位，不必逐页解码。
+    pub page_sizes: PageSizes,
 }
 
 /// 会话摘要（供 UI 查询）。
@@ -325,6 +331,11 @@ impl SessionManager {
             bookmarks: session.state.bookmarks,
             layout: session.state.layout,
             spreads: page_spreads(&session),
+            page_sizes: self
+                .store
+                .cached_page_sizes(&session.hash)
+                .unwrap_or_default()
+                .unwrap_or_default(),
         };
 
         // 无痕阅读（READ-31）：打开路径不写状态、不记「打开次数 / 最近」
@@ -632,7 +643,7 @@ impl SessionManager {
     /// `Arc<PageSource>` 与页数，锁外探测，最后回锁写缓存。否则 UI 线程任何取同一把锁的
     /// 调用（`set_progress` / `set_layout` / `session()`）会在这几百毫秒里被挡住。
     /// 并发探测同一个会话时后到的结果覆盖先到的——同一份 `PageSource`、同一页数，结果一致。
-    pub fn page_sizes(&self, id: &str) -> Result<Vec<Option<(u32, u32)>>, ReaderError> {
+    pub fn page_sizes(&self, id: &str) -> Result<PageSizes, ReaderError> {
         let session = self.session(id)?;
         let (page_count, source, cached) = {
             let guard = session
@@ -666,6 +677,28 @@ impl SessionManager {
             }
         }
         Ok(sizes)
+    }
+
+    /// 把逐页尺寸写进状态库（首开探测后调用；下次打开由 `OpenedComic.page_sizes` 直接带回）。
+    ///
+    /// 无痕 / 未打开过的会话没有 `reader_state` 行时是 no-op（不建行，符合无痕的约定）。
+    pub fn save_page_sizes(&self, session_id: &str, sizes: &[Option<(u32, u32)>]) {
+        if sizes.is_empty() {
+            return;
+        }
+        let Ok(session) = self.session(session_id) else {
+            return;
+        };
+        let hash = session
+            .lock()
+            .map(|guard| guard.hash.clone())
+            .unwrap_or_default();
+        if hash.is_empty() {
+            return;
+        }
+        if let Err(error) = self.store.save_page_sizes(&hash, sizes) {
+            tracing::warn!(%error, "逐页尺寸写回状态库失败（不影响阅读）");
+        }
     }
 }
 

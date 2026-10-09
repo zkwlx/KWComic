@@ -480,3 +480,48 @@ fn page_sizes_probes_without_holding_the_session_lock() {
         "命中缓存后结果一致"
     );
 }
+
+/// 逐页尺寸缓存（`docs/12` R11 第②步）：探测 → 保存 → 重开直接带回，不再逐页解码。
+#[test]
+fn page_sizes_cache_is_returned_by_the_next_open() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+    assert!(
+        fixture.opened.page_sizes.is_empty(),
+        "首开时状态库里还没有缓存"
+    );
+
+    let probed = fixture.manager.page_sizes(&id).expect("探测");
+    assert_eq!(probed.len(), 6);
+    fixture.manager.save_page_sizes(&id, &probed);
+
+    let reopened = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_100)
+        .expect("重开");
+    assert_eq!(reopened.page_sizes, probed, "重开应带回缓存的逐页尺寸");
+}
+
+/// 无痕阅读不落尺寸缓存（保存时没有 `reader_state` 行 → no-op），之后普通打开也没有缓存。
+#[test]
+fn incognito_open_never_persists_page_sizes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = crate::test_fixtures::write_cbz(dir.path(), "book.cbz", 3, 120, 180);
+    let store = Arc::new(ReaderStateStore::in_memory().expect("内存库"));
+    let manager = SessionManager::new(store.clone());
+    manager.set_incognito(true);
+    let opened = manager
+        .open_at(&path, None, 1_700_000_000)
+        .expect("无痕打开");
+    manager.save_page_sizes(&opened.session_id, &[Some((120, 180))]);
+
+    manager.set_incognito(false);
+    let reopened = manager
+        .open_at(&path, None, 1_700_000_100)
+        .expect("普通打开");
+    assert!(
+        reopened.page_sizes.is_empty(),
+        "无痕的尺寸不应落库：{}",
+        reopened.key
+    );
+}

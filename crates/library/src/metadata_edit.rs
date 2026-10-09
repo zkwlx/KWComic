@@ -174,6 +174,18 @@ impl MetadataPatch {
     }
 }
 
+/// 逐页索引的一行（`page_index` 表；`docs/03` §4.2 的 `<Pages>` 写回用）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PageIndexRow {
+    /// 1 起页码。
+    pub page: u32,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// 宽 > 高（横向跨页），与阅读器 `wide_pages::detect` 同一口径。
+    pub is_double_page: bool,
+}
+
 /// 编辑器的读取结果：全部可编辑字段 + 乐观锁时间戳。
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -216,6 +228,10 @@ pub struct MetadataDetail {
     pub main_character_or_team: String,
     pub review: String,
     pub comic_vine_id: Option<i64>,
+    /// 封面页（1 起；写回 `<Pages>` 时给这一页标 `Type="FrontCover"`）。
+    pub cover_page: u32,
+    /// 逐页索引缓存（`page_index` 表；空 = 还没探测过，写回时不输出 `<Pages>`）。
+    pub pages: Vec<PageIndexRow>,
     /// 是否被用户手工编辑过（扫描不再覆盖）。
     pub edited: bool,
     /// 乐观锁时间戳（UTC 秒；从未编辑过为 None）。
@@ -237,7 +253,8 @@ impl LibraryStore {
                         info.characters, info.teams, info.locations, info.scan_information,
                         info.story_arc, info.series_group, info.age_rating,
                         info.community_rating, info.main_character_or_team, info.review,
-                        info.comic_vine_id, info.edited, info.last_time_metadata_set
+                        info.comic_vine_id, info.cover_page, info.edited,
+                        info.last_time_metadata_set
                  FROM comic c JOIN comic_info info ON info.id = c.comic_info_id
                  WHERE c.id = ?1",
                 [comic_id],
@@ -281,8 +298,10 @@ impl LibraryStore {
                         main_character_or_team: row.get(35)?,
                         review: row.get(36)?,
                         comic_vine_id: row.get(37)?,
-                        edited: row.get::<_, i64>(38)? != 0,
-                        last_time_metadata_set: row.get(39)?,
+                        cover_page: row.get::<_, i64>(38)? as u32,
+                        pages: Vec::new(),
+                        edited: row.get::<_, i64>(39)? != 0,
+                        last_time_metadata_set: row.get(40)?,
                     })
                 },
             )
@@ -292,6 +311,31 @@ impl LibraryStore {
                 }
                 other => other.into(),
             })
+    }
+
+    /// 读一部漫画的逐页索引（没有探测过就是空表）。
+    pub fn page_index(&self, comic_id: i64) -> Result<Vec<PageIndexRow>, LibraryError> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT index_row.page, index_row.width, index_row.height, index_row.is_double_page
+             FROM page_index index_row
+             JOIN comic c ON c.comic_info_id = index_row.comic_info_id
+             WHERE c.id = ?1
+             ORDER BY index_row.page",
+        )?;
+        let rows = statement.query_map([comic_id], |row| {
+            Ok(PageIndexRow {
+                page: row.get::<_, i64>(0)? as u32,
+                width: row.get::<_, Option<i64>>(1)?.map(|value| value as u32),
+                height: row.get::<_, Option<i64>>(2)?.map(|value| value as u32),
+                is_double_page: row.get::<_, i64>(3)? != 0,
+            })
+        })?;
+        let mut pages = Vec::new();
+        for row in rows {
+            pages.push(row?);
+        }
+        Ok(pages)
     }
 
     /// 单条编辑。`expected_edited_at` 是乐观锁：与库内 `last_time_metadata_set` 不一致时拒绝。

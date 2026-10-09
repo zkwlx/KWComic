@@ -215,6 +215,29 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-09 — 宽页落库：`page_index` + 逐页尺寸缓存 + ComicInfo `<Pages>` 写回（`docs/12` R11 第②步，0.1.100）
+
+- **背景**：`docs/12` R11 第②步——宽幅跨页的启发式（宽 > 高）与独占一屏 0.1.98 前已做，
+  但每次打开都要逐页探测尺寸，`page_index` 表（`docs/03` §2.3）与 ComicInfo `Pages` 元数据
+  （`docs/03` §4.2）一直没接。
+- **实现**：
+  - 阅读器状态库新增 `reader_state.page_sizes`（JSON `[[w,h],…]`，`null` = 探测失败）：
+    首开探测完（连续 / 平铺打开、后台宽页探测两处）落库；下次打开由 `OpenedComic.page_sizes`
+    直接带回，跳过逐页解码；无痕会话没有状态行时保持 no-op（不建行）。
+  - 书库新增 `page_index` 表（migration `0016_page_index.sql`）：对账（`sync_from_reader_state`）
+    时把状态库里的尺寸搬进来，`is_double_page` = 宽 > 高（与阅读器 `wide_pages::detect` 同口径）；
+    空缓存不动已有行；孤立行随 `prune_unseen` 的孤儿清理删掉（连接未开外键级联）。
+  - 元数据写回（`writeback_metadata` / 导出）读取 `page_index`，ComicInfo.xml 输出
+    `<Pages><Page Image ImageWidth ImageHeight DoublePage Type=FrontCover/></Pages>`
+    （`Image` 0 起、封面页标 `FrontCover`；没有索引就不输出这一段）。
+- **旧数据**：无强制变化。阅读器状态库旧行由 `ALTER TABLE` 自动补 `page_sizes` 列（空 = 未探测）；
+  已有库由 migration 0016 建 `page_index` 表；尺寸缓存要等阅读器下次打开探测后才会有。
+- **验证**：新增单测 6 条——阅读器状态库缓存写成 / 读回且状态保存不冲掉它、会话重开带回缓存、
+  无痕不落缓存；书库对账写入（宽页标记 / null 跳过 / 空缓存不清旧数据 / 幂等）、
+  `<Pages>` 生成（含无缓存不输出）、ZIP 原地写回端到端带 `<Pages>`。
+  `fmt` / `clippy -D warnings` / `check-i18n.sh` / workspace 全量测试全绿
+  （迁移版本断言 15 → 16 同步更新）。版本号 0.1.99 → 0.1.100（`Cargo.lock` 已同步）。
+
 ## 2026-10-09 — PDF 随包分发：pdfium 动态库 + 许可（`docs/16` P3 第一步，0.1.99）
 
 - **背景**：`docs/16` P3 的发布阻塞——`libpdfium.dylib` 没随包分发，发行版里 PDF 会静默

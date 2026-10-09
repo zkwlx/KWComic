@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
 use comic_reader_core::{
     ExportFormat, ExportJob, ExportNaming, ExportRequest, LayoutOptions, OverwritePolicy,
-    QueueDirection, ReaderSession, ReadingDirection, SessionManager, ViewMode, spread_index,
-    spreads_with_wide_pages,
+    PageSizes, QueueDirection, ReaderSession, ReadingDirection, SessionManager, ViewMode,
+    spread_index, spreads_with_wide_pages,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
@@ -217,7 +217,7 @@ struct Current {
     bookmarks: [i32; 3],
     spreads: Vec<Vec<u32>>,
     /// 逐页尺寸（连续模式占位；惰性探测后缓存）。
-    page_sizes: Vec<Option<(u32, u32)>>,
+    page_sizes: PageSizes,
     /// 宽幅跨页页码（升序，1 起）：这些页在双页模式里独占一屏（READ-05 / R11 第①步）
     wide_pages: Vec<u32>,
     /// 逐页旋转覆盖（READ-10）：页 → 角度；未命中时用整本的 `rotation`
@@ -885,11 +885,18 @@ impl App {
             // 连续 / 平铺都要逐页尺寸：连续算占位高度、平铺算每格的大小
             // （缺尺寸时平铺先用 1.4 兜底，拿到真实比例后整屏会再重排一次）。
             let sizes_started = Instant::now();
-            let page_sizes = if matches!(layout.mode, ViewMode::Continuous | ViewMode::Tile) {
-                inner
+            // 逐页尺寸缓存（`docs/12` R11 第②步）：上次打开探测过就直接用，跳过逐页解码；
+            // 连续 / 平铺需要尺寸算占位，没缓存时才探。
+            let cached_sizes = opened.page_sizes.clone();
+            let page_sizes = if !cached_sizes.is_empty() {
+                cached_sizes
+            } else if matches!(layout.mode, ViewMode::Continuous | ViewMode::Tile) {
+                let sizes = inner
                     .manager
                     .page_sizes(&opened.session_id)
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                inner.manager.save_page_sizes(&opened.session_id, &sizes);
+                sizes
             } else {
                 Vec::new()
             };
@@ -1370,6 +1377,8 @@ impl App {
                 // 逐页尺寸要在后台探测（读每个文件头），完成后再刷新占位比例
                 std::thread::spawn(move || {
                     let sizes = inner.manager.page_sizes(&session_id).unwrap_or_default();
+                    // 探测结果落库（docs/12 R11 第②步）：下次打开直接复用，不再逐页解码
+                    inner.manager.save_page_sizes(&session_id, &sizes);
                     let _ = slint::invoke_from_event_loop(move || {
                         let Some(ui) = weak.upgrade() else { return };
                         // 先把尺寸写回状态，**必须放掉锁**再刷新页模型：
@@ -1480,6 +1489,10 @@ impl App {
                     return;
                 }
                 stored.page_sizes = sizes;
+                // 探测结果落库（docs/12 R11 第②步）：下次打开直接复用，不再逐页解码
+                inner
+                    .manager
+                    .save_page_sizes(&session_id, &stored.page_sizes);
                 let wide = crate::reader::wide_pages::detect(&stored.page_sizes);
                 let is_double = stored.layout.mode == ViewMode::Double;
                 if wide == stored.wide_pages {

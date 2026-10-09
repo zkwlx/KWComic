@@ -612,6 +612,11 @@ fn screenshots_match_baseline() {
         ui.invoke_set_theme_mode(0);
         settle(150);
         ui.set_show_settings(false);
+        // 切主题模式会弹一条 4 秒自动消失的 toast，计时挂在真实时间上：并行跑测试时事件循环
+        // 累计时间变长，它会提前消失（2026-10-09 实测 `library-narrow-en` 因此假失败）。
+        // 显式点掉，后面的基线不依赖它何时消失。
+        ui.invoke_dismiss_toast();
+        settle(100);
 
         // 搜索语法帮助（LIB-10）：字段表来自 core，例图防止表格排版被改坏
         ui.set_show_search_help(true);
@@ -846,6 +851,10 @@ fn screenshots_match_baseline() {
                 wait_until(Duration::from_secs(30), move || grid.get_total_count() == 8),
                 "重扫后应有 8 部（含 1 份副本）"
             );
+            // 扫描完成 toast 和主题 toast 一样挂 4 秒真实时间：显式点掉，基线不依赖它何时消失
+            settle(300);
+            ui.invoke_dismiss_toast();
+            settle(100);
             ui.invoke_open_duplicates();
             let dialog = ui.clone_strong();
             assert!(

@@ -61,7 +61,9 @@ impl LibraryStore {
         mode: WritebackMode,
         now: i64,
     ) -> Result<WritebackOutcome, LibraryError> {
-        let detail = self.metadata_detail(comic_id)?;
+        let mut detail = self.metadata_detail(comic_id)?;
+        // 逐页索引（docs/03 §4.2）：有缓存就写进 <Pages>，没有就不输出这一段
+        detail.pages = self.page_index(comic_id).unwrap_or_default();
         let (path, comic_info_id, old_hash) = self.comic_location(comic_id)?;
         if mode == WritebackMode::Skip {
             return Ok(WritebackOutcome {
@@ -120,7 +122,8 @@ impl LibraryStore {
         std::fs::create_dir_all(dir)?;
         let mut written = 0;
         for comic_id in comic_ids {
-            let detail = self.metadata_detail(*comic_id)?;
+            let mut detail = self.metadata_detail(*comic_id)?;
+            detail.pages = self.page_index(*comic_id).unwrap_or_default();
             let (path, _, _) = self.comic_location(*comic_id)?;
             let file_name = path
                 .file_name()
@@ -249,6 +252,28 @@ pub fn comicinfo_xml(detail: &MetadataDetail) -> String {
     }
     if let Some(rating) = detail.community_rating {
         xml.push_str(&format!("  <CommunityRating>{rating}</CommunityRating>\n"));
+    }
+    // 逐页信息（docs/03 §4.2）：有逐页索引缓存才输出；`Image` 0 起（ComicInfo 约定），
+    // 尺寸 / 跨页标记来自阅读器探测，封面页标 FrontCover（供其它阅读器直接使用）。
+    if !detail.pages.is_empty() {
+        xml.push_str("  <Pages>\n");
+        for page in &detail.pages {
+            let mut attributes = format!("Image=\"{}\"", page.page.saturating_sub(1));
+            if let Some(width) = page.width {
+                attributes.push_str(&format!(" ImageWidth=\"{width}\""));
+            }
+            if let Some(height) = page.height {
+                attributes.push_str(&format!(" ImageHeight=\"{height}\""));
+            }
+            if page.is_double_page {
+                attributes.push_str(" DoublePage=\"true\"");
+            }
+            if page.page == detail.cover_page {
+                attributes.push_str(" Type=\"FrontCover\"");
+            }
+            xml.push_str(&format!("    <Page {attributes}/>\n"));
+        }
+        xml.push_str("  </Pages>\n");
     }
     xml.push_str("</ComicInfo>\n");
     xml
@@ -486,6 +511,95 @@ mod tests {
         assert!(!empty.contains("<BlackAndWhite>"));
         assert!(!empty.contains("<Month>"));
     }
+
+    /// 逐页索引写回（`docs/12` R11 第②步 / `docs/03` §4.2）：`<Pages>` 里
+    /// 宽页标 `DoublePage`、封面页标 `FrontCover`；没有缓存不输出这一段。
+    #[test]
+    fn writes_page_index_into_pages_element() {
+        use crate::metadata_edit::PageIndexRow;
+
+        let detail = MetadataDetail {
+            cover_page: 2,
+            pages: vec![
+                PageIndexRow {
+                    page: 1,
+                    width: Some(1600),
+                    height: Some(2400),
+                    is_double_page: false,
+                },
+                PageIndexRow {
+                    page: 2,
+                    width: Some(3200),
+                    height: Some(2400),
+                    is_double_page: true,
+                },
+                PageIndexRow {
+                    page: 3,
+                    width: None,
+                    height: None,
+                    is_double_page: false,
+                },
+            ],
+            ..MetadataDetail::default()
+        };
+        let xml = comicinfo_xml(&detail);
+        assert!(xml.contains("<Pages>"), "有索引就输出 <Pages>：\n{xml}");
+        assert!(xml.contains(r#"<Page Image="0" ImageWidth="1600" ImageHeight="2400"/>"#));
+        assert!(xml.contains(
+            r#"<Page Image="1" ImageWidth="3200" ImageHeight="2400" DoublePage="true" Type="FrontCover"/>"#
+        ));
+        assert!(xml.contains(r#"<Page Image="2"/>"#), "没有尺寸也要保留页码");
+        assert!(
+            !comicinfo_xml(&MetadataDetail::default()).contains("<Pages>"),
+            "没有逐页缓存就不输出"
+        );
+    }
+
+    /// 端到端：库里有 `page_index` 时，写回 ZIP 内的 ComicInfo.xml 要带 `<Pages>`。
+    #[test]
+    fn writeback_includes_stored_page_index() {
+        let (_dir, store, cbz_id, _cbr_id) = seeded();
+        {
+            let connection = store.connection().expect("连接");
+            let info_id: i64 = connection
+                .query_row(
+                    "SELECT comic_info_id FROM comic WHERE id = ?1",
+                    [cbz_id],
+                    |row| row.get(0),
+                )
+                .expect("comic_info 外键");
+            connection
+                .execute(
+                    "INSERT INTO page_index (comic_info_id, page, width, height, is_double_page)
+                     VALUES (?1, 1, 1600, 2400, 0), (?1, 2, 3200, 2400, 1)",
+                    [info_id],
+                )
+                .expect("插入逐页索引");
+        }
+        let patch = MetadataPatch {
+            series: Some("带逐页索引".to_string()),
+            ..MetadataPatch::default()
+        };
+        store
+            .update_metadata(cbz_id, &patch, None, 1_700_000_000)
+            .expect("编辑");
+        store
+            .writeback_metadata(cbz_id, WritebackMode::Sidecar, 1_700_000_100)
+            .expect("写回");
+
+        let (path, _, _) = store.comic_location(cbz_id).expect("位置");
+        let file = std::fs::File::open(&path).expect("打开");
+        let mut archive = zip::ZipArchive::new(file).expect("解析");
+        let mut xml = String::new();
+        archive
+            .by_name("ComicInfo.xml")
+            .expect("ComicInfo")
+            .read_to_string(&mut xml)
+            .expect("读取");
+        assert!(xml.contains("<Pages>"), "写回应带逐页索引：\n{xml}");
+        assert!(xml.contains(r#"ImageWidth="3200" ImageHeight="2400" DoublePage="true""#));
+    }
+
     /// 建库 + 一本 CBZ（含 ComicInfo.xml 与两页 PNG）与一本 CBR（裸文件占位）。
     fn seeded() -> (tempfile::TempDir, LibraryStore, i64, i64) {
         let dir = tempfile::tempdir().expect("tempdir");

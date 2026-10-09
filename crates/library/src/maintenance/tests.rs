@@ -111,7 +111,7 @@ fn restore_quarantines_current_database_and_brings_data_back() {
     assert_eq!(store.counts().expect("计数").comics, 1);
 
     let outcome = store.restore_backup(entry.id, 1_700_000_100).expect("恢复");
-    assert_eq!(outcome.version_after, 15);
+    assert_eq!(outcome.version_after, 16);
     assert!(outcome.recovery_copy.is_some(), "恢复前应隔离当前库");
     let recovery = PathBuf::from(outcome.recovery_copy.expect("隔离文件"));
     assert!(recovery.exists());

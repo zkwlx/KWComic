@@ -260,16 +260,13 @@ CREATE TABLE comic_default_list (
     PRIMARY KEY (comic_info_id, default_list_id)
 );
 
--- 页面索引缓存（首次打开时生成，加速宽页检测与滚动条占位）
+-- 页面索引缓存（阅读器首开探测逐页尺寸 → 书库对账搬进来；写回 ComicInfo <Pages> 用）
 CREATE TABLE page_index (
     comic_info_id  INTEGER NOT NULL REFERENCES comic_info(id) ON DELETE CASCADE,
     page           INTEGER NOT NULL,     -- 1 起
-    name           TEXT    NOT NULL,     -- 压缩包内条目名 / 文件名
     width          INTEGER,
     height         INTEGER,
-    size_bytes     INTEGER,
-    is_double_page INTEGER NOT NULL DEFAULT 0,
-    kind           INTEGER NOT NULL DEFAULT 0, -- 0 普通页, 1 封面, 2 广告/杂项
+    is_double_page INTEGER NOT NULL DEFAULT 0, -- 宽 > 高（与阅读器 wide_pages::detect 同口径）
     PRIMARY KEY (comic_info_id, page)
 );
 
@@ -281,8 +278,12 @@ CREATE TABLE custom_cover (
 );
 ```
 
-> **状态（2026-09-29）**：上面 SQL 里的 `page_index` 表**当前代码没有建**（schema 里不存在，`is_double_page` 也没有任何读写）
-> ——旧 Tauri 版与 Slint 版都只停留在规格。要补的话见 `docs/12` **R11**（建议先做「识别 + 宽页独占」，再考虑落表与手动切换）。
+> **状态（2026-10-09，0.1.100）**：`page_index` 已建表（migration `0016_page_index.sql`），落的是
+> 阅读器探测得到的尺寸与宽页标记：阅读器首开探测后写进自己的状态库（`reader_state.page_sizes`），
+> 书库对账（`sync_from_reader_state`）时搬进本表，元数据写回时输出 ComicInfo `<Pages>`；
+> 再次打开同一本直接复用缓存、不再逐页探测。规格里的 `name` / `size_bytes` / `kind`
+> （及 `ComicInfo` 的 `Bookmark` 属性）**没有数据源，暂不建列**；**手动标记跨页**、文件名启发式
+> （`1011.jpg`）、展开顺延的写回仍未做——见 `docs/12` **R11**。
 
 ### 2.4 内容哈希规则（必须与 YACReader 兼容）
 
@@ -420,7 +421,10 @@ v2.0 支持逐页信息。`ComicPageInfo` 属性：`Image`（序号，0 起）�
 
 本项目用途：
 
-1. **写回时**把 `page_index` 的尺寸、宽页标记、封面页类型写进 `Pages`，让其他阅读器（YACReader / Chunky / Panels 等）获得一致的跨页体验。
+1. **写回时**把 `page_index` 的尺寸、宽页标记、封面页类型写进 `Pages`（✅ 2026-10-09，0.1.100：
+   有逐页索引才输出这一段；`Image` 0 起、尺寸来自阅读器探测、宽页 `DoublePage="true"`、
+   `cover_page` 那页标 `Type="FrontCover"`；`ImageSize` / `Key` / `Bookmark` 没有数据源，不写），
+   让其他阅读器（YACReader / Chunky / Panels 等）获得一致的跨页体验。
 2. **读取时**优先用 `Type=FrontCover` 确定封面页；没有 XML 时用文件名启发式（`cover`、`000`）+ 首图。
 3. `DoublePage=true` 的页在双页模式下独占一个展开页。
 4. 导出书签时可参考 `Key=true` 的页。

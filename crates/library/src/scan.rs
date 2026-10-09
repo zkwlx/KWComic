@@ -484,6 +484,11 @@ fn prune_unseen(
         "DELETE FROM comic_info WHERE id NOT IN (SELECT comic_info_id FROM comic)",
         [],
     )?;
+    // page_index 没有开外键级联（store 连接不启用 PRAGMA foreign_keys），孤儿行在这里清
+    transaction.execute(
+        "DELETE FROM page_index WHERE comic_info_id NOT IN (SELECT id FROM comic_info)",
+        [],
+    )?;
     transaction
         .commit()
         .map_err(|err| LibraryError::Database(err.to_string()))?;

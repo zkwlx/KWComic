@@ -192,9 +192,21 @@ impl LibraryStore {
         } else {
             "0, 0"
         };
+        // 逐页尺寸缓存是 2026-10-09 才加的列（docs/12 R11 第②步）：旧状态库没有就跳过。
+        let has_page_sizes: bool = reader
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('reader_state')
+                 WHERE name = 'page_sizes'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count == 1)
+            .unwrap_or(false);
+        let page_sizes_column = if has_page_sizes { "page_sizes" } else { "''" };
         let mut statement = reader
             .prepare(&format!(
-                "SELECT hash, current_page, read, last_time_opened, {ledger_columns}
+                "SELECT hash, current_page, read, last_time_opened, {ledger_columns},
+                        {page_sizes_column}
                  FROM reader_state
                  WHERE (?1 IS NULL OR hash = ?1)"
             ))
@@ -208,6 +220,7 @@ impl LibraryStore {
                     row.get::<_, Option<i64>>(3)?,
                     row.get::<_, i64>(4)?,
                     row.get::<_, i64>(5)?,
+                    row.get::<_, String>(6)?,
                 ))
             })
             .map_err(|err| LibraryError::Database(err.to_string()))?;
@@ -218,7 +231,7 @@ impl LibraryStore {
             .unchecked_transaction()
             .map_err(|err| LibraryError::Database(err.to_string()))?;
         for row in rows {
-            let (hash, page, read, opened_at, open_count, reading_seconds) =
+            let (hash, page, read, opened_at, open_count, reading_seconds, page_sizes) =
                 row.map_err(|err| LibraryError::Database(err.to_string()))?;
             // 「只在真的变大时才写」：全量对账时绝大多数行都没变，条件命中就整行跳过，
             // 不再产生无意义的 WAL 写入。
@@ -240,12 +253,64 @@ impl LibraryStore {
                 rusqlite::params![page, read, opened_at, hash, open_count, reading_seconds],
             )?;
             updated += changed as u32;
+            // 逐页尺寸（docs/12 R11 第②步）：阅读器探测过一次就搬进 page_index，
+            // 供 ComicInfo <Pages> 写回；没有缓存（空串）就不动已有的行。
+            if !page_sizes.trim().is_empty()
+                && let Some(comic_info_id) = transaction
+                    .query_row(
+                        "SELECT id FROM comic_info WHERE hash = ?1",
+                        [&hash],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .ok()
+            {
+                write_page_index(&transaction, comic_info_id, &page_sizes)?;
+            }
         }
         transaction
             .commit()
             .map_err(|err| LibraryError::Database(err.to_string()))?;
         Ok(updated)
     }
+}
+
+/// 把阅读器状态库里的逐页尺寸 JSON（`[[w,h],…]`，`null` = 探测失败）写进 `page_index`。
+///
+/// 只保留尺寸有效的页；`is_double_page` 用「宽 > 高」判定，与阅读器 `wide_pages::detect`
+/// 同一口径（两处都改时必须一起改）。读不懂的 JSON 直接跳过（不猜、不清旧数据）。
+fn write_page_index(
+    transaction: &rusqlite::Transaction<'_>,
+    comic_info_id: i64,
+    page_sizes_json: &str,
+) -> Result<(), LibraryError> {
+    let Ok(sizes) = serde_json::from_str::<Vec<Option<(u32, u32)>>>(page_sizes_json) else {
+        return Ok(());
+    };
+    transaction.execute(
+        "DELETE FROM page_index WHERE comic_info_id = ?1",
+        [comic_info_id],
+    )?;
+    for (index, size) in sizes.iter().enumerate() {
+        let Some((width, height)) = size else {
+            continue;
+        };
+        if *width == 0 || *height == 0 {
+            continue;
+        }
+        let is_double_page = i64::from(width > height);
+        transaction.execute(
+            "INSERT INTO page_index (comic_info_id, page, width, height, is_double_page)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![
+                comic_info_id,
+                index as i64 + 1,
+                i64::from(*width),
+                i64::from(*height),
+                is_double_page,
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -511,6 +576,81 @@ mod tests {
                 .expect("账本")
         };
         assert_eq!(ledger, (4, 900), "单调合并");
+    }
+
+    /// 逐页尺寸对账（`docs/12` R11 第②步）：阅读器探测过的尺寸搬进 `page_index`，
+    /// 宽 > 高标成跨页；`null` 页跳过；空缓存不清旧数据；重复对账幂等。
+    #[test]
+    fn syncs_page_sizes_into_page_index() {
+        let (dir, store) = seeded();
+        write_cbz(dir.path(), "book.cbz", 3);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        let comic = store.list_comics(1).expect("列表")[0].id;
+        let hash: String = {
+            let connection = store.connection().expect("连接");
+            connection
+                .query_row(
+                    "SELECT ci.hash FROM comic c JOIN comic_info ci ON ci.id = c.comic_info_id WHERE c.id = ?1",
+                    [comic],
+                    |row| row.get(0),
+                )
+                .expect("哈希")
+        };
+
+        let reader_db = dir.path().join("reader-state.db");
+        let reader = rusqlite::Connection::open(&reader_db).expect("打开阅读器库");
+        reader
+            .execute_batch(
+                "CREATE TABLE reader_state (hash TEXT PRIMARY KEY, current_page INTEGER, read INTEGER,
+                    last_time_opened INTEGER, open_count INTEGER NOT NULL DEFAULT 0,
+                    reading_seconds INTEGER NOT NULL DEFAULT 0, page_sizes TEXT NOT NULL DEFAULT '');",
+            )
+            .expect("建表");
+        reader
+            .execute(
+                "INSERT INTO reader_state (hash, current_page, read, last_time_opened, page_sizes)
+                 VALUES (?1, 1, 0, 1234, '[[1600,2400],[3200,2400],null]')",
+                [&hash],
+            )
+            .expect("写入");
+
+        store
+            .sync_from_reader_state(&reader_db, None)
+            .expect("同步");
+        let pages = store.page_index(comic).expect("逐页索引");
+        assert_eq!(pages.len(), 2, "null 页跳过");
+        assert_eq!(
+            (pages[0].page, pages[0].width, pages[0].height),
+            (1, Some(1600), Some(2400))
+        );
+        assert!(!pages[0].is_double_page, "竖版单页");
+        assert_eq!(
+            (pages[1].page, pages[1].width, pages[1].height),
+            (2, Some(3200), Some(2400))
+        );
+        assert!(pages[1].is_double_page, "宽 > 高 = 横向跨页");
+
+        // 重复对账幂等（先删旧行再按缓存重建）
+        store
+            .sync_from_reader_state(&reader_db, None)
+            .expect("再同步");
+        assert_eq!(store.page_index(comic).expect("逐页索引").len(), 2);
+
+        // 阅读器还没探过（空缓存）时不动已有行
+        reader
+            .execute(
+                "UPDATE reader_state SET page_sizes = '' WHERE hash = ?1",
+                [&hash],
+            )
+            .expect("清缓存");
+        store
+            .sync_from_reader_state(&reader_db, None)
+            .expect("三同步");
+        assert_eq!(
+            store.page_index(comic).expect("逐页索引").len(),
+            2,
+            "空缓存不清旧数据"
+        );
     }
 
     /// 定向对账只碰这一本；没有变化的行不重写（2026-10-02 的写放大修复）。
