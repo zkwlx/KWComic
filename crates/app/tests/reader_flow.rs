@@ -101,7 +101,7 @@ fn write_cbz_with_sizes(path: &Path, sizes: &[(u32, u32)]) {
 /// 2. 单页模式（默认双页：第 2/3 页会拼成一屏）
 /// 3. 翻页（`next-page` 回调 → 页码先动，渲染在后台）
 /// 4. 进度落库（页码变化后 350ms 防抖写状态库）
-/// 5. 宽幅跨页（READ-05：横向页独占一屏）
+/// 5. 宽幅跨页（READ-05：横向页独占一屏 + 手动标记 / 取消）
 /// 6. 双页模式下的横向页（至少一条边填满视口）
 /// 7. 平铺总览（READ-29：两条带、从左到右、点击进单页）
 /// 8. 自动滚动（READ-21：自动推进，用户操作暂停）
@@ -258,6 +258,73 @@ fn reader_flow_smoke() {
     assert!(
         (ratio - 2.0 / 3.0).abs() < 0.05,
         "宽页独占后第 2 页应单独成屏（比例 ≈ 0.67），实际 {ratio:.3}"
+    );
+
+    // ── 手动标记跨页（READ-05 / docs/12 R11 第②步）──
+    // 第 3 页是启发式判定的宽页：取消它 → 勾选态关闭并提示；再把竖版第 4 页标成跨页 →
+    // 它从「与第 5 页拼屏」变成独占一屏（宽高比 ≈ 0.67）。
+    // 拼版效果要在双页模式下看（上面这段是单页模式：一屏一页，标记只影响双页拼版）。
+    ui.invoke_set_mode(1);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| ui.get_mode_index() == 1),
+        "切到双页模式验证手动标记的拼版效果"
+    );
+    ui.invoke_goto_page(3);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 3 && !ui.get_page_loading()
+        }),
+        "跳到宽页第 3 页"
+    );
+    assert!(
+        ui.get_current_page_is_wide(),
+        "启发式判定的横向页，菜单勾选态应为开"
+    );
+    ui.invoke_toggle_wide_page();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            !ui.get_current_page_is_wide() && ui.get_toast_text().contains("取消跨页")
+        }),
+        "取消跨页标记后勾选态关闭并提示，实际 toast={}",
+        ui.get_toast_text()
+    );
+
+    ui.invoke_goto_page(4);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 4 && !ui.get_page_loading()
+        }),
+        "跳到竖版第 4 页"
+    );
+    assert!(
+        !ui.get_current_page_is_wide(),
+        "竖版页默认不跨页（第 3 页的取消不影响它）"
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            !ui.get_page_loading()
+                && ui.get_page_display_width() / ui.get_page_display_height().max(1.0) > 1.0
+        }),
+        "未标记时第 4 / 5 页拼成一屏（宽高比 > 1），实际 {:.3}",
+        ui.get_page_display_width() / ui.get_page_display_height().max(1.0)
+    );
+    ui.invoke_toggle_wide_page();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_current_page_is_wide() && ui.get_toast_text().contains("标记为跨页")
+        }),
+        "标记为跨页后勾选态打开并提示，实际 toast={}",
+        ui.get_toast_text()
+    );
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            !ui.get_page_loading()
+                && (ui.get_page_display_width() / ui.get_page_display_height().max(1.0) - 2.0 / 3.0)
+                    .abs()
+                    < 0.05
+        }),
+        "手动标记后第 4 页应独占一屏（比例 ≈ 0.67），实际 {:.3}",
+        ui.get_page_display_width() / ui.get_page_display_height().max(1.0)
     );
 
     // ── 双页模式的横向页（用户 2026-10-01 要求）──

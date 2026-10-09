@@ -282,8 +282,10 @@ CREATE TABLE custom_cover (
 > 阅读器探测得到的尺寸与宽页标记：阅读器首开探测后写进自己的状态库（`reader_state.page_sizes`），
 > 书库对账（`sync_from_reader_state`）时搬进本表，元数据写回时输出 ComicInfo `<Pages>`；
 > 再次打开同一本直接复用缓存、不再逐页探测。规格里的 `name` / `size_bytes` / `kind`
-> （及 `ComicInfo` 的 `Bookmark` 属性）**没有数据源，暂不建列**；**手动标记跨页**、文件名启发式
-> （`1011.jpg`）、展开顺延的写回仍未做——见 `docs/12` **R11**。
+> （及 `ComicInfo` 的 `Bookmark` 属性）**没有数据源，暂不建列**。
+> **手动标记（2026-10-09，0.1.102）**：阅读器的浏览 / 右键菜单「标记本页为跨页」写 `reader_state.
+> wide_page_overrides`（页码 → 是否跨页），对账时优先于「宽 > 高」写进本表的 `is_double_page`。
+> 文件名启发式（`1011.jpg`）、展开顺延的写回仍未做——见 `docs/12` **R11**。
 
 ### 2.4 内容哈希规则（必须与 YACReader 兼容）
 

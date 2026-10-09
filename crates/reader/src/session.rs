@@ -30,6 +30,8 @@ pub struct SessionState {
     pub image_filters: String,
     /// 逐页旋转覆盖（页 → 角度；未命中时用 `rotation`，见 READ-10）。
     pub page_rotation: std::collections::HashMap<u32, u16>,
+    /// 手动跨页标记覆盖（页 → 是否跨页；没出现的页按启发式判定，READ-05）。
+    pub wide_page_overrides: std::collections::HashMap<u32, bool>,
 }
 
 impl Default for SessionState {
@@ -40,6 +42,7 @@ impl Default for SessionState {
             bookmarks: [-1, -1, -1],
             image_filters: String::new(),
             page_rotation: std::collections::HashMap::new(),
+            wide_page_overrides: std::collections::HashMap::new(),
             filters: Filters::NONE,
             rotation: Rotation::None,
             layout: LayoutOptions::default(),
@@ -97,6 +100,8 @@ pub struct OpenedComic {
     /// 缓存的逐页尺寸（`docs/12` R11 第②步）：非空 = 上次打开探测过，
     /// 这次打开可以直接判宽页 / 算占位，不必逐页解码。
     pub page_sizes: PageSizes,
+    /// 手动跨页标记（READ-05）：页 → 是否跨页；没出现的页按「宽 > 高」启发式判。
+    pub wide_page_overrides: std::collections::HashMap<u32, bool>,
 }
 
 /// 会话摘要（供 UI 查询）。
@@ -336,6 +341,7 @@ impl SessionManager {
                 .cached_page_sizes(&session.hash)
                 .unwrap_or_default()
                 .unwrap_or_default(),
+            wide_page_overrides: session.state.wide_page_overrides.clone(),
         };
 
         // 无痕阅读（READ-31）：打开路径不写状态、不记「打开次数 / 最近」
@@ -351,6 +357,8 @@ impl SessionManager {
                     image_filters: session.state.image_filters.clone(),
                     rotation: rotation_degrees(session.state.rotation),
                     page_rotation: serde_json::to_string(&session.state.page_rotation)
+                        .unwrap_or_else(|_| "{}".to_string()),
+                    wide_page_overrides: serde_json::to_string(&session.state.wide_page_overrides)
                         .unwrap_or_else(|_| "{}".to_string()),
                     current_page: session.state.current_page,
                     read: session.state.read,
@@ -575,6 +583,43 @@ impl SessionManager {
             SystemClock.now_unix(),
         )?;
         Ok(summary)
+    }
+
+    /// 手动标记 / 取消某一页的跨页（`docs/06` READ-05）：
+    /// `Some(true)` = 标记为跨页，`Some(false)` = 取消（即使启发式判成宽页），`None` = 恢复自动判定。
+    ///
+    /// 落在阅读状态库（跟内容哈希走）；书库对账时并入 `page_index`，写回 ComicInfo `<Pages>`。
+    pub fn set_wide_page_override(
+        &self,
+        id: &str,
+        page: u32,
+        value: Option<bool>,
+    ) -> Result<(), ReaderError> {
+        let session = self.session(id)?;
+        let (persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            let page = page.clamp(1, guard.page_count.max(1));
+            match value {
+                Some(flag) => {
+                    guard.state.wide_page_overrides.insert(page, flag);
+                }
+                None => {
+                    guard.state.wide_page_overrides.remove(&page);
+                }
+            }
+            (persisted_from(&guard), PersistTarget::of(&guard))
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(())
     }
 
     /// 更新图像调整参数（滤镜/旋转）。

@@ -14,6 +14,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::{BTreeSet, HashMap};
+
 /// 返回**升序**的横向页页码（1 起）：`宽 > 高`。尺寸缺失 / 为 0 的页跳过。
 pub fn detect(sizes: &[Option<(u32, u32)>]) -> Vec<u32> {
     sizes
@@ -24,6 +26,27 @@ pub fn detect(sizes: &[Option<(u32, u32)>]) -> Vec<u32> {
             (width > 0 && height > 0 && width > height).then_some(index as u32 + 1)
         })
         .collect()
+}
+
+/// 启发式 + 手动标记（`docs/06` READ-05）：先按 `detect` 判宽页，再应用覆盖——
+/// `true` 强制跨页（即使尺寸还是竖版 / 未知），`false` 强制不跨页（即使宽 > 高）。
+/// 返回升序页码，供 `spreads_with_wide_pages` 排版。
+pub fn detect_with_overrides(
+    sizes: &[Option<(u32, u32)>],
+    overrides: &HashMap<u32, bool>,
+) -> Vec<u32> {
+    let mut pages: BTreeSet<u32> = detect(sizes).into_iter().collect();
+    for (page, is_wide) in overrides {
+        if *page == 0 {
+            continue;
+        }
+        if *is_wide {
+            pages.insert(*page);
+        } else {
+            pages.remove(page);
+        }
+    }
+    pages.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -69,5 +92,24 @@ mod tests {
         assert_eq!(detect(&sizes), vec![7], "第 4 页尺寸缺失不影响第 7 页判定");
         assert!(detect(&[None, None]).is_empty(), "尺寸全缺时不判定");
         assert!(detect(&[page(0, 0)]).is_empty(), "0 尺寸当缺页处理");
+    }
+
+    /// 手动标记（`docs/06` READ-05）：`true` 强制跨页（尺寸缺也能标），`false` 取消启发式判定。
+    #[test]
+    fn manual_overrides_win_over_the_heuristic() {
+        let sizes = vec![page(1600, 2400), page(3200, 2400), page(1600, 2400), None];
+        let mut overrides = HashMap::new();
+        overrides.insert(3, true); // 竖版页手动标记为跨页
+        overrides.insert(2, false); // 横向页手动取消
+        overrides.insert(4, true); // 尺寸缺失也能标
+        assert_eq!(detect_with_overrides(&sizes, &overrides), vec![3, 4]);
+
+        // 没有覆盖时与 detect 一致（升序、缺尺寸跳过）
+        assert_eq!(detect_with_overrides(&sizes, &HashMap::new()), vec![2]);
+
+        // 非法页码（0）忽略
+        let mut bad = HashMap::new();
+        bad.insert(0, true);
+        assert!(detect_with_overrides(&[], &bad).is_empty());
     }
 }

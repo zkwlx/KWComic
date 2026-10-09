@@ -222,6 +222,8 @@ struct Current {
     page_sizes: PageSizes,
     /// 宽幅跨页页码（升序，1 起）：这些页在双页模式里独占一屏（READ-05 / R11 第①步）
     wide_pages: Vec<u32>,
+    /// 手动跨页标记（READ-05）：页 → 是否跨页；没出现的页按「宽 > 高」启发式判。
+    wide_page_overrides: std::collections::HashMap<u32, bool>,
     /// 逐页旋转覆盖（READ-10）：页 → 角度；未命中时用整本的 `rotation`
     page_rotations: std::collections::HashMap<u32, u16>,
 }
@@ -919,6 +921,8 @@ impl App {
             } else {
                 Vec::new()
             };
+            // 手动跨页标记（READ-05）：与启发式合并后才是这一本的宽页集合
+            let wide_overrides = opened.wide_page_overrides.clone();
             // 探针：逐页尺寸探测（连续 / 平铺打开时的同步阶段，直接算进打开耗时）
             if crate::common::perf::enabled() {
                 crate::common::perf::milestone(
@@ -987,11 +991,16 @@ impl App {
                     bookmarks: opened.bookmarks,
                     spreads: Vec::new(),
                     page_sizes: page_sizes.clone(),
-                    wide_pages: crate::reader::wide_pages::detect(&page_sizes),
+                    wide_pages: crate::reader::wide_pages::detect_with_overrides(
+                        &page_sizes,
+                        &wide_overrides,
+                    ),
+                    wide_page_overrides: wide_overrides,
                     page_rotations: opened.page_rotation.clone(),
                 };
                 current.refresh_spreads();
                 let spreads = current.spreads.clone();
+                let initial_page_is_wide = current.wide_pages.contains(&opened.current_page);
 
                 if let Ok(mut slot) = inner.state.lock() {
                     *slot = Some(current);
@@ -1006,6 +1015,7 @@ impl App {
                 ui.set_subtitle_text(SharedString::from(subtitle));
                 ui.set_page_count(opened.page_count as i32);
                 ui.set_page_index(opened.current_page as i32);
+                ui.set_current_page_is_wide(initial_page_is_wide);
                 // 打开新书回到整页（跨页拆分的半页不跨漫画；READ-32 附）
                 ui.set_page_half(0);
                 ui.set_page_half_side(SharedString::default());
@@ -1212,6 +1222,7 @@ impl App {
             return;
         };
         ui.set_page_index(page as i32);
+        ui.set_current_page_is_wide(current.wide_pages.contains(&page));
         self.set_page_half(half);
         ui.set_page_slider(page as f32);
         ui.set_at_end(page >= current.page_count);
@@ -1357,6 +1368,7 @@ impl App {
             return;
         };
         ui.set_page_index(page);
+        ui.set_current_page_is_wide(current.wide_pages.contains(&(page as u32)));
     }
 
     fn set_mode(self: &Rc<Self>, index: i32) {
@@ -1409,8 +1421,12 @@ impl App {
                             };
                             let Some(stored) = slot.as_mut() else { return };
                             stored.page_sizes = sizes.clone();
-                            stored.wide_pages =
-                                crate::reader::wide_pages::detect(&stored.page_sizes);
+                            stored.wide_pages = crate::reader::wide_pages::detect_with_overrides(
+                                &stored.page_sizes,
+                                &stored.wide_page_overrides,
+                            );
+                            let page = ui.get_page_index().max(1) as u32;
+                            ui.set_current_page_is_wide(stored.wide_pages.contains(&page));
                         }
                         push_pages_if_continuous(&ui, &inner, true);
                     });
@@ -1512,7 +1528,10 @@ impl App {
                 inner
                     .manager
                     .save_page_sizes(&session_id, &stored.page_sizes);
-                let wide = crate::reader::wide_pages::detect(&stored.page_sizes);
+                let wide = crate::reader::wide_pages::detect_with_overrides(
+                    &stored.page_sizes,
+                    &stored.wide_page_overrides,
+                );
                 let is_double = stored.layout.mode == ViewMode::Double;
                 if wide == stored.wide_pages {
                     return;
@@ -1520,7 +1539,10 @@ impl App {
                 stored.wide_pages = wide;
                 stored.refresh_spreads();
                 let wide_count = stored.wide_pages.len();
+                let page = ui.get_page_index().max(1) as u32;
+                let page_is_wide = stored.wide_pages.contains(&page);
                 drop(slot);
+                ui.set_current_page_is_wide(page_is_wide);
                 if wide_count > 0 {
                     set_status_toast(
                         &weak,
@@ -2142,6 +2164,51 @@ impl App {
                 crate::tr!("无痕阅读：关（继续正常记录）")
             },
         );
+    }
+
+    /// 标记 / 取消当前页的跨页（`docs/06` READ-05 手动标记）。
+    ///
+    /// 点一下按当前有效状态取反：不在集合里 → 手动标记为跨页；在集合里 → 记一条「不跨页」
+    /// 覆盖（即使启发式判成宽页）。标记写阅读状态库（跟内容哈希走），书库对账进 `page_index`
+    /// 并写回 ComicInfo `<Pages>`；菜单勾选态 = 当前页是否在合并后的宽页集合里。
+    pub(super) fn toggle_wide_page(self: &Rc<Self>) {
+        let Some(mut current) = self.current() else {
+            return;
+        };
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let page = (ui.get_page_index().max(1) as u32).clamp(1, current.page_count.max(1));
+        let value = !current.wide_pages.contains(&page);
+        if let Err(error) =
+            self.inner
+                .manager
+                .set_wide_page_override(&current.id, page, Some(value))
+        {
+            tracing::warn!(%error, page, "跨页标记没写进状态库");
+            return;
+        }
+        current.wide_page_overrides.insert(page, value);
+        current.wide_pages = crate::reader::wide_pages::detect_with_overrides(
+            &current.page_sizes,
+            &current.wide_page_overrides,
+        );
+        current.refresh_spreads();
+        ui.set_current_page_is_wide(value);
+        if let Ok(mut slot) = self.inner.state.lock() {
+            *slot = Some(current);
+        }
+        tracing::info!(page, is_wide = value, "手动跨页标记已切换");
+        toast_async(
+            &self.ui,
+            if value {
+                crate::tr!("第 {} 页已标记为跨页（独占一屏）", page)
+            } else {
+                crate::tr!("第 {} 页已取消跨页标记", page)
+            },
+        );
+        // 双页模式的屏划分可能变了：按新的展开页重渲染当前屏
+        render_current(&ui, &self.inner);
     }
 
     fn request_thumb(self: &Rc<Self>, page: u32) {

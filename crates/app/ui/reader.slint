@@ -242,6 +242,8 @@ export component ReaderWindow inherits Window {
     /// 无痕阅读（`docs/06` READ-31）：本次会话不写进度 / 时长 / 已读 / 最近与打开次数；
     /// 会话级状态，不落 settings.json。
     in-out property <bool> incognito: false;
+    /// 当前页是否在宽页集合里（`docs/06` READ-05 手动标记；菜单项勾选态）
+    in-out property <bool> current-page-is-wide: false;
     /// 连续滚动：普通（有页间距）
     in-out property <bool> webtoon-mode: false;
     in-out property <length> continuous-gap: 8px;
@@ -304,6 +306,8 @@ export component ReaderWindow inherits Window {
     callback toggle-magnifier();
     /// 无痕阅读（READ-31）：菜单 / 右键 / 调整面板共用
     callback toggle-incognito();
+    /// 标记 / 取消当前页的跨页（`docs/06` READ-05）
+    callback toggle-wide-page();
     callback magnifier-size(int);
     callback magnifier-zoom-step(int);
     /// 设置面板：形状（0 = 矩形 / 1 = 圆形 / 2 = 圆环）与边缘缓动开关
@@ -518,6 +522,13 @@ export component ReaderWindow inherits Window {
                 checked: root.show-outline;
                 enabled: root.has-comic;
                 activated => { root.toggle-outline(); }
+            }
+            MenuItem {
+                title: @tr("标记本页为跨页");
+                checkable: true;
+                checked: root.current-page-is-wide;
+                enabled: root.has-comic;
+                activated => { root.toggle-wide-page(); }
             }
             MenuItem {
                 title: @tr("自动滚动（⇧⌘↓）");
@@ -1160,6 +1171,7 @@ export component ReaderWindow inherits Window {
                 show-outline: root.show-outline;
                 show-magnifier: root.show-magnifier;
                 incognito: root.incognito;
+                current-page-is-wide: root.current-page-is-wide;
                 fullscreen: root.fullscreen;
                 mode-index: root.mode-index;
                 open-adjacent(direction) => { root.open-adjacent(direction); }
@@ -1167,6 +1179,7 @@ export component ReaderWindow inherits Window {
                 toggle-thumbs => { root.toggle-thumbs(); }
                 toggle-outline => { root.toggle-outline(); }
                 toggle-incognito => { root.toggle-incognito(); }
+                toggle-wide-page => { root.toggle-wide-page(); }
                 toggle-magnifier => { root.toggle-magnifier(); }
                 set-fit(index) => { root.set-fit(index); }
                 rotate => { root.rotate(); }

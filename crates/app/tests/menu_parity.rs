@@ -18,8 +18,10 @@ const MENU_BAR: &str = include_str!("../ui/reader.slint");
 const CONTEXT_MENU: &str = include_str!("../ui/reader-context-menu.slint");
 
 /// 右键菜单上限（按源码里的**静态**条数算，含只在全屏时出现的那两项）：远超这个数
-/// 就说明又在往里面塞功能了。当前：常驻 11 项 + 全屏专属 2 项（全屏 / 显示/隐藏工具栏）= 13。
-const CONTEXT_MAX_ITEMS: usize = 14;
+/// 就说明又在往里面塞功能了。当前：常驻 13 项 + 全屏专属 2 项（全屏 / 显示/隐藏工具栏）= 15
+/// （2026-10-09 加「标记本页为跨页」——当前页动作符合收录口径，上限从 14 提到 15；
+/// 再加东西要先合并 / 移出旧项）。
+const CONTEXT_MAX_ITEMS: usize = 15;
 
 /// 必须保留的项（标题与顶部菜单逐字一致）。
 const CONTEXT_REQUIRED: [&str; 11] = [

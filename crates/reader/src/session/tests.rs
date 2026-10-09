@@ -525,3 +525,42 @@ fn incognito_open_never_persists_page_sizes() {
         reopened.key
     );
 }
+
+/// 手动跨页标记（`docs/06` READ-05）：落状态库、重开带回；`None` 恢复自动判定。
+#[test]
+fn wide_page_overrides_persist_across_sessions() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+    assert!(
+        fixture.opened.wide_page_overrides.is_empty(),
+        "首开没有手动标记"
+    );
+
+    fixture
+        .manager
+        .set_wide_page_override(&id, 2, Some(true))
+        .expect("标记跨页");
+    fixture
+        .manager
+        .set_wide_page_override(&id, 5, Some(false))
+        .expect("取消跨页");
+
+    let reopened = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_100)
+        .expect("重开");
+    assert_eq!(reopened.wide_page_overrides.get(&2), Some(&true));
+    assert_eq!(reopened.wide_page_overrides.get(&5), Some(&false));
+
+    // None = 恢复自动判定（删掉覆盖）
+    fixture
+        .manager
+        .set_wide_page_override(&reopened.session_id, 2, None)
+        .expect("恢复自动");
+    let again = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_200)
+        .expect("再开");
+    assert!(!again.wide_page_overrides.contains_key(&2), "覆盖应已删除");
+    assert_eq!(again.wide_page_overrides.get(&5), Some(&false));
+}

@@ -331,6 +331,9 @@ impl App {
         ui.on_toggle_incognito(move || this.toggle_incognito());
 
         let this = Rc::clone(self);
+        ui.on_toggle_wide_page(move || this.toggle_wide_page());
+
+        let this = Rc::clone(self);
         ui.on_magnifier_size(move |delta| this.magnifier_size(delta as f32));
 
         let this = Rc::clone(self);

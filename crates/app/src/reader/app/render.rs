@@ -29,6 +29,8 @@ pub(super) fn render_current(ui: &ReaderWindow, inner: &Arc<Inner>) {
     }
     let spec_state = inner.spec.lock().map(|spec| *spec).unwrap_or_default();
     let page = ui.get_page_index().max(1) as u32;
+    // 「标记本页为跨页」菜单的勾选态（READ-05；手动标记 / 启发式合并后的集合）
+    ui.set_current_page_is_wide(current.wide_pages.contains(&page));
     let pages = current.spread_of(page);
     tracing::debug!(page, ?pages, mode = ?current.layout.mode, "render_current");
     submit_unit(ui, inner, &current, pages, false);

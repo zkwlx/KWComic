@@ -914,6 +914,14 @@ static ENTRIES: &[(&str, &str)] = &[
         "密码连续错误 3 次，已停止打开",
         "Wrong password 3 times in a row; opening stopped",
     ),
+    (
+        "第 {} 页已标记为跨页（独占一屏）",
+        "Page {} marked as a double page (full screen)",
+    ),
+    (
+        "第 {} 页已取消跨页标记",
+        "Page {} is no longer a double page",
+    ),
     // ── Comic Vine 三步向导（LIB-24）──
     ("{} · {} 期", "{} · {} issues"),
     ("{} 期", "{} issues"),

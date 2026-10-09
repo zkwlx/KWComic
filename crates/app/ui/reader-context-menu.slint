@@ -20,6 +20,8 @@ export component ReaderContextMenu inherits Rectangle {
     in property <bool> show-magnifier: false;
     /// 无痕阅读（READ-31）：本次会话不记进度 / 时长 / 最近
     in property <bool> incognito: false;
+    /// 当前页是否在宽页集合里（READ-05 手动标记；勾选态）
+    in property <bool> current-page-is-wide: false;
     /// 当前是否全屏：全屏下顶部工具栏与底栏都不显示，右键菜单是鼠标唯一的出口，
     /// 因此只在这种情况下多给一项「全屏」（勾选态，点它退出）。
     in property <bool> fullscreen: false;
@@ -34,6 +36,8 @@ export component ReaderContextMenu inherits Rectangle {
     callback toggle-outline();
     /// 无痕阅读开关（READ-31）
     callback toggle-incognito();
+    /// 标记 / 取消当前页的跨页（READ-05）
+    callback toggle-wide-page();
     // ── 这一页怎么显示 ──
     callback set-fit(int);
     callback rotate();
@@ -112,6 +116,13 @@ export component ReaderContextMenu inherits Rectangle {
                 title: @tr("旋转本页（R / ⇧R）");
                 enabled: root.has-comic;
                 activated => { root.rotate(); }
+            }
+            MenuItem {
+                title: @tr("标记本页为跨页");
+                checkable: true;
+                checked: root.current-page-is-wide;
+                enabled: root.has-comic;
+                activated => { root.toggle-wide-page(); }
             }
             MenuItem {
                 title: @tr("放大镜");

@@ -129,6 +129,7 @@ pub(super) fn push_tile_screen(ui: &ReaderWindow, inner: &Arc<Inner>) {
         first
     };
     ui.set_page_index(selected as i32);
+    ui.set_current_page_is_wide(current.wide_pages.contains(&selected));
     ui.set_page_slider(selected as f32);
     ui.set_at_end(last >= current.page_count);
     ui.set_page_hint(SharedString::from(crate::tr!(

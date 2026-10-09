@@ -1236,6 +1236,9 @@ msgstr "This file is password-protected"
 msgid "目录"
 msgstr "Contents"
 
+msgid "标记本页为跨页"
+msgstr "Mark this page as a double page"
+
 msgid "这本没有目录"
 msgstr "This comic has no table of contents"
 
