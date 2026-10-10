@@ -370,6 +370,9 @@ struct Inner {
     pending_locked_open: Mutex<Option<OpenRequest>>,
     /// 平铺模式（READ-29）当前屏的起始页：窗口尺寸变化时按它重排
     tile_start: Mutex<u32>,
+    /// 显示区当前展示的屏（页数组）：翻页过渡（`docs/06` READ-01 附）据此判断是否真的换屏。
+    /// 唯一写入方是 `render` 的应用路径；打开新书时清空（第一屏不做过渡，避免跨书淡入）。
+    last_applied_pages: Mutex<Vec<u32>>,
     /// 放大镜（READ-20）：规格（唯一写入方是 `App` 的放大镜方法）与最近一次专属渲染的键
     /// （回投时拿它丢过期结果：翻页 / 改倍数后旧图不能盖上来）。
     magnifier: Mutex<MagnifierSpec>,
@@ -503,6 +506,7 @@ impl App {
             export_cancel: Mutex::new(None),
             pending_locked_open: Mutex::new(None),
             tile_start: Mutex::new(1),
+            last_applied_pages: Mutex::new(Vec::new()),
             magnifier: Mutex::new(magnifier_spec),
             magnifier_key: Mutex::new(None),
             magnifier_region: Mutex::new(None),
@@ -1043,6 +1047,10 @@ impl App {
                 clear_image_cache();
                 inner.pages.clear_decode_cache();
                 inner.pages.clear_inflight();
+                // 新书第一屏不做翻页过渡（否则会从上一本的图淡入）
+                if let Ok(mut last) = inner.last_applied_pages.lock() {
+                    last.clear();
+                }
 
                 ui.set_has_comic(true);
                 ui.set_title_text(SharedString::from(title.clone()));

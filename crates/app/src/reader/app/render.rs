@@ -104,7 +104,14 @@ fn submit_unit(
     if let Some((image, display)) = cached_page(&key) {
         tracing::debug!(?pages, "命中页面缓存");
         if !prefetch {
-            apply_page_image(ui, image, display);
+            apply_page_image(
+                ui,
+                inner,
+                image,
+                display,
+                &pages,
+                spec_state.low_performance,
+            );
         }
         return;
     }
@@ -344,7 +351,19 @@ pub(super) fn apply_render(
                         .map(|current| current.spread_of(ui.get_page_index().max(1) as u32))
                         .unwrap_or_default();
                     if showing == result.key.pages {
-                        apply_page_image(&ui, image, result.display);
+                        let low_performance = inner
+                            .spec
+                            .lock()
+                            .map(|spec| spec.low_performance)
+                            .unwrap_or(false);
+                        apply_page_image(
+                            &ui,
+                            &inner,
+                            image,
+                            result.display,
+                            &result.key.pages,
+                            low_performance,
+                        );
                         // 放大镜开着：主图换了就重取专属交付（翻页 / 缩放 / 滤镜都会走到这里）
                         request_magnifier_render(&ui, &inner);
                     } else {
@@ -356,8 +375,33 @@ pub(super) fn apply_render(
     });
 }
 
-fn apply_page_image(ui: &ReaderWindow, image: Image, display: (f32, f32)) {
-    ui.set_page_image(image);
+/// 应用一屏到显示区。`pages` 与上一次不同（真正的翻页）时给一次交叉淡入
+/// （`docs/06` READ-01 附）：底图记住上一屏，新屏从 0 淡入；低性能模式直接换。
+fn apply_page_image(
+    ui: &ReaderWindow,
+    inner: &Arc<Inner>,
+    image: Image,
+    display: (f32, f32),
+    pages: &[u32],
+    low_performance: bool,
+) {
+    let animate = inner
+        .last_applied_pages
+        .lock()
+        .map(|mut last| {
+            let changed = !last.is_empty() && last.as_slice() != pages;
+            *last = pages.to_vec();
+            changed
+        })
+        .unwrap_or(false)
+        && !low_performance;
+    if animate {
+        ui.set_page_image_previous(ui.get_page_image());
+        ui.set_page_image(image);
+        ui.set_page_fade_tick(ui.get_page_fade_tick() + 1);
+    } else {
+        ui.set_page_image(image);
+    }
     ui.set_page_display_width(display.0);
     ui.set_page_display_height(display.1);
     ui.set_page_loading(false);

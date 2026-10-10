@@ -1339,6 +1339,8 @@ fn screenshots_match_baseline() {
         ui.invoke_ui_activity();
         ui.set_show_toolbar(true);
         ui.set_toast_text("".into());
+        // 翻页过渡（docs/06 READ-01 附）会在换屏后 ~120ms 内做交叉淡入：等它走完再截图
+        settle(250);
         let _ = ui.window().take_snapshot();
         let snapshot = ui.window().take_snapshot().expect("混排双页截图");
         assert_matches_baseline("reader-double-mixed", &snapshot);

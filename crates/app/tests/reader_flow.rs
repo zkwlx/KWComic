@@ -202,6 +202,51 @@ fn reader_flow_smoke() {
         "末页再按下一页应停在 3（不越界）"
     );
 
+    // ── 翻页过渡（docs/06 READ-01 附）：换屏请求一次淡入（tick +1）；低性能模式直接换 ──
+    let fade_before = ui.get_page_fade_tick();
+    ui.invoke_goto_page(1);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), move |ui| {
+            ui.get_page_fade_tick() > fade_before && !ui.get_page_loading()
+        }),
+        "换屏应请求一次淡入（tick {} → {}）",
+        fade_before,
+        ui.get_page_fade_tick()
+    );
+    ui.invoke_toggle_low_performance();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_low_performance()),
+        "应打开低性能模式"
+    );
+    let fade_before = ui.get_page_fade_tick();
+    ui.invoke_goto_page(2);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 2 && !ui.get_page_loading()
+        }),
+        "低性能模式换页也应渲染完成"
+    );
+    // 等这一屏的交付落定再断言「没请求」：异步回投晚到时不能误判
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        ui.get_page_fade_tick(),
+        fade_before,
+        "低性能模式不应请求翻页过渡"
+    );
+    ui.invoke_toggle_low_performance();
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| !ui.get_low_performance()),
+        "关掉低性能模式"
+    );
+    // 回到第 3 页（下面的「进度落库」阶段等的是它）
+    ui.invoke_goto_page(3);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_page_index() == 3 && !ui.get_page_loading()
+        }),
+        "回到第 3 页"
+    );
+
     // ── 进度落库：页码变化后 350ms 防抖写入状态库 ──
     let state_db = comic_core::paths::reader_state_db_path(&data_root);
     let deadline = Instant::now() + Duration::from_secs(10);

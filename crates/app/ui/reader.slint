@@ -55,6 +55,11 @@ export component ReaderWindow inherits Window {
 
     // ── 页面渲染 ──
     in-out property <image> page-image;
+    /// 翻页过渡（`docs/06` READ-01 附）：底图 = 上一屏，新屏交叉淡入
+    in-out property <image> page-image-previous;
+    /// Rust 翻页时 +1 触发一次淡入（低性能模式不加 → 直接显示）
+    in-out property <int> page-fade-tick: 0;
+    in-out property <float> page-fade: 1.0;
     in-out property <bool> page-loading: false;
     in-out property <string> page-error: "";
     in-out property <length> page-display-width: 100px;
@@ -725,6 +730,26 @@ export component ReaderWindow inherits Window {
     }
 
     // ── 主体（铺满窗口；工具栏与底栏是 overlay，显隐不重排页面内容 —— READ-14 验收） ──
+    /// 翻页过渡的步进器（`docs/06` READ-01 附）：Rust 置 `page-fade-tick` → 新屏交叉淡入；
+    /// 低性能模式不会请求，`page-fade` 一直是 1（直接显示）。
+    private property <bool> page-fading: false;
+    page_fade_timer := Timer {
+        interval: 16ms;
+        running: root.page-fading;
+        triggered => {
+            root.page-fade = min(1.0, root.page-fade + 0.16);
+            if (root.page-fade >= 1.0) {
+                root.page-fading = false;
+            }
+        }
+    }
+    changed page-fade-tick => {
+        if (root.page-fade-tick > 0) {
+            root.page-fade = 0.0;
+            root.page-fading = true;
+        }
+    }
+
     // 页面区**直接铺满窗口**：以前外面套了一个没写宽高的 `HorizontalLayout`，
     // Slint 就按内容 preferred 给它定尺寸——空状态里最宽那行（实测 344px）成了页面区宽度，
     // 渲染视口跟着缩、整页贴到左下角（2026-10-01 图标改动让空状态变窄后暴露）。
@@ -742,12 +767,22 @@ export component ReaderWindow inherits Window {
                 content-width: max(self.width, root.page-display-width);
                 content-height: max(self.height, root.page-display-height);
                 // 交付图尺寸变了（翻页 / 缩放 / 窗口变化）→ 放大镜用的页面位置跟着更新
+                // 翻页过渡的底图 = 上一屏（新屏在上层交叉淡入；低性能模式两层都直接换）
+                Image {
+                    x: (single_flick.content-width - self.width) / 2;
+                    y: (single_flick.content-height - self.height) / 2;
+                    width: root.page-display-width;
+                    height: root.page-display-height;
+                    source: root.page-image-previous;
+                    image-fit: fill;
+                }
                 rendered_page := Image {
                     x: (single_flick.content-width - self.width) / 2;
                     y: (single_flick.content-height - self.height) / 2;
                     width: root.page-display-width;
                     height: root.page-display-height;
                     source: root.page-image;
+                    opacity: root.page-fade;
                     image-fit: fill;
                     changed width => {
                         root.update-page-screen(single_flick.content-x, single_flick.content-y, single_flick.content-width, single_flick.content-height);
