@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use comic_reader_core::{ReaderStateStore, SessionManager};
 use comic_suite_desktop::settings::{AppScope, Settings};
 use comic_suite_desktop::{ReaderWindow, reader::app::App};
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, SharedString};
 
 /// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
 fn wait_until_ui(
@@ -914,6 +914,62 @@ fn reader_flow_smoke() {
                 .row_data(0)
                 .is_some_and(|item| item.state == 0)
     }));
+
+    // 命名书签（READ-17 扩展）：加（页 = 当前页 5）→ 改名 → 跳转 → 删除
+    assert_eq!(ui.get_page_index(), 5, "命名书签用例假定当前在第 5 页");
+    ui.invoke_add_named_bookmark(SharedString::from("续读点"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            let rows = ui.get_named_bookmarks();
+            rows.row_count() == 1
+                && rows
+                    .row_data(0)
+                    .is_some_and(|item| item.page == 5 && item.name == "续读点")
+        }),
+        "应加出一条命名书签（第 5 页 · 续读点）"
+    );
+    ui.invoke_begin_named_bookmark_rename(0);
+    assert_eq!(
+        ui.get_named_bookmark_text(),
+        SharedString::from("续读点"),
+        "进入改名态后输入框应预填原名"
+    );
+    ui.invoke_save_named_bookmark(0, SharedString::from("改名后"));
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            ui.get_named_bookmarks()
+                .row_data(0)
+                .is_some_and(|item| item.name == "改名后")
+                && ui.get_named_bookmark_rename() == -1
+        }),
+        "改名应写回模型并退出改名态"
+    );
+    ui.invoke_goto_page(1);
+    assert!(wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+        ui.get_page_index() == 1
+    }));
+    ui.invoke_jump_named_bookmark(0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            !ui.get_show_bookmarks() && ui.get_page_index() == 5
+        }),
+        "命名书签跳转应关窗并跳到第 5 页，实际 page={} show={}",
+        ui.get_page_index(),
+        ui.get_show_bookmarks()
+    );
+    ui.invoke_open_bookmarks_dialog();
+    assert!(wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+        ui.get_show_bookmarks() && ui.get_named_bookmarks().row_count() == 1
+    }));
+    ui.invoke_delete_named_bookmark(0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui
+            .get_named_bookmarks()
+            .row_count()
+            == 0),
+        "删除后命名书签列表应为空"
+    );
+
     // 关掉对话框；「无效书签」判定留给 unit/手工验证（需要替换文件才造得出来）
     ui.invoke_close_bookmarks_dialog();
     assert!(!ui.get_show_bookmarks());

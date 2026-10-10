@@ -1254,6 +1254,24 @@ msgstr "Export…"
 msgid "在新窗口中打开…"
 msgstr "Open in a new window…"
 
+msgid "命名书签（不限数量）"
+msgstr "Named bookmarks (unlimited)"
+
+msgid "书签名字"
+msgstr "Bookmark name"
+
+msgid "保存改名"
+msgstr "Save name"
+
+msgid "添加当前页"
+msgstr "Add current page"
+
+msgid "还没有命名书签：输入名字，点「添加当前页」"
+msgstr "No named bookmarks yet: type a name and click “Add current page”"
+
+msgid "第 {} 页 · {}"
+msgstr "Page {} · {}"
+
 msgid "只对本书生效"
 msgstr "This book only"
 

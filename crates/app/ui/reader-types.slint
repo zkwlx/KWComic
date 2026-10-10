@@ -62,6 +62,15 @@ export struct ReaderBookmarkItem {
     state: int,
 }
 
+/// 命名书签的一行（`docs/06` READ-17 扩展：无限位、带名字）。
+export struct ReaderNamedBookmarkItem {
+    /// 0 起的下标（改名 / 删除 / 跳转都按它寻址，与 Rust 侧列表同序）。
+    index: int,
+    /// 1 起页码。
+    page: int,
+    name: string,
+}
+
 /// 空状态里的“最近打开”一行。
 export struct ReaderRecentItem {
     title: string,

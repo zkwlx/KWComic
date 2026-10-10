@@ -17,7 +17,10 @@ use crate::reader::pages::region_from_key;
 use comic_reader_core::ProblemKind;
 use slint::SharedPixelBuffer;
 
-use crate::{ReaderBookmarkItem, ReaderOutlineItem, ReaderProblemItem, ReaderThumbItem};
+use crate::{
+    ReaderBookmarkItem, ReaderNamedBookmarkItem, ReaderOutlineItem, ReaderProblemItem,
+    ReaderThumbItem,
+};
 
 /// 提交当前展开页的渲染（UI 线程）。
 pub(super) fn render_current(ui: &ReaderWindow, inner: &Arc<Inner>) {
@@ -656,4 +659,22 @@ pub(super) fn push_bookmarks_for(ui: &ReaderWindow, inner: &Arc<Inner>) {
         })
         .collect();
     ui.set_bookmarks(ModelRc::new(VecModel::from(items)));
+}
+
+/// 组织命名书签列表（READ-17 扩展）：下标与 Rust 侧列表同序（改名 / 删除按它寻址）。
+pub(super) fn push_named_bookmarks_for(ui: &ReaderWindow, inner: &Arc<Inner>) {
+    let Some(current) = inner.state.lock().ok().and_then(|state| state.clone()) else {
+        return;
+    };
+    let items: Vec<ReaderNamedBookmarkItem> = current
+        .named_bookmarks
+        .iter()
+        .enumerate()
+        .map(|(index, bookmark)| ReaderNamedBookmarkItem {
+            index: index as i32,
+            page: bookmark.page as i32,
+            name: SharedString::from(bookmark.name.clone()),
+        })
+        .collect();
+    ui.set_named_bookmarks(ModelRc::new(VecModel::from(items)));
 }

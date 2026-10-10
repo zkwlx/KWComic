@@ -23,6 +23,8 @@ pub struct PersistedState {
     pub wide_page_overrides: String,
     /// 逐书固定显示设置（`docs/06` READ-29 附「只对本书生效」）：JSON `BookOverrides`，空串 = 全跟随全局。
     pub book_overrides: String,
+    /// 命名书签（`docs/06` READ-17 扩展）：JSON 数组 `[{page,name,createdAt}]`，空串 = 没有。
+    pub named_bookmarks: String,
     pub current_page: u32,
     pub read: bool,
     pub bookmark1: i32,
@@ -42,6 +44,7 @@ impl Default for PersistedState {
             page_rotation: "{}".to_string(),
             wide_page_overrides: "{}".to_string(),
             book_overrides: String::new(),
+            named_bookmarks: String::new(),
             current_page: 1,
             read: false,
             bookmark1: -1,
@@ -167,6 +170,8 @@ impl ReaderStateStore {
                  wide_page_overrides TEXT NOT NULL DEFAULT '',
                  -- 逐书固定显示设置（docs/06 READ-29 附）：JSON 对象，空串 = 全跟随全局
                  book_overrides    TEXT NOT NULL DEFAULT '',
+                 -- 命名书签（docs/06 READ-17 扩展）：JSON 数组，空串 = 没有
+                 named_bookmarks   TEXT NOT NULL DEFAULT '',
                  last_time_opened  INTEGER
              );
              CREATE TABLE IF NOT EXISTS recent_file (
@@ -209,6 +214,10 @@ impl ReaderStateStore {
         );
         let _ = connection.execute(
             "ALTER TABLE reader_state ADD COLUMN book_overrides TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN named_bookmarks TEXT NOT NULL DEFAULT ''",
             [],
         );
         Ok(())
@@ -255,7 +264,7 @@ impl ReaderStateStore {
         let mut statement = connection.prepare(
             "SELECT image_filters, rotation, page_rotation, current_page, read, bookmark1,
                     bookmark2, bookmark3, view_mode, reading_direction, cover_single, offset,
-                    wide_page_overrides, book_overrides
+                    wide_page_overrides, book_overrides, named_bookmarks
              FROM reader_state WHERE hash = ?1",
         )?;
         let mut rows = statement.query([hash])?;
@@ -277,6 +286,7 @@ impl ReaderStateStore {
             offset: row.get::<_, i64>(11)? as u8,
             wide_page_overrides: row.get(12)?,
             book_overrides: row.get(13)?,
+            named_bookmarks: row.get(14)?,
         }))
     }
 
@@ -351,9 +361,9 @@ impl ReaderStateStore {
                 (hash, path, title, page_count, image_filters, rotation, page_rotation,
                  current_page, read, bookmark1, bookmark2, bookmark3, view_mode,
                  reading_direction, cover_single, offset, wide_page_overrides, book_overrides,
-                 last_time_opened)
+                 named_bookmarks, last_time_opened)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19)
+                     ?17, ?18, ?19, ?20)
              ON CONFLICT(hash) DO UPDATE SET
                  path = excluded.path,
                  title = excluded.title,
@@ -372,6 +382,7 @@ impl ReaderStateStore {
                  offset = excluded.offset,
                  wide_page_overrides = excluded.wide_page_overrides,
                  book_overrides = excluded.book_overrides,
+                 named_bookmarks = excluded.named_bookmarks,
                  last_time_opened = excluded.last_time_opened",
             rusqlite::params![
                 hash,
@@ -392,6 +403,7 @@ impl ReaderStateStore {
                 state.offset as i64,
                 state.wide_page_overrides,
                 state.book_overrides,
+                state.named_bookmarks,
                 opened_at,
             ],
         )?;
@@ -653,6 +665,31 @@ mod tests {
                 .expect("存在")
                 .book_overrides,
             ""
+        );
+    }
+
+    /// 命名书签（`docs/06` READ-17 扩展）：随状态保存 / 读回。
+    #[test]
+    fn named_bookmarks_round_trip() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        let persisted = PersistedState {
+            named_bookmarks: r#"[{"page":3,"name":"关键页","createdAt":1}]"#.to_string(),
+            ..PersistedState::default()
+        };
+        store
+            .save(
+                "hash-1",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                6,
+                &persisted,
+                1_700_000_000,
+            )
+            .expect("保存");
+        let loaded = store.load("hash-1").expect("读取").expect("存在");
+        assert_eq!(
+            loaded.named_bookmarks,
+            r#"[{"page":3,"name":"关键页","createdAt":1}]"#
         );
     }
 

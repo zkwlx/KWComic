@@ -16,7 +16,7 @@ import { ReaderOutline } from "reader-outline.slint";
 import { ReaderBookmarksDialog } from "reader-bookmarks-dialog.slint";
 import { ReaderShortcutsDialog } from "reader-shortcuts-dialog.slint";
 import { ReaderContextMenu } from "reader-context-menu.slint";
-import { ReaderBookmarkItem, ReaderOutlineItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutEditorItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
+import { ReaderBookmarkItem, ReaderNamedBookmarkItem, ReaderOutlineItem, ReaderPageItem, ReaderProblemItem, ReaderRecentItem, ReaderShortcutEditorItem, ReaderShortcutRow, ReaderThumbItem, ReaderTileItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component ReaderWindow inherits Window {
@@ -201,6 +201,10 @@ export component ReaderWindow inherits Window {
     /// 书签对话框（READ-17）：三格书签 + 缩略图
     in-out property <bool> show-bookmarks: false;
     in-out property <[ReaderBookmarkItem]> bookmarks;
+    /// 命名书签（READ-17 扩展）：对话框列表 + 输入框 / 改名状态
+    in-out property <[ReaderNamedBookmarkItem]> named-bookmarks;
+    in-out property <string> named-bookmark-text: "";
+    in-out property <int> named-bookmark-rename: -1;
     /// 窗口是否全屏（由 Rust 与系统状态同步）
     in-out property <bool> fullscreen: false;
     in-out property <string> toast-text: "";
@@ -368,6 +372,13 @@ export component ReaderWindow inherits Window {
     callback open-bookmarks-dialog();
     callback close-bookmarks-dialog();
     callback clear-bookmark(int);
+    /// 命名书签（READ-17 扩展）：添加当前页 / 保存改名 / 取消改名 / 跳转 / 进入改名 / 删除
+    callback add-named-bookmark(string);
+    callback save-named-bookmark(int, string);
+    callback cancel-named-bookmark-rename();
+    callback jump-named-bookmark(int);
+    callback begin-named-bookmark-rename(int);
+    callback delete-named-bookmark(int);
     callback cancel-export();
     callback open-recent();
     /// GAP-P2-7：最近列表条目（缺失项只提示，不打开）
@@ -1495,9 +1506,18 @@ export component ReaderWindow inherits Window {
     ReaderBookmarksDialog {
         show-bookmarks: root.show-bookmarks;
         bookmarks: root.bookmarks;
+        named-bookmarks: root.named-bookmarks;
+        named-text <=> root.named-bookmark-text;
+        rename-index <=> root.named-bookmark-rename;
         jump(slot) => { root.goto-bookmark(slot); }
         set-here(slot) => { root.set-bookmark(slot); }
         clear(slot) => { root.clear-bookmark(slot); }
+        add-named(text) => { root.add-named-bookmark(text); }
+        save-named(index, text) => { root.save-named-bookmark(index, text); }
+        cancel-named-rename => { root.cancel-named-bookmark-rename(); }
+        jump-named(index) => { root.jump-named-bookmark(index); }
+        begin-named-rename(index) => { root.begin-named-bookmark-rename(index); }
+        delete-named(index) => { root.delete-named-bookmark(index); }
         close => { root.close-bookmarks-dialog(); }
     }
 }

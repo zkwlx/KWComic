@@ -260,6 +260,19 @@ impl App {
         ui.on_open_bookmarks_dialog(move || this.open_bookmarks_dialog());
 
         let this = Rc::clone(self);
+        ui.on_add_named_bookmark(move |name| this.add_named_bookmark(name));
+        let this = Rc::clone(self);
+        ui.on_save_named_bookmark(move |index, name| this.save_named_bookmark(index, name));
+        let this = Rc::clone(self);
+        ui.on_cancel_named_bookmark_rename(move || this.cancel_named_bookmark_rename());
+        let this = Rc::clone(self);
+        ui.on_jump_named_bookmark(move |index| this.jump_named_bookmark(index));
+        let this = Rc::clone(self);
+        ui.on_begin_named_bookmark_rename(move |index| this.begin_named_bookmark_rename(index));
+        let this = Rc::clone(self);
+        ui.on_delete_named_bookmark(move |index| this.delete_named_bookmark(index));
+
+        let this = Rc::clone(self);
         ui.on_close_bookmarks_dialog(move || {
             if let Some(ui) = this.ui.upgrade() {
                 ui.set_show_bookmarks(false);

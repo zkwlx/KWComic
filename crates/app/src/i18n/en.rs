@@ -427,6 +427,15 @@ static ENTRIES: &[(&str, &str)] = &[
     ("创建失败：{}", "Create failed: {}"),
     ("删除备份失败：{}", "Failed to delete the backup: {}"),
     ("删除失败：{}", "Delete failed: {}"),
+    // ── 命名书签（docs/06 READ-17 扩展）──
+    (
+        "已加命名书签：第 {} 页 · {}",
+        "Named bookmark added: page {} · {}",
+    ),
+    ("加命名书签失败：{}", "Failed to add a named bookmark: {}"),
+    ("已改名", "Renamed"),
+    ("改名失败：{}", "Rename failed: {}"),
+    ("已删除命名书签", "Named bookmark deleted"),
     ("副刊册数", "Supplement volume count"),
     ("参数不合法：{}", "Invalid argument: {}"),
     (

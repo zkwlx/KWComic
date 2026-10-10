@@ -607,3 +607,61 @@ fn book_overrides_persist_across_sessions() {
         .expect("再开");
     assert!(!again.book_overrides.pinned, "取消固定后应跟随全局");
 }
+
+/// 命名书签（`docs/06` READ-17 扩展）：加 / 改名 / 删除 + 重开带回；空名字与越界报错。
+#[test]
+fn named_bookmarks_persist_and_validate() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+    assert!(
+        fixture.opened.named_bookmarks.is_empty(),
+        "首开没有命名书签"
+    );
+
+    let named = fixture
+        .manager
+        .add_named_bookmark(&id, 3, " 关键页 ")
+        .expect("加");
+    assert_eq!(named.len(), 1);
+    assert_eq!((named[0].page, named[0].name.as_str()), (3, "关键页"));
+    let named = fixture
+        .manager
+        .add_named_bookmark(&id, 5, "结尾")
+        .expect("加第二条");
+    assert_eq!(named.len(), 2);
+    assert!(
+        matches!(
+            fixture.manager.add_named_bookmark(&id, 1, "   "),
+            Err(ReaderError::Invalid(_))
+        ),
+        "空名字应被拒绝"
+    );
+    assert!(
+        matches!(
+            fixture.manager.rename_named_bookmark(&id, 9, "x"),
+            Err(ReaderError::Invalid(_))
+        ),
+        "越界下标应被拒绝"
+    );
+
+    let named = fixture
+        .manager
+        .rename_named_bookmark(&id, 0, "改名后")
+        .expect("改名");
+    assert_eq!(named[0].name, "改名后");
+    let named = fixture
+        .manager
+        .remove_named_bookmark(&id, 1)
+        .expect("删第二条");
+    assert_eq!(named.len(), 1);
+
+    let reopened = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_100)
+        .expect("重开");
+    assert_eq!(reopened.named_bookmarks.len(), 1);
+    let bookmark = &reopened.named_bookmarks[0];
+    assert_eq!(bookmark.page, 3);
+    assert_eq!(bookmark.name, "改名后", "名字应去掉首尾空白");
+    assert!(bookmark.created_at > 0);
+}

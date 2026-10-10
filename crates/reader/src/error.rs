@@ -11,6 +11,8 @@ pub enum ReaderError {
     PageOutOfRange { page: u32, page_count: u32 },
     #[error("书签槽位非法: {0}（应为 0..=2）")]
     InvalidBookmarkSlot(usize),
+    #[error("参数非法: {0}")]
+    Invalid(String),
     #[error("归档错误: {0}")]
     Archive(#[from] ArchiveError),
     #[error("图像错误: {0}")]
@@ -38,6 +40,7 @@ impl From<ReaderError> for comic_core::error::AppError {
             ReaderError::InvalidBookmarkSlot(slot) => {
                 AppError::InvalidInput(format!("书签槽位 {slot} 非法"))
             }
+            ReaderError::Invalid(reason) => AppError::InvalidInput(reason),
             ReaderError::Archive(err) => err.into(),
             ReaderError::Imaging(err) => err.into(),
             ReaderError::State(detail) => AppError::DatabaseCorrupt(detail),
@@ -58,6 +61,7 @@ mod tests {
                 ReaderError::SessionNotFound("x".into()),
                 ErrorCode::NotFound,
             ),
+            (ReaderError::Invalid("x".into()), ErrorCode::InvalidInput),
             (
                 ReaderError::PageOutOfRange {
                     page: 9,

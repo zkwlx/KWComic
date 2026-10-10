@@ -1,17 +1,32 @@
-// 书签对话框（READ-17）：三格书签的缩略图 + 页码，跳转 / 设为当前页 / 清除。
+// 书签对话框（READ-17）：三格书签的缩略图 + 页码，跳转 / 设为当前页 / 清除；
+// 下半部分管理「命名书签」（2026-10-10：无限位、带名字——添加当前页 / 跳转 / 改名 / 删除）。
 // 属性 / 回调由 ReaderWindow 装配（数据在 Rust 侧组织，组件不写业务规则）。
 
+import { LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ReaderBookmarkItem } from "reader-types.slint";
+import { ReaderBookmarkItem, ReaderNamedBookmarkItem } from "reader-types.slint";
 import { ToolButton } from "widgets.slint";
 
 export component ReaderBookmarksDialog inherits Rectangle {
     in property <bool> show-bookmarks: false;
     in property <[ReaderBookmarkItem]> bookmarks;
+    in property <[ReaderNamedBookmarkItem]> named-bookmarks;
+    /// 输入框内容（添加 / 改名共用）
+    in-out property <string> named-text: "";
+    /// >= 0 = 正在给这一条改名（按钮变「保存改名」，多一个「取消」）
+    in-out property <int> rename-index: -1;
 
     callback jump(int);
     callback set-here(int);
     callback clear(int);
+    /// 加一条命名书签（名字取自输入框，页 = 当前页）
+    callback add-named(string);
+    /// 保存第 index 条的改名
+    callback save-named(int, string);
+    callback cancel-named-rename();
+    callback jump-named(int);
+    callback begin-named-rename(int);
+    callback delete-named(int);
     callback close();
 
     visible: root.show-bookmarks;
@@ -94,6 +109,84 @@ export component ReaderBookmarksDialog inherits Rectangle {
                         text: @tr("清除");
                         enabled: bookmark.state != 0;
                         clicked => { root.clear(bookmark.slot); }
+                    }
+                }
+            }
+
+            // ── 命名书签（READ-17 扩展）：无限位、带名字 ──
+            Rectangle { height: 1px; background: Theme.border; }
+            Text {
+                text: @tr("命名书签（不限数量）");
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                LineEdit {
+                    placeholder-text: @tr("书签名字");
+                    text <=> root.named-text;
+                    accepted(text) => {
+                        if (root.rename-index >= 0) {
+                            root.save-named(root.rename-index, text);
+                        } else {
+                            root.add-named(text);
+                        }
+                    }
+                }
+                ToolButton {
+                    text: root.rename-index >= 0 ? @tr("保存改名") : @tr("添加当前页");
+                    clicked => {
+                        if (root.rename-index >= 0) {
+                            root.save-named(root.rename-index, root.named-text);
+                        } else {
+                            root.add-named(root.named-text);
+                        }
+                    }
+                }
+                if (root.rename-index >= 0): ToolButton {
+                    text: @tr("取消");
+                    clicked => { root.cancel-named-rename(); }
+                }
+            }
+            if (root.named-bookmarks.length == 0): Text {
+                text: @tr("还没有命名书签：输入名字，点「添加当前页」");
+                font-size: 11px;
+                color: Theme.text-2;
+            }
+            if (root.named-bookmarks.length > 0): ScrollView {
+                height: 132px;
+                VerticalLayout {
+                    spacing: 4px;
+                    for item in root.named-bookmarks: Rectangle {
+                        height: 26px;
+                        background: Theme.surface-2;
+                        border-radius: Theme.radius-s;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 4px;
+                            spacing: 6px;
+                            Text {
+                                text: @tr("第 {} 页 · {}", item.page, item.name);
+                                font-size: 11px;
+                                color: Theme.text;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            ToolButton {
+                                text: @tr("跳转");
+                                clicked => { root.jump-named(item.index); }
+                            }
+                            ToolButton {
+                                text: @tr("改名");
+                                clicked => { root.begin-named-rename(item.index); }
+                            }
+                            ToolButton {
+                                text: @tr("删除");
+                                clicked => { root.delete-named(item.index); }
+                            }
+                        }
                     }
                 }
             }

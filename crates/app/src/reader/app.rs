@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
 use comic_reader_core::{
     BookOverrides, ExportFormat, ExportJob, ExportNaming, ExportRequest, LayoutOptions,
-    OverwritePolicy, PageSizes, QueueDirection, ReaderSession, ReadingDirection, SessionManager,
-    ViewMode, spread_index, spreads_with_wide_pages,
+    NamedBookmark, OverwritePolicy, PageSizes, QueueDirection, ReaderSession, ReadingDirection,
+    SessionManager, ViewMode, spread_index, spreads_with_wide_pages,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
@@ -80,8 +80,8 @@ use persist::{
     persist_progress_async, persist_rotation, rotation_applied_toast, save_image_options,
 };
 use render::{
-    apply_render, mark_active_thumb, push_bookmarks_for, push_outline_for,
-    push_pages_if_continuous, push_problems, push_thumbs_for, render_current,
+    apply_render, mark_active_thumb, push_bookmarks_for, push_named_bookmarks_for,
+    push_outline_for, push_pages_if_continuous, push_problems, push_thumbs_for, render_current,
     request_continuous_page,
 };
 use tile::{
@@ -226,6 +226,8 @@ struct Current {
     wide_page_overrides: std::collections::HashMap<u32, bool>,
     /// 逐书固定的显示设置（READ-29 附「只对本书生效」）。
     book_overrides: BookOverrides,
+    /// 命名书签（READ-17 扩展；下标与界面模型同序）。
+    named_bookmarks: Vec<NamedBookmark>,
     /// 逐页旋转覆盖（READ-10）：页 → 角度；未命中时用整本的 `rotation`
     page_rotations: std::collections::HashMap<u32, u16>,
 }
@@ -1071,6 +1073,7 @@ impl App {
                     ),
                     wide_page_overrides: wide_overrides,
                     book_overrides: opened.book_overrides,
+                    named_bookmarks: opened.named_bookmarks.clone(),
                     page_rotations: opened.page_rotation.clone(),
                 };
                 current.refresh_spreads();
@@ -2130,6 +2133,135 @@ impl App {
             }
         }
         push_bookmarks_for(&ui, &self.inner);
+        push_named_bookmarks_for(&ui, &self.inner);
+    }
+
+    /// 命名书签变更后的统一收尾：更新会话缓存 + 对话框模型（READ-17 扩展）。
+    fn apply_named_bookmarks(&self, ui: &ReaderWindow, named: Vec<NamedBookmark>) {
+        if let Ok(mut slot) = self.inner.state.lock()
+            && let Some(stored) = slot.as_mut()
+        {
+            stored.named_bookmarks = named;
+        }
+        push_named_bookmarks_for(ui, &self.inner);
+    }
+
+    /// 加一条命名书签（READ-17 扩展）：页 = 当前页，名字取对话框输入框。
+    fn add_named_bookmark(self: &Rc<Self>, name: SharedString) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(current) = self.current() else {
+            return;
+        };
+        let page = ui.get_page_index().max(1) as u32;
+        match self
+            .inner
+            .manager
+            .add_named_bookmark(&current.id, page, &name)
+        {
+            Ok(named) => {
+                let trimmed = name.trim().to_string();
+                ui.set_named_bookmark_text(SharedString::default());
+                ui.set_named_bookmark_rename(-1);
+                self.apply_named_bookmarks(&ui, named);
+                set_status_toast(
+                    &self.ui,
+                    crate::tr!("已加命名书签：第 {} 页 · {}", page, trimmed),
+                );
+            }
+            Err(error) => {
+                set_status_toast(&self.ui, crate::tr!("加命名书签失败：{}", error));
+            }
+        }
+    }
+
+    /// 保存命名书签的改名（READ-17 扩展）。
+    fn save_named_bookmark(self: &Rc<Self>, index: i32, name: SharedString) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(current) = self.current() else {
+            return;
+        };
+        let index = index.max(0) as usize;
+        match self
+            .inner
+            .manager
+            .rename_named_bookmark(&current.id, index, &name)
+        {
+            Ok(named) => {
+                ui.set_named_bookmark_text(SharedString::default());
+                ui.set_named_bookmark_rename(-1);
+                self.apply_named_bookmarks(&ui, named);
+                set_status_toast(&self.ui, crate::tr!("已改名").to_string());
+            }
+            Err(error) => {
+                set_status_toast(&self.ui, crate::tr!("改名失败：{}", error));
+            }
+        }
+    }
+
+    /// 进入 / 取消命名书签的改名状态（READ-17 扩展）。
+    fn begin_named_bookmark_rename(self: &Rc<Self>, index: i32) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(current) = self.current() else {
+            return;
+        };
+        let Some(bookmark) = current.named_bookmarks.get(index.max(0) as usize) else {
+            return;
+        };
+        ui.set_named_bookmark_text(SharedString::from(bookmark.name.clone()));
+        ui.set_named_bookmark_rename(index.max(0));
+    }
+
+    fn cancel_named_bookmark_rename(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_named_bookmark_text(SharedString::default());
+        ui.set_named_bookmark_rename(-1);
+    }
+
+    /// 跳到某条命名书签（READ-17 扩展）：关掉对话框再跳，和格位书签同一条路径。
+    fn jump_named_bookmark(self: &Rc<Self>, index: i32) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let Some(bookmark) = current.named_bookmarks.get(index.max(0) as usize) else {
+            return;
+        };
+        let page = bookmark.page;
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_show_bookmarks(false);
+        }
+        self.goto_page_with_half(page, 0);
+    }
+
+    /// 删掉某条命名书签（READ-17 扩展）。
+    fn delete_named_bookmark(self: &Rc<Self>, index: i32) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(current) = self.current() else {
+            return;
+        };
+        let index = index.max(0) as usize;
+        match self.inner.manager.remove_named_bookmark(&current.id, index) {
+            Ok(named) => {
+                if ui.get_named_bookmark_rename() == index as i32 {
+                    ui.set_named_bookmark_text(SharedString::default());
+                    ui.set_named_bookmark_rename(-1);
+                }
+                self.apply_named_bookmarks(&ui, named);
+                set_status_toast(&self.ui, crate::tr!("已删除命名书签").to_string());
+            }
+            Err(error) => {
+                set_status_toast(&self.ui, crate::tr!("删除失败：{}", error));
+            }
+        }
     }
 
     /// 显式清除一格书签（对话框的「清除」；与 `set_bookmark` 的「同页再按 = 清除」互补）。

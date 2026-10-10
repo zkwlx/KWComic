@@ -17,6 +17,18 @@ use crate::state_store::{PersistedState, ReaderStateStore, RecentEntry};
 /// 逐页尺寸：`(宽, 高)`，索引 0 = 第 1 页；`None` = 该页没有尺寸（探测失败 / 来源不提供）。
 pub type PageSizes = Vec<Option<(u32, u32)>>;
 
+/// 命名书签（`docs/06` READ-17 扩展）：无限位、带名字，跟内容哈希一起落阅读状态库。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedBookmark {
+    /// 1 起页码。
+    pub page: u32,
+    pub name: String,
+    /// 加入时刻（UTC 秒；列表按加入顺序展示）。
+    #[serde(default)]
+    pub created_at: i64,
+}
+
 /// 逐书固定的显示设置（`docs/06` READ-29 附：「只对本书生效」）。
 ///
 /// `pinned = false`（默认）时全部跟随全局偏好；`pinned = true` 时打开本书**不**用全局偏好
@@ -49,6 +61,8 @@ pub struct SessionState {
     pub wide_page_overrides: std::collections::HashMap<u32, bool>,
     /// 逐书固定的显示设置（「只对本书生效」；READ-29 附）。
     pub book_overrides: BookOverrides,
+    /// 命名书签（READ-17 扩展）：按加入顺序排列（下标 = 界面模型下标）。
+    pub named_bookmarks: Vec<NamedBookmark>,
 }
 
 impl Default for SessionState {
@@ -61,6 +75,7 @@ impl Default for SessionState {
             page_rotation: std::collections::HashMap::new(),
             wide_page_overrides: std::collections::HashMap::new(),
             book_overrides: BookOverrides::default(),
+            named_bookmarks: Vec::new(),
             filters: Filters::NONE,
             rotation: Rotation::None,
             layout: LayoutOptions::default(),
@@ -122,6 +137,8 @@ pub struct OpenedComic {
     pub wide_page_overrides: std::collections::HashMap<u32, bool>,
     /// 逐书固定的显示设置（READ-29 附「只对本书生效」）。
     pub book_overrides: BookOverrides,
+    /// 命名书签（READ-17 扩展）。
+    pub named_bookmarks: Vec<NamedBookmark>,
 }
 
 /// 会话摘要（供 UI 查询）。
@@ -363,6 +380,7 @@ impl SessionManager {
                 .unwrap_or_default(),
             wide_page_overrides: session.state.wide_page_overrides.clone(),
             book_overrides: session.state.book_overrides,
+            named_bookmarks: session.state.named_bookmarks.clone(),
         };
 
         // 无痕阅读（READ-31）：打开路径不写状态、不记「打开次数 / 最近」
@@ -383,6 +401,8 @@ impl SessionManager {
                         .unwrap_or_else(|_| "{}".to_string()),
                     book_overrides: serde_json::to_string(&session.state.book_overrides)
                         .unwrap_or_default(),
+                    named_bookmarks: serde_json::to_string(&session.state.named_bookmarks)
+                        .unwrap_or_else(|_| "[]".to_string()),
                     current_page: session.state.current_page,
                     read: session.state.read,
                     bookmark1: session.state.bookmarks[0],
@@ -671,6 +691,115 @@ impl SessionManager {
             SystemClock.now_unix(),
         )?;
         Ok(())
+    }
+
+    /// 加一条命名书签（`docs/06` READ-17 扩展）：`name` 不能为空（去空白后）。
+    /// 返回更新后的完整列表（界面模型与它同序）。
+    pub fn add_named_bookmark(
+        &self,
+        id: &str,
+        page: u32,
+        name: &str,
+    ) -> Result<Vec<NamedBookmark>, ReaderError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ReaderError::Invalid("书签名字不能为空".to_string()));
+        }
+        let session = self.session(id)?;
+        let (named, persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            let page = page.clamp(1, guard.page_count.max(1));
+            guard.state.named_bookmarks.push(NamedBookmark {
+                page,
+                name: name.to_string(),
+                created_at: SystemClock.now_unix(),
+            });
+            (
+                guard.state.named_bookmarks.clone(),
+                persisted_from(&guard),
+                PersistTarget::of(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(named)
+    }
+
+    /// 给第 `index` 条命名书签改名（名字不能为空）；返回更新后的完整列表。
+    pub fn rename_named_bookmark(
+        &self,
+        id: &str,
+        index: usize,
+        name: &str,
+    ) -> Result<Vec<NamedBookmark>, ReaderError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ReaderError::Invalid("书签名字不能为空".to_string()));
+        }
+        let session = self.session(id)?;
+        let (named, persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            let Some(bookmark) = guard.state.named_bookmarks.get_mut(index) else {
+                return Err(ReaderError::Invalid(format!("书签下标越界: {index}")));
+            };
+            bookmark.name = name.to_string();
+            (
+                guard.state.named_bookmarks.clone(),
+                persisted_from(&guard),
+                PersistTarget::of(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(named)
+    }
+
+    /// 删掉第 `index` 条命名书签；返回更新后的完整列表。
+    pub fn remove_named_bookmark(
+        &self,
+        id: &str,
+        index: usize,
+    ) -> Result<Vec<NamedBookmark>, ReaderError> {
+        let session = self.session(id)?;
+        let (named, persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            if index >= guard.state.named_bookmarks.len() {
+                return Err(ReaderError::Invalid(format!("书签下标越界: {index}")));
+            }
+            guard.state.named_bookmarks.remove(index);
+            (
+                guard.state.named_bookmarks.clone(),
+                persisted_from(&guard),
+                PersistTarget::of(&guard),
+            )
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(named)
     }
 
     /// 更新图像调整参数（滤镜/旋转）。
