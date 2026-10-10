@@ -293,6 +293,7 @@ fn sidebar_item(
         key: SharedString::from(key),
         label: label.into(),
         count_text: SharedString::from(count_text(count)),
+        size_text: SharedString::default(),
         active,
         indent: 0.0,
         kind,
@@ -433,6 +434,7 @@ pub(super) fn folder_rows(input: FolderRowsInput<'_>) -> Vec<SidebarItem> {
             Some(total) => total.to_string(),
             None => String::new(),
         }),
+        size_text: SharedString::default(),
         active: input.all_folders_active,
         indent: 0.0,
         kind: KIND_FOLDER,
@@ -456,6 +458,12 @@ pub(super) fn folder_rows(input: FolderRowsInput<'_>) -> Vec<SidebarItem> {
             count_text: SharedString::from(match input.matched {
                 Some(totals) => totals.get(&node.id).copied().unwrap_or(0).to_string(),
                 None => count_text(node.total_comic_count),
+            }),
+            // 递归大小（用户 2026-10-10）：空目录 / 0 字节不显示
+            size_text: SharedString::from(if node.total_size_bytes == 0 {
+                String::new()
+            } else {
+                crate::common::format_bytes(node.total_size_bytes as i64)
             }),
             active: input.active_folder == Some(node.id),
             indent: row.depth as f32 * INDENT_STEP,

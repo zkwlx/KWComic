@@ -22,6 +22,9 @@ pub struct FolderNode {
     pub comic_count: u32,
     /// 含所有子目录的漫画数（树节点与面包屑计数用）。
     pub total_comic_count: u32,
+    /// 含所有子目录的漫画文件大小合计（字节；用户 2026-10-10 要求，侧栏目录行显示人类可读值）。
+    /// 只统计库内已入库的漫画文件（`comic.size_bytes`），不含未入库的杂项文件。
+    pub total_size_bytes: u64,
     /// 直属子目录数。
     pub folder_count: u32,
 }
@@ -155,9 +158,11 @@ impl LibraryStore {
             let mut statement = connection.prepare(
                 "SELECT f.id, f.parent_id, f.name, f.path,
                         COALESCE(direct.count, 0),
-                        COALESCE(children.count, 0)
+                        COALESCE(children.count, 0),
+                        COALESCE(direct.size_bytes, 0)
                  FROM folder f
-                 LEFT JOIN (SELECT parent_id, COUNT(*) AS count FROM comic GROUP BY parent_id) direct
+                 LEFT JOIN (SELECT parent_id, COUNT(*) AS count, SUM(size_bytes) AS size_bytes
+                            FROM comic GROUP BY parent_id) direct
                         ON direct.parent_id = f.id
                  LEFT JOIN (SELECT parent_id, COUNT(*) AS count FROM folder GROUP BY parent_id) children
                         ON children.parent_id = f.id
@@ -172,6 +177,8 @@ impl LibraryStore {
                     comic_count: row.get::<_, i64>(4)? as u32,
                     total_comic_count: 0,
                     folder_count: row.get::<_, i64>(5)? as u32,
+                    // 直属大小先存这里，下面用 `direct_sizes` 备份后聚合成「含子目录」的值
+                    total_size_bytes: row.get::<_, i64>(6)? as u64,
                 })
             })?;
             for row in rows {
@@ -188,9 +195,16 @@ impl LibraryStore {
             .iter()
             .map(|node| (node.id, node.comic_count))
             .collect();
+        let direct_sizes: HashMap<i64, u64> = nodes
+            .iter()
+            .map(|node| (node.id, node.total_size_bytes))
+            .collect();
         let mut totals: HashMap<i64, u32> = HashMap::new();
+        let mut size_totals: HashMap<i64, u64> = HashMap::new();
         for node in &mut nodes {
             node.total_comic_count = total_of(node.id, &children, &direct, &mut totals);
+            node.total_size_bytes =
+                total_size_of(node.id, &children, &direct_sizes, &mut size_totals);
         }
         Ok(nodes)
     }
@@ -235,6 +249,24 @@ fn total_of(
     let mut total = direct.get(&folder_id).copied().unwrap_or(0);
     for child in children.get(&folder_id).map(Vec::as_slice).unwrap_or(&[]) {
         total += total_of(*child, children, direct, totals);
+    }
+    totals.insert(folder_id, total);
+    total
+}
+
+/// 记忆化计算“含子目录”的漫画文件大小合计（用户 2026-10-10 要求：目录行显示递归大小）。
+fn total_size_of(
+    folder_id: i64,
+    children: &HashMap<i64, Vec<i64>>,
+    direct: &HashMap<i64, u64>,
+    totals: &mut HashMap<i64, u64>,
+) -> u64 {
+    if let Some(value) = totals.get(&folder_id) {
+        return *value;
+    }
+    let mut total = direct.get(&folder_id).copied().unwrap_or(0);
+    for child in children.get(&folder_id).map(Vec::as_slice).unwrap_or(&[]) {
+        total += total_size_of(*child, children, direct, totals);
     }
     totals.insert(folder_id, total);
     total
@@ -413,5 +445,51 @@ mod tests {
             .map(|node| node.path)
             .collect();
         assert_eq!(paths, vec!["空目录"], "已消失的空目录行应被清理");
+    }
+
+    /// 目录行的递归大小（用户 2026-10-10 要求）：含所有子目录的漫画文件合计（字节）。
+    #[test]
+    fn folder_total_size_is_recursive() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = LibraryStore::create(dir.path(), "测试库").expect("建库");
+        write_cbz(dir.path(), "根目录.cbz", 1);
+        write_cbz(dir.path(), "连载/第一卷/01.cbz", 1);
+        write_cbz(dir.path(), "连载/第一卷/02.cbz", 1);
+        write_cbz(dir.path(), "连载/第二卷/03.cbz", 1);
+        crate::scan::scan_library(&store, crate::scan::ScanOptions::default()).expect("扫描");
+        // 文件真实大小随压缩实现变化，测试里直接写确定的字节数
+        {
+            let connection = store.connection().expect("连接");
+            for (path, size) in [
+                ("连载/第一卷/01.cbz", 1000_i64),
+                ("连载/第一卷/02.cbz", 2000),
+                ("连载/第二卷/03.cbz", 500),
+                ("根目录.cbz", 7000),
+            ] {
+                connection
+                    .execute(
+                        "UPDATE comic SET size_bytes = ?1 WHERE path = ?2",
+                        rusqlite::params![size, path],
+                    )
+                    .expect("设大小");
+            }
+        }
+
+        let folders = store.list_folders().expect("目录树");
+        let size_of = |path: &str| {
+            folders
+                .iter()
+                .find(|node| node.path == path)
+                .expect("目录存在")
+                .total_size_bytes
+        };
+        assert_eq!(size_of("连载/第一卷"), 3000, "直属两本合计");
+        assert_eq!(size_of("连载/第二卷"), 500);
+        assert_eq!(size_of("连载"), 3500, "父目录 = 自己 + 所有子目录");
+        // 根目录直属的漫画不属于任何目录行（「全部目录」行由侧栏自己算）
+        assert!(
+            !folders.iter().any(|node| node.total_size_bytes == 7000),
+            "根级漫画不应混进目录行"
+        );
     }
 }

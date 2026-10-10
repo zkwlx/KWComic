@@ -364,6 +364,7 @@ mod tests {
             path: path.to_string(),
             comic_count: 0,
             total_comic_count: 0,
+            total_size_bytes: 0,
             folder_count: 0,
         }
     }

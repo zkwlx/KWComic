@@ -1062,7 +1062,7 @@ dependencies = [
 
 [[package]]
 name = "comic-archive"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "comic-core",
  "encoding_rs",
@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "comic-core"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "dirs",
  "nanoid",
@@ -1093,7 +1093,7 @@ dependencies = [
 
 [[package]]
 name = "comic-imaging"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "base64 0.22.1",
  "comic-core",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "comic-library"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "comic-suite-desktop",
  "slint",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "comic-library-core"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -1139,14 +1139,14 @@ dependencies = [
 
 [[package]]
 name = "comic-reader"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "comic-suite-desktop",
 ]
 
 [[package]]
 name = "comic-reader-core"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "comic-archive",
  "comic-core",
@@ -1165,7 +1165,7 @@ dependencies = [
 
 [[package]]
 name = "comic-suite-desktop"
-version = "0.1.108"
+version = "0.1.109"
 dependencies = [
  "comic-archive",
  "comic-core",
