@@ -311,6 +311,9 @@ export component AppWindow inherits Window {
     callback open-library();
     callback create-library();
     callback scan-library();
+    /// 阅读进度便携导出 / 导入（docs/17 #18）
+    callback export-progress();
+    callback import-progress();
     callback cancel-scan();
     callback search-changed(string);
     /// 清空搜索（工具栏 ✕ / 菜单「清空搜索」/ Esc 共用）
@@ -541,6 +544,17 @@ export component AppWindow inherits Window {
                 checked: root.auto-update-enabled;
                 enabled: root.has-library;
                 activated => { root.set-auto-update(!root.auto-update-enabled); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("导出阅读进度…");
+                enabled: root.has-library;
+                activated => { root.export-progress(); }
+            }
+            MenuItem {
+                title: @tr("导入阅读进度…");
+                enabled: root.has-library;
+                activated => { root.import-progress(); }
             }
             MenuSeparator {}
             MenuItem {

@@ -25,6 +25,7 @@ pub mod metadata_edit;
 pub mod metadata_ops;
 pub mod metadata_writeback;
 pub mod organize;
+pub mod portable;
 pub mod query;
 pub mod registry;
 pub mod remove;
@@ -61,6 +62,7 @@ pub use metadata_writeback::{
     WritebackMode, WritebackOutcome, comicinfo_xml, sidecar_path, write_zip_in_place,
 };
 pub use organize::{RenameRow, RenameStatus, RenameSummary, UndoSummary, render_template};
+pub use portable::{ImportSummary, PortableEntry, PortableProgress};
 pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortDirection, SortKey};
 pub use registry::{LibraryEntry, LibraryRegistry};
 pub use scan::{ScanOptions, ScanSummary, path_in_subtree, rescan_comic, scan_library};

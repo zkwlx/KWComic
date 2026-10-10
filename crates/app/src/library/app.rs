@@ -736,6 +736,7 @@ mod metadata;
 mod numbers;
 mod on_deck;
 mod organize;
+pub mod portable;
 mod refresh;
 mod rows;
 mod scan;

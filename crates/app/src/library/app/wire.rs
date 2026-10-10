@@ -94,6 +94,12 @@ impl App {
         let this = Rc::clone(self);
         ui.on_export_metadata(move || this.export_metadata());
 
+        let this = Rc::clone(self);
+        ui.on_export_progress(move || this.export_progress());
+
+        let this = Rc::clone(self);
+        ui.on_import_progress(move || this.import_progress());
+
         // ── Comic Vine 三步向导（LIB-24） ──
         let this = Rc::clone(self);
         ui.on_open_comicvine(move |comic_id| this.open_comicvine(comic_id as i64));

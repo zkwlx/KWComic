@@ -930,6 +930,31 @@ static ENTRIES: &[(&str, &str)] = &[
         "已恢复跟随全局设置",
         "Back to following the global settings",
     ),
+    // ── 阅读进度便携导出 / 导入（docs/17 #18）──
+    ("读写文件失败：{}", "File read/write failed: {}"),
+    (
+        "进度文件不是有效 JSON：{}",
+        "The progress file is not valid JSON: {}",
+    ),
+    ("导出阅读进度", "Export reading progress"),
+    ("导入阅读进度", "Import reading progress"),
+    ("KWComic 阅读进度", "KWComic reading progress"),
+    (
+        "已导出 {} 本的阅读进度（含 {} 本的书签）到 {}",
+        "Exported reading progress for {} comics ({} with bookmarks) to {}",
+    ),
+    (
+        "导出阅读进度失败：{}",
+        "Failed to export reading progress: {}",
+    ),
+    (
+        "导入完成：匹配 {} 本（不在库中 {} 本）· 进度 {} · 评分 {} · 标签 {} · 列表 {} · 书签 {}",
+        "Import done: {} matched ({} not in library) · progress {} · ratings {} · labels {} · lists {} · bookmarks {}",
+    ),
+    (
+        "导入阅读进度失败：{}",
+        "Failed to import reading progress: {}",
+    ),
     // ── Comic Vine 三步向导（LIB-24）──
     ("{} · {} 期", "{} · {} issues"),
     ("{} 期", "{} issues"),

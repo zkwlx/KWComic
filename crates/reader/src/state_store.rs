@@ -280,6 +280,61 @@ impl ReaderStateStore {
         }))
     }
 
+    /// 读某哈希的 3 槽书签（`-1` = 空；没有行 = `None`）。便携进度导出用（`docs/17` #18）。
+    pub fn bookmarks_of(&self, hash: &str) -> Result<Option<[i32; 3]>, ReaderError> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row(
+                "SELECT bookmark1, bookmark2, bookmark3 FROM reader_state WHERE hash = ?1",
+                [hash],
+                |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?]),
+            )
+            .ok())
+    }
+
+    /// 导入书签（便携进度导入，`docs/17` #18）：没有行就按给的信息建一行（进度字段留默认），
+    /// 有行只填空槽位（本机已有书签不覆盖）。返回是否新建了行。
+    pub fn import_bookmarks(
+        &self,
+        hash: &str,
+        path: &Path,
+        title: &str,
+        page_count: u32,
+        bookmarks: [i32; 3],
+    ) -> Result<bool, ReaderError> {
+        let connection = self.connection()?;
+        let existed: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM reader_state WHERE hash = ?1",
+            [hash],
+            |row| row.get(0),
+        )?;
+        connection.execute(
+            "INSERT INTO reader_state
+                (hash, path, title, page_count, bookmark1, bookmark2, bookmark3)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(hash) DO UPDATE SET
+                 path = excluded.path,
+                 title = excluded.title,
+                 page_count = excluded.page_count,
+                 bookmark1 = CASE WHEN reader_state.bookmark1 = -1
+                                  THEN excluded.bookmark1 ELSE reader_state.bookmark1 END,
+                 bookmark2 = CASE WHEN reader_state.bookmark2 = -1
+                                  THEN excluded.bookmark2 ELSE reader_state.bookmark2 END,
+                 bookmark3 = CASE WHEN reader_state.bookmark3 = -1
+                                  THEN excluded.bookmark3 ELSE reader_state.bookmark3 END",
+            rusqlite::params![
+                hash,
+                path.to_string_lossy(),
+                title,
+                page_count as i64,
+                bookmarks[0],
+                bookmarks[1],
+                bookmarks[2],
+            ],
+        )?;
+        Ok(existed == 0)
+    }
+
     /// 写入状态并刷新最近打开时间。
     pub fn save(
         &self,
@@ -598,6 +653,48 @@ mod tests {
                 .expect("存在")
                 .book_overrides,
             ""
+        );
+    }
+
+    /// 便携进度导出 / 导入用的书签读写（`docs/17` #18）：
+    /// 没有行会建行（进度留默认），已有槽位不被覆盖。
+    #[test]
+    fn bookmark_export_import_merges_empty_slots_only() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        assert_eq!(store.bookmarks_of("hash-1").expect("读取"), None);
+
+        let created = store
+            .import_bookmarks(
+                "hash-1",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                12,
+                [3, -1, -1],
+            )
+            .expect("导入");
+        assert!(created, "没有行应新建");
+        assert_eq!(
+            store.bookmarks_of("hash-1").expect("读取"),
+            Some([3, -1, -1])
+        );
+        // 建的行是「最近一次已知路径」，不带头部状态：进度默认第 1 页
+        let loaded = store.load("hash-1").expect("读取").expect("存在");
+        assert_eq!(loaded.current_page, 1);
+
+        // 再导入：只填第 2 / 3 槽，第 1 槽保留本机的 3
+        let created = store
+            .import_bookmarks(
+                "hash-1",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                12,
+                [7, 9, -1],
+            )
+            .expect("再导入");
+        assert!(!created, "已有行不新建");
+        assert_eq!(
+            store.bookmarks_of("hash-1").expect("读取"),
+            Some([3, 9, -1])
         );
     }
 

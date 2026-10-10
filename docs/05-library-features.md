@@ -1199,6 +1199,28 @@ IPC：`library_duplicates` / `_ignore` / `_delete` / `_export`；UI：工具栏�
 
 ## L11 导入与导出
 
+### LIB-44 阅读进度便携导出 / 导入（P2，2026-10-10 新增）
+
+**目标**：换机器 / 重装时把「读到哪儿」搬过去（`docs/17` #18）；比整库 DB 备份轻，不依赖路径。
+
+**交互**：书库「文件 → 导出阅读进度…」（默认文件名 `kwcomic-progress.json`）与
+「文件 → 导入阅读进度…」（选 JSON）。导入完成给一条汇总 toast
+（匹配 / 不在库中 / 进度 / 评分 / 标签 / 列表 / 书签的条数）。
+
+**数据与接口**：JSON 根结构 `{format: "kwcomic-progress", version: 1, exportedAt, entries}`，
+每条按**内容哈希**索引：`hash / title / currentPage / read / rating / labels / readingLists / bookmarks`。
+- 导出 = 库内 `comic_info`（进度 / 已读 / 评分）+ 标签 / 阅读列表（按名字）+
+  阅读器状态库的 3 槽书签；先写 `.json.tmp` 再原子改名。
+- 导入 = 按哈希合并（与阅读器对账同一哲学，不把任何一边往回拖）：页码取更靠后、已读取或；
+  评分只在库内为空时补上；标签 / 列表按名字 find-or-create 后归属（同名复用，不建重复）；
+  书签写回阅读器状态库（没有行就建、已有槽位不覆盖）。找不到哈希的条目录入 `unknown` 跳过。
+- 实现：核心 `comic_library_core::portable`（导出 / 导入 / 校验 + 单测）；
+  应用层 `library::app::portable`（拼书签与文件 IO；`ReaderStateStore::bookmarks_of` /
+  `import_bookmarks` 是阅读器状态库的读写入口）。
+
+**边界与错误**：不是本格式 / 版本不认识 → 明确报错（不动库）；JSON 损坏 → 报错；
+标签 / 列表名不合法 → 跳过该条并记日志，不中断整批；导出目录不可写 → 明确报错。
+
 ### LIB-31 漫画信息包导出/导入（`*.ydb`）——**不做（2026-09-29 决定）**
 
 > **撤销决定**：`.ydb` 信息包与 YACReader 互通不再作为产品能力。core 的 `ydb` 模块（导出/导入/预览，
