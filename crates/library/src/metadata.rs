@@ -166,7 +166,7 @@ pub fn parse_comic_info(xml: &str) -> Option<ComicMetadata> {
 }
 
 /// 读取 `<Tag>...</Tag>` 的文本内容（含基本实体解码与空白裁剪）。
-fn element_text(xml: &str, tag: &str) -> Option<String> {
+pub(crate) fn element_text(xml: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
     let start = xml.find(&open)? + open.len();
@@ -178,7 +178,7 @@ fn element_text(xml: &str, tag: &str) -> Option<String> {
     Some(decode_entities(raw))
 }
 
-fn decode_entities(raw: &str) -> String {
+pub(crate) fn decode_entities(raw: &str) -> String {
     raw.replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")

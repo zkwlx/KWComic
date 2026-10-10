@@ -296,6 +296,12 @@ impl App {
         ui.on_toggle_taxonomy(move |kind, id| this.toggle_taxonomy(kind, id));
 
         let this = Rc::clone(self);
+        ui.on_export_reading_list(move |id, name| this.export_reading_list(id, name));
+
+        let this = Rc::clone(self);
+        ui.on_import_reading_list(move || this.import_reading_list());
+
+        let this = Rc::clone(self);
         ui.on_context_menu_opened(move |comic_id| {
             tracing::debug!(comic_id, "右键菜单打开，刷新归属勾选项");
             this.refresh_taxonomy_models();

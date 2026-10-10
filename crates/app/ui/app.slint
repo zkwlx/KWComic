@@ -382,6 +382,9 @@ export component AppWindow inherits Window {
     callback set-label-color(int, int);
     callback delete-taxonomy(int, int);
     callback toggle-taxonomy(int, int);
+    /// 阅读列表 CBL / CSV 导入导出（docs/17 #22）
+    callback export-reading-list(int, string);
+    callback import-reading-list();
     callback open-library-menu();
     callback switch-library(string);
     callback open-library-manage();
@@ -994,6 +997,8 @@ export component AppWindow inherits Window {
             set-label-color(id, index) => { root.set-label-color(id, index); }
             delete-taxonomy(kind, id) => { root.delete-taxonomy(kind, id); }
             toggle-taxonomy(kind, id) => { root.toggle-taxonomy(kind, id); }
+            export-reading-list(id, name) => { root.export-reading-list(id, name); }
+            import-reading-list => { root.import-reading-list(); }
             open-stats => { root.open-stats(); }
             reveal-library-root => { root.reveal-library-root(); }
             scan-library => { root.scan-library(); }

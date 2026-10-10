@@ -280,7 +280,7 @@ pub fn comicinfo_xml(detail: &MetadataDetail) -> String {
 }
 
 /// XML 文本转义（与 ComicRack 的写法一致：只转义必要字符）。
-fn escape_xml(value: &str) -> String {
+pub(crate) fn escape_xml(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")

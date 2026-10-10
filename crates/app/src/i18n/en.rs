@@ -449,6 +449,25 @@ static ENTRIES: &[(&str, &str)] = &[
         "Export ComicInfo.xml to a folder",
     ),
     ("导出失败：{}", "Export failed: {}"),
+    // ── 阅读列表 CBL / CSV 导入导出（docs/17 #22）──
+    ("导出阅读列表", "Export reading list"),
+    ("导入阅读列表", "Import reading list"),
+    ("阅读列表（CBL / CSV）", "Reading list (CBL / CSV)"),
+    ("ComicRack 阅读列表", "ComicRack reading list"),
+    ("CSV 表格", "CSV table"),
+    ("导入的阅读列表", "Imported reading list"),
+    (
+        "已导出「{}」：{} 条到 {}",
+        "Exported “{}”: {} entries to {}",
+    ),
+    (
+        "已导入为「{}」：{} 条匹配，{} 条没找到（元数据对不上）",
+        "Imported as “{}”: {} matched, {} not found (metadata mismatch)",
+    ),
+    (
+        "已导入为「{}」：{} 条全部匹配",
+        "Imported as “{}”: all {} entries matched",
+    ),
     ("导出封面到目录", "Export the cover to a folder"),
     ("导出封面失败：{}", "Failed to export the cover: {}"),
     ("将写入", "Will write"),

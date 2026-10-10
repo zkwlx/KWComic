@@ -215,6 +215,29 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-10 — CBL / CSV 阅读列表导入导出（`docs/05` LIB-16 / `docs/17` #22，0.1.106）
+
+- **背景**：阅读列表只能在应用内手排，分享 / 迁移阅读顺序没有出口（`docs/17` #22；
+  `.cbl` 是 ComicRack / Kavita / Chunky 之间的事实标准）。
+- **实现**：
+  - 「标签与阅读列表」管理对话框：每个列表行加「导出…」（默认文件名 `列表名.cbl`，可按
+    扩展名写 `.csv`），区块头部加「导入 CBL / CSV…」。
+  - **CBL**：ComicRack XML（`<ReadingList><Name>…</Name><Books><Book Series/Number/Volume/>`），
+    导入按 `series` + `number` 匹配（`volume` 两边都有时比对；`01` = `1` 的数值等价也认）。
+  - **CSV**：本项目列 `position,series,number,volume,title,fileName,hash`（带 UTF-8 BOM，
+    Excel 可直接打开）；导入有 `hash` 列时优先按内容哈希匹配（跨路径 / 换元数据也能对上）。
+  - 导入总是**新建**一个列表（重名自动「 (2)」后缀，不改已有列表）；未匹配条目录入计数并
+    在提示里说明。导出先写 `.list.tmp` 再原子改名。核心实现 `comic_library_core::reading_list_io`
+    （自带最小 RFC4180 CSV 读取器与容错 CBL 扫描器，未新增依赖）。
+- **旧数据**：无变化。
+- **验证**：
+  - 核心单测 4 条：CBL 往返（匹配 + 顺序保持 + 重名后缀）、CSV 往返（hash 匹配 + 未匹配计数）、
+    匹配容错（前导零 / volume 不符）、坏文件可读报错。
+  - 应用层集成用例 `list_io_portable`：按扩展名选格式（`.CSV` 大小写不敏感）、跨库导入、
+    坏文件报错。
+  - `fmt` / `clippy -D warnings` / `check-i18n.sh` / workspace 全量测试全绿。
+    版本号 0.1.105 → 0.1.106（`Cargo.lock` 已同步）。
+
 ## 2026-10-10 — 翻页过渡：单页 / 双页换屏交叉淡入（`docs/06` READ-04 附 / `docs/17` #13，0.1.105）
 
 - **背景**：翻页只有预取保证「无白屏闪烁」，换屏是硬切（`docs/17` #13）。

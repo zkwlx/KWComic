@@ -121,6 +121,9 @@ export component LibraryContentDialogs inherits Rectangle {
     callback set-label-color(int, int);
     callback delete-taxonomy(int, int);
     callback toggle-taxonomy(int, int);
+    /// 阅读列表 CBL / CSV 导出（docs/17 #22）
+    callback export-reading-list(int, string);
+    callback import-reading-list();
     callback open-stats();
     callback reveal-library-root();
     callback scan-library();
@@ -984,7 +987,21 @@ export component LibraryContentDialogs inherits Rectangle {
                                 }
                             }
                         }
-                        Text { text: @tr("阅读列表"); font-size: 11px; font-weight: 600; color: Theme.text; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: @tr("阅读列表");
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            ToolButton {
+                                text: @tr("导入 CBL / CSV…");
+                                clicked => { root.import-reading-list(); }
+                            }
+                        }
                         for item in root.manage-lists: Rectangle {
                             height: 28px;
                             background: transparent;
@@ -1002,6 +1019,10 @@ export component LibraryContentDialogs inherits Rectangle {
                                 ToolButton {
                                     text: @tr("改名");
                                     clicked => { root.begin-rename-taxonomy(item.kind, item.id, item.name); }
+                                }
+                                ToolButton {
+                                    text: @tr("导出…");
+                                    clicked => { root.export-reading-list(item.id, item.name); }
                                 }
                                 ToolButton {
                                     text: @tr("删除");
