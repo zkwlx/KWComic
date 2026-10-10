@@ -3,12 +3,18 @@
 //!
 //! 只动**明确的编号 token**（`第03巻` / `第12話` / `v03` / `#7` / 结尾独立数字）：
 //! 没有编号就什么都不填——避免把每个文件名都变成一个系列。
-//! 括号组（作者 / 汉化组 / 展会）的清理与卡片标题共用 `display_name::clean_groups`。
+//! 括号组（作者 / 汉化组 / 展会）的清理规则也在这里（2026-10-10 从 `display_name` 合并回来：
+//! 卡片标题 0.1.57 起用过同一套清洗，用户 2026-10-10 要求卡片改回显示文件名，清洗就只剩这里消费）。
 
-use crate::display_name::clean_groups_with_min;
-
-/// 系列名最短长度：2 个汉字也算（展示标题那边是 3，这里更宽松）。
+/// 系列名最短长度：2 个汉字也算。
 const MIN_SERIES_CHARS: usize = 2;
+
+/// 册数标记（结尾括号组是这些内容时保留）。
+const PART_MARKER_WORDS: [&str; 10] = [
+    "前編", "後編", "前篇", "后篇", "上巻", "下巻", "上卷", "下卷", "本編", "番外",
+];
+/// 与「第」组合出现时也算册数标记（第 3 巻 / 第 5 話）。
+const PART_MARKER_UNITS: [&str; 6] = ["巻", "卷", "話", "话", "册", "冊"];
 
 /// 从文件名解析出的线索；空串 = 没把握，不写进库。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -253,6 +259,106 @@ fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// 去掉首尾连续的括号组并折叠空白；结果过短或被括号组吃光时返回 `None`
+/// （调用方自行退回原串）。`min_chars` 按字符数算。
+///
+/// 规则（只动首尾，中间内容一律不动）：`[...]` / `(...)` 成对匹配、支持嵌套；
+/// 结尾组只是「第 N 巻 / 前後編 / 上中下 / 完」这类**册数标记**时保留
+/// （删掉会让同一部作品的两册撞脸）。
+fn clean_groups_with_min(raw: &str, min_chars: usize) -> Option<String> {
+    let mut start = 0usize;
+    let mut end = raw.len();
+    while let Some(next) = skip_group_forward(raw, start) {
+        start = next;
+    }
+    if start > end {
+        return None;
+    }
+    while let Some((group_start, content)) = trailing_group(&raw[..end]) {
+        if is_part_marker(&raw[content]) {
+            break;
+        }
+        end = group_start;
+    }
+    if start >= end {
+        // 首尾括号组把整串吃光了（例如 "[A] [B]"）：退回原名，别越界切片
+        return None;
+    }
+    let cleaned = collapse(&raw[start..end]);
+    if cleaned.chars().count() < min_chars {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+/// 从 `from`（跳过后面的前导空白）开始如果是一整个括号组，返回组结束后的字节位置。
+fn skip_group_forward(text: &str, from: usize) -> Option<usize> {
+    let rest = &text[from..];
+    let trimmed = rest.trim_start();
+    let offset = from + (rest.len() - trimmed.len());
+    let open = trimmed.chars().next()?;
+    let close = match open {
+        '[' => ']',
+        '(' => ')',
+        _ => return None,
+    };
+    let mut depth = 0usize;
+    for (index, ch) in trimmed.char_indices() {
+        if ch == open {
+            depth += 1;
+        } else if ch == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(offset + index + ch.len_utf8());
+            }
+        }
+    }
+    None
+}
+
+/// 结尾如果是一整个括号组，返回（组开始的字节位置，组内容的字节区间）。
+///
+/// 整串就是一个组时返回 `None`：那种情况交给"结果太短就退回原名"的兜底处理，
+/// 不要在这里把 `end` 缩到 0、把 `start` 甩在后面（2026-10-05 实测越界 panic）。
+fn trailing_group(text: &str) -> Option<(usize, std::ops::Range<usize>)> {
+    let trimmed = text.trim_end();
+    let close = trimmed.chars().last()?;
+    let open = match close {
+        ']' => '[',
+        ')' => '(',
+        _ => return None,
+    };
+    let mut depth = 0usize;
+    for (index, ch) in trimmed.char_indices().rev() {
+        if ch == close {
+            depth += 1;
+        } else if ch == open {
+            depth -= 1;
+            if depth == 0 {
+                if index == 0 {
+                    return None;
+                }
+                let content_end = trimmed.len() - close.len_utf8();
+                return Some((index, index + open.len_utf8()..content_end));
+            }
+        }
+    }
+    None
+}
+
+/// 结尾括号组是不是"册数标记"（第 N 巻 / 前後編 / 上中下 / 完）——这类要保留。
+fn is_part_marker(content: &str) -> bool {
+    let text = content.trim();
+    if PART_MARKER_WORDS.iter().any(|word| text.contains(word)) {
+        return true;
+    }
+    if text.contains('第') && PART_MARKER_UNITS.iter().any(|unit| text.contains(unit)) {
+        return true;
+    }
+    matches!(text, "上" | "中" | "下" | "前" | "後" | "后" | "完")
+}
+
 #[cfg(test)]
 mod tests {
     // 测试允许 unwrap/expect（AGENTS.md）
@@ -360,5 +466,37 @@ mod tests {
             FilenameHints::default()
         );
         assert_eq!(parse_filename_metadata("样书 第0話.cbz").number, "0");
+    }
+
+    /// 括号组清洗（2026-10-10 从 `display_name` 合并过来；卡片标题已改回显示文件名，
+    /// 现在只有这里的系列解析还在用）：首尾括号组（含嵌套）去掉、册数标记保留、
+    /// 清空 / 过短退回 `None`。
+    #[test]
+    fn group_cleaning_strips_tags_and_keeps_part_markers() {
+        let cases = [
+            (
+                "[はたけのお肉 (みな本)] 猫のペット (キラキラ☆プリキュアアラモード) [路过的骑士汉化组] (COMIC1☆13)",
+                Some("猫のペット"),
+            ),
+            (
+                "[みな本] 訪問姦誘 共生 (コミック エグゼ 49) [iAtt机翻汉化] [DL版]",
+                Some("訪問姦誘 共生"),
+            ),
+            ("[みな本] ききおな [中国翻訳]", Some("ききおな")),
+            ("作品名 (杂志 2020)", Some("作品名")),
+            ("作品名 (前編)", Some("作品名 (前編)")),
+            ("作品名 (第3巻)", Some("作品名 (第3巻)")),
+            ("[第1巻]", None),
+            ("[A] [B]", None),
+            ("[汉化]   作品名　第二巻", Some("作品名 第二巻")),
+            ("[没闭合 作品名", Some("[没闭合 作品名")),
+        ];
+        for (raw, expected) in cases {
+            assert_eq!(
+                clean_groups_with_min(raw, 3).as_deref(),
+                expected,
+                "raw = {raw}"
+            );
+        }
     }
 }

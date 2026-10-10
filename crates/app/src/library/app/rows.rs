@@ -151,11 +151,13 @@ pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool
 
 /// 卡片与「从 Comic Vine 获取…」向导共用的标题。
 ///
-/// 没有元数据标题时用文件名兜底：先洗掉下载工具塞进去的首尾标签
-/// （用户 2026-10-05 反馈「名字第二行还是有…」，见 `comic_library_core::display_name`）。
+/// 没有元数据标题时用**文件名**兜底（只去掉扩展名，不改内容）。
+/// 2026-10-10（用户要求）：0.1.57 起这里会洗掉文件名首尾的括号组（作者 / 汉化组 / 版本），
+/// 用户反馈「漫画格里的名字都被改了」——卡片恢复显示文件名原样；
+/// 括号清洗只保留给文件名解析（`comic_library_core::filename_metadata` 的 series / number）。
 pub(super) fn display_title(row: &ComicRow) -> String {
     if row.title.trim().is_empty() {
-        comic_library_core::display_name::display_name_from_file(&row.file_name)
+        util::strip_extension(&row.file_name)
     } else {
         row.title.clone()
     }
@@ -285,6 +287,22 @@ mod tests {
         assert_eq!(card.progress, 0.0);
         let card = card_from_row(&row(1, 1, false), None, false);
         assert_eq!(card.progress, 0.0);
+    }
+
+    /// 卡片标题兜底（用户 2026-10-10 要求改回）：没有元数据标题时显示**文件名原样**
+    /// （只去扩展名），不再做括号清洗；有元数据标题仍优先。
+    #[test]
+    fn card_title_falls_back_to_the_raw_file_name() {
+        let mut sample = row(1, 40, false);
+        sample.title = String::new();
+        sample.file_name = "[社团] 作品名 [汉化组] (2020).cbz".to_string();
+        assert_eq!(
+            display_title(&sample),
+            "[社团] 作品名 [汉化组] (2020)",
+            "兜底应是文件名（只去扩展名）"
+        );
+        sample.title = "元数据标题".to_string();
+        assert_eq!(display_title(&sample), "元数据标题", "有元数据标题仍优先");
     }
 
     #[test]
