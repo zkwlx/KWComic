@@ -504,31 +504,45 @@ v2.0 支持逐页信息。`ComicPageInfo` 属性：`Image`（序号，0 起）�
 CREATE TABLE reader_state (
     hash             TEXT PRIMARY KEY,   -- 2.4 定义的哈希
     path             TEXT NOT NULL,      -- 最近一次已知路径
-    size_bytes       INTEGER NOT NULL,
-    volume_id        TEXT,               -- 所在卷标识，用于移动后重新匹配
+    title            TEXT NOT NULL,      -- 最近一次已知文件名（最近列表显示用）
+    page_count       INTEGER NOT NULL DEFAULT 0,
     current_page     INTEGER NOT NULL DEFAULT 1,
     read             INTEGER NOT NULL DEFAULT 0,
-    has_been_opened  INTEGER NOT NULL DEFAULT 0,
     bookmark1        INTEGER NOT NULL DEFAULT -1,
     bookmark2        INTEGER NOT NULL DEFAULT -1,
     bookmark3        INTEGER NOT NULL DEFAULT -1,
-    image_filters    TEXT,
-    last_time_opened INTEGER,
-    last_time_read   INTEGER,
+    view_mode        TEXT NOT NULL DEFAULT 'double',       -- 版式：single/double/continuous/tile
+    reading_direction TEXT NOT NULL DEFAULT 'leftToRight',
+    cover_single     INTEGER NOT NULL DEFAULT 1,
+    offset           INTEGER NOT NULL DEFAULT 0,           -- 双页偏移
+    image_filters    TEXT NOT NULL DEFAULT '',             -- `b-10c0g20` 形式（READ-19）
+    rotation         INTEGER NOT NULL DEFAULT 0,           -- 整本旋转角度（READ-10）
+    page_rotation    TEXT NOT NULL DEFAULT '{}',           -- 逐页旋转覆盖 JSON
     open_count       INTEGER NOT NULL DEFAULT 0,  -- 阅读账本：累计打开次数（每次打开 +1）
-    reading_seconds  INTEGER NOT NULL DEFAULT 0   -- 阅读账本：累计阅读秒数（按活动累加，闲置不计）
+    reading_seconds  INTEGER NOT NULL DEFAULT 0,  -- 阅读账本：累计阅读秒数（按活动累加，闲置不计）
+    page_sizes       TEXT NOT NULL DEFAULT '',    -- 逐页尺寸缓存 JSON `[[w,h],…]`（R11 第②步）
+    wide_page_overrides TEXT NOT NULL DEFAULT '', -- 手动跨页标记 JSON（READ-05）
+    book_overrides   TEXT NOT NULL DEFAULT '',    -- 「只对本书生效」固定项 JSON（READ-29 附）
+    last_time_opened INTEGER
 );
 
 CREATE TABLE recent_file (
     hash       TEXT PRIMARY KEY,
     path       TEXT NOT NULL,
-    title      TEXT,
+    title      TEXT NOT NULL,
+    page_count INTEGER NOT NULL DEFAULT 0,
     opened_at  INTEGER NOT NULL,
-    page_count INTEGER
+    -- 注：旧结构里的 size_bytes / volume_id / has_been_opened / last_time_read 从未落地，
+    -- 2026-10-10 起从本清单删掉（`reader_state` 的列以这一段为准）。
 );
 ```
 
 **查表顺序**：库记录（若文件位于已注册库内）→ 独立状态库（按哈希）→ 新建记录。
+
+**逐书固定显示设置（2026-10-10，0.1.103）**：`book_overrides` 存 JSON
+（`pinned` / `cropBorders` / `splitWidePages`）——「只对本书生效」打开时，重开本书不用全局偏好
+覆盖版式（模式 / 方向 / 封面单页取本行的 `view_mode` / `reading_direction` / `cover_single`），
+裁边与拆分宽页用这里的值；空串 = 全跟随 `settings.json`（见 `docs/06` READ-29 附）。
 
 **阅读账本（2026-10-01，用户要求「记录每本漫画的总浏览时长、次数」）**：`open_count` 在每次
 真正打开（含队列里翻到下一部）时 +1；`reading_seconds` 由阅读器界面层的心跳（15s）累加，

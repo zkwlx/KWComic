@@ -564,3 +564,46 @@ fn wide_page_overrides_persist_across_sessions() {
     assert!(!again.wide_page_overrides.contains_key(&2), "覆盖应已删除");
     assert_eq!(again.wide_page_overrides.get(&5), Some(&false));
 }
+
+/// 逐书固定显示设置（`docs/06` READ-29 附）：落状态库、重开带回、可取消。
+#[test]
+fn book_overrides_persist_across_sessions() {
+    let fixture = fixture(6);
+    let id = fixture.opened.session_id.clone();
+    assert!(!fixture.opened.book_overrides.pinned, "首开默认跟随全局");
+
+    fixture
+        .manager
+        .set_book_overrides(
+            &id,
+            BookOverrides {
+                pinned: true,
+                crop_borders: true,
+                split_wide_pages: false,
+            },
+        )
+        .expect("固定");
+
+    let reopened = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_100)
+        .expect("重开");
+    assert_eq!(
+        reopened.book_overrides,
+        BookOverrides {
+            pinned: true,
+            crop_borders: true,
+            split_wide_pages: false,
+        }
+    );
+
+    fixture
+        .manager
+        .set_book_overrides(&reopened.session_id, BookOverrides::default())
+        .expect("取消固定");
+    let again = fixture
+        .manager
+        .open_at(&fixture.path, None, 1_700_000_200)
+        .expect("再开");
+    assert!(!again.book_overrides.pinned, "取消固定后应跟随全局");
+}

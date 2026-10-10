@@ -15,6 +15,8 @@ export component ReaderAdjustPanel inherits Rectangle {
     in-out property <int> mode-index: 1;
     in-out property <int> direction-index: 0;
     in-out property <bool> cover-single: true;
+    /// 「只对本书生效」（READ-29 附）：固定显示设置到当前书
+    in-out property <bool> book-pinned: false;
     in-out property <int> scaling-index: 2;
     in-out property <int> prefetch-pages: 2;
     in-out property <int> memory-budget-mb: 768;
@@ -61,6 +63,7 @@ export component ReaderAdjustPanel inherits Rectangle {
     callback save-filters-default();
     callback set-direction(int);
     callback set-cover-single(bool);
+    callback set-book-pinned(bool);
     /// READ-10：把当前页的旋转应用到全部页
     callback apply-rotation-to-all();
     /// 打开快捷键编辑器（docs/17 #6）
@@ -188,6 +191,27 @@ export component ReaderAdjustPanel inherits Rectangle {
                     text: @tr("把旋转应用到全部页（R 只转当前页）");
                     enabled: root.has-comic;
                     clicked => { root.apply-rotation-to-all(); }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                Text {
+                    text: @tr("只对本书生效");
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                ToolButton {
+                    text: root.book-pinned ? @tr("固定显示设置：开") : @tr("固定显示设置：关");
+                    active: root.book-pinned;
+                    enabled: root.has-comic;
+                    clicked => { root.set-book-pinned(!root.book-pinned); }
+                }
+                Text {
+                    text: @tr("开着时：模式 / 方向 / 封面单页 / 裁白边 / 拆分宽页 的修改只写这一本，重开时优先于全局设置");
+                    font-size: 10px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
                 }
                 Text {
                     text: @tr("鼠标模式（单页 / 双页）");

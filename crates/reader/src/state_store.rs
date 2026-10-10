@@ -21,6 +21,8 @@ pub struct PersistedState {
     /// 手动跨页标记覆盖：JSON `{"12":true,"13":false}`（页 → 是否跨页；
     /// 没出现的页按启发式判定，`docs/06` READ-05 手动标记）。
     pub wide_page_overrides: String,
+    /// 逐书固定显示设置（`docs/06` READ-29 附「只对本书生效」）：JSON `BookOverrides`，空串 = 全跟随全局。
+    pub book_overrides: String,
     pub current_page: u32,
     pub read: bool,
     pub bookmark1: i32,
@@ -39,6 +41,7 @@ impl Default for PersistedState {
             rotation: 0,
             page_rotation: "{}".to_string(),
             wide_page_overrides: "{}".to_string(),
+            book_overrides: String::new(),
             current_page: 1,
             read: false,
             bookmark1: -1,
@@ -162,6 +165,8 @@ impl ReaderStateStore {
                  page_sizes        TEXT NOT NULL DEFAULT '',
                  -- 手动跨页标记（docs/06 READ-05）：JSON 对象（页码 → 是否跨页），空串 = 全按启发式
                  wide_page_overrides TEXT NOT NULL DEFAULT '',
+                 -- 逐书固定显示设置（docs/06 READ-29 附）：JSON 对象，空串 = 全跟随全局
+                 book_overrides    TEXT NOT NULL DEFAULT '',
                  last_time_opened  INTEGER
              );
              CREATE TABLE IF NOT EXISTS recent_file (
@@ -200,6 +205,10 @@ impl ReaderStateStore {
         );
         let _ = connection.execute(
             "ALTER TABLE reader_state ADD COLUMN wide_page_overrides TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = connection.execute(
+            "ALTER TABLE reader_state ADD COLUMN book_overrides TEXT NOT NULL DEFAULT ''",
             [],
         );
         Ok(())
@@ -246,7 +255,7 @@ impl ReaderStateStore {
         let mut statement = connection.prepare(
             "SELECT image_filters, rotation, page_rotation, current_page, read, bookmark1,
                     bookmark2, bookmark3, view_mode, reading_direction, cover_single, offset,
-                    wide_page_overrides
+                    wide_page_overrides, book_overrides
              FROM reader_state WHERE hash = ?1",
         )?;
         let mut rows = statement.query([hash])?;
@@ -267,6 +276,7 @@ impl ReaderStateStore {
             cover_single: row.get::<_, i64>(10)? != 0,
             offset: row.get::<_, i64>(11)? as u8,
             wide_page_overrides: row.get(12)?,
+            book_overrides: row.get(13)?,
         }))
     }
 
@@ -285,9 +295,10 @@ impl ReaderStateStore {
             "INSERT INTO reader_state
                 (hash, path, title, page_count, image_filters, rotation, page_rotation,
                  current_page, read, bookmark1, bookmark2, bookmark3, view_mode,
-                 reading_direction, cover_single, offset, wide_page_overrides, last_time_opened)
+                 reading_direction, cover_single, offset, wide_page_overrides, book_overrides,
+                 last_time_opened)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18)
+                     ?17, ?18, ?19)
              ON CONFLICT(hash) DO UPDATE SET
                  path = excluded.path,
                  title = excluded.title,
@@ -305,6 +316,7 @@ impl ReaderStateStore {
                  cover_single = excluded.cover_single,
                  offset = excluded.offset,
                  wide_page_overrides = excluded.wide_page_overrides,
+                 book_overrides = excluded.book_overrides,
                  last_time_opened = excluded.last_time_opened",
             rusqlite::params![
                 hash,
@@ -324,6 +336,7 @@ impl ReaderStateStore {
                 i64::from(state.cover_single),
                 state.offset as i64,
                 state.wide_page_overrides,
+                state.book_overrides,
                 opened_at,
             ],
         )?;
@@ -541,6 +554,51 @@ mod tests {
             .expect("保存");
         let loaded = store.load("hash-1").expect("读取").expect("存在");
         assert_eq!(loaded.wide_page_overrides, "{\"2\":true,\"5\":false}");
+    }
+
+    /// 逐书固定显示设置（`docs/06` READ-29 附）：随状态保存 / 读回。
+    #[test]
+    fn book_overrides_round_trip() {
+        let store = ReaderStateStore::in_memory().expect("内存库");
+        let persisted = PersistedState {
+            book_overrides: r#"{"pinned":true,"cropBorders":true,"splitWidePages":false}"#
+                .to_string(),
+            ..PersistedState::default()
+        };
+        store
+            .save(
+                "hash-1",
+                Path::new("/comics/a.cbz"),
+                "a.cbz",
+                6,
+                &persisted,
+                1_700_000_000,
+            )
+            .expect("保存");
+        let loaded = store.load("hash-1").expect("读取").expect("存在");
+        assert_eq!(
+            loaded.book_overrides,
+            r#"{"pinned":true,"cropBorders":true,"splitWidePages":false}"#
+        );
+        // 没设过的书读回来是空串（默认全跟随全局）
+        store
+            .save(
+                "hash-2",
+                Path::new("/comics/b.cbz"),
+                "b.cbz",
+                6,
+                &PersistedState::default(),
+                1_700_000_000,
+            )
+            .expect("保存");
+        assert_eq!(
+            store
+                .load("hash-2")
+                .expect("读取")
+                .expect("存在")
+                .book_overrides,
+            ""
+        );
     }
 
     #[test]

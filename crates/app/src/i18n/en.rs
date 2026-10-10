@@ -922,6 +922,14 @@ static ENTRIES: &[(&str, &str)] = &[
         "第 {} 页已取消跨页标记",
         "Page {} is no longer a double page",
     ),
+    (
+        "已固定到本书：显示设置的修改只写这一本",
+        "Pinned to this book: display changes now apply to this book only",
+    ),
+    (
+        "已恢复跟随全局设置",
+        "Back to following the global settings",
+    ),
     // ── Comic Vine 三步向导（LIB-24）──
     ("{} · {} 期", "{} · {} issues"),
     ("{} 期", "{} issues"),

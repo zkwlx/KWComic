@@ -17,6 +17,21 @@ use crate::state_store::{PersistedState, ReaderStateStore, RecentEntry};
 /// 逐页尺寸：`(宽, 高)`，索引 0 = 第 1 页；`None` = 该页没有尺寸（探测失败 / 来源不提供）。
 pub type PageSizes = Vec<Option<(u32, u32)>>;
 
+/// 逐书固定的显示设置（`docs/06` READ-29 附：「只对本书生效」）。
+///
+/// `pinned = false`（默认）时全部跟随全局偏好；`pinned = true` 时打开本书**不**用全局偏好
+/// 覆盖版式（模式 / 方向 / 封面单页取本书自己的 `layout`），裁白边与跨页拆分取这里的值。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BookOverrides {
+    /// 是否固定（`false` = 全部跟随全局偏好）。
+    pub pinned: bool,
+    /// 自动裁白边（`docs/06` READ-32）的逐书值。
+    pub crop_borders: bool,
+    /// 拆分宽页（`docs/06` READ-32 附）的逐书值。
+    pub split_wide_pages: bool,
+}
+
 /// 会话内的可变状态。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionState {
@@ -32,6 +47,8 @@ pub struct SessionState {
     pub page_rotation: std::collections::HashMap<u32, u16>,
     /// 手动跨页标记覆盖（页 → 是否跨页；没出现的页按启发式判定，READ-05）。
     pub wide_page_overrides: std::collections::HashMap<u32, bool>,
+    /// 逐书固定的显示设置（「只对本书生效」；READ-29 附）。
+    pub book_overrides: BookOverrides,
 }
 
 impl Default for SessionState {
@@ -43,6 +60,7 @@ impl Default for SessionState {
             image_filters: String::new(),
             page_rotation: std::collections::HashMap::new(),
             wide_page_overrides: std::collections::HashMap::new(),
+            book_overrides: BookOverrides::default(),
             filters: Filters::NONE,
             rotation: Rotation::None,
             layout: LayoutOptions::default(),
@@ -102,6 +120,8 @@ pub struct OpenedComic {
     pub page_sizes: PageSizes,
     /// 手动跨页标记（READ-05）：页 → 是否跨页；没出现的页按「宽 > 高」启发式判。
     pub wide_page_overrides: std::collections::HashMap<u32, bool>,
+    /// 逐书固定的显示设置（READ-29 附「只对本书生效」）。
+    pub book_overrides: BookOverrides,
 }
 
 /// 会话摘要（供 UI 查询）。
@@ -342,6 +362,7 @@ impl SessionManager {
                 .unwrap_or_default()
                 .unwrap_or_default(),
             wide_page_overrides: session.state.wide_page_overrides.clone(),
+            book_overrides: session.state.book_overrides,
         };
 
         // 无痕阅读（READ-31）：打开路径不写状态、不记「打开次数 / 最近」
@@ -360,6 +381,8 @@ impl SessionManager {
                         .unwrap_or_else(|_| "{}".to_string()),
                     wide_page_overrides: serde_json::to_string(&session.state.wide_page_overrides)
                         .unwrap_or_else(|_| "{}".to_string()),
+                    book_overrides: serde_json::to_string(&session.state.book_overrides)
+                        .unwrap_or_default(),
                     current_page: session.state.current_page,
                     read: session.state.read,
                     bookmark1: session.state.bookmarks[0],
@@ -609,6 +632,34 @@ impl SessionManager {
                     guard.state.wide_page_overrides.remove(&page);
                 }
             }
+            (persisted_from(&guard), PersistTarget::of(&guard))
+        };
+        self.store.save(
+            &target.hash,
+            &target.path,
+            &target.title,
+            target.page_count,
+            &persisted,
+            SystemClock.now_unix(),
+        )?;
+        Ok(())
+    }
+
+    /// 逐书固定显示设置（「只对本书生效」，`docs/06` READ-29 附）。
+    ///
+    /// 版式三项（模式 / 方向 / 封面单页）本来就按书存，由 `set_layout` 写入；这里只负责
+    /// 固定标记与裁白边 / 拆分宽页两个逐书开关，落阅读状态库（跟内容哈希走）。
+    pub fn set_book_overrides(
+        &self,
+        id: &str,
+        overrides: BookOverrides,
+    ) -> Result<(), ReaderError> {
+        let session = self.session(id)?;
+        let (persisted, target) = {
+            let mut guard = session
+                .lock()
+                .map_err(|_| ReaderError::State("会话锁失效".to_string()))?;
+            guard.state.book_overrides = overrides;
             (persisted_from(&guard), PersistTarget::of(&guard))
         };
         self.store.save(

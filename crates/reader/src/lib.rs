@@ -32,6 +32,7 @@ pub use layout::{
 pub use problems::{PageProblem, ProblemKind, problem_kind};
 pub use queue::{QueueDirection, ReadingQueue, queue_title};
 pub use session::{
-    OpenedComic, PageSizes, ReaderSession, SessionManager, SessionState, hash_from_key, session_key,
+    BookOverrides, OpenedComic, PageSizes, ReaderSession, SessionManager, SessionState,
+    hash_from_key, session_key,
 };
 pub use state_store::{PersistedState, ReaderStateStore, RecentEntry};

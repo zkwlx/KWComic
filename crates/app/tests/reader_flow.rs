@@ -966,6 +966,99 @@ fn reader_flow_smoke() {
         ui.get_cover_single()
     );
 
+    // ── 「只对本书生效」（READ-29 附，docs/17 #19）：显示设置固定到 wide_comic，
+    //    换书仍用全局、重开本书用固定值、取消后恢复全局 ──
+    ui.invoke_set_book_pinned(true);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_book_pinned()),
+        "面板开关应进入固定状态"
+    );
+    ui.invoke_set_direction(0);
+    ui.invoke_set_cover_single(true);
+    ui.invoke_toggle_crop_borders();
+    ui.invoke_set_mode(0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_mode_index() == 0
+                && ui.get_direction_index() == 0
+                && ui.get_cover_single()
+                && ui.get_crop_borders()
+        }),
+        "固定期间的修改应立即生效，实际 mode={} direction={} cover={} crop={}",
+        ui.get_mode_index(),
+        ui.get_direction_index(),
+        ui.get_cover_single(),
+        ui.get_crop_borders()
+    );
+
+    // 换一本书（测试 003）：仍是全局配置（平铺 / RTL / 封面不单独 / 不裁边）
+    app.open_external_path(comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 3
+                && !ui.get_book_pinned()
+                && ui.get_mode_index() == 3
+                && ui.get_direction_index() == 1
+                && !ui.get_cover_single()
+                && !ui.get_crop_borders()
+        }),
+        "固定只对那一本生效：换书仍用全局配置，实际 mode={} direction={} cover={} crop={}",
+        ui.get_mode_index(),
+        ui.get_direction_index(),
+        ui.get_cover_single(),
+        ui.get_crop_borders()
+    );
+
+    // 重开 wide_comic：固定值赢过全局
+    app.open_external_path(wide_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 6
+                && ui.get_book_pinned()
+                && ui.get_mode_index() == 0
+                && ui.get_direction_index() == 0
+                && ui.get_cover_single()
+                && ui.get_crop_borders()
+        }),
+        "重开本书应使用固定值（单页 / LTR / 封面单独 / 裁边），实际 mode={} direction={} cover={} crop={} pinned={}",
+        ui.get_mode_index(),
+        ui.get_direction_index(),
+        ui.get_cover_single(),
+        ui.get_crop_borders(),
+        ui.get_book_pinned()
+    );
+
+    // 取消固定：立即回到全局（平铺 / RTL / 封面不单独 / 不裁边）
+    ui.invoke_set_book_pinned(false);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            !ui.get_book_pinned()
+                && ui.get_mode_index() == 3
+                && ui.get_direction_index() == 1
+                && !ui.get_cover_single()
+                && !ui.get_crop_borders()
+        }),
+        "取消固定应立即恢复全局配置，实际 mode={} direction={} cover={} crop={}",
+        ui.get_mode_index(),
+        ui.get_direction_index(),
+        ui.get_cover_single(),
+        ui.get_crop_borders()
+    );
+    // 再重开一次：取消也落库了（仍跟随全局）
+    app.open_external_path(wide_comic.clone());
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 6
+                && !ui.get_book_pinned()
+                && ui.get_mode_index() == 3
+                && ui.get_direction_index() == 1
+        }),
+        "取消固定后重开也跟随全局，实际 mode={} direction={} pinned={}",
+        ui.get_mode_index(),
+        ui.get_direction_index(),
+        ui.get_book_pinned()
+    );
+
     // ── 全屏不显示顶部工具栏与底部 bar（用户 2026-10-01）──
     // 规则：进全屏即隐藏（顶部 + 底部一起），⌘⇧T / 菜单「显示/隐藏工具栏」可临时唤出，
     // 回窗口模式自动恢复显示。

@@ -244,6 +244,8 @@ export component ReaderWindow inherits Window {
     in-out property <bool> incognito: false;
     /// 当前页是否在宽页集合里（`docs/06` READ-05 手动标记；菜单项勾选态）
     in-out property <bool> current-page-is-wide: false;
+    /// 「只对本书生效」（`docs/06` READ-29 附）：固定显示设置到当前书
+    in-out property <bool> book-pinned: false;
     /// 连续滚动：普通（有页间距）
     in-out property <bool> webtoon-mode: false;
     in-out property <length> continuous-gap: 8px;
@@ -308,6 +310,8 @@ export component ReaderWindow inherits Window {
     callback toggle-incognito();
     /// 标记 / 取消当前页的跨页（`docs/06` READ-05）
     callback toggle-wide-page();
+    /// 「只对本书生效」开关（`docs/06` READ-29 附）
+    callback set-book-pinned(bool);
     callback magnifier-size(int);
     callback magnifier-zoom-step(int);
     /// 设置面板：形状（0 = 矩形 / 1 = 圆形 / 2 = 圆环）与边缘缓动开关
@@ -997,6 +1001,7 @@ export component ReaderWindow inherits Window {
                 mode-index: root.mode-index;
                 direction-index: root.direction-index;
                 cover-single: root.cover-single;
+                book-pinned: root.book-pinned;
                 scaling-index: root.scaling-index;
                 prefetch-pages: root.prefetch-pages;
                 memory-budget-mb: root.memory-budget-mb;
@@ -1039,6 +1044,7 @@ export component ReaderWindow inherits Window {
                 toggle-low-performance => { root.toggle-low-performance(); }
                 toggle-crop-borders => { root.toggle-crop-borders(); }
                 toggle-split-wide-pages => { root.toggle-split-wide-pages(); }
+                set-book-pinned(value) => { root.set-book-pinned(value); }
                 toggle-incognito => { root.toggle-incognito(); }
                 set-continuous-mode(mode) => { root.set-continuous-mode(mode); }
                 set-thumb-preset(index) => { root.set-thumb-preset(index); }

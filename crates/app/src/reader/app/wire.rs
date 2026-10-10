@@ -334,6 +334,9 @@ impl App {
         ui.on_toggle_wide_page(move || this.toggle_wide_page());
 
         let this = Rc::clone(self);
+        ui.on_set_book_pinned(move |pinned| this.set_book_pinned(pinned));
+
+        let this = Rc::clone(self);
         ui.on_magnifier_size(move |delta| this.magnifier_size(delta as f32));
 
         let this = Rc::clone(self);

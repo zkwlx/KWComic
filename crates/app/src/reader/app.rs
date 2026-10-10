@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 
 use comic_imaging::{Filters, FitMode, ResizeAlgorithm, Rotation};
 use comic_reader_core::{
-    ExportFormat, ExportJob, ExportNaming, ExportRequest, LayoutOptions, OverwritePolicy,
-    PageSizes, QueueDirection, ReaderSession, ReadingDirection, SessionManager, ViewMode,
-    spread_index, spreads_with_wide_pages,
+    BookOverrides, ExportFormat, ExportJob, ExportNaming, ExportRequest, LayoutOptions,
+    OverwritePolicy, PageSizes, QueueDirection, ReaderSession, ReadingDirection, SessionManager,
+    ViewMode, spread_index, spreads_with_wide_pages,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
@@ -224,6 +224,8 @@ struct Current {
     wide_pages: Vec<u32>,
     /// 手动跨页标记（READ-05）：页 → 是否跨页；没出现的页按「宽 > 高」启发式判。
     wide_page_overrides: std::collections::HashMap<u32, bool>,
+    /// 逐书固定的显示设置（READ-29 附「只对本书生效」）。
+    book_overrides: BookOverrides,
     /// 逐页旋转覆盖（READ-10）：页 → 角度；未命中时用整本的 `rotation`
     page_rotations: std::collections::HashMap<u32, u16>,
 }
@@ -575,10 +577,20 @@ impl App {
         self.inner
             .manager
             .set_external_archive_fallback(external_fallback);
+        // 「只对本书生效」（READ-29 附）固定过的书：裁边 / 拆分宽页用书里的值，不跟全局走。
+        let pinned = self
+            .current()
+            .map(|current| current.book_overrides)
+            .filter(|overrides| overrides.pinned);
+        let effective_crop_borders =
+            pinned.map_or(crop_borders, |overrides| overrides.crop_borders);
+        let split_wide_pages = self.settings.borrow().value().image_split_wide_pages;
+        let effective_split_wide_pages =
+            pinned.map_or(split_wide_pages, |overrides| overrides.split_wide_pages);
         if let Ok(mut spec) = self.inner.spec.lock() {
             spec.algorithm = algorithm;
             spec.low_performance = low_performance;
-            spec.crop_borders = crop_borders;
+            spec.crop_borders = effective_crop_borders;
             spec.prefetch_pages = prefetch_pages;
         }
         set_cache_budget_mb(budget_mb);
@@ -606,8 +618,8 @@ impl App {
         ui.set_prefetch_pages(i32::from(prefetch_pages));
         ui.set_memory_budget_mb(budget_mb as i32);
         ui.set_low_performance(low_performance);
-        ui.set_crop_borders(crop_borders);
-        ui.set_split_wide_pages(self.settings.borrow().value().image_split_wide_pages);
+        ui.set_crop_borders(effective_crop_borders);
+        ui.set_split_wide_pages(effective_split_wide_pages);
         ui.set_webtoon_mode(webtoon);
         ui.set_continuous_gap(if webtoon { 0.0 } else { CONTINUOUS_GAP });
         ui.set_thumb_preset_index(if preset { 1 } else { 0 });
@@ -787,6 +799,9 @@ impl App {
             parse_reading_direction(&settings_value.value().reading_direction)
                 .unwrap_or(ReadingDirection::LeftToRight);
         let preferred_cover_single = settings_value.value().show_cover_single;
+        // 「只对本书生效」未固定时，裁边 / 拆分宽页也取全局值（打开新书要重新按书生效）。
+        let settings_crop_borders = settings_value.value().image_crop_borders;
+        let settings_split_wide_pages = settings_value.value().image_split_wide_pages;
         drop(settings_value);
         set_status_toast(&weak, crate::tr!("正在打开 {}…", path.display()));
         std::thread::spawn(move || {
@@ -897,12 +912,30 @@ impl App {
                     tracing::warn!(%error, "启动参数里的模式没写进库");
                 }
             } else if let Some(mode) = preferred_mode {
-                // 全局偏好优先于该书上次保存的模式（docs/06 READ-29）。
-                layout.mode = mode;
+                // 全局偏好优先于该书上次保存的模式（docs/06 READ-29）；
+                // 「只对本书生效」固定过的书例外，用本书自己的模式。
+                if !opened.book_overrides.pinned {
+                    layout.mode = mode;
+                }
             }
-            // 方向 / 封面单独成页同样是全局偏好（docs/03 §7.1），对任何漫画生效。
-            layout.direction = preferred_direction;
-            layout.cover_single = preferred_cover_single;
+            // 方向 / 封面单独成页同样是全局偏好（docs/03 §7.1），对任何漫画生效；
+            // 固定过的书用自己存的值（READ-29 附「只对本书生效」）。
+            if opened.book_overrides.pinned {
+                layout.direction = opened.layout.direction;
+                layout.cover_single = opened.layout.cover_single;
+            } else {
+                layout.direction = preferred_direction;
+                layout.cover_single = preferred_cover_single;
+            }
+            let (effective_crop_borders, effective_split_wide_pages) =
+                if opened.book_overrides.pinned {
+                    (
+                        opened.book_overrides.crop_borders,
+                        opened.book_overrides.split_wide_pages,
+                    )
+                } else {
+                    (settings_crop_borders, settings_split_wide_pages)
+                };
             // 连续 / 平铺都要逐页尺寸：连续算占位高度、平铺算每格的大小
             // （缺尺寸时平铺先用 1.4 兜底，拿到真实比例后整屏会再重排一次）。
             let sizes_started = Instant::now();
@@ -996,6 +1029,7 @@ impl App {
                         &wide_overrides,
                     ),
                     wide_page_overrides: wide_overrides,
+                    book_overrides: opened.book_overrides,
                     page_rotations: opened.page_rotation.clone(),
                 };
                 current.refresh_spreads();
@@ -1029,6 +1063,13 @@ impl App {
                 ui.set_mode_index(mode_index(layout.mode));
                 ui.set_direction_index(direction_index(layout.direction));
                 ui.set_cover_single(layout.cover_single);
+                // 逐书固定显示设置（READ-29 附）：裁边 / 拆分宽页与面板开关都按这本书的值来
+                ui.set_book_pinned(opened.book_overrides.pinned);
+                ui.set_crop_borders(effective_crop_borders);
+                ui.set_split_wide_pages(effective_split_wide_pages);
+                if let Ok(mut spec) = inner.spec.lock() {
+                    spec.crop_borders = effective_crop_borders;
+                }
                 // UI 的 rotation 表示「当前页的有效旋转」（逐页覆盖优先，READ-10）
                 let current_rotation = opened
                     .page_rotation
@@ -1353,6 +1394,13 @@ impl App {
     /// 用户显式切换阅读模式（工具栏 / 菜单 / 快捷键）：切换后记为全局偏好（`view.mode`）。
     fn set_mode_from_user(self: &Rc<Self>, index: i32) {
         self.set_mode(index);
+        // 「只对本书生效」固定过的书：模式只写这本书（layout 已按书落库），不动全局偏好。
+        if self
+            .current()
+            .is_some_and(|current| current.book_overrides.pinned)
+        {
+            return;
+        }
         let name = format_view_mode(view_mode_for_index(index));
         let _ = self.update_setting(SettingKey::ViewMode, SettingValue::Text(name.to_string()));
     }
@@ -1589,12 +1637,15 @@ impl App {
             ReadingDirection::LeftToRight
         };
         self.update_layout(&current);
-        // 方向是全局偏好：落盘后打开任何漫画都沿用（docs/03 §7.1）。
-        let name = format_reading_direction(current.layout.direction);
-        let _ = self.update_setting(
-            SettingKey::ReadingDirection,
-            SettingValue::Text(name.into()),
-        );
+        // 方向是全局偏好：落盘后打开任何漫画都沿用（docs/03 §7.1）；
+        // 「只对本书生效」固定过的书例外——只写这本书（layout 已按书落库）。
+        if !current.book_overrides.pinned {
+            let name = format_reading_direction(current.layout.direction);
+            let _ = self.update_setting(
+                SettingKey::ReadingDirection,
+                SettingValue::Text(name.into()),
+            );
+        }
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
@@ -1610,8 +1661,10 @@ impl App {
         current.layout.cover_single = value;
         current.refresh_spreads();
         self.update_layout(&current);
-        // 封面单独成页是全局偏好：落盘后打开任何漫画都沿用。
-        let _ = self.update_setting(SettingKey::ShowCoverSingle, SettingValue::Flag(value));
+        // 封面单独成页是全局偏好；固定过的书只写这本书（READ-29 附「只对本书生效」）。
+        if !current.book_overrides.pinned {
+            let _ = self.update_setting(SettingKey::ShowCoverSingle, SettingValue::Flag(value));
+        }
         let Some(ui) = self.ui.upgrade() else {
             return;
         };

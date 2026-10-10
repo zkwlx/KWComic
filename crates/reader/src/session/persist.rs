@@ -35,6 +35,7 @@ pub(crate) fn persisted_from(session: &ReaderSession) -> PersistedState {
             .unwrap_or_else(|_| "{}".to_string()),
         wide_page_overrides: serde_json::to_string(&session.state.wide_page_overrides)
             .unwrap_or_else(|_| "{}".to_string()),
+        book_overrides: serde_json::to_string(&session.state.book_overrides).unwrap_or_default(),
         current_page: session.state.current_page,
         read: session.state.read,
         bookmark1: session.state.bookmarks[0],
@@ -108,6 +109,7 @@ pub(crate) fn session_state_from_persisted(state: &PersistedState) -> SessionSta
         image_filters: state.image_filters.clone(),
         page_rotation: serde_json::from_str(&state.page_rotation).unwrap_or_default(),
         wide_page_overrides: serde_json::from_str(&state.wide_page_overrides).unwrap_or_default(),
+        book_overrides: serde_json::from_str(&state.book_overrides).unwrap_or_default(),
         filters: Filters::NONE,
         rotation: rotation_from_degrees(state.rotation),
         layout: LayoutOptions {

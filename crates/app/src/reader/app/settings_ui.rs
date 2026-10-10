@@ -97,6 +97,16 @@ impl App {
 
     /// 自动裁白边（`docs/06` READ-32）：开 / 关都要重渲染（交付尺寸会变）。
     pub(super) fn toggle_crop_borders(self: &Rc<Self>) {
+        // 「只对本书生效」（READ-29 附）：固定过的书写这本书，不碰全局设置。
+        if let Some(current) = self.current()
+            && current.book_overrides.pinned
+        {
+            let mut overrides = current.book_overrides;
+            overrides.crop_borders = !overrides.crop_borders;
+            self.persist_book_overrides(&current, overrides);
+            self.apply_book_display_flags();
+            return;
+        }
         let next = !self.settings.borrow().value().image_crop_borders;
         if self.update_setting(SettingKey::ImageCropBorders, SettingValue::Flag(next)) {
             self.rerender();
@@ -107,10 +117,130 @@ impl App {
     ///
     /// 开关变化回到整页（避免停在上一次的半页），并重渲染。
     pub(super) fn toggle_split_wide_pages(self: &Rc<Self>) {
+        // 「只对本书生效」同上：固定过的书写这本书。
+        if let Some(current) = self.current()
+            && current.book_overrides.pinned
+        {
+            let mut overrides = current.book_overrides;
+            overrides.split_wide_pages = !overrides.split_wide_pages;
+            self.persist_book_overrides(&current, overrides);
+            self.set_page_half(0);
+            self.apply_book_display_flags();
+            return;
+        }
         let next = !self.settings.borrow().value().image_split_wide_pages;
         if self.update_setting(SettingKey::ImageSplitWidePages, SettingValue::Flag(next)) {
             self.set_page_half(0);
             self.rerender();
+        }
+    }
+
+    /// 「只对本书生效」开关（`docs/06` READ-29 附）。
+    ///
+    /// 开：把当前有效的显示设置（模式 / 方向 / 封面单页 / 裁白边 / 拆分宽页）固定到这本书——
+    /// 之后这些设置的修改只写本书，重开本书时优先于全局偏好。
+    /// 关：恢复跟随全局（版式与裁边 / 拆分立即按全局重排），固定标记清除。
+    pub(super) fn set_book_pinned(self: &Rc<Self>, pinned: bool) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let Some(mut current) = self.current() else {
+            ui.set_book_pinned(false);
+            return;
+        };
+        if current.book_overrides.pinned == pinned {
+            return;
+        }
+        if pinned {
+            // 固定当前有效值（此刻还跟随全局，裁边 / 拆分取全局设置）
+            let settings_value = self.settings.borrow().value().clone();
+            let overrides = BookOverrides {
+                pinned: true,
+                crop_borders: settings_value.image_crop_borders,
+                split_wide_pages: settings_value.image_split_wide_pages,
+            };
+            self.persist_book_overrides(&current, overrides);
+            ui.set_book_pinned(true);
+            toast_async(
+                &self.ui,
+                crate::tr!("已固定到本书：显示设置的修改只写这一本"),
+            );
+            return;
+        }
+        // 关闭：先清标记，再按全局偏好把版式 / 裁边 / 拆分恢复过来
+        let overrides = BookOverrides {
+            pinned: false,
+            ..current.book_overrides
+        };
+        current.book_overrides = overrides;
+        self.persist_book_overrides(&current, overrides);
+        let (global_mode, global_direction, global_cover_single) = {
+            let settings_value = self.settings.borrow().value().clone();
+            (
+                parse_view_mode(&settings_value.view_mode).unwrap_or(current.layout.mode),
+                parse_reading_direction(&settings_value.reading_direction)
+                    .unwrap_or(current.layout.direction),
+                settings_value.show_cover_single,
+            )
+        };
+        self.set_mode(mode_index(global_mode));
+        self.set_direction(direction_index(global_direction));
+        self.set_cover_single(global_cover_single);
+        // 裁边 / 拆分：apply_settings 会按「未固定」用全局值写 spec 与 UI
+        self.apply_settings();
+        self.set_page_half(0);
+        ui.set_book_pinned(false);
+        self.rerender();
+        toast_async(&self.ui, crate::tr!("已恢复跟随全局设置"));
+    }
+
+    /// 把逐书固定设置写进应用状态与会话状态库（`docs/06` READ-29 附）。
+    fn persist_book_overrides(self: &Rc<Self>, current: &Current, overrides: BookOverrides) {
+        if let Ok(mut slot) = self.inner.state.lock()
+            && let Some(stored) = slot.as_mut()
+            && stored.id == current.id
+        {
+            stored.book_overrides = overrides;
+        }
+        let manager = Arc::clone(&self.inner.manager);
+        let id = current.id.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = manager.set_book_overrides(&id, overrides) {
+                tracing::warn!(%error, "逐书显示设置没写进状态库（不影响阅读）");
+            }
+        });
+    }
+
+    /// 固定状态变化后把裁边 / 拆分的有效值写进渲染参数与界面，并按需重渲染。
+    fn apply_book_display_flags(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let crop_borders = self.effective_crop_borders();
+        let split_wide_pages = self.effective_split_wide_pages();
+        if let Ok(mut spec) = self.inner.spec.lock() {
+            spec.crop_borders = crop_borders;
+        }
+        ui.set_crop_borders(crop_borders);
+        ui.set_split_wide_pages(split_wide_pages);
+        self.rerender();
+    }
+
+    /// 当前书的有效「自动裁白边」：固定过的书用书里的值，否则跟随全局设置。
+    fn effective_crop_borders(self: &Rc<Self>) -> bool {
+        match self.current() {
+            Some(current) if current.book_overrides.pinned => current.book_overrides.crop_borders,
+            _ => self.settings.borrow().value().image_crop_borders,
+        }
+    }
+
+    /// 当前书的有效「拆分宽页」：固定过的书用书里的值，否则跟随全局设置。
+    fn effective_split_wide_pages(self: &Rc<Self>) -> bool {
+        match self.current() {
+            Some(current) if current.book_overrides.pinned => {
+                current.book_overrides.split_wide_pages
+            }
+            _ => self.settings.borrow().value().image_split_wide_pages,
         }
     }
 
