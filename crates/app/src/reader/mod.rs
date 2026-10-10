@@ -12,12 +12,94 @@ pub mod toolbar;
 pub mod wide_pages;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use comic_reader_core::{ReaderStateStore, SessionManager};
 use slint::ComponentHandle;
 
 use crate::ReaderWindow;
 use crate::settings::{AppScope, Settings};
+
+/// 进程内还开着的阅读器窗口数（多窗口，`docs/17` #17）：`App::new` 加一、关窗减一；
+/// 关到 0 才退事件循环（⌘W / 红点关闭按钮共用 [`close_reader_window`]）。
+/// 进程级状态：与 Slint 的事件循环同生命周期，不做注入；集成测试用 [`open_window_count`] 验证。
+static OPEN_READER_WINDOWS: AtomicUsize = AtomicUsize::new(0);
+
+/// 还开着的阅读器窗口数（多窗口的可观测点，测试也用它）。
+pub fn open_window_count() -> usize {
+    OPEN_READER_WINDOWS.load(Ordering::SeqCst)
+}
+
+pub(crate) fn register_reader_window() {
+    OPEN_READER_WINDOWS.fetch_add(1, Ordering::SeqCst);
+}
+
+/// 关窗统一收尾（⌘W 的 [`app::App::close_window`] 与红点关闭按钮共用）：
+/// 隐藏这扇窗；本进程没有阅读器窗口了才退事件循环（多窗口：关一扇不影响另一扇）。
+pub(crate) fn close_reader_window(ui: &slint::Weak<ReaderWindow>) {
+    if let Some(ui) = ui.upgrade() {
+        ui.hide().ok();
+    }
+    if OPEN_READER_WINDOWS
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+            Some(count.saturating_sub(1))
+        })
+        .is_ok()
+        && open_window_count() == 0
+    {
+        if let Err(error) = slint::quit_event_loop() {
+            // 集成测试没有跑事件循环：这不是错误，调试级就够了
+            tracing::debug!(%error, "退出事件循环失败（可能没在跑）");
+        }
+    }
+}
+
+/// 打开一个新的阅读器窗口（多窗口，`docs/17` #17）：共享会话管理器 / 数据目录 / 缓存目录。
+///
+/// 返回（窗口句柄, 应用状态机）；`open` 是可选的开窗即打开（路径 + 可选书库队列）。
+/// 新窗口不接管「打开通道」（单实例转发始终进第一个窗口），设置也各读一份
+/// `settings.json`（一边改另一边不实时跟随，见 `docs/06`）。
+pub fn open_new_window(
+    manager: &Arc<SessionManager>,
+    data_root: &std::path::Path,
+    cache_root: &std::path::Path,
+    open: Option<(std::path::PathBuf, Option<Vec<std::path::PathBuf>>)>,
+) -> Result<(ReaderWindow, std::rc::Rc<app::App>), Box<dyn std::error::Error>> {
+    let settings = Settings::load(AppScope::Reader, data_root);
+    let ui = ReaderWindow::new()?;
+    ui.set_app_version(slint::SharedString::from(crate::APP_VERSION));
+    let application = app::App::new(
+        &ui,
+        Arc::clone(manager),
+        data_root.to_path_buf(),
+        cache_root.to_path_buf(),
+        settings,
+    );
+    application.start();
+    // 红点关闭按钮与 ⌘W 同一条收尾（多窗口：关一扇不影响另一扇）
+    wire_close_request(&ui, &application);
+    crate::common::apply_work_area(ui.window());
+    ui.show()?;
+    if let Some((path, queue)) = open {
+        match queue {
+            Some(queue) => application.open_external_path_with_queue(path, queue),
+            None => application.open_external_path(path),
+        }
+    }
+    Ok((ui, application))
+}
+
+/// 给一扇阅读器窗口装「红点关闭 → 本窗口收尾」的处理（返回 HideWindow，让 Slint 收起窗口）。
+fn wire_close_request(ui: &ReaderWindow, application: &std::rc::Rc<app::App>) {
+    let weak = ui.as_weak();
+    let application = std::rc::Rc::clone(application);
+    ui.window().on_close_requested(move || {
+        tracing::info!("关闭窗口：收尾本窗口");
+        application.shutdown();
+        close_reader_window(&weak);
+        slint::CloseRequestResponse::HideWindow
+    });
+}
 
 /// 启动阅读器窗口（后端固定 winit + Skia）。
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -63,6 +145,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let single_instance = settings.value().single_instance;
     let application = app::App::new(&ui, manager, data_root.clone(), cache_root, settings);
     application.start();
+    // 红点关闭按钮与 ⌘W 同一条收尾（多窗口：关一扇不影响另一扇，最后一扇才退事件循环）
+    wire_close_request(&ui, &application);
     // 单实例（docs/12 P2-2）：抢「打开通道」；抢不到说明已有实例在跑，把路径转发过去后退出。
     // 单实例关掉时 `start_open_channel` 直接给 `Disabled`：新进程照常开自己的窗口。
     let listener = match start_open_channel(&data_root, single_instance) {

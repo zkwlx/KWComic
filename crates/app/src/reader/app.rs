@@ -350,6 +350,8 @@ struct OpenRequest {
 struct Inner {
     manager: Arc<SessionManager>,
     data_root: PathBuf,
+    /// 缓存根目录（多窗口 `open_new_window` 复用它，`docs/17` #17）。
+    cache_root: PathBuf,
     state: Mutex<Option<Current>>,
     spec: Mutex<SpecState>,
     generation: AtomicU64,
@@ -429,6 +431,8 @@ impl App {
         cache_root: PathBuf,
         settings: Settings,
     ) -> Rc<Self> {
+        // 多窗口（`docs/17` #17）：进程内窗口计数 +1；关闭时在 `close_reader_window` 里 -1
+        crate::reader::register_reader_window();
         // 主题（`docs/12` R2：启动时确定）：`theme.mode = custom` 时先用 `theme.custom`
         // 的 `basedOn` 定深浅，再覆盖 token（`docs/07` §6.2）。放这里而不是 `run()`：
         // 集成测试直接构造 `App`，走的是同一条路径。
@@ -494,6 +498,7 @@ impl App {
         let inner = Arc::new(Inner {
             manager,
             data_root,
+            cache_root,
             state: Mutex::new(None),
             spec: Mutex::new(SpecState::default()),
             generation: AtomicU64::new(0),
@@ -748,6 +753,38 @@ impl App {
             .add_filter(crate::tr!("所有文件"), &["*"]);
         if let Some(path) = dialog.pick_file() {
             self.open_path(path, None, None);
+        }
+    }
+
+    /// 文件 → 「在新窗口中打开…」（多窗口，`docs/17` #17）：选文件 → 开一扇新窗口打开它。
+    pub(super) fn pick_file_for_new_window(self: &Rc<Self>) {
+        let dialog = rfd::FileDialog::new()
+            .set_title(crate::tr!("在新窗口中打开"))
+            .add_filter(
+                crate::tr!("漫画"),
+                &[
+                    "cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar", "epub", "pdf",
+                ],
+            );
+        if let Some(path) = dialog.pick_file() {
+            self.open_path_in_new_window(path);
+        }
+    }
+
+    /// 在一个**新窗口**里打开路径（多窗口，`docs/17` #17）：共享会话管理器 / 数据目录 / 缓存。
+    pub(super) fn open_path_in_new_window(self: &Rc<Self>, path: PathBuf) {
+        let manager = Arc::clone(&self.inner.manager);
+        let data_root = self.inner.data_root.clone();
+        let cache_root = self.inner.cache_root.clone();
+        match crate::reader::open_new_window(&manager, &data_root, &cache_root, Some((path, None)))
+        {
+            Ok(_) => {
+                crate::common::app_activate::bring_to_front();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "新窗口打开失败");
+                toast_async(&self.ui, crate::tr!("新窗口打开失败：{}", error));
+            }
         }
     }
 
@@ -1913,11 +1950,10 @@ impl App {
     }
 
     /// ⌘W：关闭窗口（退出前把进度立刻落库，避免丢掉 350ms 防抖窗口里的最后一次翻页）。
+    /// 多窗口（`docs/17` #17）下只关这一扇；没有阅读器窗口了才退事件循环。
     fn close_window(self: &Rc<Self>) {
         self.shutdown();
-        if let Err(error) = slint::quit_event_loop() {
-            tracing::warn!(%error, "退出事件循环失败");
-        }
+        crate::reader::close_reader_window(&self.ui);
     }
 
     /// 退出前的收尾（⌘W、红色关闭按钮、⌘Q 都走这里）：进度 + 阅读账本一起落库。

@@ -12,6 +12,9 @@ impl App {
         ui.on_open_file(move || this.pick_file());
 
         let this = Rc::clone(self);
+        ui.on_open_in_new_window(move || this.pick_file_for_new_window());
+
+        let this = Rc::clone(self);
         ui.on_open_path(move |path| this.open_path(PathBuf::from(path.to_string()), None, None));
 
         let this = Rc::clone(self);

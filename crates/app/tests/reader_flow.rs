@@ -127,6 +127,8 @@ fn reader_flow_smoke() {
     let store = ReaderStateStore::open(comic_core::paths::reader_state_db_path(&data_root))
         .expect("状态库");
     let manager = Arc::new(SessionManager::new(Arc::new(store)));
+    // 多窗口（docs/17 #17）复用同一个会话管理器：留一份给最后一段的「新窗口」用例
+    let window_manager = Arc::clone(&manager);
     let settings = Settings::load(AppScope::Reader, &data_root);
 
     let ui = ReaderWindow::new().expect("创建阅读器窗口");
@@ -1224,4 +1226,40 @@ fn reader_flow_smoke() {
         "对密码后应打开加密 CBZ，实际 {} 页",
         ui.get_page_count()
     );
+
+    // ── 多窗口（docs/17 #17）：新窗口打开另一本，两扇窗各自独立；关一扇不影响另一扇 ──
+    let count_before = comic_suite_desktop::reader::open_window_count();
+    let (second_ui, _second_app) = comic_suite_desktop::reader::open_new_window(
+        &window_manager,
+        &data_root,
+        &cache_root,
+        Some((wide_comic.clone(), None)),
+    )
+    .expect("应能开新窗口");
+    assert_eq!(
+        comic_suite_desktop::reader::open_window_count(),
+        count_before + 1,
+        "窗口计数应 +1"
+    );
+    assert!(
+        wait_until_ui(&second_ui, Duration::from_secs(30), |ui| {
+            ui.get_page_count() == 6
+        }),
+        "新窗口应打开 6 页那本，实际 {}",
+        second_ui.get_page_count()
+    );
+    assert_eq!(
+        ui.get_page_count(),
+        2,
+        "主窗口内容不应被新窗口影响（还是加密 CBZ 的 2 页）"
+    );
+    // 关掉新窗口：主窗口还在，事件循环不退（计数减一）
+    second_ui.invoke_close_window();
+    assert_eq!(
+        comic_suite_desktop::reader::open_window_count(),
+        count_before,
+        "关一扇窗只减一"
+    );
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(ui.get_page_count(), 2, "主窗口应保持可用");
 }

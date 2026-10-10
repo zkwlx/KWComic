@@ -265,6 +265,8 @@ export component ReaderWindow inherits Window {
 
     // ── 回调（Rust 侧实现） ──
     callback open-file();
+    /// 在新窗口里打开一部漫画（多窗口，`docs/17` #17）
+    callback open-in-new-window();
     callback open-path(string);
     callback dropped-files(data-transfer);
     callback prev-page();
@@ -460,6 +462,10 @@ export component ReaderWindow inherits Window {
                 title: @tr("打开最近一部");
                 shortcut: @keys(Meta + Control + O);
                 activated => { root.open-recent(); }
+            }
+            MenuItem {
+                title: @tr("在新窗口中打开…");
+                activated => { root.open-in-new-window(); }
             }
             MenuSeparator {}
             MenuItem {

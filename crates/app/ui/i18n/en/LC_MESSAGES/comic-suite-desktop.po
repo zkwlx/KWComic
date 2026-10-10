@@ -1251,6 +1251,9 @@ msgstr "Import CBL / CSV…"
 msgid "导出…"
 msgstr "Export…"
 
+msgid "在新窗口中打开…"
+msgstr "Open in a new window…"
+
 msgid "只对本书生效"
 msgstr "This book only"
 
