@@ -244,8 +244,6 @@ export struct SidebarItem {
     key: string,
     label: string,
     count-text: string,
-    /// 目录行的递归大小（人类可读，如 "1.2 GB"；其它行/空目录为空串）
-    size-text: string,
     active: bool,
     /// 目录树的缩进（由 Rust 按层级换算好，避免在 .slint 里做单位换算）
     indent: length,

@@ -113,13 +113,6 @@ component SidebarRow inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
         }
-        // 目录大小（人类可读）：只有非空才参与布局，否则会多出一段 spacing
-        if (root.item.size-text != ""): Text {
-            text: root.item.size-text;
-            color: Theme.text-2;
-            font-size: 10px;
-            vertical-alignment: center;
-        }
         if (root.item.kind != 3): Text {
             text: root.item.count-text;
             color: Theme.text-2;

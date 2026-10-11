@@ -285,8 +285,8 @@ fn library_interactions_smoke() {
     let rows = folder_rows(&ui);
     assert!(
         rows.iter()
-            .any(|(label, count)| label == "系列 B" && count == "1"),
-        "搜索时左栏应只剩命中目录「系列 B」且计数为 1，实际 {rows:?}"
+            .any(|(label, count)| label == "系列 B" && count == "1 部"),
+        "搜索时左栏应只剩命中目录「系列 B」且计数为 1 部，实际 {rows:?}"
     );
     assert!(
         !rows.iter().any(|(label, _)| label == "系列 A"),
@@ -295,7 +295,7 @@ fn library_interactions_smoke() {
     assert_eq!(
         rows.first()
             .map(|(label, count)| (label.as_str(), count.as_str())),
-        Some(("全部目录", "1")),
+        Some(("全部目录", "1 部")),
         "「全部目录」行应显示命中总数，实际 {rows:?}"
     );
 
