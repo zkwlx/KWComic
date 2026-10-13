@@ -89,6 +89,10 @@ export component LibraryContentDialogs inherits Rectangle {
     in-out property <string> taxo-rename-text: "";
     in-out property <int> taxo-color-id: -1;
     in-out property <string> taxo-status: "";
+    /// 卡片右键菜单里「标签 / 阅读列表」小节的展开态（`docs/05` LIB-17；默认折叠成摘要一行）
+    in-out property <bool> taxo-section-expanded: false;
+    /// 摘要文案（Rust 拼：「标签 / 阅读列表（已选 2 / 共 7）」）
+    in-out property <string> context-taxo-summary: "";
 
     callback save-metadata(bool);
     callback close-meta-editor();
@@ -352,6 +356,12 @@ export component LibraryContentDialogs inherits Rectangle {
     }
 
     // ── 卡片右键菜单（风格与其它弹出菜单统一，见 menu.slint 的 MenuPopup） ──
+    // 每次重新打开都让「标签 / 阅读列表」回到折叠态（菜单默认保持短）
+    changed show-context-menu => {
+        if (root.show-context-menu) {
+            root.taxo-section-expanded = false;
+        }
+    }
     MenuPopup {
         show: root.show-context-menu;
         anchor-x: root.context-menu-x;
@@ -408,34 +418,6 @@ export component LibraryContentDialogs inherits Rectangle {
                     }
 
                     MenuDivider {}
-                    MenuSectionTitle { text: @tr("封面"); }
-                    MenuItem {
-                        icon: "photo";
-                        text: @tr("设为封面页…");
-                        clicked => {
-                            root.cover-target-id = root.context-menu-id;
-                            root.cover-page-text = "";
-                            root.show-cover-dialog = true;
-                            root.show-context-menu = false;
-                        }
-                    }
-                    MenuItem {
-                        icon: "photo-plus";
-                        text: @tr("自定义封面…");
-                        clicked => { root.pick-custom-cover(root.context-menu-id); root.show-context-menu = false; }
-                    }
-                    MenuItem {
-                        icon: "reset";
-                        text: @tr("重置封面");
-                        clicked => { root.reset-cover(root.context-menu-id); root.show-context-menu = false; }
-                    }
-                    MenuItem {
-                        icon: "download";
-                        text: @tr("导出封面…");
-                        clicked => { root.export-covers(root.context-menu-id); root.show-context-menu = false; }
-                    }
-
-                    MenuDivider {}
                     MenuSectionTitle { text: @tr("整理"); }
                     MenuItem {
                         icon: "file-pencil";
@@ -461,20 +443,29 @@ export component LibraryContentDialogs inherits Rectangle {
                         }
                     }
 
-                    // ── 标签 / 阅读列表（勾选项共用固定图标槽） ──
+                    // ── 标签 / 阅读列表（勾选项共用固定图标槽）──
+                    // 用户 2026-10-13：条目多了菜单要滚很久——默认只占一行（摘要 + 展开箭头），
+                    // 点一下就地展开勾选项（再点收起；每次重新打开菜单都回到折叠态）。
                     if (root.context-labels.length > 0 || root.context-lists.length > 0): MenuDivider {}
-                    if (root.context-labels.length > 0 || root.context-lists.length > 0): MenuSectionTitle { text: @tr("标签 / 阅读列表"); }
-                    for item in root.context-labels: MenuItem {
-                        icon: "tag";
-                        checked: item.checked;
-                        text: item.name;
-                        clicked => { root.toggle-taxonomy(item.kind, item.id); }
+                    if (root.context-labels.length > 0 || root.context-lists.length > 0): MenuItem {
+                        icon: root.taxo-section-expanded ? "chevron-down" : "chevron-right";
+                        text: root.context-taxo-summary;
+                        clicked => { root.taxo-section-expanded = !root.taxo-section-expanded; }
                     }
-                    for item in root.context-lists: MenuItem {
-                        icon: "list";
-                        checked: item.checked;
-                        text: item.name;
-                        clicked => { root.toggle-taxonomy(item.kind, item.id); }
+                    if (root.taxo-section-expanded): VerticalLayout {
+                        spacing: 1px;
+                        for item in root.context-labels: MenuItem {
+                            icon: "tag";
+                            checked: item.checked;
+                            text: item.name;
+                            clicked => { root.toggle-taxonomy(item.kind, item.id); }
+                        }
+                        for item in root.context-lists: MenuItem {
+                            icon: "list";
+                            checked: item.checked;
+                            text: item.name;
+                            clicked => { root.toggle-taxonomy(item.kind, item.id); }
+                        }
                     }
 
                     MenuDivider {}

@@ -324,6 +324,21 @@ fn screenshots_match_baseline() {
         let store = LibraryStore::create(&library_root, "截图库").expect("建库");
         let summary = scan_library(&store, ScanOptions::default()).expect("首扫");
         assert_eq!(summary.added, 5, "首扫应入库 5 部");
+        // 标签 / 阅读列表各一个并挂到「样书 001」：右键菜单的折叠行（2026-10-13）要有样可看
+        let label = store.create_label("科幻", None).expect("建标签");
+        let list = store.create_reading_list("周末").expect("建阅读列表");
+        let sample = store
+            .list_comics(100)
+            .expect("列表")
+            .into_iter()
+            .find(|row| row.file_name.starts_with("样书 001"))
+            .expect("样书 001 应入库");
+        store
+            .set_comic_label(sample.id, label.id, true)
+            .expect("挂标签");
+        store
+            .set_comic_in_list(sample.id, list.id, true)
+            .expect("加列表");
     }
 
     // ── 场景 1：书库主窗口（网格 + 侧栏 + 工具栏 + 空信息面板）──

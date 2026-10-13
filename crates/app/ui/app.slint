@@ -143,6 +143,9 @@ export component AppWindow inherits Window {
     in-out property <string> taxo-rename-text: "";
     in-out property <int> taxo-color-id: -1;
     in-out property <string> taxo-status: "";
+    /// 卡片右键菜单「标签 / 阅读列表」小节的展开态与摘要（2026-10-13：默认折叠成一行）
+    in-out property <bool> taxo-section-expanded: false;
+    in-out property <string> context-taxo-summary: "";
     /// 整理与编号（GAP-P1-3，LIB-26 / LIB-27 / LIB-28）
     in-out property <bool> show-organize: false;
     in-out property <int> organize-mode: 0;
@@ -968,6 +971,8 @@ export component AppWindow inherits Window {
             taxo-rename-text <=> root.taxo-rename-text;
             taxo-color-id <=> root.taxo-color-id;
             taxo-status <=> root.taxo-status;
+            taxo-section-expanded <=> root.taxo-section-expanded;
+            context-taxo-summary <=> root.context-taxo-summary;
             save-metadata(writeback) => { root.save-metadata(writeback); }
             close-meta-editor => { root.close-meta-editor(); }
             request-delete-metadata => { root.request-delete-metadata(); }

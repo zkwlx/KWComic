@@ -1169,9 +1169,6 @@ msgstr "Cancel scan"
 msgid "整理"
 msgstr "Organize"
 
-msgid "标签 / 阅读列表"
-msgstr "Labels / Reading lists"
-
 msgid "更多"
 msgstr "More"
 

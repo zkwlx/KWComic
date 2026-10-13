@@ -373,6 +373,55 @@ fn library_interactions_smoke() {
         ui.get_detail().id
     );
     assert!(ui.get_show_context_menu(), "右键应同时弹出上下文菜单");
+
+    // ── 6b. 标签 / 阅读列表小节默认折叠（用户 2026-10-13：右键菜单太长、要滚很久）──
+    // 建一个标签让这一小节出现；先关掉菜单，否则右键会被菜单的浮层吃掉
+    LibraryStore::open(&library_root)
+        .expect("打开库")
+        .create_label("待重读", None)
+        .expect("建标签");
+    ui.set_show_context_menu(false);
+    settle(100);
+    right_click_at(&ui, click_x, 240.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_show_context_menu()
+                && ui.get_context_labels().row_count() == 1
+                && !ui.get_context_taxo_summary().is_empty()
+        }),
+        "重新右键后应刷新归属模型与折叠行摘要，实际 summary=「{}」",
+        ui.get_context_taxo_summary()
+    );
+    assert!(
+        !ui.get_taxo_section_expanded(),
+        "标签 / 阅读列表小节默认应是折叠的（菜单默认保持短）"
+    );
+    assert!(
+        ui.get_context_taxo_summary().contains("已选 0 / 共 1"),
+        "折叠行摘要应给出「已选 / 共」，实际「{}」",
+        ui.get_context_taxo_summary()
+    );
+    // 展开后勾一个：摘要更新、菜单保持打开（可以连续勾选多个）
+    let label_item = ui.get_context_labels().row_data(0).expect("标签项");
+    ui.set_taxo_section_expanded(true);
+    ui.invoke_toggle_taxonomy(label_item.kind, label_item.id);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_context_taxo_summary().contains("已选 1 / 共 1") && ui.get_show_context_menu()
+        }),
+        "勾选后摘要应更新为「已选 1 / 共 1」且菜单保持打开，实际「{}」",
+        ui.get_context_taxo_summary()
+    );
+    // 重新打开菜单：回到折叠态
+    ui.set_show_context_menu(false);
+    settle(100);
+    right_click_at(&ui, click_x, 240.0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
+            ui.get_show_context_menu() && !ui.get_taxo_section_expanded()
+        }),
+        "重新打开右键菜单应回到折叠态"
+    );
     ui.set_show_context_menu(false);
     settle(100);
 

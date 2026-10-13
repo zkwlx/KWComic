@@ -465,6 +465,11 @@ static ENTRIES: &[(&str, &str)] = &[
     ("ComicRack 阅读列表", "ComicRack reading list"),
     ("CSV 表格", "CSV table"),
     ("导入的阅读列表", "Imported reading list"),
+    // ── 卡片右键菜单的「标签 / 阅读列表」折叠行（2026-10-13）──
+    (
+        "标签 / 阅读列表（已选 {} / 共 {}）",
+        "Labels / lists ({} of {} selected)",
+    ),
     // ── 阅读器多窗口（docs/17 #17）──
     ("在新窗口中打开", "Open in a new window"),
     ("新窗口打开失败：{}", "Failed to open a new window: {}"),

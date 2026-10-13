@@ -70,9 +70,18 @@ impl App {
             .collect();
         let label_model = ModelRc::new(VecModel::from(label_items.clone()));
         let list_model = ModelRc::new(VecModel::from(list_items.clone()));
+        // 右键菜单的「标签 / 阅读列表」折叠行摘要（用户 2026-10-13：菜单太长，默认折叠一行）
+        let selected = label_items.iter().filter(|item| item.checked).count()
+            + list_items.iter().filter(|item| item.checked).count();
+        let summary = crate::tr!(
+            "标签 / 阅读列表（已选 {} / 共 {}）",
+            selected,
+            label_items.len() + list_items.len()
+        );
         if let Some(ui) = self.ui.upgrade() {
             ui.set_manage_labels(label_model);
             ui.set_manage_lists(list_model);
+            ui.set_context_taxo_summary(SharedString::from(summary));
             let context_labels: Vec<TaxoItem> = label_items;
             let context_lists: Vec<TaxoItem> = list_items;
             ui.set_context_labels(ModelRc::new(VecModel::from(context_labels)));
