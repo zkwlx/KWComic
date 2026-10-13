@@ -156,6 +156,14 @@ jobs:
 一条命中，不需要改 rpath（按绝对路径 dlopen）。vendor 里没有 dylib 时脚本会警告并跳过——
 那种包里的 PDF 会退化成「用系统程序打开」。
 
+**CI 发布（2026-10-13）**：打 tag `v<version>` 触发 `.github/workflows/release.yml`
+（macos-14）跑 `package.sh`，并把 `KWComic.dmg`（固定名，官网
+`releases/latest/download/KWComic.dmg` 直链的契约）、
+`KWComic-<version>-macos-arm64.dmg` 与 `SHA256SUMS.txt` 传到 GitHub Release；
+tag 与 `Cargo.toml` 版本不一致时 workflow 直接失败。官网（`website/`，零构建静态站）
+由 `.github/workflows/website.yml` 自动部署到 GitHub Pages（一次性设置：
+仓库 Settings → Pages → Source 选「GitHub Actions」）。
+
 ### 5.2 签名与公证（分发给他人时必须）
 
 1. 需要 Apple Developer Program 账号（$99/年），创建 **Developer ID Application** 证书并安装到钥匙串。
@@ -210,6 +218,10 @@ spctl -a -vvv -t install "Comic Reader.dmg"     # 校验
 - [ ] 升级路径测试：用上一版本创建的库 → 新版本打开 → 自动备份 → 迁移成功
 - [ ] 更新 `CHANGELOG.md` 与 `08-roadmap-and-tasks.md` 的任务状态
 - [ ] 归档产物与基准结果（`bench-results/<version>.json`）
+- [ ] 打 tag `v<version>` 触发 `.github/workflows/release.yml`：Release 里应有
+      `KWComic.dmg`（固定名）、`KWComic-<version>-macos-arm64.dmg` 与 `SHA256SUMS.txt`；
+      打 tag 前确认 `Cargo.toml` 版本与 tag 一致（workflow 会校验），notes 可用
+      `--generate-notes` 生成后手工润色
 
 ### 5.5 回滚
 

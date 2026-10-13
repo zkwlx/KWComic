@@ -1,0 +1,79 @@
+name: Release
+
+# 打 tag（v0.1.x）→ macOS runner 出 DMG → 上传到 GitHub Release。
+# 资产命名是官网直链的契约（website/app.js）：
+#   KWComic.dmg                       固定名，releases/latest/download/KWComic.dmg 永远指向最新版
+#   KWComic-<version>-macos-arm64.dmg 版本 + 架构，便于归档与校验
+#   SHA256SUMS.txt                    两个 DMG 的校验和
+# 签名与公证（docs/09 §5.2）尚未接入：拿到 Developer ID 证书后在「打包」步骤前后补
+# codesign / notarytool 即可，产物与资产名不用变。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  macos-dmg:
+    name: 打 DMG 并发布（macOS runner）
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 校验 tag 与 Cargo.toml 版本一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME 与 Cargo.toml 版本 v$version 不一致；先升版本再打 tag"
+            exit 1
+          fi
+
+      # 与 ci.yml 的 apps 作业一致：用仓库自带工具链（docs/13），缓存注册表与 target。
+      - name: 安装仓库自带工具链
+        run: ./scripts/setup-toolchain.sh
+      - name: 缓存工具链注册表与 target
+        uses: actions/cache@v4
+        with:
+          path: |
+            .toolchain/cargo/registry
+            target
+          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ runner.os }}-
+
+      - name: 打包（release .app + DMG）
+        run: ./scripts/package.sh
+
+      - name: 整理发布资产（固定资产名 + 版本名 + 校验和）
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          mkdir -p release-assets
+          cp "dist/KWComic-$version.dmg" "release-assets/KWComic-$version-macos-arm64.dmg"
+          cp "dist/KWComic-$version.dmg" "release-assets/KWComic.dmg"
+          (cd release-assets && shasum -a 256 ./*.dmg > SHA256SUMS.txt)
+          ls -l release-assets
+
+      - name: 上传工作流产物（手动运行也能拿包）
+        uses: actions/upload-artifact@v4
+        with:
+          name: KWComic-dmg
+          path: release-assets/*
+
+      - name: 创建 / 更新 GitHub Release（仅 tag 触发）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-assets/* --clobber
+          else
+            gh release create "$tag" release-assets/* \
+              --title "KWComic $tag" \
+              --generate-notes
+          fi
