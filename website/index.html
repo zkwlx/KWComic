@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KWComic — Comic library &amp; reader for macOS</title>
+  <meta name="description" content="KWComic is a native comic library and reader for macOS. Manage large collections, read CBZ / CBR / PDF / EPUB, keep reading progress across both apps. Built with Rust + Slint — no WebView, no JS.">
+  <link rel="canonical" href="https://zkwlx.github.io/KWComic/">
+  <link rel="alternate" hreflang="en" href="https://zkwlx.github.io/KWComic/">
+  <link rel="alternate" hreflang="zh-CN" href="https://zkwlx.github.io/KWComic/zh/">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="theme-color" content="#1c1c1e">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="KWComic — Comic library &amp; reader for macOS">
+  <meta property="og:description" content="Native comic library and reader for macOS. CBZ / CBR / CB7 / CBT / PDF / EPUB. Rust + Slint, no WebView, no JS.">
+  <meta property="og:image" content="https://zkwlx.github.io/KWComic/assets/og-image.png">
+  <meta property="og:url" content="https://zkwlx.github.io/KWComic/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="nav-brand" href="./">
+      <img src="assets/app-icon.png" alt="KWComic icon">
+      <span>KWComic</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#screenshots">Screenshots</a>
+      <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
+      <a class="lang" href="zh/">中文</a>
+      <a class="gh" href="https://github.com/zkwlx/KWComic">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <section class="hero">
+    <div class="wrap">
+      <h1>Your comic library,<br>done right.</h1>
+      <p class="tagline">
+        <strong>KWComic</strong> is a native comic library and reader for macOS.
+        Manage large collections, read them the way you like, and keep your
+        progress in sync between both apps.
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" data-download href="https://github.com/zkwlx/KWComic/releases/latest">
+          Download for macOS
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/zkwlx/KWComic">View on GitHub</a>
+      </div>
+      <p class="meta">
+        Latest:
+        <a href="https://github.com/zkwlx/KWComic/releases/latest"><span data-latest-version>see GitHub Releases</span></a>
+        · macOS 13+ · Apple Silicon (M-series)
+      </p>
+      <div class="hero-shot">
+        <img src="assets/library-grid.png" alt="KWComic library window: grid of comics with the inspector panel open" loading="lazy">
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Features</div>
+        <h2>Library and reader, built to fit together</h2>
+        <p>Two focused apps sharing one core: organize once, read anywhere from where you left off.</p>
+      </div>
+      <div class="features">
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
+          <h3>Virtualized grid</h3>
+          <p>Scroll 20,000 comics smoothly. Adjustable thumbnails, folder tree with recursive size, list view included.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C10 4.5 7.5 4 4 4v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2V4c-3.5 0-6 .5-8 2z"/><path d="M12 6v14"/></svg>
+          <h3>Reader your way</h3>
+          <p>Single, double, tile and continuous modes. Wide pages auto-split, cross-fade page turns, zoom and pan.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7"/><path d="M2 4h20v3H2z"/><path d="M10 12h4"/></svg>
+          <h3>Every format you have</h3>
+          <p>CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / PDF / fixed-layout EPUB, and plain image folders. Encrypted archives ask for the password.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+          <h3>Metadata that sticks</h3>
+          <p>Read &amp; write ComicInfo.xml, fetch from Comic Vine, batch-edit fields, rename and organize with preview and undo.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <h3>Organize everything</h3>
+          <p>Tags, reading lists (import/export CBL &amp; CSV), smart lists, a field-based search syntax, and duplicate management.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>
+          <h3>Progress that follows you</h3>
+          <p>Reading position syncs back to the library. Bookmarks, continue-reading shelf, and stats: time, streaks, completion.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>
+          <h3>Native speed</h3>
+          <p>Rust + Slint with the Skia renderer. No WebView, no JavaScript runtime — fast startup, small memory footprint.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.7 0 2-1 2-1.6 0-1.6-1.6-1.6-1.6-3 0-1 .8-1.9 1.9-1.9H17a4 4 0 0 0 4-4c0-4.6-4-7.5-9-7.5z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="11.5" r="1"/></svg>
+          <h3>Make it yours</h3>
+          <p>Dark / light / custom theme editor, configurable shortcuts with conflict detection, UI in English and Chinese.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Screenshots</div>
+        <h2>A closer look</h2>
+        <p>Everything below is the real app — no mockups.</p>
+      </div>
+      <div class="shots">
+        <figure>
+          <img src="assets/library-grid.png" alt="Library grid view" loading="lazy">
+          <figcaption>Library grid — virtualized, smooth at 20,000+ comics</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/library-inspector.png" alt="Inspector panel with metadata and cover tools" loading="lazy">
+          <figcaption>Inspector — progress, rating, tags, cover tools</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/library-context-menu.png" alt="Context menu with tags and reading lists" loading="lazy">
+          <figcaption>Check tags &amp; reading lists right from the context menu</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/library-stats.png" alt="Statistics dashboard" loading="lazy">
+          <figcaption>Stats — reading time, completion rate, year distribution</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/library-search.png" alt="Search with field syntax and breadcrumb" loading="lazy">
+          <figcaption>Search syntax — fields, operators and built-in help</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/library-theme.png" alt="Custom theme editor" loading="lazy">
+          <figcaption>Custom theme editor</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/reader-double.png" alt="Two-page reading mode" loading="lazy">
+          <figcaption>Reader — two-page mode</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/reader-tile.png" alt="Tile reading mode" loading="lazy">
+          <figcaption>Reader — tile mode</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="formats">
+        <span class="pill">CBZ</span>
+        <span class="pill">CBR</span>
+        <span class="pill">CB7</span>
+        <span class="pill">CBT</span>
+        <span class="pill">ZIP</span>
+        <span class="pill">RAR</span>
+        <span class="pill">7Z</span>
+        <span class="pill">PDF</span>
+        <span class="pill">EPUB (fixed-layout)</span>
+        <span class="pill">Image folders</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Download</div>
+        <h2>Get KWComic</h2>
+        <p>One DMG with both apps: the library and the reader.</p>
+      </div>
+      <div class="download-panel">
+        <a class="btn btn-primary" data-download href="https://github.com/zkwlx/KWComic/releases/latest">
+          Download for macOS
+        </a>
+        <p class="download-meta">
+          Latest:
+          <a href="https://github.com/zkwlx/KWComic/releases/latest"><span data-latest-version>see GitHub Releases</span></a>
+          · macOS 13+ · Apple Silicon (M-series) · free &amp; open source
+        </p>
+        <div class="download-note">
+          <strong>First launch:</strong> the build isn't signed or notarized yet, so macOS may
+          say it can't verify the developer. Right-click the app → <em>Open</em>, or allow it in
+          System Settings → Privacy &amp; Security → <em>Open Anyway</em>.
+          Code signing and notarization are on the roadmap.
+        </div>
+        <p class="download-meta">
+          <a href="https://github.com/zkwlx/KWComic/releases">All releases &amp; checksums</a>
+          ·
+          <a href="https://github.com/zkwlx/KWComic#readme">Build from source</a>
+        </p>
+        <a class="slint-badge" href="https://slint.dev" title="Made with Slint">
+          <img src="assets/made-with-slint.png" alt="Made with Slint" loading="lazy">
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">FAQ</div>
+        <h2>Questions, answered</h2>
+      </div>
+      <div class="faq">
+        <details>
+          <summary>Is KWComic free?</summary>
+          <p>Yes. It's open source under <code>MIT OR Apache-2.0</code> — download it, use it, build it, fork it.</p>
+        </details>
+        <details>
+          <summary>Which formats are supported?</summary>
+          <p>CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z, PDF, fixed-layout EPUB, and folders of images. Encrypted archives ask for a password.</p>
+        </details>
+        <details>
+          <summary>Does it run on Intel Macs or other platforms?</summary>
+          <p>The first public build targets Apple Silicon (M-series) on macOS 13+. Intel and cross-platform builds are on the roadmap; the source builds on any recent macOS.</p>
+        </details>
+        <details>
+          <summary>Will it touch my comic files?</summary>
+          <p>Your files stay read-only by default. Writing metadata back to ComicInfo.xml is an explicit, opt-in action, and organization tools always show a preview with undo.</p>
+        </details>
+        <details>
+          <summary>Where is my data stored?</summary>
+          <p>Per-library database and cover caches live in a <code>.kwcomic</code> folder inside the library directory; app settings and reading state live in <code>~/Library/Application Support/KWComic/</code>. Deleting them never touches your comics.</p>
+        </details>
+        <details>
+          <summary>Why does macOS block the app on first launch?</summary>
+          <p>The build isn't notarized yet, so Gatekeeper shows a warning. Right-click the app → Open, or allow it in System Settings → Privacy &amp; Security. Code signing and notarization are planned.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <div>KWComic · Open source (MIT OR Apache-2.0) · Built with Rust + Slint</div>
+    <div class="footer-links">
+      <a href="https://github.com/zkwlx/KWComic">GitHub</a>
+      <a href="https://github.com/zkwlx/KWComic/issues">Issues</a>
+      <a href="https://github.com/zkwlx/KWComic/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/zkwlx/KWComic/blob/main/docs/README.md">Docs</a>
+      <a href="zh/">中文</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

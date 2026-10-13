@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KWComic — 漫画书库与阅读器（macOS）</title>
+  <meta name="description" content="KWComic 是 macOS 上的原生漫画书库与阅读器：管理大库、阅读 CBZ / CBR / PDF / EPUB，进度在书库与阅读器之间自动同步。Rust + Slint 原生实现，无 WebView、无 JS。">
+  <link rel="canonical" href="https://zkwlx.github.io/KWComic/zh/">
+  <link rel="alternate" hreflang="en" href="https://zkwlx.github.io/KWComic/">
+  <link rel="alternate" hreflang="zh-CN" href="https://zkwlx.github.io/KWComic/zh/">
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+  <meta name="theme-color" content="#1c1c1e">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="KWComic — 漫画书库与阅读器（macOS）">
+  <meta property="og:description" content="macOS 原生漫画书库与阅读器：CBZ / CBR / CB7 / CBT / PDF / EPUB。Rust + Slint，无 WebView、无 JS。">
+  <meta property="og:image" content="https://zkwlx.github.io/KWComic/assets/og-image.png">
+  <meta property="og:url" content="https://zkwlx.github.io/KWComic/zh/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <script src="../app.js" defer></script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="nav-brand" href="./">
+      <img src="../assets/app-icon.png" alt="KWComic 图标">
+      <span>KWComic</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features">功能</a>
+      <a href="#screenshots">截图</a>
+      <a href="#download">下载</a>
+      <a href="#faq">常见问题</a>
+      <a class="lang" href="../">English</a>
+      <a class="gh" href="https://github.com/zkwlx/KWComic">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <section class="hero">
+    <div class="wrap">
+      <h1>你的漫画收藏，<br>就该这样管理。</h1>
+      <p class="tagline">
+        <strong>KWComic</strong> 是 macOS 上的原生漫画书库与阅读器。
+        管理再大的收藏也不卡，按你喜欢的方式阅读，进度在两个应用之间自动同步。
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" data-download href="https://github.com/zkwlx/KWComic/releases/latest">
+          下载 macOS 版
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/zkwlx/KWComic">在 GitHub 查看</a>
+      </div>
+      <p class="meta">
+        最新版：
+        <a href="https://github.com/zkwlx/KWComic/releases/latest"><span data-latest-version>见 GitHub Releases</span></a>
+        · macOS 13+ · Apple Silicon（M 系列）
+      </p>
+      <div class="hero-shot">
+        <img src="../assets/library-grid.png" alt="KWComic 书库窗口：封面网格与信息面板" loading="lazy">
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">功能</div>
+        <h2>书库与阅读器，天然一体</h2>
+        <p>两个专注各自职责的应用，共用同一套核心：整理一次，接着上次的位置继续读。</p>
+      </div>
+      <div class="features">
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
+          <h3>虚拟化网格</h3>
+          <p>两万部漫画也能顺滑滚动；缩略图大小可调，目录树带递归大小，另有列表视图。</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C10 4.5 7.5 4 4 4v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2V4c-3.5 0-6 .5-8 2z"/><path d="M12 6v14"/></svg>
+          <h3>按你的方式阅读</h3>
+          <p>单页 / 双页 / 平铺 / 连续滚动；宽页自动拆分，翻页交叉淡入，支持缩放与拖拽平移。</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7"/><path d="M2 4h20v3H2z"/><path d="M10 12h4"/></svg>
+          <h3>常见格式全覆盖</h3>
+          <p>CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / PDF / 固定版式 EPUB，以及图片目录；加密压缩包会提示输入密码。</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+          <h3>元数据真能用</h3>
+          <p>读写 ComicInfo.xml、从 Comic Vine 抓取、批量编辑字段；重命名与整理都有预览和撤销。</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <h3>把收藏整理明白</h3>
+          <p>标签、阅读列表（CBL / CSV 导入导出）、智能列表、按字段的搜索语法，还有重复文件管理。</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>
+          <h3>进度自动跟随</h3>
+          <p>阅读位置回写书库；书签、继续阅读、统计（时长 / 连续天数 / 完成率）一应俱全。</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>
+          <h3>原生性能</h3>
+          <p>Rust + Slint（Skia 渲染）。没有 WebView、没有 JS 运行时——启动快、内存省。</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.7 0 2-1 2-1.6 0-1.6-1.6-1.6-1.6-3 0-1 .8-1.9 1.9-1.9H17a4 4 0 0 0 4-4c0-4.6-4-7.5-9-7.5z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="11.5" r="1"/></svg>
+          <h3>按你的习惯来</h3>
+          <p>深色 / 浅色 / 自定义主题编辑器；快捷键可改并检测冲突；界面中英双语。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">截图</div>
+        <h2>看一眼实际的样子</h2>
+        <p>以下全部是真实应用截图，没有效果图。</p>
+      </div>
+      <div class="shots">
+        <figure>
+          <img src="../assets/library-grid.png" alt="书库网格视图" loading="lazy">
+          <figcaption>书库网格——虚拟化渲染，两万部依然顺滑</figcaption>
+        </figure>
+        <figure>
+          <img src="../assets/library-inspector.png" alt="带元数据与封面工具的信息面板" loading="lazy">
+          <figcaption>信息面板——进度、评分、标签与封面工具</figcaption>
+        </figure>
+        <figure>
+          <img src="../assets/library-context-menu.png" alt="右键菜单中勾选标签与阅读列表" loading="lazy">
+          <figcaption>右键菜单——就地勾选标签与阅读列表</figcaption>
+        </figure>
+        <figure>
+          <img src="../assets/library-stats.png" alt="统计面板" loading="lazy">
+          <figcaption>统计——阅读时长、完成率与年代分布</figcaption>
+        </figure>
+        <figure>
+          <img src="../assets/library-search.png" alt="带字段语法与面包屑的搜索" loading="lazy">
+          <figcaption>搜索语法——字段、操作符与内置语法帮助</figcaption>
+        </figure>
+        <figure>
+          <img src="../assets/library-theme.png" alt="自定义主题编辑器" loading="lazy">
+          <figcaption>自定义主题编辑器</figcaption>
+        </figure>
+        <figure>
+          <img src="../assets/reader-double.png" alt="双页阅读模式" loading="lazy">
+          <figcaption>阅读器——双页模式</figcaption>
+        </figure>
+        <figure>
+          <img src="../assets/reader-tile.png" alt="平铺阅读模式" loading="lazy">
+          <figcaption>阅读器——平铺模式</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="formats">
+        <span class="pill">CBZ</span>
+        <span class="pill">CBR</span>
+        <span class="pill">CB7</span>
+        <span class="pill">CBT</span>
+        <span class="pill">ZIP</span>
+        <span class="pill">RAR</span>
+        <span class="pill">7Z</span>
+        <span class="pill">PDF</span>
+        <span class="pill">EPUB（固定版式）</span>
+        <span class="pill">图片目录</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">下载</div>
+        <h2>获取 KWComic</h2>
+        <p>一个 DMG 包含两个应用：书库与阅读器。</p>
+      </div>
+      <div class="download-panel">
+        <a class="btn btn-primary" data-download href="https://github.com/zkwlx/KWComic/releases/latest">
+          下载 macOS 版
+        </a>
+        <p class="download-meta">
+          最新版：
+          <a href="https://github.com/zkwlx/KWComic/releases/latest"><span data-latest-version>见 GitHub Releases</span></a>
+          · macOS 13+ · Apple Silicon（M 系列）· 免费开源
+        </p>
+        <div class="download-note">
+          <strong>首次打开：</strong>当前版本尚未签名与公证，macOS 可能提示"无法验证开发者"。
+          右键 App →「打开」，或到 系统设置 → 隐私与安全性 →「仍要打开」。
+          签名与公证已列入计划。
+        </div>
+        <p class="download-meta">
+          <a href="https://github.com/zkwlx/KWComic/releases">全部版本与校验和</a>
+          ·
+          <a href="https://github.com/zkwlx/KWComic#readme">从源码构建</a>
+        </p>
+        <a class="slint-badge" href="https://slint.dev" title="Made with Slint">
+          <img src="../assets/made-with-slint.png" alt="Made with Slint" loading="lazy">
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">常见问题</div>
+        <h2>你可能想知道的</h2>
+      </div>
+      <div class="faq">
+        <details>
+          <summary>KWComic 免费吗？</summary>
+          <p>免费且开源，许可证为 <code>MIT OR Apache-2.0</code>——下载、使用、自行构建甚至 fork 都可以。</p>
+        </details>
+        <details>
+          <summary>支持哪些格式？</summary>
+          <p>CBZ、CBR、CB7、CBT、ZIP、RAR、7Z、PDF、固定版式 EPUB，以及图片目录；加密压缩包会提示输入密码。</p>
+        </details>
+        <details>
+          <summary>支持 Intel Mac 或其它平台吗？</summary>
+          <p>首个公开版本面向 Apple Silicon（M 系列）与 macOS 13+。Intel 与跨平台版本在路线图上；源码可在任何较新的 macOS 上自行编译。</p>
+        </details>
+        <details>
+          <summary>会动我的漫画文件吗？</summary>
+          <p>默认只读。只有你显式选择「写回 ComicInfo.xml」时才会改动原文件；重命名、整理等操作都有预览与撤销。</p>
+        </details>
+        <details>
+          <summary>我的数据存在哪里？</summary>
+          <p>每个库的数据库与封面缓存在漫画库目录下的 <code>.kwcomic</code> 文件夹；应用设置与阅读状态在 <code>~/Library/Application Support/KWComic/</code>。删除这些可再生数据不会影响漫画文件。</p>
+        </details>
+        <details>
+          <summary>为什么 macOS 首次打开会拦下它？</summary>
+          <p>当前版本尚未公证，Gatekeeper 会给出警告。右键 App →「打开」，或到 系统设置 → 隐私与安全性 里允许。签名与公证已列入计划。</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <div>KWComic · 开源（MIT OR Apache-2.0）· 用 Rust + Slint 构建</div>
+    <div class="footer-links">
+      <a href="https://github.com/zkwlx/KWComic">GitHub</a>
+      <a href="https://github.com/zkwlx/KWComic/issues">问题反馈</a>
+      <a href="https://github.com/zkwlx/KWComic/blob/main/CHANGELOG.md">更新日志</a>
+      <a href="https://github.com/zkwlx/KWComic/blob/main/docs/README.md">文档</a>
+      <a href="../">English</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
