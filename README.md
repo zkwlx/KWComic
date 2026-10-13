@@ -1,4 +1,46 @@
-# KWComic：漫画书库 + 阅读器（Slint + Rust）
+# KWComic
+
+**漫画书库 + 阅读器：在 macOS 上管理并阅读你的漫画收藏。** 原生桌面应用（Rust + Slint，无 WebView、无 JS）。
+
+[![CI](https://github.com/zkwlx/KWComic/actions/workflows/ci.yml/badge.svg)](https://github.com/zkwlx/KWComic/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/zkwlx/KWComic?label=release)](https://github.com/zkwlx/KWComic/releases)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](./LICENSE-MIT)
+[![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)](#下载)
+
+![书库网格视图](website/assets/library-grid.png)
+
+## 下载
+
+- **macOS 13+（Apple Silicon / M 系列）** → [下载最新 DMG](https://github.com/zkwlx/KWComic/releases/latest)
+  （也见[官网](https://zkwlx.github.io/KWComic/)的下载区）
+- **首次打开被 macOS 拦下**：当前版本尚未签名与公证，这是预期行为——右键 App →「打开」，
+  或到 系统设置 → 隐私与安全性 →「仍要打开」。签名与公证已列入计划（见 [`docs/09`](./docs/09-testing-and-release.md) §5.2）。
+- 一个 DMG 里打包两个应用：**KWComic**（书库）与 **KWComicReader**（阅读器）；从书库打开漫画会自动交给阅读器。
+
+## 功能亮点
+
+- **书库**：虚拟化网格 / 列表两种视图，2 万部不卡；信息面板、搜索语法（47 字段）、统计、重复文件管理。
+- **阅读器**：单页 / 双页 / 平铺 / 连续滚动；宽页自动拆分、翻页过渡、缩放平移、滤镜旋转、放大镜、缩略图、书签。
+- **格式**：CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / PDF / 固定版式 EPUB / 图片目录；加密压缩包支持密码。
+- **元数据**：ComicInfo.xml 读写、Comic Vine 抓取、批量编辑、重命名与整理（预览 + 撤销）、按顺序编号。
+- **整理**：标签、阅读列表（CBL / CSV 导入导出）、智能列表、收藏与已读、跨应用阅读进度与统计。
+- **原生**：Rust + Slint（Skia 渲染），无 WebView、无 JS 运行时；深色 / 浅色 / 自定义主题，中英双语界面。
+
+![阅读器双页](website/assets/reader-double.png)
+
+**官网（中英双语）**：https://zkwlx.github.io/KWComic/
+
+## English
+
+KWComic is a native comic library & reader for macOS, built with Rust + Slint (Skia) — no WebView, no JS.
+Manage large local collections, read CBZ / CBR / CB7 / CBT / PDF / EPUB, and keep reading progress
+in sync across both apps. Download the latest DMG from
+[GitHub Releases](https://github.com/zkwlx/KWComic/releases/latest); website:
+[https://zkwlx.github.io/KWComic/](https://zkwlx.github.io/KWComic/). The UI ships in English and Chinese.
+
+---
+
+## 开发文档（中文）
 
 > 两个桌面应用（**书库**与**阅读器**）用 Slint 1.18 + **Skia** 渲染，编译进单个二进制（无 WebView、无 JS）；
 > 业务逻辑复用 `crates/*` 的 Rust 核心（`comic-library-core` / `comic-reader-core` / `archive` / `imaging` / `core`）。
@@ -10,11 +52,17 @@
 > **目录导览**：`crates/*` 共享核心；`crates/app` 桌面应用共享实现（`src/library`、`src/reader`、`ui/*.slint`、`tests/`）；
 > `apps/{library,reader}` 两个进程入口（bin `comic-library` / `comic-reader`）；
 > `scripts/` 开发与打包脚本；`fixtures/` 测试夹具与演示库；`docs/` 规格与过程文档；
-> `bench-results/` 基准记录；`assets/` 应用图标。
+> `website/` 官网（GitHub Pages 部署）；`bench-results/` 基准记录；`assets/` 应用图标。
 >
 > **功能对照与补齐路线见 [`docs/12-slint-gap-analysis.md`](./docs/12-slint-gap-analysis.md)；换机器继续开发见
 > [`docs/13-slint-dev-setup.md`](./docs/13-slint-dev-setup.md)；旧 Tauri/TS 资产退役记录见
 > [`docs/14-tauri-retirement.md`](./docs/14-tauri-retirement.md)。**
+
+## 许可证
+
+本项目采用 **MIT OR Apache-2.0** 双许可（见 [`LICENSE-MIT`](./LICENSE-MIT) 与 [`LICENSE-APACHE`](./LICENSE-APACHE)）——
+你可以任选其一使用。界面框架 [Slint](https://slint.dev) 以
+[Slint Royalty-free License](https://slint.dev/pricing) 使用，关于对话框内保留其归属组件。
 
 ---
 
