@@ -1086,6 +1086,7 @@ export component ReaderWindow inherits Window {
                 bookmark2: root.bookmark2;
                 bookmark3: root.bookmark3;
                 filters-changed => { root.filters-changed(); }
+                restore-focus => { root.focus-keys(); }
                 reset-filters => { root.reset-filters(); }
                 set-background(index) => { root.set-background(index); }
                 set-bookmark(slot) => { root.set-bookmark(slot); }
@@ -1300,6 +1301,7 @@ export component ReaderWindow inherits Window {
         prev-page => { root.prev-page(); }
         next-page => { root.next-page(); }
         goto-page(page) => { root.goto-page(page); }
+        restore-focus => { root.focus-keys(); }
     }
 
     // 全屏 + 工具栏收起时，屏幕最顶端留一条 **4px** 热区：指针碰到就临时唤出工具栏

@@ -1318,4 +1318,80 @@ fn reader_flow_smoke() {
     );
     std::thread::sleep(Duration::from_millis(150));
     assert_eq!(ui.get_page_count(), 2, "主窗口应保持可用");
+
+    // ── 拖动进度条后裸键仍可用（用户 2026-10-13 反馈：拖完底部进度条快捷键全失效）──
+    // 根因：Slint 的 Slider 在按下时会把键盘焦点抢进自己的 FocusScope
+    // （std-widgets slider-base.slint 的 `focus-scope.focus()`），页面的 keys FocusScope
+    // 收不到裸键 → 快捷键全失效。
+    ui.invoke_set_mode(0);
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
+            ui.get_mode_index() == 0 && !ui.get_page_loading()
+        }),
+        "切到单页模式准备复现"
+    );
+    // 先确认裸键本来就可用（焦点在页面 keys 上）
+    ui.invoke_focus_keys();
+    let mode_before = ui.get_mode_index();
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: SharedString::from("d"),
+        });
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_mode_index() != mode_before
+        }),
+        "按键前应能用：d 应切换模式，实际还是 {}",
+        ui.get_mode_index()
+    );
+
+    // 在底部进度条上按下 → 松开（Slint 的 Slider 会在这时把焦点抢走）
+    let page_before_click = ui.get_page_index();
+    // 坐标是逻辑像素：按窗口的物理尺寸 / 缩放因子换算（测试后端的缩放因子不保证是 1）
+    let scale = ui.window().scale_factor().max(1.0);
+    let logical = ui.window().size().to_logical(scale);
+    let bar_x = logical.width / 2.0;
+    let bar_y = logical.height - 23.0; // 底栏高 46，取垂直中心
+    let bar_point = slint::LogicalPosition::new(bar_x, bar_y);
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: bar_point,
+        });
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerPressed {
+            position: bar_point,
+            button: slint::platform::PointerEventButton::Left,
+        });
+    let dragged_point = slint::LogicalPosition::new(bar_x + 40.0, bar_y);
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: dragged_point,
+        });
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerReleased {
+            position: dragged_point,
+            button: slint::platform::PointerEventButton::Left,
+        });
+    std::thread::sleep(Duration::from_millis(120));
+    assert!(ui.get_show_toolbar(), "底栏应可见（进度条才点得到）");
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(5), move |ui| {
+            ui.get_page_index() != page_before_click
+        }),
+        "点击进度条中点应跳到另一页（否则事件没落在滑杆上，用例无效）：还是 {}",
+        ui.get_page_index()
+    );
+    // 拖动之后再按一次裸键：应照常生效（用 d 切模式，断言最直接）
+    let mode_before = ui.get_mode_index();
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: SharedString::from("d"),
+        });
+    assert!(
+        wait_until_ui(&ui, Duration::from_secs(10), move |ui| {
+            ui.get_mode_index() != mode_before
+        }),
+        "拖动进度条后裸键仍应可用：d 应切换模式，实际还是 {}",
+        ui.get_mode_index()
+    );
 }

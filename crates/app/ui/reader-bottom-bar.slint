@@ -24,6 +24,10 @@ export component ReaderBottomBar inherits Rectangle {
     callback prev-page();
     callback next-page();
     callback goto-page(int);
+    /// 进度条松手：Slint 的 Slider 在按下时会把键盘焦点抢进自己的 FocusScope
+    /// （std-widgets `slider-base.slint` 的 `focus-scope.focus()`），页面的裸键就全失效了
+    /// （用户 2026-10-13 反馈）——松手后由 reader.slint 把焦点还给页面的 keys FocusScope。
+    callback restore-focus();
 
     y: root.show-toolbar ? (root.window-height - self.height) : root.window-height;
     width: 100%;
@@ -70,6 +74,7 @@ export component ReaderBottomBar inherits Rectangle {
                         maximum: Math.max(1.0, root.page-count * 1.0);
                         value <=> root.page-slider;
                         changed(value) => { root.goto-page(Math.round(value)); }
+                        released(value) => { root.restore-focus(); }
                     }
                     // 书签标记点（READ-17）：位置按页码比例铺在滑杆上
                     if (root.has-comic && root.page-count > 2 && root.bookmark1 > 0): Rectangle {

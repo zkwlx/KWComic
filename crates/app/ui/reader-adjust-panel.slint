@@ -36,6 +36,9 @@ export component ReaderAdjustPanel inherits Rectangle {
     in-out property <int> bookmark2: -1;
     in-out property <int> bookmark3: -1;
     callback filters-changed();
+    /// 面板里的滑杆松手：与底栏进度条同因（Slider 按下会抢键盘焦点，见 reader-bottom-bar.slint），
+    /// 松手后把焦点还给页面的 keys，裸键快捷键不被面板互动打断。
+    callback restore-focus();
     callback reset-filters();
     callback set-background(int);
     callback set-bookmark(int);
@@ -133,6 +136,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     maximum: 100;
                     value <=> root.brightness;
                     changed(value) => { root.filters-changed(); }
+                    released(value) => { root.restore-focus(); }
                 }
                 Text { text: @tr("对比度 {}", Math.round(root.contrast)); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 Slider {
@@ -140,6 +144,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     maximum: 100;
                     value <=> root.contrast;
                     changed(value) => { root.filters-changed(); }
+                    released(value) => { root.restore-focus(); }
                 }
                 Text { text: @tr("伽马 {}", Math.round(root.gamma)); font-size: 10px; color: Theme.text-2; horizontal-alignment: center; }
                 Slider {
@@ -147,6 +152,7 @@ export component ReaderAdjustPanel inherits Rectangle {
                     maximum: 100;
                     value <=> root.gamma;
                     changed(value) => { root.filters-changed(); }
+                    released(value) => { root.restore-focus(); }
                 }
                 HorizontalLayout {
                     spacing: 6px;
