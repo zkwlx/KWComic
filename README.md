@@ -52,7 +52,8 @@ in sync across both apps. Download the latest DMG from
 > **目录导览**：`crates/*` 共享核心；`crates/app` 桌面应用共享实现（`src/library`、`src/reader`、`ui/*.slint`、`tests/`）；
 > `apps/{library,reader}` 两个进程入口（bin `comic-library` / `comic-reader`）；
 > `scripts/` 开发与打包脚本；`fixtures/` 测试夹具与演示库；`docs/` 规格与过程文档；
-> `website/` 官网（GitHub Pages 部署）；`bench-results/` 基准记录；`assets/` 应用图标。
+> `website/` 官网（GitHub Pages 部署）；`bench-results/` 基准记录；
+> `assets/` 应用图标与[演示封面素材](./assets/demo-covers/README.md)（截图 / 演示库共用）。
 >
 > **功能对照与补齐路线见 [`docs/12-slint-gap-analysis.md`](./docs/12-slint-gap-analysis.md)；换机器继续开发见
 > [`docs/13-slint-dev-setup.md`](./docs/13-slint-dev-setup.md)；旧 Tauri/TS 资产退役记录见

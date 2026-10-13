@@ -44,9 +44,36 @@ https://github.com/zkwlx/KWComic/releases/latest/download/KWComic.dmg
 ## 更新截图
 
 1. 用应用最新版重生成回归基线：`UPDATE_SCREENSHOTS=1 ./scripts/run.sh test -p comic-suite-desktop --test screenshots`
-2. 从 `crates/app/tests/screenshots/` 挑选并拷进 `website/assets/`（保持现有文件名，
-   如 `library-grid.png`、`reader-double.png`；必要时 `sips -Z 1600` 压尺寸）。
-3. `og-image.png` 用一张横向截图重新裁 1200×630：
+2. 从 `crates/app/tests/screenshots/` 按下面的映射拷进 `website/assets/`（书名 / 封面素材见
+   `assets/demo-covers/README.md`）：
+
+   | 基线 | 网站素材 |
+   |---|---|
+   | `library-main.png` | `library-grid.png` |
+   | `library-wide.png` | `library-search.png` |
+   | `library-inspector-full.png` | `library-inspector.png` |
+   | `library-context-menu.png` | `library-context-menu.png` |
+   | `library-stats.png` | `library-stats.png` |
+   | `library-theme-editor.png` | `library-theme.png` |
+   | `reader-double-mixed.png` | `reader-double.png` |
+   | `reader-tile.png` | `reader-tile.png` |
+
+3. 截图按 256 色量化再保存（插画渐变让 PNG 从 ~1MB 降到 ~100KB，肉眼看不出差别）：
+
+```bash
+python3 - <<'PY'
+from PIL import Image
+from pathlib import Path
+for name in ["reader-double.png","reader-tile.png","library-context-menu.png","library-stats.png",
+             "library-theme.png","library-inspector.png","library-grid.png","library-search.png"]:
+    p = Path("website/assets")/name
+    Image.open(p).convert("RGB").quantize(
+        colors=256, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG
+    ).save(p, optimize=True)
+PY
+```
+
+4. `og-image.png` 用一张横向截图重新裁 1200×630：
 
 ```bash
 sips --resampleWidth 1200 <screenshot>.png --out /tmp/og.png

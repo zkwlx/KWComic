@@ -6,6 +6,8 @@
 //! - 阈值：单通道差 > 12 的像素占比 ≤ 0.5%（跨机器/字体光栅化会有细微差别，但布局变化一定超）
 //! - 失败时把实际截图写到 `target/screenshot-diff/<名字>.png`，方便和基线并排看
 //! - 基线是「macOS + Skia + 系统字体」的产物：换平台/大改字体时要重新生成（CI 目前就是 macOS）
+//! - 夹具库固定在 `/tmp/kwcomic-demo-library`：信息面板 / 统计页会把库路径画进截图，
+//!   随机 tempdir 名字的字形宽度会让路径换行位置在两次运行之间漂移（2026-10-13 实测 0.7%）
 //!
 //! 为什么只放**一个** `#[test]`：测试后端每个进程只能初始化一次（装全局 platform）。
 
@@ -40,6 +42,31 @@ const WINDOW_SIZE: (u32, u32) = (1280, 860);
 const WIDE_WINDOW_SIZE: (u32, u32) = (1760, 980);
 /// 小窗口基线（书库窗口的最小宽度就是 960px）：单行工具栏 + 更多菜单在这档必须能操作所有动作。
 const NARROW_WINDOW_SIZE: (u32, u32) = (960, 700);
+
+/// 截图夹具的固定根目录：库路径会写进截图，路径必须可复现（见文件头说明）。
+/// 测试开始时清空重建，结束时由 `Drop` 清理。
+struct ScreenshotFixture(PathBuf);
+
+impl ScreenshotFixture {
+    fn new() -> Self {
+        let root = PathBuf::from("/tmp/kwcomic-demo-library");
+        if root.exists() {
+            std::fs::remove_dir_all(&root).expect("清理旧夹具目录");
+        }
+        std::fs::create_dir_all(&root).expect("建夹具目录");
+        Self(root)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScreenshotFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// 等条件成立（或超时）：真实事件循环里每 20ms 检查一次。
 ///
@@ -91,53 +118,26 @@ fn switch_language(ui: &AppWindow, data_root: &Path, language: &str, index: i32)
     settle(200);
 }
 
-/// 写一个只有一页的 CBZ（颜色确定，保证封面可复现）。
-fn write_cbz(path: &Path, red: u8) {
-    let file = std::fs::File::create(path).expect("创建 CBZ");
-    let mut writer = zip::ZipWriter::new(file);
-    let options = zip::write::SimpleFileOptions::default();
-    let mut png = Vec::new();
-    image::RgbaImage::from_pixel(60, 84, image::Rgba([red, 120, 60, 255]))
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .expect("编码 PNG");
-    writer.start_file("001.png", options).expect("写条目");
-    writer.write_all(&png).expect("写图片");
-    writer.finish().expect("收尾");
+/// 读取演示封面素材（`scripts/make-demo-covers.py` 生成、`assets/demo-covers/` 入库）。
+/// 夹具用真实比例的插画页代替纯色块：截图（与官网素材）才有可看性（用户 2026-10-13）。
+fn demo_cover(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/demo-covers")
+        .join(name);
+    std::fs::read(&path)
+        .unwrap_or_else(|error| panic!("读取演示素材 {} 失败：{error}", path.display()))
 }
 
-/// 写一个含 `pages` 页的 CBZ（平铺模式截图用；每页尺寸/颜色都固定）。
-fn write_cbz_pages(path: &Path, pages: u32) {
+/// 写一个逐页使用指定素材（PNG 字节）的 CBZ：页尺寸由素材本身决定，保证基线可复现。
+fn write_cbz_with_arts(path: &Path, arts: &[Vec<u8>]) {
     let file = std::fs::File::create(path).expect("创建 CBZ");
     let mut writer = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default();
-    for page in 1..=pages {
-        writer
-            .start_file(format!("{page:03}.png"), options)
-            .expect("写条目");
-        let mut png = Vec::new();
-        image::RgbaImage::from_pixel(60, 84, image::Rgba([(page * 40) as u8, 120, 60, 255]))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .expect("编码 PNG");
-        writer.write_all(&png).expect("写图片");
-    }
-    writer.finish().expect("收尾");
-}
-
-/// 写一个逐页指定尺寸的 CBZ（横向页截图用；每页颜色固定，保证基线可复现）。
-fn write_cbz_with_sizes(path: &Path, sizes: &[(u32, u32)]) {
-    let file = std::fs::File::create(path).expect("创建 CBZ");
-    let mut writer = zip::ZipWriter::new(file);
-    let options = zip::write::SimpleFileOptions::default();
-    for (index, (width, height)) in sizes.iter().enumerate() {
+    for (index, art) in arts.iter().enumerate() {
         writer
             .start_file(format!("{:03}.png", index + 1), options)
             .expect("写条目");
-        let mut png = Vec::new();
-        let red = 40u8.saturating_add((index as u8).saturating_mul(90));
-        image::RgbaImage::from_pixel(*width, *height, image::Rgba([red, 130, 70, 255]))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .expect("编码 PNG");
-        writer.write_all(&png).expect("写图片");
+        writer.write_all(art).expect("写图片");
     }
     writer.finish().expect("收尾");
 }
@@ -303,36 +303,46 @@ fn screenshots_match_baseline() {
     )))
     .expect("设置测试后端");
 
-    let temp = tempfile::tempdir().expect("tempdir");
+    let temp = ScreenshotFixture::new();
     let library_root = temp.path().join("lib");
     std::fs::create_dir_all(&library_root).expect("建库目录");
-    for (index, red) in [30u8, 90, 150, 210].into_iter().enumerate() {
-        let path = library_root.join(format!("样书 {index:03}.cbz"));
-        if index == 0 {
-            // 第一本做成 3 页：网格卡片上会显示「◀ ▶ 换封面」小胶囊（LIB-07）
-            write_cbz_pages(&path, 3);
-        } else {
-            write_cbz(&path, red);
-        }
+    // 书名与封面素材成套（scripts/make-demo-covers.py）：第一本做成 3 页
+    // （封面 + 两张内页）——网格卡片上会显示「◀ ▶ 换封面」小胶囊（LIB-07）。
+    for (name, art_names) in [
+        (
+            "星际漂流 000",
+            vec![
+                "starfall-drift-cover.png",
+                "starfall-drift-page-a.png",
+                "starfall-drift-page-b.png",
+            ],
+        ),
+        ("深海底语 001", vec!["deep-whisper-cover.png"]),
+        ("城市之光 002", vec!["city-lights-cover.png"]),
+        ("纸上王朝 003", vec!["paper-dynasty-cover.png"]),
+    ] {
+        let arts: Vec<Vec<u8>> = art_names.into_iter().map(demo_cover).collect();
+        write_cbz_with_arts(&library_root.join(format!("{name}.cbz")), &arts);
     }
     // 超长标题：卡片标题要占满两行、第二行末尾用「…」（用户 2026-10-01 反馈）
-    write_cbz(
-        &library_root.join("样书 004 这是一个非常非常长的标题用来验证两行显示与省略号 [上卷].cbz"),
-        240,
+    write_cbz_with_arts(
+        &library_root
+            .join("光年之外 004 这是一个非常非常长的标题用来验证两行显示与省略号 [上卷].cbz"),
+        &[demo_cover("beyond-lightyear-cover.png")],
     );
     {
         let store = LibraryStore::create(&library_root, "截图库").expect("建库");
         let summary = scan_library(&store, ScanOptions::default()).expect("首扫");
         assert_eq!(summary.added, 5, "首扫应入库 5 部");
-        // 标签 / 阅读列表各一个并挂到「样书 001」：右键菜单的折叠行（2026-10-13）要有样可看
+        // 标签 / 阅读列表各一个并挂到「深海底语 001」：右键菜单的折叠行（2026-10-13）要有样可看
         let label = store.create_label("科幻", None).expect("建标签");
         let list = store.create_reading_list("周末").expect("建阅读列表");
         let sample = store
             .list_comics(100)
             .expect("列表")
             .into_iter()
-            .find(|row| row.file_name.starts_with("样书 001"))
-            .expect("样书 001 应入库");
+            .find(|row| row.file_name.starts_with("深海底语 001"))
+            .expect("深海底语 001 应入库");
         store
             .set_comic_label(sample.id, label.id, true)
             .expect("挂标签");
@@ -432,7 +442,11 @@ fn screenshots_match_baseline() {
                     .map(|row| row.id)
                     .expect("fixture 漫画")
             };
-            let (started, read, rated) = (id_of("样书 000"), id_of("样书 002"), id_of("样书 001"));
+            let (started, read, rated) = (
+                id_of("星际漂流 000"),
+                id_of("城市之光 002"),
+                id_of("深海底语 001"),
+            );
             store.set_progress(started, 2, false).expect("在读");
             store.set_rating(started, 4.0).expect("评分");
             store.set_read(read, true).expect("已读");
@@ -465,11 +479,11 @@ fn screenshots_match_baseline() {
         assert_matches_baseline("library-list", &snapshot);
         ui.set_view_mode(0);
         // 复位到一个确定的选中（右键菜单场景会再显式选一次，这里只是别把列表的选中带过去）
-        ui.invoke_select_comic_with(comic_id_by_title(&ui, "样书 001"), false, false);
+        ui.invoke_select_comic_with(comic_id_by_title(&ui, "深海底语 001"), false, false);
         settle(150);
 
         // 卡片右键菜单（2026-09-29 重做）：固定图标槽 / 分组标题 / 危险色 / 超高时滚动
-        let menu_id = comic_id_by_title(&ui, "样书 001");
+        let menu_id = comic_id_by_title(&ui, "深海底语 001");
         ui.invoke_select_comic_with(menu_id, false, false);
         let menu_ui = ui.clone_strong();
         assert!(
@@ -557,9 +571,9 @@ fn screenshots_match_baseline() {
             let store = LibraryStore::open(&library_root).expect("打开库");
             let connection = store.connection().expect("连接");
             for (file_name, series, read) in [
-                ("样书 000.cbz", "星落", 1),
-                ("样书 001.cbz", "星落", 0),
-                ("样书 002.cbz", "海の記憶", 1),
+                ("星际漂流 000.cbz", "星落", 1),
+                ("深海底语 001.cbz", "星落", 0),
+                ("城市之光 002.cbz", "海の記憶", 1),
             ] {
                 connection
                     .execute(
@@ -593,8 +607,8 @@ fn screenshots_match_baseline() {
                 .execute(
                     "UPDATE comic_info SET series = '', read = 0
                      WHERE id IN (SELECT comic_info_id FROM comic
-                                  WHERE file_name IN ('样书 000.cbz', '样书 001.cbz',
-                                                      '样书 002.cbz'))",
+                                  WHERE file_name IN ('星际漂流 000.cbz', '深海底语 001.cbz',
+                                                      '城市之光 002.cbz'))",
                     [],
                 )
                 .expect("还原系列样本");
@@ -655,8 +669,15 @@ fn screenshots_match_baseline() {
             let volume = store.create_folder(Some(series), "卷一").expect("建卷一");
             drop(store);
             // 目录由 store 建在磁盘上（LIB-33），这里往里面放两部漫画再重扫
-            write_cbz(&library_root.join("系列/卷一/连载 001.cbz"), 60);
-            write_cbz(&library_root.join("系列/卷一/连载 002.cbz"), 100);
+            // （《山海拾遗》两期：同系列两卷，系列详情与搜索截图都取材于这一对）
+            write_cbz_with_arts(
+                &library_root.join("系列/卷一/山海拾遗 001.cbz"),
+                &[demo_cover("mountain-tales-cover.png")],
+            );
+            write_cbz_with_arts(
+                &library_root.join("系列/卷一/山海拾遗 002.cbz"),
+                &[demo_cover("mountain-tales-cover-b.png")],
+            );
             let store = LibraryStore::open(&library_root).expect("打开库");
             scan_library(&store, ScanOptions::default()).expect("重扫");
             drop(store);
@@ -699,10 +720,10 @@ fn screenshots_match_baseline() {
             assert_matches_baseline("library-tree", &snapshot);
         }
 
-        // 系列详情页头部（docs/17 #2）：侧栏点「连载」→ 头部（卷数 / 进度条 / 缺卷 / 封面墙）。
+        // 系列详情页头部（docs/17 #2）：侧栏点「山海拾遗」→ 头部（卷数 / 进度条 / 缺卷 / 封面墙）。
         // 注意窗口还是 1280：目录树场景把宽度改过，这里按需要恢复由后面的场景负责。
         {
-            ui.invoke_select_item(slint::SharedString::from("series:连载"));
+            ui.invoke_select_item(slint::SharedString::from("series:山海拾遗"));
             let header = ui.clone_strong();
             assert!(
                 wait_until(Duration::from_secs(20), move || {
@@ -827,12 +848,12 @@ fn screenshots_match_baseline() {
         //    搜索框右侧出现清空按钮（✕）──
         {
             // 真实链路是输入框先写 text 再回调 search-changed；这里两步都做，基线才看得到 ✕
-            ui.set_search_text(SharedString::from("连载"));
-            ui.invoke_search_changed(SharedString::from("连载"));
+            ui.set_search_text(SharedString::from("山海拾遗"));
+            ui.invoke_search_changed(SharedString::from("山海拾遗"));
             let grid = ui.clone_strong();
             assert!(
                 wait_until(Duration::from_secs(10), move || grid.get_total_count() == 2),
-                "搜「连载」应命中系列/卷一里的 2 部"
+                "搜「山海拾遗」应命中系列/卷一里的 2 部"
             );
             settle(250);
             let snapshot = ui.window().take_snapshot().expect("搜索态截图");
@@ -849,8 +870,8 @@ fn screenshots_match_baseline() {
         //    每组显示副本数/可释放、每份的目录与入库·修改时间、保留/删除列 ──
         {
             std::fs::copy(
-                library_root.join("样书 001.cbz"),
-                library_root.join("系列/卷一/样书 001 副本.cbz"),
+                library_root.join("深海底语 001.cbz"),
+                library_root.join("系列/卷一/深海底语 001 副本.cbz"),
             )
             .expect("复制重复文件");
             // 上面的搜索场景停在「卷一」视图，重扫前先回「全部漫画」，断言口径才是整库
@@ -976,7 +997,7 @@ fn screenshots_match_baseline() {
         let app = ReaderApp::new(&ui, manager, data_root, cache_root, settings);
         ui.window()
             .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
-        app.open_external_path(library_root.join("样书 000.cbz"));
+        app.open_external_path(library_root.join("星际漂流 000.cbz"));
         let reader = ui.clone_strong();
         // 30s：机器在跑其它构建/视频时，逐页尺寸探测 + 每格渲染可能超过 20s
         //（2026-10-01 实测过一次 20s 超时的假失败）
@@ -1139,8 +1160,8 @@ fn screenshots_match_baseline() {
         settle(120);
 
         // 场景 2d：末尾提示（READ-03）—— 最后一页再往后翻时出现的横幅
-        // 用书库里那套（同目录 4 部）：样书 000 现在是 3 页，这里换成 1 页的 001，仍然后面有下一部
-        app.open_external_path(library_root.join("样书 001.cbz"));
+        // 用书库里那套（同目录 5 部）：星际漂流 000 现在是 3 页，这里换成 1 页的深海底语 001，仍然后面有下一部
+        app.open_external_path(library_root.join("深海底语 001.cbz"));
         let ended = ui.clone_strong();
         assert!(
             wait_until(Duration::from_secs(20), move || {
@@ -1154,6 +1175,10 @@ fn screenshots_match_baseline() {
             ui.get_show_end_prompt(),
             "最后一页再翻应出现末尾提示（同目录应有下一部）"
         );
+        // 打开漫画时的状态 toast 由计时器自动消失，快照时刻纯看调度：不显式清掉，
+        // 基线会随机带 / 不带这条 toast（2026-10-13 实测 0.55% 漂移）。
+        ui.set_toast_text("".into());
+        settle(120);
         let snapshot = ui.window().take_snapshot().expect("末尾提示截图");
         assert_matches_baseline("reader-end-prompt", &snapshot);
         ui.invoke_dismiss_end_prompt();
@@ -1169,8 +1194,19 @@ fn screenshots_match_baseline() {
         settle(100);
 
         // 场景 2f：书签对话框（READ-17）—— 设两格书签后打开，等缩略图就绪再截图
-        let tile_comic = library_root.join("平铺 006.cbz");
-        write_cbz_pages(&tile_comic, 6);
+        // 「星空画集」= 6 页封面素材（画集式的演示文件，平铺/书签截图都看它）
+        let tile_comic = library_root.join("星空画集 006.cbz");
+        write_cbz_with_arts(
+            &tile_comic,
+            &[
+                demo_cover("starfall-drift-cover.png"),
+                demo_cover("deep-whisper-cover.png"),
+                demo_cover("city-lights-cover.png"),
+                demo_cover("clockwork-heart-cover.png"),
+                demo_cover("mountain-tales-cover.png"),
+                demo_cover("night-flight-cover.png"),
+            ],
+        );
         app.open_external_path(tile_comic.clone());
         let bookmark_comic = ui.clone_strong();
         assert!(
@@ -1286,9 +1322,15 @@ fn screenshots_match_baseline() {
         assert_matches_baseline("reader-tile", &snapshot);
 
         // 场景 3b：双页模式遇到横向页（用户 2026-10-01）——横向页独占一屏、至少一条边填满。
-        // 200×120 的横向页在 1280×860 的页面区里按「适应页面」缩放 → 1280×768（宽度填满）。
+        // 1200×750 的横向页在 1280×860 的页面区里按「适应页面」缩放 → 高度填满（约 1229×768）。
         let landscape_comic = temp.path().join("横向 002.cbz");
-        write_cbz_with_sizes(&landscape_comic, &[(60, 90), (200, 120)]);
+        write_cbz_with_arts(
+            &landscape_comic,
+            &[
+                demo_cover("starfall-drift-cover.png"),
+                demo_cover("starfall-drift-wide.png"),
+            ],
+        );
         app.open_external_path(landscape_comic.clone());
         let landscape = ui.clone_strong();
         let landscape_wait = ui.clone_strong();
@@ -1331,9 +1373,16 @@ fn screenshots_match_baseline() {
         // 场景 1z：双页里两页尺寸不同（用户 2026-10-05）——短页也要尽量大、两页都撑满高度。
         // 此前是「先拼成一张再整体 contain」，700×900 那页只能跟着 800×1200 一起缩，
         // 屏幕下方留一大块空白。
-        let mixed_comic = temp.path().join("混排双页 001.cbz");
+        let mixed_comic = temp.path().join("星际漂流 007.cbz");
         // 3 页：封面单页（1 独立成屏），第 2–3 页组成跨页（尺寸不同）
-        write_cbz_with_sizes(&mixed_comic, &[(800, 1200), (700, 900), (800, 1200)]);
+        write_cbz_with_arts(
+            &mixed_comic,
+            &[
+                demo_cover("starfall-drift-cover.png"),
+                demo_cover("starfall-drift-page-a.png"),
+                demo_cover("starfall-drift-page-b.png"),
+            ],
+        );
         app.open_external_path(mixed_comic);
         let mixed = ui.clone_strong();
         assert!(
