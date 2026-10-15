@@ -28,32 +28,10 @@
 - **整理**：标签、阅读列表（CBL / CSV 导入导出）、智能列表、收藏与已读、跨应用阅读进度与统计。
 - **原生**：Rust + Slint（Skia 渲染），无 WebView、无 JS 运行时；深色 / 浅色 / 自定义主题，中英双语界面。
 
-## 性能（实测）
+## 性能
 
-性能在这里是设计约束，不是口号——每次交互的工作量有上限、重活都在后台线程，
-数字实测并随仓库提交（`bench-results/`）。
-
-- **无 WebView、无 JS 运行时**：Slint + Skia（macOS 走 Metal）直接渲染，界面编译进二进制。
-- **像素路径交付**：解码 → 滤镜/旋转 → 缩放 → `SharedPixelBuffer` → `slint::Image`，显示链路不做 JPEG/PNG 编解码往返。
-- **UI 线程只写模型、建图片句柄**：解码 / 缩放 / 查询 / 扫描全在后台线程，回投带过期判定（迟到结果永不覆盖当前显示）。
-- **三层缓存**（内存 / 解码位图 / 磁盘交付）有键、有上限、有淘汰；键包含影响输出的全部参数
-  （内容哈希、页码、目标尺寸、滤镜、旋转、质量）。
-- **切片与像素预算**：长页按横带交付（可见区 ± 一屏）、双页按区域合成、放大镜只算镜片覆盖的区域
-  （4K 页单次交付 ≈ 整页的 1/79）；单页 / 双页有单边与总像素上限。
-- **默认虚拟化**：网格 / 目录树 / 阅读器瓦片只实例化可见行，两万部漫画的库是设计规模。
-
-实测（Apple M4 Pro，完整记录在 [`bench-results/`](./bench-results/)）：
-
-| 指标 | 结果 | 来源 |
-|---|---|---|
-| 4K 页（4000×6000）渲染到 1600×2400 | **78.6 ms** | criterion |
-| 放大镜区域切片交付（4K 页局部） | **0.73 ms**（整页路径 59.2 ms） | criterion |
-| 滚动 / 翻页 / 缩放的单次事件成本（UI 线程 p95） | **≤ 0.5 ms** | release 真机探针 |
-| 1 万部库：全部列表 / 中日文全文搜索 / 目录范围 | 11.1 / 11.0 / 0.47 ms | criterion |
-| 冷启动到可交互（书库，演示库 28 部）/ 阅读器首帧 | 188 ms / 323 ms（中位数） | 真机探针 |
-
-复现：`./scripts/bench.sh`（criterion）与 `./scripts/perf.sh`（真机探针）；
-门槛与测量协议见 [`docs/11`](./docs/11-slint-migration-plan.md) §10.2–10.4。
+原生实现（Rust + Slint，无 WebView / JS 运行时），启动、滚动与翻页都比较快；
+解码、缩放和查询在后台线程，不占界面线程。基准记录在 [`bench-results/`](./bench-results/)。
 
 ![阅读器双页](website/assets/reader-double.png)
 ![阅读器平铺](website/assets/reader-tile.png)
@@ -67,10 +45,6 @@ Manage large local collections, read CBZ / CBR / CB7 / CBT / PDF / EPUB, and kee
 in sync across both apps. Download the latest DMG from
 [GitHub Releases](https://github.com/zkwlx/KWComic/releases/latest); website:
 [https://zkwlx.github.io/KWComic/](https://zkwlx.github.io/KWComic/). The UI ships in English and Chinese.
-
-Performance is an engineering constraint, not a slogan: bounded work per event, heavy lifting on
-background threads, pixel-path delivery and bounded caches — with measured numbers checked into
-[`bench-results/`](./bench-results/).
 
 ---
 
