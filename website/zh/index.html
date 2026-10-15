@@ -30,6 +30,7 @@
     </a>
     <nav class="nav-links">
       <a href="#features">功能</a>
+      <a href="#performance">性能</a>
       <a href="#screenshots">截图</a>
       <a href="#download">下载</a>
       <a href="#faq">常见问题</a>
@@ -114,6 +115,54 @@
           <p>深色 / 浅色 / 自定义主题编辑器；快捷键可改并检测冲突；界面中英双语。</p>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section id="performance">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">性能</div>
+        <h2>快，而且是可验证的快</h2>
+        <p>
+          性能在这里是工程约束，不是口号：每次交互的工作量有上限、重活都在后台线程，
+          下面每个数字都实测过、并随仓库一起提交。
+        </p>
+      </div>
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-number">78.6<span>ms</span></div>
+          <div class="stat-label">4000×6000 的 4K 页渲染到 1600×2400</div>
+          <div class="stat-source">criterion · Apple M4 Pro</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number">0.73<span>ms</span></div>
+          <div class="stat-label">放大镜的区域切片交付（4K 页局部）</div>
+          <div class="stat-source">整页路径为 59.2 ms · criterion</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number">≤0.5<span>ms</span></div>
+          <div class="stat-label">滚动 / 翻页 / 缩放的单次 UI 线程开销（p95）</div>
+          <div class="stat-source">release 真机探针</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number">11<span>ms</span></div>
+          <div class="stat-label">1 万部漫画库的中日文全文搜索</div>
+          <div class="stat-source">criterion · 全部列表 11 ms、目录范围 0.5 ms</div>
+        </div>
+      </div>
+      <ul class="perf-list">
+        <li><strong>无 WebView、无 JS 运行时。</strong>Slint 经 Skia（macOS 走 Metal）直接渲染，整个界面编译进二进制。</li>
+        <li><strong>像素路径交付。</strong>解码 → 滤镜/旋转 → 缩放 → <code>SharedPixelBuffer</code> → <code>slint::Image</code>；显示链路不做 JPEG/PNG 编解码往返。</li>
+        <li><strong>UI 线程只写模型、建图片句柄。</strong>解码 / 缩放 / 查询 / 扫描全在后台线程，回投带过期判定——迟到结果永远不会覆盖你正在看的内容。</li>
+        <li><strong>三层缓存，每层都有上限。</strong>内存 / 解码位图 / 磁盘交付三层，键包含影响输出的全部参数（内容哈希、页码、目标尺寸、滤镜、旋转、质量），有预算、有淘汰。</li>
+        <li><strong>切片与像素预算。</strong>长页按横带交付（可见区 ± 一屏）、双页只合成可见区域、放大镜只算镜片覆盖的那块（4K 页单次交付约为整页的 1/79）；单页 / 双页有单边与总像素硬上限。</li>
+        <li><strong>默认虚拟化。</strong>网格、目录树、阅读器瓦片都只实例化可见行——两万部漫画的库是设计目标，不是极限演示。</li>
+      </ul>
+      <p class="perf-note">
+        以上数字全部来自仓库内 <a href="https://github.com/zkwlx/KWComic/tree/main/bench-results">bench-results/</a>
+        （criterion 基准 + release 真机探针，Apple M4 Pro）；测量协议与门槛见 <code>docs/11</code> §10.2–10.4。
+        冷启动到可交互：书库 188 ms（演示库）/ 阅读器首帧 323 ms，均为中位数。
+      </p>
     </div>
   </section>
 

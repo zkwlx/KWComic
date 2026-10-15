@@ -30,6 +30,7 @@
     </a>
     <nav class="nav-links">
       <a href="#features">Features</a>
+      <a href="#performance">Performance</a>
       <a href="#screenshots">Screenshots</a>
       <a href="#download">Download</a>
       <a href="#faq">FAQ</a>
@@ -115,6 +116,55 @@
           <p>Dark / light / custom theme editor, configurable shortcuts with conflict detection, UI in English and Chinese.</p>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section id="performance">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Performance</div>
+        <h2>Fast — with receipts</h2>
+        <p>
+          Performance here is an engineering constraint, not a slogan: bounded work per event,
+          heavy lifting on background threads, and every number below measured and checked into the repository.
+        </p>
+      </div>
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-number">78.6<span>ms</span></div>
+          <div class="stat-label">Render a 4000×6000 page down to 1600×2400</div>
+          <div class="stat-source">criterion · Apple M4 Pro</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number">0.73<span>ms</span></div>
+          <div class="stat-label">Region slice delivery for the magnifier (4K page)</div>
+          <div class="stat-source">whole-page path was 59.2 ms · criterion</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number">≤0.5<span>ms</span></div>
+          <div class="stat-label">UI-thread cost per scroll / page-flip / zoom event (p95)</div>
+          <div class="stat-source">release-app probe</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number">11<span>ms</span></div>
+          <div class="stat-label">CJK full-text search across a 10,000-comic library</div>
+          <div class="stat-source">criterion · list all 11 ms, folder scope 0.5 ms</div>
+        </div>
+      </div>
+      <ul class="perf-list">
+        <li><strong>No WebView, no JS runtime.</strong> Slint draws through Skia (Metal on macOS); the whole UI is compiled into the binary.</li>
+        <li><strong>Pixel-path delivery.</strong> Decode → filters/rotation → scale → <code>SharedPixelBuffer</code> → <code>slint::Image</code>; display never round-trips through JPEG/PNG encoding.</li>
+        <li><strong>The UI thread only writes models and creates image handles.</strong> Decoding, scaling, queries and scans run on background threads; results are generation-checked so late results never overwrite what you see.</li>
+        <li><strong>Three-layer caches, all bounded.</strong> Memory / decoded-bitmap / on-disk delivery caches keyed on everything that affects the output (content hash, page, target size, filters, rotation, quality) — with budgets and eviction.</li>
+        <li><strong>Slices and pixel budgets.</strong> Long pages ship as horizontal bands (visible area ± one screen), double spreads compose only the visible region, the magnifier asks for just the lens area (~1/79 of a 4K page per delivery); single and double page rendering have hard edge and total-pixel caps.</li>
+        <li><strong>Virtualized by default.</strong> Grid, folder tree and reader tiles instantiate only visible rows — a 20,000-comic library is the design target, not a stunt.</li>
+      </ul>
+      <p class="perf-note">
+        Every number comes from <a href="https://github.com/zkwlx/KWComic/tree/main/bench-results">bench-results/</a>
+        in the repository (criterion benchmarks + release-app probes, Apple M4 Pro); measurement protocol and
+        thresholds live in <code>docs/11</code> §10.2–10.4. Cold start to interactive: 188 ms (library, demo set)
+        / 323 ms (reader, first page) — medians.
+      </p>
     </div>
   </section>
 
