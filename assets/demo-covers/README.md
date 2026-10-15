@@ -19,6 +19,7 @@
 | `starfall-drift-page-a/-page-b.png` | 《星际漂流》内页（混排双页截图用） |
 | `starfall-drift-wide.png` | 横向跨页（横向页截图用） |
 | `mountain-tales-cover-b.png` | 《山海拾遗》第二期变体（系列 / 搜索截图里的同系列两卷） |
+| `night-flight-cover-b.png` | 《夜航西飞》第二期变体（系列 / 卷二里的同系列两卷） |
 
 **文件名是套用契约**：测试夹具与演示脚本按名引用，换素材（例如以后换成 AI 生图）
 请保持文件名不变；若来源变化，同步更新本节说明。

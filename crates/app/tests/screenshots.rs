@@ -306,34 +306,59 @@ fn screenshots_match_baseline() {
     let temp = ScreenshotFixture::new();
     let library_root = temp.path().join("lib");
     std::fs::create_dir_all(&library_root).expect("建库目录");
+    // 多目录结构（LIB-09）：目录管理是书库的招牌，所有书库截图都应该看得到目录树。
+    // 根目录放四本散书；子目录分「系列（卷一 / 卷二）」与「单行本」。
+    let store = LibraryStore::create(&library_root, "截图库").expect("建库");
+    let series_id = store.create_folder(None, "系列").expect("建系列");
+    let volume_id = store
+        .create_folder(Some(series_id), "卷一")
+        .expect("建卷一");
+    store
+        .create_folder(Some(series_id), "卷二")
+        .expect("建卷二");
+    store.create_folder(None, "单行本").expect("建单行本");
+    drop(store);
     // 书名与封面素材成套（scripts/make-demo-covers.py）：第一本做成 3 页
     // （封面 + 两张内页）——网格卡片上会显示「◀ ▶ 换封面」小胶囊（LIB-07）。
-    for (name, art_names) in [
+    for (relative_path, art_names) in [
         (
-            "星际漂流 000",
+            "星际漂流 000.cbz",
             vec![
                 "starfall-drift-cover.png",
                 "starfall-drift-page-a.png",
                 "starfall-drift-page-b.png",
             ],
         ),
-        ("深海底语 001", vec!["deep-whisper-cover.png"]),
-        ("城市之光 002", vec!["city-lights-cover.png"]),
-        ("纸上王朝 003", vec!["paper-dynasty-cover.png"]),
+        ("深海底语 001.cbz", vec!["deep-whisper-cover.png"]),
+        ("城市之光 002.cbz", vec!["city-lights-cover.png"]),
+        // 超长标题：卡片标题要占满两行、第二行末尾用「…」（用户 2026-10-01 反馈）
+        (
+            "光年之外 004 这是一个非常非常长的标题用来验证两行显示与省略号 [上卷].cbz",
+            vec!["beyond-lightyear-cover.png"],
+        ),
+        (
+            "系列/卷一/山海拾遗 001.cbz",
+            vec!["mountain-tales-cover.png"],
+        ),
+        (
+            "系列/卷一/山海拾遗 002.cbz",
+            vec!["mountain-tales-cover-b.png"],
+        ),
+        ("系列/卷二/夜航西飞 001.cbz", vec!["night-flight-cover.png"]),
+        (
+            "系列/卷二/夜航西飞 002.cbz",
+            vec!["night-flight-cover-b.png"],
+        ),
+        ("单行本/机械之心 001.cbz", vec!["clockwork-heart-cover.png"]),
+        ("单行本/纸上王朝 003.cbz", vec!["paper-dynasty-cover.png"]),
     ] {
         let arts: Vec<Vec<u8>> = art_names.into_iter().map(demo_cover).collect();
-        write_cbz_with_arts(&library_root.join(format!("{name}.cbz")), &arts);
+        write_cbz_with_arts(&library_root.join(relative_path), &arts);
     }
-    // 超长标题：卡片标题要占满两行、第二行末尾用「…」（用户 2026-10-01 反馈）
-    write_cbz_with_arts(
-        &library_root
-            .join("光年之外 004 这是一个非常非常长的标题用来验证两行显示与省略号 [上卷].cbz"),
-        &[demo_cover("beyond-lightyear-cover.png")],
-    );
     {
-        let store = LibraryStore::create(&library_root, "截图库").expect("建库");
+        let store = LibraryStore::open(&library_root).expect("打开库");
         let summary = scan_library(&store, ScanOptions::default()).expect("首扫");
-        assert_eq!(summary.added, 5, "首扫应入库 5 部");
+        assert_eq!(summary.added, 10, "首扫应入库 10 部");
         // 标签 / 阅读列表各一个并挂到「深海底语 001」：右键菜单的折叠行（2026-10-13）要有样可看
         let label = store.create_label("科幻", None).expect("建标签");
         let list = store.create_reading_list("周末").expect("建阅读列表");
@@ -366,8 +391,9 @@ fn screenshots_match_baseline() {
         ));
         let grid = ui.clone_strong();
         assert!(
-            wait_until(Duration::from_secs(20), move || grid.get_total_count() == 5),
-            "打开库后网格应有 5 部漫画"
+            wait_until(Duration::from_secs(20), move || grid.get_total_count()
+                == 10),
+            "打开库后网格应有 10 部漫画"
         );
         // ListView 的可见行是渲染时才实例化的：先出一帧，卡片 init 才会发出封面请求；
         // 再等封面解码回投（异步）后才截图，避免把「封面还没上屏」的中间态写进基线。
@@ -590,10 +616,23 @@ fn screenshots_match_baseline() {
             wait_until(Duration::from_secs(20), move || {
                 stats_ui.get_stats_kpis().row_count() == 5
                     && stats_ui.get_stats_recent().row_count() == 30
-                    && stats_ui.get_stats_series_a().row_count() == 2
-                    && stats_ui.get_stats_series_b().row_count() == 1
+                    && stats_ui.get_stats_series_a().row_count()
+                        + stats_ui.get_stats_series_b().row_count()
+                        >= 6
             }),
-            "统计模型应就绪（5 张 KPI + 最近 30 天 + 系列进度 3 行）"
+            "统计模型应就绪（5 张 KPI + 最近 30 天 + 系列进度）"
+        );
+        // 系列进度按「文件名启发式」派生：三组各 2 卷（夜航西飞 / 山海拾遗 / 星落）
+        // ＋ 三组 1 卷，按 卷数降序、名字升序取前一半进左列（见 library::stats）。
+        assert_eq!(
+            ui.get_stats_series_a().row_count(),
+            3,
+            "系列进度左列应有 3 行"
+        );
+        assert_eq!(
+            ui.get_stats_series_b().row_count(),
+            3,
+            "系列进度右列应有 3 行"
         );
         settle(200);
         let snapshot = ui.window().take_snapshot().expect("统计对话框截图");
@@ -663,28 +702,8 @@ fn screenshots_match_baseline() {
         settle(100);
 
         // 目录树（LIB-09）：两级目录 + 缩进参考线 + 展开箭头 + 面包屑；选中子目录后截图
+        //（目录结构在夹具初始化时就建好：所有书库截图都要看得到多目录）
         {
-            let store = LibraryStore::open(&library_root).expect("打开库");
-            let series = store.create_folder(None, "系列").expect("建系列");
-            let volume = store.create_folder(Some(series), "卷一").expect("建卷一");
-            drop(store);
-            // 目录由 store 建在磁盘上（LIB-33），这里往里面放两部漫画再重扫
-            // （《山海拾遗》两期：同系列两卷，系列详情与搜索截图都取材于这一对）
-            write_cbz_with_arts(
-                &library_root.join("系列/卷一/山海拾遗 001.cbz"),
-                &[demo_cover("mountain-tales-cover.png")],
-            );
-            write_cbz_with_arts(
-                &library_root.join("系列/卷一/山海拾遗 002.cbz"),
-                &[demo_cover("mountain-tales-cover-b.png")],
-            );
-            let store = LibraryStore::open(&library_root).expect("打开库");
-            scan_library(&store, ScanOptions::default()).expect("重扫");
-            drop(store);
-
-            ui.invoke_switch_library(slint::SharedString::from(
-                library_root.to_string_lossy().to_string(),
-            ));
             let tree = ui.clone_strong();
             assert!(
                 wait_until(Duration::from_secs(20), move || {
@@ -700,14 +719,14 @@ fn screenshots_match_baseline() {
                 let rows = ui.get_sidebar_rows();
                 (0..rows.row_count())
                     .filter_map(|index| rows.row_data(index))
-                    .find(|row| row.kind == 2 && row.id == series as i32)
+                    .find(|row| row.kind == 2 && row.id == series_id as i32)
                     .map(|row| row.expanded)
                     .unwrap_or(false)
             };
             if !series_expanded {
-                ui.invoke_toggle_folder(series as i32);
+                ui.invoke_toggle_folder(series_id as i32);
             }
-            ui.invoke_select_item(slint::SharedString::from(format!("folder:{volume}")));
+            ui.invoke_select_item(slint::SharedString::from(format!("folder:{volume_id}")));
             let crumb = ui.clone_strong();
             assert!(
                 wait_until(Duration::from_secs(20), move || {
@@ -878,14 +897,16 @@ fn screenshots_match_baseline() {
             ui.invoke_select_item(SharedString::from("view:all"));
             let grid = ui.clone_strong();
             assert!(
-                wait_until(Duration::from_secs(10), move || grid.get_total_count() == 7),
-                "回到「全部漫画」后应有 7 部"
+                wait_until(Duration::from_secs(10), move || grid.get_total_count()
+                    == 10),
+                "回到「全部漫画」后应有 10 部"
             );
             ui.invoke_scan_library();
             let grid = ui.clone_strong();
             assert!(
-                wait_until(Duration::from_secs(30), move || grid.get_total_count() == 8),
-                "重扫后应有 8 部（含 1 份副本）"
+                wait_until(Duration::from_secs(30), move || grid.get_total_count()
+                    == 11),
+                "重扫后应有 11 部（含 1 份副本）"
             );
             // 扫描完成 toast 和主题 toast 一样挂 4 秒真实时间：显式点掉，基线不依赖它何时消失
             settle(300);
@@ -1160,8 +1181,8 @@ fn screenshots_match_baseline() {
         settle(120);
 
         // 场景 2d：末尾提示（READ-03）—— 最后一页再往后翻时出现的横幅
-        // 用书库里那套（同目录 5 部）：星际漂流 000 现在是 3 页，这里换成 1 页的深海底语 001，仍然后面有下一部
-        app.open_external_path(library_root.join("深海底语 001.cbz"));
+        // 用书库里那套（根目录 4 部）：挑 1 页的城市之光 002，排序上它后面还有书（星际漂流 000）
+        app.open_external_path(library_root.join("城市之光 002.cbz"));
         let ended = ui.clone_strong();
         assert!(
             wait_until(Duration::from_secs(20), move || {

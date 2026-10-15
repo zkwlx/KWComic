@@ -53,6 +53,7 @@ https://github.com/zkwlx/KWComic/releases/latest/download/KWComic.dmg
    | `library-wide.png` | `library-search.png` |
    | `library-inspector-full.png` | `library-inspector.png` |
    | `library-context-menu.png` | `library-context-menu.png` |
+   | `library-folder-menu.png` | `library-folder-menu.png` |
    | `library-stats.png` | `library-stats.png` |
    | `library-theme-editor.png` | `library-theme.png` |
    | `reader-double-mixed.png` | `reader-double.png` |
@@ -64,8 +65,9 @@ https://github.com/zkwlx/KWComic/releases/latest/download/KWComic.dmg
 python3 - <<'PY'
 from PIL import Image
 from pathlib import Path
-for name in ["reader-double.png","reader-tile.png","library-context-menu.png","library-stats.png",
-             "library-theme.png","library-inspector.png","library-grid.png","library-search.png"]:
+for name in ["reader-double.png","reader-tile.png","library-context-menu.png","library-folder-menu.png",
+             "library-stats.png","library-theme.png","library-inspector.png","library-grid.png",
+             "library-search.png"]:
     p = Path("website/assets")/name
     Image.open(p).convert("RGB").quantize(
         colors=256, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG

@@ -706,6 +706,12 @@ def main():
     quantized_png(variant_b).save(OUT / "mountain-tales-cover-b.png", optimize=True)
     written += 1
 
+    # 「夜航西飞」第二期的变体封面（系列/卷二的两份样书）
+    night_flight = SERIES[5]
+    night_b = compose_cover(night_flight, variant=1)
+    quantized_png(night_b).save(OUT / "night-flight-cover-b.png", optimize=True)
+    written += 1
+
     starfall = SERIES[0]
     page_a = compose_page(starfall, variant=0, size=(700, 900))
     page_b = compose_page(starfall, variant=1, size=(800, 1200))

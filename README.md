@@ -8,6 +8,7 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)](#下载)
 
 ![书库网格视图](website/assets/library-grid.png)
+![目录管理右键菜单](website/assets/library-folder-menu.png)
 
 ## 下载
 
@@ -19,7 +20,8 @@
 
 ## 功能亮点
 
-- **书库**：虚拟化网格 / 列表两种视图，2 万部不卡；信息面板、搜索语法（47 字段）、统计、重复文件管理。
+- **书库**：虚拟化网格 / 列表两种视图，多级目录树（含子目录漫画数与递归大小），2 万部不卡；
+  信息面板、搜索语法（47 字段）、统计、重复文件管理。
 - **阅读器**：单页 / 双页 / 平铺 / 连续滚动；宽页自动拆分、翻页过渡、缩放平移、滤镜旋转、放大镜、缩略图、书签。
 - **格式**：CBZ / CBR / CB7 / CBT / ZIP / RAR / 7Z / PDF / 固定版式 EPUB / 图片目录；加密压缩包支持密码。
 - **元数据**：ComicInfo.xml 读写、Comic Vine 抓取、批量编辑、重命名与整理（预览 + 撤销）、按顺序编号。
@@ -54,6 +56,7 @@
 门槛与测量协议见 [`docs/11`](./docs/11-slint-migration-plan.md) §10.2–10.4。
 
 ![阅读器双页](website/assets/reader-double.png)
+![阅读器平铺](website/assets/reader-tile.png)
 
 **官网（中英双语）**：https://zkwlx.github.io/KWComic/
 
