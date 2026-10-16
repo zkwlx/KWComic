@@ -11,6 +11,8 @@ export component ToolButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> active: false;
     in property <bool> primary: false;
+    /// 危险操作（删除…）：悬停底色与文字用 danger 色（重复文件管理的「删除选中」用）
+    in property <bool> danger: false;
     /// 紧凑区域（状态条等）用更矮的行高。
     in property <bool> compact: false;
     callback clicked;
@@ -23,9 +25,13 @@ export component ToolButton inherits Rectangle {
     border-radius: Theme.radius-s;
     background: primary
         ? (touch.has-hover ? Theme.accent.darker(12%) : Theme.accent)
-        : (active ? Theme.accent : (touch.has-hover ? Theme.surface-2 : transparent));
+        : (active
+            ? Theme.accent
+            : (root.danger
+                ? (touch.has-hover ? Theme.danger.transparentize(0.86) : transparent)
+                : (touch.has-hover ? Theme.surface-2 : transparent)));
     border-width: (primary || active) ? 0px : 1px;
-    border-color: Theme.border;
+    border-color: root.danger ? Theme.danger.transparentize(0.45) : Theme.border;
     opacity: enabled ? 1.0 : 0.4;
 
     animate background { duration: 120ms; }
@@ -43,12 +49,12 @@ export component ToolButton inherits Rectangle {
         if (root.icon != ""): Icon {
             size: Theme.icon-slot;
             source: Icons.of(root.icon);
-            tint: (primary || active) ? Theme.on-accent : Theme.text;
+            tint: (primary || active) ? Theme.on-accent : (root.danger ? Theme.danger : Theme.text);
         }
         if (root.text != ""): Text {
             text: root.text;
             font-size: 12px;
-            color: (primary || active) ? Theme.on-accent : Theme.text;
+            color: (primary || active) ? Theme.on-accent : (root.danger ? Theme.danger : Theme.text);
             vertical-alignment: center;
             // 父布局被挤压时省略而不是画到控件外
             overflow: elide;

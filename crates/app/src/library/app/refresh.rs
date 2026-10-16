@@ -256,6 +256,8 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
             ready.height,
         ));
         store_cover(current_key, image.clone());
+        // 重复文件管理窗口（独立窗口）里的副本行也按 comic-id 补封面
+        super::duplicates::apply_cover_to_duplicates_window(comic_id, &image);
         let Some(ui) = weak.upgrade() else { return };
         match ready.key.kind {
             CoverKind::Card(_) => {

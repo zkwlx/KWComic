@@ -1,0 +1,456 @@
+// 重复文件管理（LIB-29，GAP-P1-4）：**独立窗口**（打开时铺满工作区，`apply_work_area`）。
+//
+// 2026-10-16 按用户反馈重做：
+// - 只有一种勾选——**勾上 = 删除**；没勾的自动保留，每组至少留一份
+//   （组内最后一份没勾的副本勾选框禁用并标「保留」，不会再出现"保留/删除"两列）；
+// - 批量策略：按推荐 / 保留最新 / 保留最旧 / 全不选（只作用于未忽略的组）；
+// - 底部「删除选中的 N 部…」按钮带数量，点击先二次确认（移到废纸篓，可恢复）；
+// - 每份副本显示封面缩略图；行内空白处不再有"点哪都关窗"的穿透。
+//
+// 数据来源：Rust 侧 `src/library/app/duplicates.rs`；属性和回调一一对应。
+
+import { CheckBox, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { DuplicateCopyRow } from "types.slint";
+import { Chip, ToolButton } from "widgets.slint";
+
+/// 重复文件管理列表里的一行：组头（`first`）或一份副本。
+component DuplicateWindowRow inherits Rectangle {
+    in property <DuplicateCopyRow> item;
+    callback toggle-remove(int);
+    callback toggle-ignore(string);
+
+    height: root.item.first ? 60px : 78px;
+
+    // ── 组头：标题 + 摘要 + 差异 + 本组「删除 / 保留」份数 + 忽略开关 ──
+    if (root.item.first): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.surface-2.transparentize(0.35);
+        border-radius: Theme.radius-s;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 10px;
+            cross-axis-alignment: center;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 1px;
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: root.item.title;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    if (root.item.ignored): Chip { text: @tr("已忽略"); tint: Theme.text-2; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: root.item.summary;
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                    if (root.item.difference != ""): Text {
+                        text: @tr("差异：{}", root.item.difference);
+                        font-size: 10px;
+                        color: Theme.warning;
+                        overflow: elide;
+                    }
+                }
+            }
+            Text {
+                text: @tr("删除 {} 份 · 保留 {} 份", root.item.remove-count, root.item.keep-count);
+                font-size: 11px;
+                color: root.item.remove-count > 0 ? Theme.danger : Theme.text-2;
+                vertical-alignment: center;
+            }
+            if (root.item.ignored): ToolButton {
+                text: @tr("取消忽略");
+                clicked => { root.toggle-ignore(root.item.hash); }
+            }
+            if (!root.item.ignored): ToolButton {
+                text: @tr("忽略这一组");
+                clicked => { root.toggle-ignore(root.item.hash); }
+            }
+        }
+    }
+
+    // ── 一份副本：删除勾选 + 封面 + 文件/目录/时间 + 大小页数 ──
+    if (!root.item.first): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: root.item.remove
+            ? Theme.danger.transparentize(0.93)
+            : (root.item.last_keep ? Theme.success.transparentize(0.94) : transparent);
+        border-radius: Theme.radius-s;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 10px;
+            cross-axis-alignment: center;
+            // 勾选 = 删除；每组最后一份没勾的副本禁用（至少留一份）
+            Rectangle {
+                width: 40px;
+                height: 100%;
+                background: transparent;
+                CheckBox {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    checked: root.item.remove;
+                    enabled: !root.item.last_keep;
+                    toggled => { root.toggle-remove(root.item.comic-id); }
+                }
+            }
+            // 封面缩略图（2:3；未就绪显示占位图标）
+            Rectangle {
+                width: 44px;
+                height: 66px;
+                border-radius: 4px;
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+                if (root.item.cover.width > 0): Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.item.cover;
+                    image-fit: cover;
+                }
+                if (root.item.cover.width == 0): Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.photo;
+                    size: 16px;
+                    tint: Theme.text-2;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: root.item.file-name;
+                        font-size: 12px;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    if (root.item.last_keep): Chip { text: @tr("保留"); tint: Theme.success; }
+                    if (root.item.suggested): Chip { text: @tr("推荐保留"); tint: Theme.accent; }
+                    if (root.item.newest): Chip { text: @tr("最新入库"); tint: Theme.success; }
+                    if (root.item.oldest): Chip { text: @tr("最旧入库"); tint: Theme.warning; }
+                    if (root.item.read): Chip { text: @tr("已读"); tint: Theme.text-2; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    Icon { source: Icons.folder; size: 11px; tint: Theme.text-2; }
+                    Text {
+                        text: root.item.folder;
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: @tr("入库 {} · 修改 {}", root.item.added-text, root.item.mtime-text);
+                        horizontal-stretch: 1;
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                }
+            }
+            Text {
+                width: 116px;
+                text: root.item.size-text + " · " + root.item.pages-text;
+                font-size: 10px;
+                color: Theme.text-2;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component DuplicatesWindow inherits Window {
+    title: @tr("重复文件管理");
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    min-width: 760px;
+    min-height: 480px;
+    background: Theme.bg;
+    default-font-family: "PingFang SC";
+
+    in-out property <string> duplicates-summary: "";
+    in-out property <string> duplicates-status: "";
+    in-out property <[DuplicateCopyRow]> duplicates-rows;
+    in-out property <bool> duplicates-include-ignored: false;
+    /// 已勾选删除的份数 / 涉及组数 / 预计释放（底部按钮与确认文案用）
+    in-out property <int> duplicates-pending-count: 0;
+    in-out property <int> duplicates-pending-groups: 0;
+    in-out property <string> duplicates-pending-bytes: "";
+    /// 二次确认（删除选中）
+    in-out property <bool> duplicates-confirm-visible: false;
+    in-out property <string> duplicates-confirm-text: "";
+
+    callback refresh-duplicates();
+    callback export-duplicates();
+    callback include-ignored-toggled();
+    /// 0 = 按推荐，1 = 保留最新，2 = 保留最旧，3 = 全不选
+    callback apply-strategy(int);
+    callback toggle-remove(int);
+    callback toggle-ignore(string);
+    callback request-delete-selected();
+    callback confirm-delete-selected();
+    callback cancel-delete-selected();
+    callback close-window();
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.bg;
+        VerticalLayout {
+            spacing: 0px;
+            // ── 顶栏：标题 + 汇总 + 重新检测 / 导出 / 关闭 ──
+            Rectangle {
+                height: 56px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+                    Icon { source: Icons.duplicate; size: 18px; tint: Theme.accent; }
+                    Text {
+                        text: @tr("重复文件管理");
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.duplicates-summary;
+                        horizontal-stretch: 1;
+                        font-size: 11px;
+                        color: Theme.text-2;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    ToolButton {
+                        text: @tr("重新检测");
+                        icon: "refresh";
+                        primary: true;
+                        clicked => { root.refresh-duplicates(); }
+                    }
+                    ToolButton {
+                        text: @tr("导出 CSV…");
+                        icon: "download";
+                        clicked => { root.export-duplicates(); }
+                    }
+                    ToolButton {
+                        text: @tr("关闭");
+                        clicked => { root.close-window(); }
+                    }
+                }
+            }
+            // ── 批量策略条 ──
+            Rectangle {
+                height: 42px;
+                background: Theme.bg;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: @tr("批量选择：");
+                        font-size: 11px;
+                        color: Theme.text-2;
+                        vertical-alignment: center;
+                    }
+                    ToolButton {
+                        text: @tr("按推荐勾选");
+                        icon: "check";
+                        clicked => { root.apply-strategy(0); }
+                    }
+                    ToolButton {
+                        text: @tr("保留最新");
+                        clicked => { root.apply-strategy(1); }
+                    }
+                    ToolButton {
+                        text: @tr("保留最旧");
+                        clicked => { root.apply-strategy(2); }
+                    }
+                    ToolButton {
+                        text: @tr("全不选");
+                        clicked => { root.apply-strategy(3); }
+                    }
+                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    CheckBox {
+                        text: @tr("包含已忽略");
+                        checked <=> root.duplicates-include-ignored;
+                        toggled => { root.include-ignored-toggled(); }
+                    }
+                }
+            }
+            // ── 表头：与行内列对齐（勾选 / 封面 / 文件 · 目录 · 时间 / 大小页数）──
+            Rectangle {
+                height: 24px;
+                background: Theme.surface-2.transparentize(0.5);
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: @tr("删除");
+                        width: 40px;
+                        horizontal-alignment: center;
+                        font-size: 10px;
+                        color: Theme.text-2;
+                    }
+                    Text {
+                        text: @tr("封面");
+                        width: 44px;
+                        horizontal-alignment: center;
+                        font-size: 10px;
+                        color: Theme.text-2;
+                    }
+                    Text {
+                        text: @tr("副本文件 · 所在目录 · 入库 / 修改时间");
+                        horizontal-stretch: 1;
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: @tr("大小 · 页数");
+                        width: 116px;
+                        horizontal-alignment: right;
+                        font-size: 10px;
+                        color: Theme.text-2;
+                    }
+                }
+            }
+            // ── 列表 ──
+            ListView {
+                vertical-stretch: 1;
+                for row in root.duplicates-rows: DuplicateWindowRow {
+                    item: row;
+                    toggle-remove(id) => { root.toggle-remove(id); }
+                    toggle-ignore(hash) => { root.toggle-ignore(hash); }
+                }
+            }
+            if (root.duplicates-rows.length == 0): Text {
+                text: @tr("没有需要处理的重复文件。");
+                font-size: 12px;
+                color: Theme.text-2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                vertical-stretch: 1;
+            }
+            // ── 底栏：提示 / 状态 + 删除选中（带数量） + 关闭 ──
+            Rectangle {
+                height: 56px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: root.duplicates-status != ""
+                            ? root.duplicates-status
+                            : @tr("勾选 = 删除；每组至少保留一份。删除会移到废纸篓（可恢复）。");
+                        horizontal-stretch: 1;
+                        font-size: 11px;
+                        color: root.duplicates-status != "" ? Theme.text : Theme.text-2;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    ToolButton {
+                        danger: true;
+                        icon: "trash";
+                        text: @tr("删除选中的 {} 部…", root.duplicates-pending-count);
+                        enabled: root.duplicates-pending-count > 0;
+                        clicked => { root.request-delete-selected(); }
+                    }
+                    ToolButton {
+                        text: @tr("关闭");
+                        clicked => { root.close-window(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 删除二次确认（移到废纸篓，可恢复）──
+    if (root.duplicates-confirm-visible): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.cancel-delete-selected(); }
+        }
+        confirm-panel := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 440px;
+            height: 190px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: @tr("删除重复文件");
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.duplicates-confirm-text;
+                    font-size: 11px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    ToolButton {
+                        text: @tr("取消");
+                        primary: true;
+                        clicked => { root.cancel-delete-selected(); }
+                    }
+                    ToolButton {
+                        danger: true;
+                        icon: "trash";
+                        text: @tr("移到废纸篓 {} 份", root.duplicates-pending-count);
+                        clicked => { root.confirm-delete-selected(); }
+                    }
+                }
+            }
+        }
+    }
+}

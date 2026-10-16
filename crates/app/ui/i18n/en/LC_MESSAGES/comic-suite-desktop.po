@@ -190,9 +190,6 @@ msgstr "Delete folder"
 msgid "删除目录…"
 msgstr "Delete folder…"
 
-msgid "删除选中副本…"
-msgstr "Delete selected copies…"
-
 msgid "刷新"
 msgstr "Refresh"
 
@@ -657,9 +654,6 @@ msgstr "Clear this comic's metadata? Progress, rating and labels are kept."
 
 msgid "确认从注册表移除这个库？磁盘上的库文件不会被删除。"
 msgstr "Remove this library from the registry? Library files on disk are kept."
-
-msgid "确认删除副本"
-msgstr "Confirm deleting copies"
 
 msgid "确认后会提取该页并重新生成缩略图；「重置封面」可以回到第 1 页。"
 msgstr "That page is extracted and thumbnails are regenerated; \"Reset cover\" returns to page 1."
@@ -1308,11 +1302,35 @@ msgstr "Page number (1-based)"
 msgid "重复文件管理"
 msgstr "Duplicate file manager"
 
+msgid "批量选择："
+msgstr "Bulk select:"
+
+msgid "按推荐勾选"
+msgstr "Use recommended"
+
+msgid "保留最新"
+msgstr "Keep newest"
+
+msgid "保留最旧"
+msgstr "Keep oldest"
+
+msgid "全不选"
+msgstr "Clear all"
+
 msgid "保留"
 msgstr "Keep"
 
-msgid "删除选中的 {} 份…"
+msgid "删除 {} 份 · 保留 {} 份"
+msgstr "Delete {} · keep {}"
+
+msgid "删除选中的 {} 部…"
 msgstr "Delete {} selected…"
+
+msgid "删除重复文件"
+msgstr "Delete duplicate files"
+
+msgid "移到废纸篓 {} 份"
+msgstr "Move {} to the Trash"
 
 msgid "副本文件 · 所在目录 · 入库 / 修改时间"
 msgstr "Copy · folder · added / modified"
@@ -1341,8 +1359,8 @@ msgstr "Added {} · modified {}"
 msgid "没有需要处理的重复文件。"
 msgstr "No duplicate files to handle."
 
-msgid "点左侧圆圈选「保留」，勾选「删除」标记要清理的副本；删除会移到废纸篓（可恢复）。"
-msgstr "Click the circle to keep a copy; tick Delete to mark others for cleanup. Deleted files go to the Trash (recoverable)."
+msgid "勾选 = 删除；每组至少保留一份。删除会移到废纸篓（可恢复）。"
+msgstr "Ticked = delete; every group keeps at least one copy. Deleted files go to the Trash (recoverable)."
 
 # ── 书库列表模式（用户 2026-10-04）──
 msgid "网格"

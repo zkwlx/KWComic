@@ -1,9 +1,10 @@
 // 唯一编译入口：把两个应用的窗口都拉进同一次编译（见 build.rs 与 include_modules!）。
 
 import { AppWindow } from "app.slint";
+import { DuplicatesWindow } from "duplicates-window.slint";
 import { ReaderWindow } from "reader.slint";
 import { Theme } from "theme.slint";
 
 // Theme 也要导出：Rust 侧 `theme.custom` 的 token 覆盖要写这个全局
 // （`crates/app/src/common/theme.rs::apply`）。
-export { AppWindow, ReaderWindow, Theme }
+export { AppWindow, DuplicatesWindow, ReaderWindow, Theme }

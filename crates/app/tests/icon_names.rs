@@ -37,8 +37,12 @@ const UI_SOURCES: &[(&str, &str)] = &[
     ),
     ("menu.slint", include_str!("../ui/menu.slint")),
     (
-        "duplicates-dialogs.slint",
-        include_str!("../ui/duplicates-dialogs.slint"),
+        "duplicates-window.slint",
+        include_str!("../ui/duplicates-window.slint"),
+    ),
+    (
+        "library-delete-confirm.slint",
+        include_str!("../ui/library-delete-confirm.slint"),
     ),
     (
         "maintenance-dialogs.slint",

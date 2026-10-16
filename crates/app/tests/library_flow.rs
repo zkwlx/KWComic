@@ -174,6 +174,9 @@ fn library_flow_smoke() {
         .expect("第三方阅读器模板应能保存");
     let ui = AppWindow::new().expect("创建窗口组件");
     let app = App::new(&ui, settings, data_root.clone());
+    // 主窗口保持显示：重复文件管理是独立窗口，测试里主窗口没 show 过的话，
+    // 关掉重复窗口会变成"零可见窗口"，之后 run_event_loop 会直接返回（等待全部假失败）。
+    ui.show().expect("显示主窗口");
 
     // ── 1. 打开库（走「切换库」回调，与库下拉菜单同一条链路）──
     ui.invoke_switch_library(SharedString::from(
@@ -451,22 +454,43 @@ fn library_flow_smoke() {
         ui.get_total_count()
     );
     ui.invoke_open_duplicates();
+    // 重复文件管理是独立窗口（2026-10-16 重做）：句柄从 App 拿，数据都在窗口上。
+    let duplicates_window = {
+        let app_probe = app.clone();
+        assert!(
+            wait_until(Duration::from_secs(20), move || app_probe
+                .duplicates_window()
+                .is_some()),
+            "「重复」应打开独立窗口"
+        );
+        app.duplicates_window().expect("重复文件管理窗口")
+    };
     assert!(
-        wait_until_ui(&ui, Duration::from_secs(20), |ui| {
-            ui.get_duplicates_summary().contains("重复组 1 个")
-        }),
+        {
+            let window = duplicates_window.as_weak();
+            wait_until(Duration::from_secs(20), move || {
+                window
+                    .upgrade()
+                    .is_some_and(|window| window.get_duplicates_summary().contains("重复组 1 个"))
+            })
+        },
         "重复检测应报 1 个重复组，实际「{}」",
-        ui.get_duplicates_summary()
+        duplicates_window.get_duplicates_summary()
     );
     assert!(
-        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
-            ui.get_duplicates_rows().row_count() > 0
-        }),
+        {
+            let window = duplicates_window.as_weak();
+            wait_until(Duration::from_secs(10), move || {
+                window
+                    .upgrade()
+                    .is_some_and(|window| window.get_duplicates_rows().row_count() > 0)
+            })
+        },
         "重复面板应有副本行"
     );
-    // 新面板（2026-10-03 重做）：组头带摘要 + 每份副本给目录/入库时间/大小页数
+    // 新窗口（2026-10-16 重做）：组头带摘要 + 每份副本给目录/入库时间/大小页数 + 封面
     {
-        let rows = ui.get_duplicates_rows();
+        let rows = duplicates_window.get_duplicates_rows();
         let all: Vec<_> = (0..rows.row_count())
             .filter_map(|index| rows.row_data(index))
             .collect();
@@ -489,8 +513,21 @@ fn library_flow_smoke() {
                 .any(|row| row.file_name == "城市之光 001 - 副本.cbz"),
             "副本行应列出重复文件本身：{all:?}"
         );
+        // 默认勾选 = 删除（除建议保留项外全勾），组头给出「删除 / 保留」份数
+        assert!(
+            all.iter()
+                .any(|row| row.first && row.remove_count == 1 && row.keep_count == 1),
+            "组头应给出删除 / 保留份数：{all:?}"
+        );
+        assert!(
+            all.iter().any(|row| !row.first && row.remove)
+                && all
+                    .iter()
+                    .any(|row| !row.first && row.last_keep && !row.remove),
+            "副本行应一端勾选删除、另一端是每组保留位：{all:?}"
+        );
     }
-    ui.invoke_close_duplicates();
+    duplicates_window.invoke_close_window();
 
     // ── 8. 第三方阅读器（LIB-34）：参数数组 + 占位符替换（不经 shell）──
     assert!(
@@ -509,7 +546,9 @@ fn library_flow_smoke() {
     let recorder_args = recorder_args.clone();
     assert!(
         wait_until(Duration::from_secs(10), move || recorder_args.is_file()),
-        "第三方阅读器脚本应被调用并写下参数"
+        "第三方阅读器脚本应被调用并写下参数（toast=「{}」，status=「{}」）",
+        ui.get_toast_text(),
+        ui.get_status_text()
     );
     let recorded = std::fs::read_to_string(temp.path().join("third-party.args")).expect("读参数");
     let lines: Vec<&str> = recorded.lines().collect();

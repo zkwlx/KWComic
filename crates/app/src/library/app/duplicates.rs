@@ -1,150 +1,149 @@
-//! 「查找重复项」对话框（GAP-P1-4 / LIB-29）：
-//! 按内容哈希检测重复 → 每组选保留项、勾选待删副本 → 删除 / 忽略 / 导出 CSV。
+//! 重复文件管理（GAP-P1-4 / LIB-29）：按内容哈希检测重复 → **独立窗口**里勾选待删副本 →
+//! 二次确认后移入废纸篓；支持忽略整组 / 导出 CSV。
+//!
+//! 2026-10-16 按用户反馈重做：
+//! - 独立窗口（打开时铺满工作区，不再是主窗口里的小弹窗）；
+//! - 只有「删除」一种勾选（没勾的自动保留，每组至少留一份，保护位勾选框禁用）；
+//! - 批量策略：按推荐 / 保留最新 / 保留最旧 / 全不选；
+//! - 底部「删除选中的 N 部…」带数量 + 二次确认；行内显示封面缩略图。
 //!
 //! 数据来源：core 的 `duplicate_groups` / `set_duplicate_ignored` / `delete_duplicate_copies` /
-//! `export_duplicates_csv`；消费方：`ui/duplicates-dialogs.slint`。
+//! `export_duplicates_csv`；消费方：`ui/duplicates-window.slint`。
+//! 封面：缓存命中直接用，缺的发起解码，回投走 `refresh::apply_cover` →
+//! [`apply_cover_to_duplicates_window`]（按 comic-id 补行）。
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::cell::RefCell;
 
 use super::refresh::*;
 use super::status::*;
 use super::*;
+use crate::DuplicatesWindow;
 use crate::library::duplicates_view as view;
 
-impl App {
-    /// 打开「查找重复项」对话框（GAP-P1-4）。
-    pub(super) fn open_duplicates_dialog(self: &Rc<Self>) {
-        let Some(ui) = self.ui.upgrade() else {
+thread_local! {
+    /// 重复文件管理窗口（UI 线程唯一）：打开后复用，关闭只隐藏。
+    static DUPLICATES_WINDOW: RefCell<Option<slint::Weak<DuplicatesWindow>>> =
+        const { RefCell::new(None) };
+}
+
+/// 当前窗口（打开过才存在）；集成测试与截图取样用。
+pub fn duplicates_window() -> Option<DuplicatesWindow> {
+    DUPLICATES_WINDOW.with(|slot| slot.borrow().as_ref().and_then(|weak| weak.upgrade()))
+}
+
+/// 封面解码完成后补到窗口的行模型（由 `refresh::apply_cover` 调用；按 comic-id 匹配）。
+pub(super) fn apply_cover_to_duplicates_window(comic_id: i64, image: &slint::Image) {
+    DUPLICATES_WINDOW.with(|slot| {
+        let Some(window) = slot.borrow().as_ref().and_then(|weak| weak.upgrade()) else {
             return;
         };
-        ui.set_duplicates_status(SharedString::default());
-        ui.set_duplicates_confirm(SharedString::default());
-        ui.set_duplicates_confirm_hash(SharedString::default());
-        ui.set_show_duplicates(true);
-        self.refresh_duplicates();
+        let model = window.get_duplicates_rows();
+        for index in 0..model.row_count() {
+            let Some(mut row) = model.row_data(index) else {
+                break;
+            };
+            if row.comic_id == comic_id as i32 {
+                row.cover = image.clone();
+                model.set_row_data(index, row);
+            }
+        }
+    });
+}
+
+impl App {
+    /// 重复文件管理窗口（打开过才存在）；集成测试与截图取样用。
+    pub fn duplicates_window(&self) -> Option<DuplicatesWindow> {
+        duplicates_window()
     }
 
-    /// 重新检测（勾选「包含已忽略」时连忽略组一起列）。
-    pub(super) fn refresh_duplicates(self: &Rc<Self>) {
-        let Some(store) = self.inner.store() else {
-            return;
-        };
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        let include_ignored = ui.get_duplicates_include_ignored();
-        ui.set_duplicates_status(SharedString::from(crate::tr!("正在检测重复项…")));
-        let inner = Arc::clone(&self.inner);
-        let weak = self.ui.clone();
-        std::thread::spawn(move || {
-            let report = store.duplicate_groups(2, include_ignored);
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(ui) = weak.upgrade() else {
-                    return;
-                };
-                match report {
-                    Ok(report) => {
-                        let mut selections = inner
-                            .duplicate_selection
-                            .lock()
-                            .map(|slot| slot.clone())
-                            .unwrap_or_default();
-                        // 只保留仍在报告里的分组勾选，新组给默认值
-                        selections.retain(|hash, _| {
-                            report.groups.iter().any(|group| &group.hash == hash)
-                        });
-                        for group in &report.groups {
-                            selections
-                                .entry(group.hash.clone())
-                                .or_insert_with(|| view::default_selection(group));
-                        }
-                        if let Ok(mut slot) = inner.duplicate_selection.lock() {
-                            *slot = selections.clone();
-                        }
-                        let model = view::rows(&report, &selections, util::now_unix());
-                        let summary = view::report_summary(&report, &selections);
-                        if let Ok(mut slot) = inner.duplicates.lock() {
-                            *slot = Some(report);
-                        }
-                        ui.set_duplicates_rows(ModelRc::new(VecModel::from(model)));
-                        ui.set_duplicates_summary(SharedString::from(summary));
-                        ui.set_duplicates_status(SharedString::default());
-                    }
+    /// 打开「重复文件管理」窗口（独立窗口，铺满工作区；已开着就前置并重新检测）。
+    pub(super) fn open_duplicates_window(self: &Rc<Self>) {
+        let window = match duplicates_window() {
+            Some(window) => window,
+            None => {
+                let window = match DuplicatesWindow::new() {
+                    Ok(window) => window,
                     Err(error) => {
-                        ui.set_duplicates_status(SharedString::from(crate::tr!(
-                            "检测失败：{}",
-                            error
-                        )));
+                        set_toast(&self.ui, crate::tr!("打开重复文件管理失败：{}", error));
+                        return;
                     }
+                };
+                self.wire_duplicates_window(&window);
+                crate::common::apply_work_area(window.window());
+                if let Err(error) = window.show() {
+                    set_toast(&self.ui, crate::tr!("打开重复文件管理失败：{}", error));
+                    return;
                 }
-            });
+                DUPLICATES_WINDOW.with(|slot| *slot.borrow_mut() = Some(window.as_weak()));
+                window
+            }
+        };
+        let _ = window.show();
+        window.set_duplicates_status(SharedString::default());
+        window.set_duplicates_confirm_visible(false);
+        refresh_duplicates_async(Arc::clone(&self.inner), window.as_weak(), None);
+    }
+
+    /// 窗口自身的回调接线（每个窗口只接一次）。关闭只隐藏，不退出书库。
+    fn wire_duplicates_window(self: &Rc<Self>, window: &DuplicatesWindow) {
+        let this = Rc::clone(self);
+        window.on_refresh_duplicates(move || this.refresh_duplicates());
+
+        let this = Rc::clone(self);
+        window.on_include_ignored_toggled(move || this.refresh_duplicates());
+
+        let this = Rc::clone(self);
+        window.on_apply_strategy(move |strategy| this.apply_duplicate_strategy(strategy));
+
+        let this = Rc::clone(self);
+        window.on_toggle_remove(move |comic_id| this.toggle_duplicate_remove(comic_id as i64));
+
+        let this = Rc::clone(self);
+        window.on_toggle_ignore(move |hash| this.toggle_duplicate_ignore(hash.to_string()));
+
+        let this = Rc::clone(self);
+        window.on_request_delete_selected(move || this.request_delete_selected());
+
+        let this = Rc::clone(self);
+        window.on_confirm_delete_selected(move || this.confirm_delete_selected());
+
+        let this = Rc::clone(self);
+        window.on_cancel_delete_selected(move || this.cancel_delete_selected());
+
+        let this = Rc::clone(self);
+        window.on_export_duplicates(move || this.export_duplicates());
+
+        let weak = window.as_weak();
+        window.on_close_window(move || {
+            if let Some(window) = weak.upgrade() {
+                let _ = window.hide();
+            }
+        });
+
+        // 红点关闭按钮：只藏这扇窗（不退出书库；主窗口仍然开着）
+        let weak = window.as_weak();
+        window.window().on_close_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                let _ = window.hide();
+            }
+            slint::CloseRequestResponse::HideWindow
         });
     }
 
-    /// 用当前报告与勾选重建行模型（不重新查库）。
-    fn push_duplicate_rows(inner: &Arc<Inner>, ui: &AppWindow) {
-        let report = inner.duplicates.lock().ok().and_then(|slot| slot.clone());
-        let selections = inner
-            .duplicate_selection
-            .lock()
-            .map(|slot| slot.clone())
-            .unwrap_or_default();
-        let Some(report) = report else {
+    /// 重新检测（窗口里的「重新检测 / 包含已忽略」用）。
+    pub(super) fn refresh_duplicates(self: &Rc<Self>) {
+        let Some(window) = duplicates_window() else {
             return;
         };
-        ui.set_duplicates_rows(ModelRc::new(VecModel::from(view::rows(
-            &report,
-            &selections,
-            util::now_unix(),
-        ))));
-        ui.set_duplicates_summary(SharedString::from(view::report_summary(
-            &report,
-            &selections,
-        )));
+        refresh_duplicates_async(Arc::clone(&self.inner), window.as_weak(), None);
     }
 
-    fn group_selection(&self, hash: &str) -> Option<(DuplicatesReport, view::GroupSelection)> {
-        let report = self.inner.duplicates.lock().ok()?.clone()?;
-        let selection = self
-            .inner
-            .duplicate_selection
-            .lock()
-            .ok()
-            .and_then(|slot| slot.get(hash).cloned())?;
-        Some((report, selection))
-    }
-
-    /// 点某份副本的「保留」：其它副本全部标为待删。
-    pub(super) fn set_duplicate_keeper(self: &Rc<Self>, comic_id: i64) {
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        let Some(report) = self
-            .inner
-            .duplicates
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone())
-        else {
-            return;
-        };
-        let Some(group) = report
-            .groups
-            .iter()
-            .find(|group| group.copies.iter().any(|copy| copy.comic_id == comic_id))
-        else {
-            return;
-        };
-        let selection = view::select_keeper(group, comic_id);
-        if let Ok(mut slot) = self.inner.duplicate_selection.lock() {
-            slot.insert(group.hash.clone(), selection);
-        }
-        Self::push_duplicate_rows(&self.inner, &ui);
-    }
-
-    /// 勾选 / 取消某份副本的「删除」（保留项不能勾）。
+    /// 勾选 / 取消某份副本的「删除」；每组至少要留一份（最后一份没勾的勾选框在 UI 里禁用，
+    /// 这里再兜一层——直接调用也不能把整组勾满）。
     pub(super) fn toggle_duplicate_remove(self: &Rc<Self>, comic_id: i64) {
-        let Some(ui) = self.ui.upgrade() else {
+        let Some(window) = duplicates_window() else {
             return;
         };
         let Some(report) = self
@@ -163,7 +162,6 @@ impl App {
         else {
             return;
         };
-        let hash = group.hash.clone();
         let mut selections = self
             .inner
             .duplicate_selection
@@ -171,11 +169,8 @@ impl App {
             .map(|slot| slot.clone())
             .unwrap_or_default();
         let selection = selections
-            .entry(hash)
+            .entry(group.hash.clone())
             .or_insert_with(|| view::default_selection(group));
-        if selection.keep_comic_id == comic_id {
-            return; // 保留项本身不能删除，与 core 的「至少留一份」一致
-        }
         if let Some(index) = selection
             .remove_comic_ids
             .iter()
@@ -183,103 +178,184 @@ impl App {
         {
             selection.remove_comic_ids.remove(index);
         } else {
+            let unchecked = group
+                .copies
+                .iter()
+                .filter(|copy| !selection.remove_comic_ids.contains(&copy.comic_id))
+                .count();
+            if unchecked <= 1 {
+                window.set_duplicates_status(SharedString::from(crate::tr!(
+                    "每组至少保留一份副本：已跳过这一份"
+                )));
+                return;
+            }
             selection.remove_comic_ids.push(comic_id);
         }
         if let Ok(mut slot) = self.inner.duplicate_selection.lock() {
             *slot = selections;
         }
-        Self::push_duplicate_rows(&self.inner, &ui);
+        push_duplicate_rows_for(&self.inner, &window);
     }
 
-    /// 「删除选中副本…」：先给确认文案（预计释放空间），确认后才真删。
-    pub(super) fn request_delete_duplicates(self: &Rc<Self>, hash: String) {
-        let Some(ui) = self.ui.upgrade() else {
+    /// 批量策略（0 = 按推荐，1 = 保留最新，2 = 保留最旧，3 = 全不选）。
+    ///
+    /// 只作用于**未忽略**的组；已忽略的组保持原样（要处理先取消忽略）。
+    pub(super) fn apply_duplicate_strategy(self: &Rc<Self>, strategy: i32) {
+        let Some(window) = duplicates_window() else {
             return;
         };
-        let Some((report, selection)) = self.group_selection(&hash) else {
+        let Some(report) = self
+            .inner
+            .duplicates
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+        else {
             return;
         };
-        let Some(group) = report.groups.iter().find(|group| group.hash == hash) else {
+        let mut selections = self
+            .inner
+            .duplicate_selection
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default();
+        for group in &report.groups {
+            if group.ignored {
+                continue;
+            }
+            let selection = match strategy {
+                0 => view::default_selection(group),
+                1 => view::selection_keeping(group, view::keeper_newest(group)),
+                2 => view::selection_keeping(group, view::keeper_oldest(group)),
+                _ => view::GroupSelection::default(),
+            };
+            selections.insert(group.hash.clone(), selection);
+        }
+        if let Ok(mut slot) = self.inner.duplicate_selection.lock() {
+            *slot = selections.clone();
+        }
+        let (count, _bytes) = view::pending_totals(&report, &selections);
+        let status = match strategy {
+            0 => crate::tr!("已按「推荐」勾选：{} 份待删", count),
+            1 => crate::tr!("已按「保留最新」勾选：{} 份待删", count),
+            2 => crate::tr!("已按「保留最旧」勾选：{} 份待删", count),
+            _ => crate::tr!("已全不选（不再勾选任何副本）"),
+        };
+        window.set_duplicates_status(SharedString::from(status));
+        push_duplicate_rows_for(&self.inner, &window);
+    }
+
+    /// 「删除选中的 N 部…」：先给二次确认文案（份数 / 组数 / 预计释放空间）。
+    pub(super) fn request_delete_selected(self: &Rc<Self>) {
+        let Some(window) = duplicates_window() else {
             return;
         };
-        if selection.remove_comic_ids.is_empty() {
-            ui.set_duplicates_status(SharedString::from(crate::tr!("没有勾选任何要删除的副本")));
+        let Some(report) = self
+            .inner
+            .duplicates
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+        else {
+            return;
+        };
+        let selections = self
+            .inner
+            .duplicate_selection
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default();
+        let (count, bytes) = view::pending_totals(&report, &selections);
+        if count == 0 {
+            window
+                .set_duplicates_status(SharedString::from(crate::tr!("没有勾选任何要删除的副本")));
             return;
         }
-        let bytes = view::pending_bytes(group, &selection);
-        ui.set_duplicates_confirm(SharedString::from(crate::tr!(
-            "将把 {} 个副本移入废纸篓（可恢复），预计释放 {}。",
-            selection.remove_comic_ids.len(),
+        let groups = delete_plans(&report, &selections).len();
+        window.set_duplicates_confirm_text(SharedString::from(crate::tr!(
+            "将把 {} 份重复文件移到废纸篓（可恢复），涉及 {} 组，预计释放 {}。",
+            count,
+            groups,
             util::format_bytes(bytes),
         )));
-        ui.set_duplicates_confirm_hash(SharedString::from(hash));
+        window.set_duplicates_confirm_visible(true);
     }
 
-    /// 确认删除：core 只允许删「同哈希、且保留项不在删除列表里」的副本。
-    pub(super) fn confirm_delete_duplicates(self: &Rc<Self>) {
-        let Some(ui) = self.ui.upgrade() else {
-            return;
-        };
-        let hash = ui.get_duplicates_confirm_hash().to_string();
-        let Some((report, selection)) = self.group_selection(&hash) else {
+    /// 取消删除确认。
+    pub(super) fn cancel_delete_selected(self: &Rc<Self>) {
+        if let Some(window) = duplicates_window() {
+            window.set_duplicates_confirm_visible(false);
+        }
+    }
+
+    /// 确认删除：逐组把勾选的副本移入废纸篓（core 校验「同哈希 + 保留项不在删除列表」）。
+    pub(super) fn confirm_delete_selected(self: &Rc<Self>) {
+        let Some(window) = duplicates_window() else {
             return;
         };
         let Some(store) = self.inner.store() else {
             return;
         };
-        let Some(group) = report.groups.iter().find(|group| group.hash == hash) else {
+        let Some(report) = self
+            .inner
+            .duplicates
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+        else {
             return;
         };
-        let keep = selection.keep_comic_id;
-        let mut removes = selection.remove_comic_ids.clone();
-        removes.retain(|id| *id != keep);
-        if removes.is_empty() {
-            ui.set_duplicates_status(SharedString::from(crate::tr!("至少要保留一份副本")));
+        let selections = self
+            .inner
+            .duplicate_selection
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default();
+        let plans = delete_plans(&report, &selections);
+        if plans.is_empty() {
+            window
+                .set_duplicates_status(SharedString::from(crate::tr!("没有勾选任何要删除的副本")));
+            window.set_duplicates_confirm_visible(false);
             return;
         }
-        let _ = group;
-        ui.set_duplicates_confirm(SharedString::default());
-        ui.set_duplicates_status(SharedString::from(crate::tr!("正在删除副本…")));
+        window.set_duplicates_confirm_visible(false);
+        window.set_duplicates_status(SharedString::from(crate::tr!("正在删除副本…")));
         let inner = Arc::clone(&self.inner);
-        let weak = self.ui.clone();
+        let weak = window.as_weak();
         std::thread::spawn(move || {
-            let outcome = store.delete_duplicate_copies(keep, &removes);
+            let mut deleted = 0usize;
+            let mut failures: Vec<String> = Vec::new();
+            for (keep, removes) in plans {
+                match store.delete_duplicate_copies(keep, &removes) {
+                    Ok(summary) => {
+                        deleted += summary.deleted as usize;
+                        failures.extend(summary.failures);
+                    }
+                    Err(error) => failures.push(error.to_string()),
+                }
+            }
             let _ = slint::invoke_from_event_loop(move || {
-                let Some(ui) = weak.upgrade() else {
+                let Some(window) = weak.upgrade() else {
                     return;
                 };
-                match outcome {
-                    Ok(summary) => {
-                        let mut text = crate::tr!("已删除 {} 个副本", summary.deleted);
-                        if !summary.failures.is_empty() {
-                            text.push_str(&format!("（{}）", summary.failures.join("；")));
-                        }
-                        ui.set_duplicates_status(SharedString::from(text));
-                        refresh_all_async(Arc::clone(&inner), weak.clone());
-                    }
-                    Err(error) => {
-                        ui.set_duplicates_status(SharedString::from(crate::tr!(
-                            "删除失败：{}",
-                            error
-                        )));
-                    }
+                let mut text = crate::tr!("已删除 {} 个副本", deleted);
+                if !failures.is_empty() {
+                    text.push_str(&format!("（{}）", failures.join("；")));
                 }
+                let final_status = SharedString::from(text);
+                window.set_duplicates_status(final_status.clone());
+                // 删除后重新检测：报告会短一截，勾选按现存组自动过滤；状态保留「已删除 N 份」
+                refresh_duplicates_async(inner, window.as_weak(), Some(final_status));
             });
         });
-        self.refresh_duplicates();
-    }
-
-    /// 取消「删除选中副本」确认。
-    pub(super) fn cancel_delete_duplicates(self: &Rc<Self>) {
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_duplicates_confirm(SharedString::default());
-            ui.set_duplicates_confirm_hash(SharedString::default());
-        }
     }
 
     /// 忽略 / 取消忽略一组（写 `library_settings.duplicateIgnores`）。
     pub(super) fn toggle_duplicate_ignore(self: &Rc<Self>, hash: String) {
         let Some(store) = self.inner.store() else {
+            return;
+        };
+        let Some(window) = duplicates_window() else {
             return;
         };
         let ignored = self
@@ -298,19 +374,15 @@ impl App {
             .unwrap_or(false);
         match store.set_duplicate_ignored(&hash, !ignored) {
             Ok(()) => {
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.set_duplicates_status(SharedString::from(if ignored {
-                        crate::tr!("已取消忽略这一组")
-                    } else {
-                        crate::tr!("已忽略这一组（可在「包含已忽略」里找回）")
-                    }));
-                }
+                window.set_duplicates_status(SharedString::from(if ignored {
+                    crate::tr!("已取消忽略这一组")
+                } else {
+                    crate::tr!("已忽略这一组（可在「包含已忽略」里找回）")
+                }));
                 self.refresh_duplicates();
             }
             Err(error) => {
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.set_duplicates_status(SharedString::from(crate::tr!("忽略失败：{}", error)));
-                }
+                window.set_duplicates_status(SharedString::from(crate::tr!("忽略失败：{}", error)));
             }
         }
     }
@@ -320,10 +392,8 @@ impl App {
         let Some(store) = self.inner.store() else {
             return;
         };
-        let include_ignored = self
-            .ui
-            .upgrade()
-            .map(|ui| ui.get_duplicates_include_ignored())
+        let include_ignored = duplicates_window()
+            .map(|window| window.get_duplicates_include_ignored())
             .unwrap_or(false);
         let dialog = rfd::FileDialog::new().set_title(crate::tr!("选择导出重复项报告的目录"));
         let Some(dir) = dialog.pick_folder() else {
@@ -336,41 +406,115 @@ impl App {
     }
 }
 
-/// 重复项 / 删除确认对话框的 Slint 回调接线（由 `App::wire` 调用）。
+/// 后台重新检测，回投到窗口（App 方法、删除完成后的刷新共用）。
+///
+/// `final_status`：检测成功后写回的状态文案（`None` = 清空）；删除后用它保留「已删除 N 份」。
+pub(super) fn refresh_duplicates_async(
+    inner: Arc<Inner>,
+    weak: slint::Weak<DuplicatesWindow>,
+    final_status: Option<SharedString>,
+) {
+    let Some(store) = inner.store() else {
+        return;
+    };
+    let Some(window) = weak.upgrade() else {
+        return;
+    };
+    let include_ignored = window.get_duplicates_include_ignored();
+    window.set_duplicates_status(SharedString::from(crate::tr!("正在检测重复项…")));
+    std::thread::spawn(move || {
+        let report = store.duplicate_groups(2, include_ignored);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            match report {
+                Ok(report) => {
+                    let mut selections = inner
+                        .duplicate_selection
+                        .lock()
+                        .map(|slot| slot.clone())
+                        .unwrap_or_default();
+                    // 只保留仍在报告里的分组勾选，新组给默认值
+                    selections
+                        .retain(|hash, _| report.groups.iter().any(|group| &group.hash == hash));
+                    for group in &report.groups {
+                        selections
+                            .entry(group.hash.clone())
+                            .or_insert_with(|| view::default_selection(group));
+                    }
+                    if let Ok(mut slot) = inner.duplicate_selection.lock() {
+                        *slot = selections;
+                    }
+                    if let Ok(mut slot) = inner.duplicates.lock() {
+                        *slot = Some(report);
+                    }
+                    push_duplicate_rows_for(&inner, &window);
+                    window.set_duplicates_status(final_status.unwrap_or_default());
+                }
+                Err(error) => {
+                    window.set_duplicates_status(SharedString::from(crate::tr!(
+                        "检测失败：{}",
+                        error
+                    )));
+                }
+            }
+        });
+    });
+}
+
+/// 用当前报告与勾选重建窗口的行模型（不重新查库）；封面缓存命中直接带上、缺的发起解码。
+fn push_duplicate_rows_for(inner: &Arc<Inner>, window: &DuplicatesWindow) {
+    let report = inner.duplicates.lock().ok().and_then(|slot| slot.clone());
+    let selections = inner
+        .duplicate_selection
+        .lock()
+        .map(|slot| slot.clone())
+        .unwrap_or_default();
+    let Some(report) = report else {
+        return;
+    };
+    let mut rows = view::rows(&report, &selections, util::now_unix());
+    let kind = inner.card_cover_kind();
+    for row in &mut rows {
+        let comic_id = i64::from(row.comic_id);
+        if comic_id <= 0 {
+            continue;
+        }
+        match cached_cover(inner, comic_id, kind) {
+            Some(image) => row.cover = image,
+            None => request_cover_now(inner, comic_id, kind),
+        }
+    }
+    window.set_duplicates_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_duplicates_summary(SharedString::from(view::report_summary(
+        &report,
+        &selections,
+    )));
+    let (count, _bytes) = view::pending_totals(&report, &selections);
+    window.set_duplicates_pending_count(count as i32);
+}
+
+/// 当前勾选下每组的删除计划（保留 id + 待删 id 列表）；没有可删的组不进结果。
+fn delete_plans(
+    report: &comic_library_core::DuplicatesReport,
+    selections: &std::collections::HashMap<String, view::GroupSelection>,
+) -> Vec<(i64, Vec<i64>)> {
+    report
+        .groups
+        .iter()
+        .filter_map(|group| {
+            let selection = selections
+                .get(&group.hash)
+                .cloned()
+                .unwrap_or_else(|| view::default_selection(group));
+            view::group_delete_plan(group, &selection)
+        })
+        .collect()
+}
+
+/// 主窗口的「重复」入口：打开独立窗口（窗口内的操作走它自己的回调）。
 pub(super) fn wire_duplicates(ui: &AppWindow, app: &Rc<App>) {
     let this = Rc::clone(app);
-    ui.on_open_duplicates(move || this.open_duplicates_dialog());
-
-    let this = Rc::clone(app);
-    ui.on_refresh_duplicates(move || this.refresh_duplicates());
-
-    let this = Rc::clone(app);
-    ui.on_set_duplicate_keeper(move |comic_id| this.set_duplicate_keeper(comic_id as i64));
-
-    let this = Rc::clone(app);
-    ui.on_toggle_duplicate_remove(move |comic_id| this.toggle_duplicate_remove(comic_id as i64));
-
-    let this = Rc::clone(app);
-    ui.on_request_delete_duplicates(move |hash| {
-        this.request_delete_duplicates(hash.to_string());
-    });
-
-    let this = Rc::clone(app);
-    ui.on_confirm_delete_duplicates(move || this.confirm_delete_duplicates());
-
-    let this = Rc::clone(app);
-    ui.on_cancel_delete_duplicates(move || this.cancel_delete_duplicates());
-
-    let this = Rc::clone(app);
-    ui.on_toggle_duplicate_ignore(move |hash| this.toggle_duplicate_ignore(hash.to_string()));
-
-    let this = Rc::clone(app);
-    ui.on_export_duplicates(move || this.export_duplicates());
-
-    let this = Rc::clone(app);
-    ui.on_close_duplicates(move || {
-        if let Some(ui) = this.ui.upgrade() {
-            ui.set_show_duplicates(false);
-        }
-    });
+    ui.on_open_duplicates(move || this.open_duplicates_window());
 }

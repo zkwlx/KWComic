@@ -383,7 +383,9 @@ fn screenshots_match_baseline() {
         let ui = AppWindow::new().expect("创建书库窗口");
         // 与 `library::run()` 同一条链路：版本号由入口注入（关于对话框会显示它）
         ui.set_app_version(SharedString::from(comic_suite_desktop::APP_VERSION));
-        let _app = LibraryApp::new(&ui, settings, data_root);
+        let app = LibraryApp::new(&ui, settings, data_root);
+        // 主窗口保持显示：重复文件管理是独立窗口，关掉它之后事件循环不能因"零可见窗口"退出
+        ui.show().expect("显示主窗口");
         ui.window()
             .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
         ui.invoke_switch_library(slint::SharedString::from(
@@ -912,18 +914,31 @@ fn screenshots_match_baseline() {
             settle(300);
             ui.invoke_dismiss_toast();
             settle(100);
+            // 重复文件管理现在是独立窗口（铺满工作区）；截图前给它一个稳定尺寸，
+            // 并等副本行的封面解码完成（封面是异步补的）。
             ui.invoke_open_duplicates();
-            let dialog = ui.clone_strong();
+            let app_probe = app.clone();
             assert!(
                 wait_until(Duration::from_secs(20), move || {
-                    dialog.get_show_duplicates() && dialog.get_duplicates_rows().row_count() > 0
+                    let Some(window) = app_probe.duplicates_window() else {
+                        return false;
+                    };
+                    let rows = window.get_duplicates_rows();
+                    rows.row_count() > 1
+                        && (0..rows.row_count())
+                            .filter_map(|index| rows.row_data(index))
+                            .any(|row| !row.first && row.cover.size().width > 0)
                 }),
-                "重复文件管理应列出重复组"
+                "重复文件管理窗口应列出重复组并补上封面"
             );
+            let window = app.duplicates_window().expect("重复文件管理窗口");
+            window
+                .window()
+                .set_size(PhysicalSize::new(WINDOW_SIZE.0, WINDOW_SIZE.1));
             settle(250);
-            let snapshot = ui.window().take_snapshot().expect("重复文件管理截图");
+            let snapshot = window.window().take_snapshot().expect("重复文件管理截图");
             assert_matches_baseline("library-duplicates", &snapshot);
-            ui.invoke_close_duplicates();
+            window.invoke_close_window();
             settle(150);
         }
 

@@ -17,43 +17,70 @@ use comic_library_core::{DuplicateGroup, DuplicatesReport};
 
 use crate::DuplicateCopyRow;
 
-/// 一组里「保留哪份 / 删除哪些」的勾选状态。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 一组里勾选「删除」的副本集合；没勾的自动保留（每组至少留一份，由 `rows` 标出
+/// `last_keep`、由 `app::duplicates` 的开关逻辑兜底）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupSelection {
-    pub keep_comic_id: i64,
     pub remove_comic_ids: Vec<i64>,
 }
 
-/// 默认勾选：保留建议项（最近打开优先），其余全部标为待删。
+/// 默认勾选：保留建议项（最近打开优先），其余全部标为待删；已忽略的组一律不勾。
 pub fn default_selection(group: &DuplicateGroup) -> GroupSelection {
-    let keeper = group
-        .copies
-        .iter()
-        .find(|copy| copy.suggested_keeper)
-        .or_else(|| group.copies.first());
-    let keep_comic_id = keeper.map(|copy| copy.comic_id).unwrap_or(0);
+    if group.ignored {
+        return GroupSelection::default();
+    }
+    selection_keeping(group, suggested_keeper(group))
+}
+
+/// 只保留 `keeper`，其余全部标为待删。
+pub fn selection_keeping(group: &DuplicateGroup, keeper: Option<i64>) -> GroupSelection {
+    let Some(keeper) = keeper else {
+        return GroupSelection::default();
+    };
     GroupSelection {
-        keep_comic_id,
         remove_comic_ids: group
             .copies
             .iter()
-            .filter(|copy| copy.comic_id != keep_comic_id)
+            .filter(|copy| copy.comic_id != keeper)
             .map(|copy| copy.comic_id)
             .collect(),
     }
 }
 
-/// 切换保留项：其它副本全部标为待删（LIB-29 的验收口径）。
-pub fn select_keeper(group: &DuplicateGroup, comic_id: i64) -> GroupSelection {
-    GroupSelection {
-        keep_comic_id: comic_id,
-        remove_comic_ids: group
-            .copies
-            .iter()
-            .filter(|copy| copy.comic_id != comic_id)
-            .map(|copy| copy.comic_id)
-            .collect(),
+/// core 的建议保留项（最近打开优先、其次路径最短）；没有建议就退回第一份。
+pub fn suggested_keeper(group: &DuplicateGroup) -> Option<i64> {
+    group
+        .copies
+        .iter()
+        .find(|copy| copy.suggested_keeper)
+        .or_else(|| group.copies.first())
+        .map(|copy| copy.comic_id)
+}
+
+/// 按入库时间保留**最新**的一份（时间全相同就退回建议项）。
+pub fn keeper_newest(group: &DuplicateGroup) -> Option<i64> {
+    let times: BTreeSet<i64> = group.copies.iter().map(|copy| copy.added_at).collect();
+    if times.len() <= 1 {
+        return suggested_keeper(group);
     }
+    group
+        .copies
+        .iter()
+        .max_by_key(|copy| (copy.added_at, std::cmp::Reverse(copy.comic_id)))
+        .map(|copy| copy.comic_id)
+}
+
+/// 按入库时间保留**最旧**的一份（时间全相同就退回建议项）。
+pub fn keeper_oldest(group: &DuplicateGroup) -> Option<i64> {
+    let times: BTreeSet<i64> = group.copies.iter().map(|copy| copy.added_at).collect();
+    if times.len() <= 1 {
+        return suggested_keeper(group);
+    }
+    group
+        .copies
+        .iter()
+        .min_by_key(|copy| (copy.added_at, copy.comic_id))
+        .map(|copy| copy.comic_id)
 }
 
 /// 报告 + 勾选 → 扁平行模型；组头（第一行）带组摘要与组级操作所需信息。
@@ -76,11 +103,9 @@ pub fn rows(
         let remove_count = group
             .copies
             .iter()
-            .filter(|copy| {
-                copy.comic_id != selection.keep_comic_id
-                    && selection.remove_comic_ids.contains(&copy.comic_id)
-            })
+            .filter(|copy| selection.remove_comic_ids.contains(&copy.comic_id))
             .count() as i32;
+        let keep_count = group.copies.len() as i32 - remove_count;
         let (newest_id, oldest_id) = newest_oldest_added(group);
         // 组头单独一行（`first`），随后每份副本各一行——组头不再兼任第一份副本，
         // 否则那一份的保留/删除勾选与文件信息在界面上就没有位置（2026-10-03 重做时踩过）。
@@ -93,6 +118,7 @@ pub fn rows(
             difference: difference.clone().into(),
             ignored: group.ignored,
             remove_count,
+            keep_count,
             file_name: Default::default(),
             folder: Default::default(),
             size_text: Default::default(),
@@ -101,12 +127,16 @@ pub fn rows(
             mtime_text: Default::default(),
             newest: false,
             oldest: false,
-            keeper: false,
             remove: false,
+            last_keep: false,
             suggested: false,
             read: false,
+            cover: Default::default(),
         });
         for copy in &group.copies {
+            let remove = selection.remove_comic_ids.contains(&copy.comic_id);
+            // 「每组至少留一份」：组内只剩这一份没勾选时，它就是保护位（勾选框禁用 + 提示）。
+            let last_keep = keep_count == 1 && !remove;
             rows.push(DuplicateCopyRow {
                 hash: group.hash.clone().into(),
                 comic_id: copy.comic_id as i32,
@@ -116,6 +146,7 @@ pub fn rows(
                 difference: difference.clone().into(),
                 ignored: group.ignored,
                 remove_count,
+                keep_count,
                 file_name: copy.file_name.clone().into(),
                 folder: folder_text(&copy.path).into(),
                 size_text: crate::common::format_bytes(copy.size_bytes).into(),
@@ -127,10 +158,11 @@ pub fn rows(
                 mtime_text: time_text(copy.mtime, now_unix).into(),
                 newest: Some(copy.comic_id) == newest_id,
                 oldest: Some(copy.comic_id) == oldest_id,
-                keeper: copy.comic_id == selection.keep_comic_id,
-                remove: selection.remove_comic_ids.contains(&copy.comic_id),
+                remove,
+                last_keep,
                 suggested: copy.suggested_keeper,
                 read: copy.read,
+                cover: Default::default(),
             });
         }
     }
@@ -218,15 +250,37 @@ pub fn pending_totals(
         for copy in group
             .copies
             .iter()
-            .filter(|copy| copy.comic_id != selection.keep_comic_id)
+            .filter(|copy| selection.remove_comic_ids.contains(&copy.comic_id))
         {
-            if selection.remove_comic_ids.contains(&copy.comic_id) {
-                count += 1;
-                bytes += copy.size_bytes;
-            }
+            count += 1;
+            bytes += copy.size_bytes;
         }
     }
     (count, bytes)
+}
+
+/// 一组的删除执行口径：保留 = 第一份没勾选的副本（至少留一份）；没有勾选返回 `None`。
+///
+/// 勾选只来自界面（勾上 = 删除），这里再兜一次底，防止把整组都交给 `delete_duplicate_copies`。
+pub fn group_delete_plan(
+    group: &DuplicateGroup,
+    selection: &GroupSelection,
+) -> Option<(i64, Vec<i64>)> {
+    let removes: Vec<i64> = group
+        .copies
+        .iter()
+        .filter(|copy| selection.remove_comic_ids.contains(&copy.comic_id))
+        .map(|copy| copy.comic_id)
+        .collect();
+    if removes.is_empty() {
+        return None;
+    }
+    let keep = group
+        .copies
+        .iter()
+        .map(|copy| copy.comic_id)
+        .find(|id| !removes.contains(id))?;
+    Some((keep, removes))
 }
 
 /// 待删副本的合计体积（单组确认文案里给出预计释放空间）。
@@ -234,10 +288,7 @@ pub fn pending_bytes(group: &DuplicateGroup, selection: &GroupSelection) -> i64 
     group
         .copies
         .iter()
-        .filter(|copy| {
-            copy.comic_id != selection.keep_comic_id
-                && selection.remove_comic_ids.contains(&copy.comic_id)
-        })
+        .filter(|copy| selection.remove_comic_ids.contains(&copy.comic_id))
         .map(|copy| copy.size_bytes)
         .sum()
 }
@@ -349,16 +400,59 @@ mod tests {
     #[test]
     fn default_selection_keeps_suggested_copy() {
         let selection = default_selection(&group(false));
-        assert_eq!(selection.keep_comic_id, 1);
         assert_eq!(selection.remove_comic_ids, vec![3]);
         assert_eq!(pending_bytes(&group(false), &selection), 2048);
+        assert!(
+            default_selection(&group(true)).remove_comic_ids.is_empty(),
+            "已忽略的组默认一份都不勾选"
+        );
     }
 
     #[test]
-    fn select_keeper_moves_the_removal_mark() {
-        let selection = select_keeper(&group(false), 3);
-        assert_eq!(selection.keep_comic_id, 3);
+    fn selection_keeping_moves_the_removal_mark() {
+        let selection = selection_keeping(&group(false), Some(3));
         assert_eq!(selection.remove_comic_ids, vec![1]);
+    }
+
+    #[test]
+    fn newest_and_oldest_keeper_follow_added_time() {
+        // fixture：id 越小入库越新（id 1 = 最新、id 3 = 最旧）
+        assert_eq!(keeper_newest(&group(false)), Some(1));
+        assert_eq!(keeper_oldest(&group(false)), Some(3));
+        // 入库时间完全相同时不给假的新旧结论，退回建议项
+        let mut same = group(false);
+        for copy in &mut same.copies {
+            copy.added_at = NOW - DAY;
+        }
+        assert_eq!(keeper_newest(&same), suggested_keeper(&same));
+        assert_eq!(keeper_oldest(&same), suggested_keeper(&same));
+        assert_eq!(
+            selection_keeping(&group(false), keeper_oldest(&group(false))).remove_comic_ids,
+            vec![1]
+        );
+    }
+
+    #[test]
+    fn group_delete_plan_keeps_one_and_rejects_full_selection() {
+        let group = group(false);
+        let plan = group_delete_plan(
+            &group,
+            &GroupSelection {
+                remove_comic_ids: vec![3],
+            },
+        );
+        assert_eq!(plan, Some((1, vec![3])));
+        assert_eq!(group_delete_plan(&group, &GroupSelection::default()), None);
+        assert_eq!(
+            group_delete_plan(
+                &group,
+                &GroupSelection {
+                    remove_comic_ids: vec![1, 3],
+                },
+            ),
+            None,
+            "整组都勾选时不能给出删除计划（至少留一份）"
+        );
     }
 
     #[test]
@@ -376,6 +470,7 @@ mod tests {
         assert_eq!(rows[0].summary.as_str(), "2 份副本 · 可释放 2.0 KB");
         assert_eq!(rows[0].difference.as_str(), "修改时间相差 3 天");
         assert_eq!(rows[0].remove_count, 1, "组头应给出待删份数");
+        assert_eq!(rows[0].keep_count, 1, "组头应给出保留份数");
         assert_eq!(rows[0].comic_id, 0, "组头不指向某一份副本");
         // 副本：目录 + 入库/修改时间 + 新旧标记（fixture 里 id 越小入库越新：id 1 = 最新）
         assert_eq!(rows[1].folder.as_str(), "目录");
@@ -392,9 +487,40 @@ mod tests {
             rows[2].added_text
         );
         assert!(rows[1].mtime_text.as_str().contains("10 天前"));
-        assert!(rows[1].keeper && rows[2].remove);
+        assert!(rows[1].last_keep && !rows[1].remove, "保留项不该被勾选");
+        assert!(rows[2].remove && !rows[2].last_keep);
         assert_eq!(rows[2].size_text.as_str(), "2.0 KB");
         assert_eq!(rows[2].pages_text.as_str(), "7 页");
+    }
+
+    #[test]
+    fn last_keep_moves_when_selection_clears() {
+        let group = group(false);
+        let report = DuplicatesReport {
+            groups: vec![group.clone()],
+            total_wasted_bytes: 2048,
+            ignored_group_count: 0,
+        };
+        // 一份都没勾选（显式空选择）：两份都是「没勾」，不标保护位（可以自由勾选到只剩一份）
+        let mut empty = HashMap::new();
+        empty.insert(group.hash.clone(), GroupSelection::default());
+        let empty_rows = rows(&report, &empty, NOW);
+        assert!(
+            !empty_rows.iter().any(|row| row.last_keep),
+            "没有勾选时不该有保护位"
+        );
+        // 勾掉一份：另一份成为保护位
+        let mut selections = HashMap::new();
+        selections.insert(
+            group.hash.clone(),
+            GroupSelection {
+                remove_comic_ids: vec![3],
+            },
+        );
+        let checked_rows = rows(&report, &selections, NOW);
+        assert!(checked_rows[1].last_keep && !checked_rows[2].last_keep);
+        assert_eq!(checked_rows[0].remove_count, 1);
+        assert_eq!(checked_rows[0].keep_count, 1);
     }
 
     #[test]

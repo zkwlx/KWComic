@@ -29,7 +29,10 @@ export struct SeriesCoverItem {
     status: int,
 }
 /// 「重复文件管理」（LIB-29，GAP-P1-4）里的一行：`first` = 组头（标题 + 摘要 + 组级操作），
-/// 其余是组内的一份副本（保留 / 删除勾选 + 文件、目录、入库与修改时间）。
+/// 其余是组内的一份副本（**删除**勾选 + 封面、文件、目录、入库与修改时间）。
+///
+/// 勾选语义只有一种：**勾上 = 这份会被删掉**；没勾的即保留。每组至少留一份——
+/// 组内最后一份没勾的副本 `last-keep = true`（勾选框禁用 + 显示「保留」提示）。
 export struct DuplicateCopyRow {
     hash: string,
     comic-id: int,
@@ -41,8 +44,10 @@ export struct DuplicateCopyRow {
     /// 组内差异（空 = 各副本完全一致）：页数 / 体积 / 修改时间的差异摘要
     difference: string,
     ignored: bool,
-    /// 组内已勾选删除的份数（组头删除按钮的文案与可用性）
+    /// 组内已勾选删除的份数（组头摘要用）
     remove-count: int,
+    /// 组内将保留的份数（副本数 - 已勾选）
+    keep-count: int,
     file-name: string,
     /// 所在目录（相对库根；空串显示「库根」）
     folder: string,
@@ -54,13 +59,15 @@ export struct DuplicateCopyRow {
     /// 组内相对新旧（入库时间有差异时才有标记）
     newest: bool,
     oldest: bool,
-    /// 当前选中的保留项（每组恰好一份）
-    keeper: bool,
     /// 勾选「删除」的副本
     remove: bool,
+    /// 组内最后一份没勾选的副本：勾选框禁用（每组至少保留一份）
+    last-keep: bool,
     /// core 的建议保留项（最近打开优先、其次路径最短）
     suggested: bool,
     read: bool,
+    /// 封面缩略图（异步补齐；空图显示占位图标）
+    cover: image,
 }
 
 /// 整理对话框（LIB-26 / LIB-27）预览表的一行。

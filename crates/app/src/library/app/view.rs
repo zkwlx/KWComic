@@ -44,10 +44,6 @@ impl App {
             self.cancel_delete_comics();
             return;
         }
-        if ui.get_show_duplicates() {
-            ui.set_show_duplicates(false);
-            return;
-        }
         if ui.get_show_organize() {
             ui.set_show_organize(false);
             return;

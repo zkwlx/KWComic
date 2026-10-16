@@ -497,8 +497,28 @@ static ENTRIES: &[(&str, &str)] = &[
         "Files of {} comics will be organized; preview first to confirm.",
     ),
     (
-        "将把 {} 个副本移入废纸篓（可恢复），预计释放 {}。",
-        "{} copies will be moved to Trash (recoverable), freeing about {}.",
+        "将把 {} 份重复文件移到废纸篓（可恢复），涉及 {} 组，预计释放 {}。",
+        "{} duplicate files will be moved to the Trash (recoverable): {} groups, about {} freed.",
+    ),
+    (
+        "打开重复文件管理失败：{}",
+        "Failed to open duplicate file management: {}",
+    ),
+    (
+        "已全不选（不再勾选任何副本）",
+        "Cleared all selections (nothing marked)",
+    ),
+    (
+        "已按「推荐」勾选：{} 份待删",
+        "Recommended selection: {} marked for deletion",
+    ),
+    (
+        "已按「保留最新」勾选：{} 份待删",
+        "Keep newest: {} marked for deletion",
+    ),
+    (
+        "已按「保留最旧」勾选：{} 份待删",
+        "Keep oldest: {} marked for deletion",
     ),
     ("将重命名", "Will rename"),
     (
@@ -730,7 +750,10 @@ static ENTRIES: &[(&str, &str)] = &[
     ("缺元数据", "Missing metadata"),
     ("缺失", "Missing"),
     ("自动", "Auto"),
-    ("至少要保留一份副本", "Keep at least one copy"),
+    (
+        "每组至少保留一份副本：已跳过这一份",
+        "Each group keeps at least one copy: this one was skipped",
+    ),
     ("解码第 {} 页失败：{}", "Failed to decode page {}: {}"),
     ("设置封面失败：{}", "Failed to set the cover: {}"),
     (

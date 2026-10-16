@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, DuplicateCopyRow, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SeriesCoverItem, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, ThemeTokenRow } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SeriesCoverItem, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, ThemeTokenRow } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -21,7 +21,7 @@ import { LibraryLifecycleDialogs } from "library-lifecycle-dialogs.slint";
 import { LibraryFolderDialogs } from "folder-dialogs.slint";
 import { AppDialogs } from "app-dialogs.slint";
 import { LibraryTidyDialogs } from "tidy-dialogs.slint";
-import { LibraryDuplicatesDialogs } from "duplicates-dialogs.slint";
+import { LibraryDeleteConfirmDialog } from "library-delete-confirm.slint";
 import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
 import { LibraryCorruptDialog } from "library-corrupt-dialog.slint";
 import { LibraryComicVineDialogs } from "comicvine-dialogs.slint";
@@ -164,13 +164,6 @@ export component AppWindow inherits Window {
     in-out property <int> numbers-run-id: -1;
     in-out property <string> numbers-last-text: "";
     /// 重复项与删除（GAP-P1-4，LIB-29 / LIB-18）
-    in-out property <bool> show-duplicates: false;
-    in-out property <string> duplicates-summary: "";
-    in-out property <string> duplicates-status: "";
-    in-out property <[DuplicateCopyRow]> duplicates-rows;
-    in-out property <bool> duplicates-include-ignored: false;
-    in-out property <string> duplicates-confirm: "";
-    in-out property <string> duplicates-confirm-hash: "";
     in-out property <bool> show-delete-confirm: false;
     in-out property <string> delete-confirm-text: "";
     /// 维护（GAP-P1-5，LIB-30）
@@ -455,16 +448,8 @@ export component AppWindow inherits Window {
     callback comicvine-set-download-cover(bool);
     callback comicvine-apply();
     /// 重复项与删除（GAP-P1-4，LIB-29 / LIB-18）
+    /// 打开「重复文件管理」独立窗口（窗口里的操作走 DuplicatesWindow 自己的回调）
     callback open-duplicates();
-    callback refresh-duplicates();
-    callback set-duplicate-keeper(int);
-    callback toggle-duplicate-remove(int);
-    callback request-delete-duplicates(string);
-    callback confirm-delete-duplicates();
-    callback cancel-delete-duplicates();
-    callback toggle-duplicate-ignore(string);
-    callback export-duplicates();
-    callback close-duplicates();
     callback request-delete-comics(int);
     callback request-delete-selection();
     callback confirm-delete-comics(bool);
@@ -1104,28 +1089,12 @@ export component AppWindow inherits Window {
             corrupt-cancel => { root.corrupt-cancel(); }
         }
 
-        // ── 重复项与删除对话框（ui/duplicates-dialogs.slint） ──
-        LibraryDuplicatesDialogs {
+        // ── 删除漫画确认（ui/library-delete-confirm.slint，LIB-18） ──
+        LibraryDeleteConfirmDialog {
             width: 100%;
             height: 100%;
-            show-duplicates <=> root.show-duplicates;
-            duplicates-summary <=> root.duplicates-summary;
-            duplicates-status <=> root.duplicates-status;
-            duplicates-rows <=> root.duplicates-rows;
-            duplicates-include-ignored <=> root.duplicates-include-ignored;
-            duplicates-confirm <=> root.duplicates-confirm;
-            duplicates-confirm-hash <=> root.duplicates-confirm-hash;
             show-delete-confirm <=> root.show-delete-confirm;
             delete-confirm-text <=> root.delete-confirm-text;
-            refresh-duplicates => { root.refresh-duplicates(); }
-            set-duplicate-keeper(id) => { root.set-duplicate-keeper(id); }
-            toggle-duplicate-remove(id) => { root.toggle-duplicate-remove(id); }
-            request-delete-duplicates(hash) => { root.request-delete-duplicates(hash); }
-            confirm-delete-duplicates => { root.confirm-delete-duplicates(); }
-            cancel-delete-duplicates => { root.cancel-delete-duplicates(); }
-            toggle-duplicate-ignore(hash) => { root.toggle-duplicate-ignore(hash); }
-            export-duplicates => { root.export-duplicates(); }
-            close-duplicates => { root.close-duplicates(); }
             confirm-delete-comics(delete-file) => { root.confirm-delete-comics(delete-file); }
             cancel-delete-comics => { root.cancel-delete-comics(); }
         }
