@@ -524,6 +524,8 @@ export component AppWindow inherits Window {
     changed width => { root.layout-changed(root.width); }
     changed show-sidebar => { root.layout-changed(root.width); }
     changed show-inspector => { root.layout-changed(root.width); }
+    // 拖动侧栏宽度：网格按实际可用宽度重排列数，不能让右列被挤出视口（用户 2026-10-16）
+    changed sidebar-width => { root.layout-changed(root.width); }
 
     // 菜单栏：macOS 上是原生菜单（muda），⌘ 组合键由系统分发（Slint 1.18 的 winit 后端在 macOS
     // 上不投递修饰键状态）；裸键仍用下面的 FocusScope KeyBinding。⚠️ 写 `Control` 才是 ⌘（Qt 兼容约定）。

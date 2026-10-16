@@ -213,8 +213,11 @@ impl App {
         // 工具栏用它决定「库名显不显示 / 搜索框多宽」；从 Rust 注入纯值，
         // 避免在 .slint 里读 root.width 造成「宽度 → 子控件 → preferred → 宽度」的绑定循环。
         ui.set_toolbar_width(width);
+        // 侧栏宽度是用户可拖的（180–420px）：这里读**实际**宽度，拖一下就要重排列数；
+        // 用固定默认值的话拖宽后右侧一列会被挤出视口，只能横向滚动才看得到（用户 2026-10-16）。
         let sidebar = if ui.get_show_sidebar() {
-            SIDEBAR_WIDTH
+            ui.get_sidebar_width()
+                .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
         } else {
             0.0
         };
@@ -225,16 +228,24 @@ impl App {
         };
         // 减去 14px：ListViews 的垂直滚动条会占掉一部分视口宽度，
         // 不预留的话行宽会超出视口 → 出现横向滚动、首列被推偏。
-        let content = (width - sidebar - inspector - 14.0).max(420.0);
         let gap = 14.0f32;
         let padding = 32.0f32;
+        // 内容区下限 = 一列最小卡片 + 两侧留白：再挤也不让行宽超出视口。
+        let content = (width - sidebar - inspector - 14.0).max(CARD_WIDTH_MIN + padding);
         // 缩略图大小（用户 2026-10-04）：目标宽度来自滑块，列数按它铺满一行
         let target = ui
             .get_card_target_width()
             .clamp(CARD_TARGET_MIN, CARD_TARGET_MAX);
-        let columns = (((content - padding + gap) / (target + gap)).floor() as i32).clamp(3, 10);
+        let mut columns =
+            (((content - padding + gap) / (target + gap)).floor() as i32).clamp(1, 10);
+        // 卡片不低于 CARD_WIDTH_MIN：列数先压到实际放得下的上限（防止行宽溢出、横向滚动）。
+        let max_fitting =
+            (((content - padding + gap) / (CARD_WIDTH_MIN + gap)).floor() as i32).clamp(1, 10);
+        columns = columns.min(max_fitting);
+        // 设计上优先铺满 3 列（120px 仍放得下时）；放不下才降到 2 / 1 列。
+        columns = columns.max(max_fitting.min(3));
         let card_width =
-            ((content - padding - gap * (columns - 1) as f32) / columns as f32).max(120.0);
+            ((content - padding - gap * (columns - 1) as f32) / columns as f32).max(CARD_WIDTH_MIN);
         ui.set_columns(columns);
         ui.set_card_width(card_width);
         // 封面交付档跟着**实际**卡片宽度走（不是滑块目标值）：Retina 下按需取图，

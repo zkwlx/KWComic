@@ -63,8 +63,13 @@ pub(super) const CARD_TARGET_MIN: f32 = 110.0;
 pub(super) const CARD_TARGET_MAX: f32 = 260.0;
 /// 导航历史上限（LIB-38：最多 50 层）
 const NAV_STACK_LIMIT: usize = 50;
-const SIDEBAR_WIDTH: f32 = 236.0;
+/// 侧栏可拖范围（与 `app.slint` 的 `resize-sidebar` 夹取一致）。网格按**实际**的
+/// `sidebar-width` 重排：拖动侧栏要实时换列，不能把右边一列挤出视口（用户 2026-10-16）。
+const SIDEBAR_MIN_WIDTH: f32 = 180.0;
+const SIDEBAR_MAX_WIDTH: f32 = 420.0;
 const INSPECTOR_WIDTH: f32 = 320.0;
+/// 网格卡片的最小实际宽度：放不下 3 列时列数降到 2 / 1，而不是让行宽溢出视口。
+const CARD_WIDTH_MIN: f32 = 120.0;
 
 thread_local! {
     /// 已解码的封面（`slint::Image` 只能在 UI 线程持有）。
