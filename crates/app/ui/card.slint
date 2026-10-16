@@ -170,9 +170,11 @@ export component ComicCard inherits Rectangle {
             wrap: word-wrap;
             max-lines: 2;
             overflow: elide;
-            // 两行标题（用户 2026-10-01：标题显示两行，超出用「…」）——
-            // 12px 字号一行约 16–17px，30px 会把第二行裁掉，看起来只有一行
-            height: 34px;
+            // 两行标题（用户 2026-10-01：标题显示两行，超出用「…」）。
+            // 高度取「两行固定槽位 34px」与文字自然高度中的较大者：字体不同自然行高不同
+            // （Hiragino Sans GB 约 19px/行），写死 34px 时放不下两行会退化成一行+省略号；
+            // 日文回退字体的行高同样更大，写死还会让第二行压在信息行上（用户 2026-10-16）。
+            height: max(34px, self.preferred-height);
             vertical-alignment: top;
         }
         Text {

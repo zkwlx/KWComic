@@ -191,7 +191,8 @@ export component DuplicatesWindow inherits Window {
     min-width: 760px;
     min-height: 480px;
     background: Theme.bg;
-    default-font-family: "PingFang SC";
+    // 同 app.slint：PingFang SC 的日文回退在真机上会叠字，改用自带覆盖的字体
+    default-font-family: "Hiragino Sans GB";
 
     in-out property <string> duplicates-summary: "";
     in-out property <string> duplicates-status: "";

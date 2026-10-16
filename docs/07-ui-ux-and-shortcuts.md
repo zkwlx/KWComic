@@ -286,7 +286,10 @@
 | `--cs-radius` | 圆角 | `8px` | 同 |
 | `--cs-duration` | 过渡时长 | `120ms` | 同 |
 
-字体：UI 用系统字体栈（`-apple-system, "SF Pro Text", "PingFang SC", sans-serif`）；阅读器不渲染文字内容（除浮层）。字号：正文 13 px、次要 11 px、标题 15 px、面板标题 13 px（semibold）。
+字体：三个窗口（书库 / 阅读器 / 重复文件管理）的 `default-font-family` 都是 `Hiragino Sans GB`
+（简体中文 + 假名都有字形）。**不要换回 `PingFang SC`**：它缺假名字形，日文会走字体回退，
+真机（winit + Skia）上回退字形被叠画在相邻字上（日文标题「叠字」，用户 2026-10-16）。
+字号：正文 13 px、次要 11 px、标题 15 px、面板标题 13 px（semibold）。
 
 尺寸 / 对齐 token（Slint 实现 `crates/app/ui/theme.slint`；2026-09-29 统一，避免控件"有高有低"）：
 

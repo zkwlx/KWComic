@@ -375,7 +375,7 @@ export SKIA_BINARIES_URL='file:///绝对路径/skia-binaries-<...>.tar.gz'
 | `.app` 双击没反应 | `open` 传参要用 `--args`；或路径不是绝对路径 | `open target/KWComicReader.app --args /绝对路径/漫画.cbz` |
 | 书库「打开阅读器」提示找不到可执行文件 | 阅读器二进制没构建，或不在候选路径 | `./scripts/run.sh build`；必要时 `CS_READER_BIN=$PWD/target/debug/comic-reader` |
 | 截图失败（`could not create image from window`） | 终端没有「屏幕录制」权限 | 系统设置 → 隐私与安全性 → 屏幕录制 勾选终端；或改用 `-R x,y,w,h` 区域截图 |
-| 中文显示成方框 | 目标机器缺中文字体（极少见） | 安装任一中文字体；界面默认字体是 `PingFang SC`（`ui/theme.slint`） |
+| 中文显示成方框 | 目标机器缺中文字体（极少见） | 安装任一中文字体；界面默认字体是 `Hiragino Sans GB`（各窗口的 `default-font-family`，换字体原因见 `docs/07` §6） |
 
 ---
 

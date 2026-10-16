@@ -30,7 +30,8 @@ export component ReaderWindow inherits Window {
     max-width: 100000px;
     max-height: 100000px;
     background: Theme.bg;
-    default-font-family: "PingFang SC";
+    // 同 app.slint：PingFang SC 的日文回退在真机上会叠字，改用自带覆盖的字体
+    default-font-family: "Hiragino Sans GB";
 
     // ── 主题（启动时确定，同书库；运行时整窗换色在 Skia 下有局部不重绘问题） ──
     in-out property <bool> dark-mode: true;
