@@ -71,7 +71,10 @@ pub fn plan_spread_maximized(pages: [(u32, u32); 2], gap: u32, target: (u32, u32
         } else {
             1.0
         });
-        [uniform.min(1.0); 2]
+        // 不回退到「不放大」：整体等比缩放（相当于旧的 contain）本来就允许放大，
+        // 夹掉会坑小尺寸页——1024×1024 的两页在 Retina 下排不下时保持 1:1，
+        // 整屏缩在中间、宽高都没占满（用户 2026-10-16 反馈，见 pipeline 的 target）。
+        [uniform; 2]
     };
 
     let scaled = |page: (u32, u32), scale: f32| -> (u32, u32) {
@@ -106,7 +109,8 @@ pub fn plan_spread_maximized(pages: [(u32, u32); 2], gap: u32, target: (u32, u32
 /// - 每页先各自按 `target`（物理像素的视口）做 contain：比例不同的两页会得到**不同缩放**
 ///   ——能撑满高度的就撑满，短的那页不再被长页拖着一起缩、屏幕下方留一大块空白；
 /// - 两页按各自缩放排不下（总宽超出 target）时退回**整体等比缩放**（等于原来的 contain 行为，
-///   绝不裁切）；只有两页都又高又宽才会走到这里；
+///   绝不裁切，**允许放大**：小尺寸页同样要放大到占满宽或高，不能缩在屏幕中间，
+///   见 `square_pages_fill_width_in_uniform_fallback`）；只有两页并排装不下才会走到这里；
 /// - 两页高度不同时在画布里**垂直居中**（旧行为是顶对齐，短页看着更小）。
 pub fn compose_spread_maximized(
     left: &RgbaImage,
@@ -333,16 +337,17 @@ mod tests {
             (delivered.width(), delivered.height()),
             (crop.width, crop.height)
         );
-        // 两页在画布里是 1:1（排版回退到「不上采样」）：左页 0..100、间隙 100..108、右页 108..208；
-        // 窗口是画布 x 83..125 → 交付图里 x<17 是左页（红）、17..25 是间隙（黑）、>25 是右页（蓝）。
+        // 两页在画布里整体等比放大到 192×288（uniform = 400/208 ≈ 1.92，允许上采样）：
+        // 左页 0..192、间隙 192..200、右页 200..392；
+        // 窗口是画布 x 157..235 → 交付图里 x<35 是左页（红）、35..43 是间隙（黑）、>43 是右页（蓝）。
         let mid_y = delivered.height() / 2;
         assert_eq!(delivered.get_pixel(8, mid_y).0, [255, 0, 0, 255]);
         assert_eq!(
-            delivered.get_pixel(21, mid_y).0,
+            delivered.get_pixel(39, mid_y).0,
             [0, 0, 0, 255],
             "页间隙应与整张合成一致（黑）"
         );
-        assert_eq!(delivered.get_pixel(35, mid_y).0, [0, 0, 255, 255]);
+        assert_eq!(delivered.get_pixel(50, mid_y).0, [0, 0, 255, 255]);
         // 与整张合成的同窗口逐点比对（允许边界重采样差异）
         for y in (0..delivered.height()).step_by(7) {
             for x in (0..delivered.width()).step_by(7) {
@@ -381,6 +386,32 @@ mod tests {
             "等比缩放后宽度应接近视口：{}",
             composed.width()
         );
+    }
+
+    /// 回退路径必须允许放大：1024×1024 的两页在 Retina（视口 ×2）下并排装不下，
+    /// 修复前缩放被夹在 1.0，整屏缩成 2064×1024（物理）、宽高都没占满
+    /// （用户 2026-10-16 反馈：双页第 4/5 页四周都是黑边）。
+    #[test]
+    fn square_pages_fill_width_in_uniform_fallback() {
+        let plan = plan_spread_maximized([(1024, 1024), (1024, 1024)], 16, (2560, 1536));
+        assert!(
+            plan.canvas.0 >= 2540,
+            "回退后宽度应接近视口：{}×{}",
+            plan.canvas.0,
+            plan.canvas.1
+        );
+        assert!(
+            plan.canvas.1 > 1200,
+            "回退后高度应随宽度一起放大：{}×{}",
+            plan.canvas.0,
+            plan.canvas.1
+        );
+        for (_, _, width, height) in plan.placements {
+            assert!(
+                width > 1200 && height > 1200,
+                "每页都应放大：{width}×{height}"
+            );
+        }
     }
 
     #[test]
