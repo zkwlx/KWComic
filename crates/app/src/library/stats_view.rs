@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use comic_library_core::{LibraryStats, ReadingRank, SeriesProgress, StatsBucket};
+use comic_library_core::{LibraryStats, ReadingRank, StatsBucket};
 
 use slint::SharedString;
 
@@ -59,32 +59,6 @@ fn value_text(bucket: &StatsBucket, percent: u32) -> String {
 /// 柱状图行（年代分布）：标签本身就是刻度，`show_label` 全开。
 pub fn column_rows(buckets: &[StatsBucket]) -> Vec<StatsBucketRow> {
     bucket_rows(buckets)
-}
-
-/// 系列进度行（`docs/17` #12）：条形 = 已读卷数 / 总卷数，右侧「3 / 8 卷 · 38%」。
-///
-/// 与 `bucket_rows`（条形相对最大值）不同：这里的 `share` 是**绝对进度**，
-/// 所以进度条之间可以直接比较「谁读得更全」。
-pub fn series_progress_rows(series: &[SeriesProgress]) -> Vec<StatsBucketRow> {
-    series
-        .iter()
-        .map(|row| StatsBucketRow {
-            label: row.series.clone().into(),
-            value_text: crate::tr!(
-                "{} / {} 卷 · {}%",
-                row.read,
-                row.total,
-                percent(row.read, row.total)
-            )
-            .into(),
-            share: if row.total == 0 {
-                0.0
-            } else {
-                row.read as f32 / row.total as f32
-            },
-            show_label: true,
-        })
-        .collect()
 }
 
 /// 「最近 30 天」的柱状图行：标签是当天的 UTC epoch 秒（core 的约定），这里换成 `MM-DD`，
@@ -514,7 +488,7 @@ mod tests {
 
     /// 评分迷你柱：只给「未评分」与整星刻度，半星档留空（高度仍按真实桶归一）。
     #[test]
-    fn reading_averages_completion_and_series_progress_format() {
+    fn reading_averages_and_completion_format() {
         let stats = LibraryStats {
             comics: 10,
             read: 3,
@@ -523,23 +497,6 @@ mod tests {
             total_reading_seconds: 7_200,
             total_open_count: 12,
             with_reading_record: 4,
-            series_progress: vec![
-                SeriesProgress {
-                    series: "星落".to_string(),
-                    total: 8,
-                    read: 3,
-                },
-                SeriesProgress {
-                    series: "散本".to_string(),
-                    total: 2,
-                    read: 2,
-                },
-                SeriesProgress {
-                    series: "空".to_string(),
-                    total: 0,
-                    read: 0,
-                },
-            ],
             ..Default::default()
         };
         assert_eq!(average_comic_seconds(&stats), 1_800, "7200 秒 / 4 本有记录");
@@ -553,13 +510,6 @@ mod tests {
             completion_text(&stats),
             "完成率 75%（翻开过的书里读完的比例）"
         );
-        let rows = series_progress_rows(&stats.series_progress);
-        assert_eq!(rows[0].label, "星落");
-        assert_eq!(rows[0].value_text, "3 / 8 卷 · 38%");
-        assert!((rows[0].share - 0.375).abs() < 1e-6, "条形是绝对进度");
-        assert_eq!(rows[1].value_text, "2 / 2 卷 · 100%");
-        assert!((rows[1].share - 1.0).abs() < 1e-6);
-        assert_eq!(rows[2].share, 0.0, "总卷数 0 不做除法");
         // 没有记录 / 没翻开过：给 0 而不是除零
         let empty = LibraryStats::default();
         assert_eq!(average_comic_seconds(&empty), 0);

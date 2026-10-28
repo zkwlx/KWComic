@@ -1403,7 +1403,7 @@ IPC `library_stats`；UI 工具栏「统计」打开面板（总量与阅读状�
 评分分布柱状图对齐。
 
 **当前尚未统计（候选补充，见 `docs/12` §5b）**：格式分布（CBZ/CBR/PDF/目录）、体积与页数分档、
-作者 / 标签 Top N（系列进度已做，见下）、入库时间线（按 `comic.added` 分月）、数据健康度（缺失文件 /
+作者 / 标签 Top N、入库时间线（按 `comic.added` 分月）、数据健康度（缺失文件 /
 重复组 / 未提取封面数）、真正的阅读历史（当前只有「最后一次打开时间」，见 R16 说明）。
 
 **阅读排行（2026-10-01，用户要求）**：阅读器为每部漫画记「累计打开次数 + 累计阅读秒数」
@@ -1413,16 +1413,15 @@ IPC `library_stats`；UI 工具栏「统计」打开面板（总量与阅读状�
 一条记录都没有时给一句说明。查询见 `crates/library/src/stats.rs` 的 `reading_rank`，
 展示换算见 `crates/app/src/library/stats_view.rs` 的 `format_duration` / `rank_rows`。
 
-**阅读统计增强（2026-10-07，`docs/17` #12，0.1.88）**：在总量与排行之上补三项「阅读习惯」指标——
+**阅读统计增强（2026-10-07，`docs/17` #12，0.1.88）**：在总量与排行之上补两项「阅读习惯」指标——
 ① **单本平均时长** = 总阅读时长 / **有阅读记录的本数**（`reading_seconds > 0`；分母不含从未打开、
 没累计到秒的书，否则平均值被稀释），跟在 KPI「总阅读时长」卡片的注释里（「共 N 次打开 · 平均每本 X」）；
 ② **完成率** = 已读 / 翻开过（`read / (read + in_progress)`），与「已读率 = 已读 / 全库」口径不同——
 它只看已经开始读的书里读完的比例，显示在「阅读进度」分组标题右侧；
-③ **系列进度（前 10，按卷数）** = 按 `comic_info.series` 分组给「已读 / 总卷数 · 百分比」，
-条形是**绝对进度**（已读卷数 ÷ 总卷数，不是相对最大值），10 个系列拆两栏各 5 行；
-空系列的散本不进榜（归成一个「未知」组没有意义，与出版社的「未知」分桶不同）。
-聚合在 `crates/library/src/stats.rs`（`with_reading_record` / `series_progress`），展示换算在
-`stats_view::average_comic_seconds` / `completion_text` / `series_progress_rows`。
+聚合在 `crates/library/src/stats.rs`（`with_reading_record`），展示换算在
+`stats_view::average_comic_seconds` / `completion_text`。
+> **系列进度已删除（2026-10-28，0.1.119）**：用户决定删除系列导航后，统计面板里的
+> 「系列进度（前 10，按卷数）」条形榜也一并移除；`comic_info.series` 字段仍作为元数据保留。
 20,000 项目录统计实测 28.5 ms（`stats_on_20k_library_finish_under_500_ms`，门槛 500 ms）。
 
 **版面二次调整（2026-10-01，用户反馈「控件有点丑、空间浪费、阅读排行权重低」）**：

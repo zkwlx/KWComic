@@ -215,6 +215,21 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-28 — 删除统计面板的「系列进度」条形榜（0.1.119）
+
+- **背景**（用户 2026-10-28）：系列导航删除后，用户要求统计面板里的「系列进度」也一并删除。
+- **实现**：
+  - 删除 `LibraryStats.series_progress` / `SeriesProgress` / `SERIES_LIMIT` 与 SQL 聚合
+    `series_progress()`；
+  - 删除统计对话框的两栏条形榜（`stats-series-a/b`）与
+    `stats_view::series_progress_rows` 及相关测试、截图样本；
+  - 移除 i18n 文案「系列进度（前 10，按卷数）」「条形 = 已读卷数 / 总卷数」；
+  - `comic_info.series` 元数据仍保留；统计面板其余 KPI、阅读排行、分布图与趋势图不变。
+- **旧数据**：无需重建。
+- **验证**：`library-stats` 截图基线重生成并肉眼复核（两栏系列进度已消失），官网
+  `library-stats.png` 同步更新；`cargo check` / fmt / clippy / workspace 全量测试 /
+  `check-i18n.sh` 全绿。版本号 0.1.118 → 0.1.119（`Cargo.lock` 已同步）。
+
 ## 2026-10-28 — 删除「系列」导航：侧栏分区 / 系列过滤视图 / 系列详情页头部（0.1.118）
 
 - **背景**（用户 2026-10-28）：左栏「系列」作用不明确，列表很长却只覆盖很少的漫画；评估后用户决定删除该功能。

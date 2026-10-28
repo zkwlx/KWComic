@@ -176,7 +176,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 格式分布（CBZ / CBR / CB7 / PDF / 目录…） | `comic.path` 后缀 | 一条 SQL | 与「未支持格式」的排查有关 |
 | 体积分档（<10 MB / 10–50 / 50–200 / >200） | `comic.size_bytes` | 一条 SQL | |
 | 页数分档（<20 / 20–50 / 50–100 / 100–300 / >300） | `comic_info.num_pages` | 一条 SQL | |
-| 作者 / 系列 / 标签 Top N | `comic_info.writer` / `series` / `comic_label` | 一条 SQL + 一个分组 | 出版社已做，这几个同构；**系列进度已做（2026-10-07，0.1.88）**，作者 / 标签仍待做 |
+| 作者 / 系列 / 标签 Top N | `comic_info.writer` / `series` / `comic_label` | 一条 SQL + 一个分组 | 出版社已做，这几个同构；系列进度已按用户决定删除（2026-10-28，0.1.119），作者 / 标签仍待做 |
 | 入库时间线（按 `comic.added` 分月新增多少部） | `comic.added` | 一条 SQL | 「我什么时候扫进来的」 |
 | 数据健康度（缺失文件 / 重复组 / 没提取到封面的本数） | `comic.missing` / `content_hash` 分组 / `comic_info.cover_file IS NULL` | 复用已有查询 | 一眼看出库要不要维护 |
 | 阅读时长 / 打开次数排行 | `comic_info.reading_seconds` / `open_count` | ✅ 已做（2026-10-01） | 阅读器开账本（闲置 15 分钟以上不计时），书库开着 / 打开库时按 hash 对账合并；统计面板「阅读排行（TOP 10）」两栏展示 |

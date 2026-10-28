@@ -1211,13 +1211,6 @@ msgstr "By opens"
 msgid "还没有阅读记录——在阅读器里打开过漫画后这里会出现排行。"
 msgstr "No reading records yet — open a comic in the reader and the ranking appears here."
 
-# ── 阅读统计增强：单本平均时长 / 完成率 / 系列进度（docs/17 #12）──
-msgid "系列进度（前 10，按卷数）"
-msgstr "Series progress (top 10, by volumes)"
-
-msgid "条形 = 已读卷数 / 总卷数"
-msgstr "Bar = read volumes / total volumes"
-
 msgid "跳转到页"
 msgstr "Go to page"
 
