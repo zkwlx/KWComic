@@ -1081,8 +1081,6 @@ static ENTRIES: &[(&str, &str)] = &[
         "No Keychain implementation on this platform (falling back to the settings file)",
     ),
     ("锁失效", "lock poisoned"),
-    ("系列", "Series"),
-    ("缺 {}", "Missing {}"),
     // ── 最近列表重新定位（docs/12 GAP-P2-7）──
     ("重新定位这本漫画", "Relocate this comic"),
     ("已重新定位：{}", "Relocated to: {}"),
@@ -1206,16 +1204,6 @@ static ENTRIES: &[(&str, &str)] = &[
     (
         "无痕阅读：关（继续正常记录）",
         "Incognito reading: off (recording resumes)",
-    ),
-    // ── 系列详情页头部（docs/17 #2）──
-    ("{} 卷 · 已读 {} 卷", "{} volumes · {} read"),
-    (
-        "缺 {} 卷（ComicInfo 标注共 {} 卷）",
-        "{} volumes missing (ComicInfo marks {} in total)",
-    ),
-    (
-        "标注共 {} 卷，全在",
-        "ComicInfo marks {} volumes; all present",
     ),
 ];
 

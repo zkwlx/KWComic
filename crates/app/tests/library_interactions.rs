@@ -703,22 +703,10 @@ fn library_interactions_smoke() {
     ui.invoke_close_smart_lists();
     settle(80);
 
-    // ── 6. 系列分区（docs/17 #2）：文件名给了系列，点系列 = 只看这个系列的卷 ──
+    // ── 6. 「系列」导航已删除（0.1.118）：元数据里有系列也不该再出现系列条目 ──
     assert!(
-        sidebar_has_series(&ui, "夜航西飞"),
-        "侧栏应有「系列」分区条目（文件名启发式给了 series）"
-    );
-    ui.invoke_select_item(SharedString::from("series:夜航西飞"));
-    assert!(
-        wait_until_ui(&ui, Duration::from_secs(10), |ui| {
-            ui.get_view_title() == "夜航西飞"
-                && ui.get_search_text() == "series:\"夜航西飞\""
-                && ui.get_total_count() == 2
-        }),
-        "点系列应只看该系列的两卷（标题 {}，搜索 {}，{} 部）",
-        ui.get_view_title(),
-        ui.get_search_text(),
-        ui.get_total_count()
+        !sidebar_has_series_item(&ui),
+        "侧栏不应再出现 series: 导航条目"
     );
 
     // ── 7. 网络功能开关（设置 → 启用网络功能）──
@@ -748,15 +736,6 @@ fn library_interactions_smoke() {
     }
 }
 
-/// 侧栏的「系列」分区里是否有这个名字（key = `series:<名字>`）。
-fn sidebar_has_series(ui: &AppWindow, name: &str) -> bool {
-    let expected = format!("series:{name}");
-    let rows = ui.get_sidebar_rows();
-    (0..rows.row_count())
-        .filter_map(|index| rows.row_data(index))
-        .any(|row| row.key == expected)
-}
-
 /// 侧栏里是否有这条智能列表（key = `smart:<名字>`）。
 fn sidebar_has_smart(ui: &AppWindow, name: &str) -> bool {
     let expected = format!("smart:{name}");
@@ -764,6 +743,14 @@ fn sidebar_has_smart(ui: &AppWindow, name: &str) -> bool {
     (0..rows.row_count())
         .filter_map(|index| rows.row_data(index))
         .any(|row| row.key == expected)
+}
+
+/// 侧栏是否仍有「系列」导航条目（0.1.118 起应为 false）。
+fn sidebar_has_series_item(ui: &AppWindow) -> bool {
+    let rows = ui.get_sidebar_rows();
+    (0..rows.row_count())
+        .filter_map(|index| rows.row_data(index))
+        .any(|row| row.key.starts_with("series:"))
 }
 
 /// 写一本 `pages` 页的 CBZ（横幅场景需要「读了一部分」的漫画）。

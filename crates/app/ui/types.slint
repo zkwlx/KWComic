@@ -20,14 +20,6 @@ export struct BackupRow {
     exists: bool,
 }
 
-/// 系列详情页头部（docs/17 #2）封面墙的一格。
-export struct SeriesCoverItem {
-    /// 漫画 id（点封面 = 打开这一卷）
-    id: int,
-    image: image,
-    /// 0 = 封面还没解码（占位），1 = 就绪
-    status: int,
-}
 /// 「重复文件管理」（LIB-29，GAP-P1-4）里的一行：`first` = 组头（标题 + 摘要 + 组级操作），
 /// 其余是组内的一份副本（**删除**勾选 + 封面、文件、目录、入库与修改时间）。
 ///

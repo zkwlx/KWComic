@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SeriesCoverItem, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, ThemeTokenRow } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, ThemeTokenRow } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -239,13 +239,6 @@ export component AppWindow inherits Window {
     /// 「继续阅读」横幅（LIB-17）：开关（按库持久化）+ 最近在读的条目
     in-out property <bool> on-deck-visible: true;
     in-out property <[OnDeckRow]> on-deck;
-    /// 系列详情页头部（`docs/17` #2）：选中侧栏「系列」里的某一条时由 Rust 推上来
-    in-out property <bool> show-series-header: false;
-    in-out property <string> series-header-name: "";
-    in-out property <string> series-header-summary: "";
-    in-out property <float> series-header-progress: 0.0;
-    in-out property <string> series-header-missing: "";
-    in-out property <[SeriesCoverItem]> series-covers;
 
     // ── 智能列表 / 保存的搜索（docs/17 #4）──
     in-out property <bool> show-smart-lists: false;
@@ -758,12 +751,6 @@ export component AppWindow inherits Window {
             cover-generation: root.cover-generation;
             on-deck-visible <=> root.on-deck-visible;
             on-deck: root.on-deck;
-            show-series-header <=> root.show-series-header;
-            series-header-name <=> root.series-header-name;
-            series-header-summary <=> root.series-header-summary;
-            series-header-progress <=> root.series-header-progress;
-            series-header-missing <=> root.series-header-missing;
-            series-covers <=> root.series-covers;
             sort-index: root.sort-index;
             sort-ascending: root.sort-ascending;
             sidebar-width <=> root.sidebar-width;

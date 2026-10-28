@@ -7,9 +7,6 @@
 
 use super::*;
 
-/// 系列详情页头部的封面墙显示前几卷（太多占地方，网格本身就是完整封面墙）。
-const SERIES_COVER_WALL: usize = 6;
-
 /// 把查询结果写进 Slint 模型（必须在 UI 线程调用）。
 pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>) {
     // 当前是否为某个阅读列表视图（LIB-16）：决定「按当前顺序保存列表顺序」按钮的显隐
@@ -49,71 +46,6 @@ pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>)
     ui.set_total_count(total);
     ui.set_comics(ModelRc::new(VecModel::from(cards)));
     rebuild_rows(ui);
-    let stored = inner
-        .results
-        .lock()
-        .map(|slot| slot.clone())
-        .unwrap_or_default();
-    push_series_header(ui, inner, &stored);
-}
-
-/// 系列详情页头部（`docs/17` #2）：选中侧栏「系列」某一条时推汇总 + 前几卷封面墙。
-///
-/// 汇总取缓存里的 `SeriesSummary`（`refresh_all_async` 刷新）；封面复用网格的卡片封面缓存
-/// （同一把 `CoverKind::Card`），没解码好的先占位再请求——网格自己也会请求同一张，去重在
-/// `pending_covers` 里做。
-fn push_series_header(ui: &AppWindow, inner: &Arc<Inner>, rows: &[ComicRow]) {
-    let Some(name) = inner.series_view.lock().ok().and_then(|slot| slot.clone()) else {
-        ui.set_show_series_header(false);
-        return;
-    };
-    let Some(summary) = inner
-        .series
-        .lock()
-        .ok()
-        .and_then(|list| list.iter().find(|item| item.name == name).cloned())
-    else {
-        ui.set_show_series_header(false);
-        return;
-    };
-    let progress = if summary.volumes > 0 {
-        summary.read as f32 / summary.volumes as f32
-    } else {
-        0.0
-    };
-    ui.set_series_header_name(SharedString::from(summary.name.clone()));
-    ui.set_series_header_summary(SharedString::from(crate::tr!(
-        "{} 卷 · 已读 {} 卷",
-        summary.volumes,
-        summary.read
-    )));
-    ui.set_series_header_progress(progress);
-    ui.set_series_header_missing(SharedString::from(match summary.expected {
-        Some(expected) if summary.missing > 0 => crate::tr!(
-            "缺 {} 卷（ComicInfo 标注共 {} 卷）",
-            summary.missing,
-            expected
-        ),
-        Some(expected) => crate::tr!("标注共 {} 卷，全在", expected),
-        None => String::new(),
-    }));
-    let covers: Vec<SeriesCoverItem> = rows
-        .iter()
-        .take(SERIES_COVER_WALL)
-        .map(|row| {
-            let cached = cached_cover(inner, row.id, inner.card_cover_kind());
-            if cached.is_none() {
-                request_card_cover(inner, row.id);
-            }
-            SeriesCoverItem {
-                id: row.id as i32,
-                status: i32::from(cached.is_some()),
-                image: cached.unwrap_or_default(),
-            }
-        })
-        .collect();
-    ui.set_series_covers(ModelRc::new(VecModel::from(covers)));
-    ui.set_show_series_header(true);
 }
 
 pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool) -> ComicCardData {

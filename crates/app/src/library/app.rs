@@ -31,7 +31,7 @@ use crate::library::stats_view;
 use crate::settings::{SettingKey, SettingValue, Settings};
 use crate::{
     AppWindow, BackupRow, ComicCardData, ComicDetail, CrumbItem, LibraryEntryItem, NumberRow,
-    OnDeckRow, OrganizeRow, SeriesCoverItem, SidebarItem, TaxoItem,
+    OnDeckRow, OrganizeRow, SidebarItem, TaxoItem,
 };
 
 /// 排序下拉的顺序（与 types.slint 的 `Consts.sort-options` 一一对应）。
@@ -334,14 +334,9 @@ struct Inner {
     smart_lists: Mutex<Vec<comic_library_core::SmartList>>,
     /// Comic Vine API Key 的内存副本（启动时从 Keychain 异步读入；`load_comicvine_key` 是唯一写入方）
     comicvine_api_key: Mutex<String>,
-    /// 系列汇总缓存（docs/17 #2；`refresh_all_async` 是唯一写入方，侧栏直接重建模型）
-    series: Mutex<Vec<comic_library_core::SeriesSummary>>,
     /// 侧栏「显示根」（docs/12 R12「设为根」）：`Some(相对路径)` 时目录树只显示这个子树。
     /// **视图状态，不写库**；换库时清空（见 lifecycle）。
     tree_root: Mutex<Option<String>>,
-    /// 当前选中的系列名（侧栏「系列」分区；`app/view.rs` 是唯一写入方）——
-    /// 网格头部（封面墙 / 总进度条）按它取汇总。
-    series_view: Mutex<Option<String>>,
     /// 上一次自动扫描（启动时 / 定时）的时间戳；定时调度用它做间隔与「今天扫过没有」判断
     last_scan_at: Mutex<Option<i64>>,
 }
@@ -494,9 +489,7 @@ impl App {
             on_deck: Mutex::new(Vec::new()),
             smart_lists: Mutex::new(Vec::new()),
             comicvine_api_key: Mutex::new(String::new()),
-            series: Mutex::new(Vec::new()),
             tree_root: Mutex::new(None),
-            series_view: Mutex::new(None),
             last_scan_at: Mutex::new(None),
         });
         let _ = inner_slot.set(Arc::clone(&inner));

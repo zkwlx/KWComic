@@ -1612,10 +1612,6 @@ msgstr "Incognito reading: on (no progress recorded this session)"
 msgid "开着时翻页 / 时长 / 最近都不写；书签与旋转照常保存"
 msgstr "While on, page turns / reading time / recents are not written; bookmarks and rotation are still saved"
 
-# ── 系列详情页头部（docs/17 #2）──
-msgid "全在库里"
-msgstr "All volumes are in the library"
-
 # ── 自动裁白边（READ-32）──
 msgid "自动裁白边：开"
 msgstr "Auto-crop borders: on"

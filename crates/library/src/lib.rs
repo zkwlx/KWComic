@@ -31,7 +31,6 @@ pub mod registry;
 pub mod remove;
 pub mod scan;
 pub mod search;
-pub mod series;
 pub mod smart_list;
 pub mod state;
 pub mod stats;
@@ -70,7 +69,6 @@ pub use scan::{ScanOptions, ScanSummary, path_in_subtree, rescan_comic, scan_lib
 pub use search::{
     FIELDS as SEARCH_FIELDS, FieldKind as SearchFieldKind, FieldSpec as SearchFieldSpec,
 };
-pub use series::SeriesSummary;
 pub use smart_list::SmartList;
 pub use state::ReadingState;
 pub use stats::{LargestComic, LibraryStats, ReadingRank, SeriesProgress, StatsBucket};

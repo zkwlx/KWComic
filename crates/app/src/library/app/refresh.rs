@@ -164,11 +164,6 @@ pub(super) fn refresh_all_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>)
         {
             *slot = lists;
         }
-        if let Ok(series) = store.series_summaries()
-            && let Ok(mut slot) = inner.series.lock()
-        {
-            *slot = series;
-        }
         // 展开状态不在这里初始化：打开库时由 `restore_expanded` 按库设置恢复
         // （LIB-09 的「展开/折叠状态持久化」；这里再兜底会把用户「全部折叠」又展开）。
         let _ = slint::invoke_from_event_loop(move || {
@@ -274,19 +269,6 @@ pub(super) fn apply_cover(inner: Arc<Inner>, weak: slint::Weak<AppWindow>, ready
                         data.cover = image.clone();
                         data.has_cover = true;
                         model.set_row_data(index, data);
-                    }
-                }
-                // 系列详情页头部（docs/17 #2）的封面墙用同一份卡片图：命中就补上
-                let covers = ui.get_series_covers();
-                for index in 0..covers.row_count() {
-                    let Some(mut item) = covers.row_data(index) else {
-                        break;
-                    };
-                    if item.id == comic_id as i32 && item.status != 1 {
-                        item.image = image.clone();
-                        item.status = 1;
-                        covers.set_row_data(index, item);
-                        break;
                     }
                 }
                 // 详情大图还没解码好时，先用卡片图顶上（避免闪一下「无封面」）；

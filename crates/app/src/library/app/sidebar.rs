@@ -22,8 +22,6 @@ pub(super) const KIND_SECTION: i32 = 3;
 pub(super) const KIND_LIST: i32 = 4;
 /// 智能列表（保存的搜索；渲染与普通行一致，只是 key 前缀不同）。
 pub(super) const KIND_SMART: i32 = 5;
-/// 系列（docs/17 #2；同普通行渲染）。
-pub(super) const KIND_SERIES: i32 = 6;
 /// 目录树每层的缩进（与 `sidebar.slint` 的参考线间距一致）。
 const INDENT_STEP: f32 = 14.0;
 
@@ -204,31 +202,6 @@ fn build_sidebar_rows(inner: &Arc<Inner>) -> Vec<SidebarItem> {
             0,
             active_key == key,
         ));
-    }
-
-    // 系列分区（docs/17 #2）：点一个系列 = 按 series:"<名字>" 过滤网格
-    let series = inner
-        .series
-        .lock()
-        .map(|series| series.clone())
-        .unwrap_or_default();
-    if !series.is_empty() {
-        rows.push(section_row(crate::tr!("系列")));
-    }
-    for item in &series {
-        let key = format!("series:{}", item.name);
-        let mut row = sidebar_item(
-            KIND_SERIES,
-            &key,
-            &item.name,
-            item.volumes,
-            active_key == key,
-        );
-        // 缺卷提示（docs/17 #2）：ComicInfo `Count` 比库里卷数多时，角标改成「缺 N」
-        if item.missing > 0 {
-            row.count_text = SharedString::from(crate::tr!("缺 {}", item.missing));
-        }
-        rows.push(row);
     }
 
     let folders = inner
