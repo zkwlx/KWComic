@@ -1,9 +1,10 @@
-//! 卡片标题换行回归（用户 2026-10-30）：日文 / 无空格长标题第二行必须在**行尾**省略，
-//! 不能在行中间提前出现「…」。
+//! 卡片标题换行回归（用户 2026-10-30）：日文 / 无空格长标题**不再显示省略号**。
 //!
 //! 根因：`wrap: word-wrap` 把无空格的 CJK 标题当成一个长「词」；第二个词放不下时直接
 //! 触发 `max-lines` 省略，第二行留下大片空白、省略号落在行中间。改用 `char-wrap` 后
-//! 逐字换行，省略号回到行尾。这里用用户截图里的真实文件名为夹具，截图基线 `library-title-wrap`。
+//! 逐字换行；用户进一步要求标题上不要出现「点点点」，因此改为 `overflow: clip` 静默裁切，
+//! 完整文件名由标题的 Tooltip 在悬停时给出。这里用用户截图里的真实文件名为夹具，
+//! 截图基线 `library-title-wrap`（画面里不应出现「…」）。
 //!
 //! 为什么单独一个测试文件：Slint 测试后端每个进程只能初始化一次（装全局 platform）。
 
@@ -116,7 +117,7 @@ fn assert_matches_baseline(name: &str, snapshot: &SharedPixelBuffer<slint::Rgba8
 }
 
 #[test]
-fn long_titles_elide_at_the_line_end() {
+fn long_titles_clip_without_ellipsis() {
     // 真实光栅化（Skia）+ 真实时间：快照要走到产品同一条渲染路径。
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
         i_slint_backend_testing::TestingBackendOptions {

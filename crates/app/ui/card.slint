@@ -167,18 +167,22 @@ export component ComicCard inherits Rectangle {
             font-size: 12px;
             color: root.selected ? Theme.accent : Theme.text;
             animate color { duration: 120ms; }
-            // 文件名没有空格（日文 / `+` 连接段）时，`word-wrap` 会把整段当成一个长词：
-            // 第二行放不下下一个「词」就直接触发 max-lines 省略，省略号落在行中间、
-            // 右侧留下大片空白（用户 2026-10-30 反馈）。逐字换行让第二行填满后再行尾省略。
+            // 文件名没有空格（日文 / `+` 连接段）时，`word-wrap` 会把整段当成一个长词，
+            // 第二行放不下就直接触发 max-lines 截断、右侧留下大片空白。逐字换行让第二行填满。
             wrap: char-wrap;
             max-lines: 2;
-            overflow: elide;
-            // 两行标题（用户 2026-10-01：标题显示两行，超出用「…」）。
+            // 不显示省略号（用户 2026-10-30：标题上不要「点点点」）；超出部分静默裁切，
+            // 完整文件名由下面的 Tooltip 在悬停时给出。
+            overflow: clip;
+            // 两行标题（用户 2026-10-01：标题显示两行；2026-10-30 起超出静默裁切）。
             // 高度取「两行固定槽位 34px」与文字自然高度中的较大者：字体不同自然行高不同
-            // （Hiragino Sans GB 约 19px/行），写死 34px 时放不下两行会退化成一行+省略号；
+            // （Hiragino Sans GB 约 19px/行），写死 34px 时放不下两行会退化成一行；
             // 日文回退字体的行高同样更大，写死还会让第二行压在信息行上（用户 2026-10-16）。
             height: max(34px, self.preferred-height);
             vertical-alignment: top;
+            Tooltip {
+                text: @markdown("\{root.data.title}");
+            }
         }
         Text {
             text: root.data.subtitle;

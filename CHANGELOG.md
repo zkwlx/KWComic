@@ -215,6 +215,22 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-10-30 — 标题去掉省略号：静默裁切 + 完整名 Tooltip（0.1.121）
+
+- **背景**（用户 2026-10-30 追加反馈）：0.1.120 把省略号移到了行尾，但用户要求的是标题上
+  **完全不要出现「…」**（第二行里的点看起来像乱码/瑕疵）。
+- **实现**：
+  - 卡片标题 `overflow: elide` → `overflow: clip`：保留 `char-wrap` 逐字换行填满第二行，
+    超出部分静默裁切，不再显示省略号；
+  - 标题 Text 增加 `Tooltip`，悬停显示完整文件名（动态字符串经 `@markdown("\{...}")` 转成
+    styled-text），裁切不丢信息；
+  - `title_wrap` 截图用例改名为 `long_titles_clip_without_ellipsis`，基线断言画面无「…」；
+  - 官网 / README 书库截图同步重生成。
+- **旧数据**：无变化。
+- **验证**：修复后快照中 7 个真实长标题均无省略号、第二行由 `char-wrap` 填满并静默裁切；
+  `fmt` / `clippy --workspace --all-targets -D warnings` / workspace 全量测试 /
+  `check-i18n.sh` 全绿。版本号 0.1.120 → 0.1.121（`Cargo.lock` 已同步）。
+
 ## 2026-10-30 — 卡片标题第二行提前省略修复：`word-wrap` → `char-wrap`（0.1.120）
 
 - **背景**（用户 2026-10-30 截图）：漫画格标题的第二行经常在**行中间**出现「…」，
