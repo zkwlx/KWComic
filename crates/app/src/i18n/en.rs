@@ -488,9 +488,10 @@ static ENTRIES: &[(&str, &str)] = &[
     ("导出封面失败：{}", "Failed to export the cover: {}"),
     ("将写入", "Will write"),
     (
-        "将处理 {} 部漫画：移到废纸篓可以从系统废纸篓恢复；「仅移除记录」保留磁盘文件（下次扫描会重新加入）。",
-        "{} comics will be processed: moving to Trash is recoverable from the system Trash; \"Remove records only\" keeps the files (the next scan adds them back).",
+        "将处理 {} 部漫画：{}。移到废纸篓可以从系统废纸篓恢复；「仅移除记录」保留磁盘文件（下次扫描会重新加入）。",
+        "{} comics will be processed: {}. Moving to Trash is recoverable from the system Trash; \"Remove records only\" keeps the files (the next scan adds them back).",
     ),
+    (" 等", " etc."),
     (
         "将对 {} 部漫画整理文件；先点「预览」确认结果。",
         "Files of {} comics will be organized; preview first to confirm.",

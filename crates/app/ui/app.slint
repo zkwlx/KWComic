@@ -225,6 +225,16 @@ export component AppWindow inherits Window {
     in-out property <string> scan-text: "";
     in-out property <bool> show-sidebar: true;
     in-out property <bool> show-inspector: true;
+    /// 搜索框是否持有焦点（暴露给测试与「全选漫画」菜单的快捷键门控）
+    out property <bool> search-focused: toolbar.search-focused;
+    /// 含文本输入的对话框是否打开：这些对话框里的 ⌘A 必须留给文本选择。
+    private property <bool> text-dialog-open: root.show-settings || root.show-meta-editor
+        || root.show-smart-lists || root.show-comicvine || root.show-folder-edit
+        || root.show-taxonomy-dialog || root.show-organize || root.show-numbers
+        || root.show-cover-dialog || root.show-maintenance || root.show-library-manage;
+    /// ⌘A 是否应该作用于网格：搜索框/文本输入有焦点时让位给文本选择
+    out property <bool> select-all-enabled: root.has-library && root.total-count > 0
+        && !root.search-focused && !root.text-dialog-open;
     /// 视图模式：0 = 网格（默认），1 = 列表（用户 2026-10-04；⌘1 / ⌘2 与「显示」菜单切换）
     in-out property <int> view-mode: 0;
     /// 网格缩略图的目标宽度（逻辑像素；用户 2026-10-04 的缩略图滑块）
@@ -592,7 +602,9 @@ export component AppWindow inherits Window {
             MenuItem {
                 title: @tr("全选漫画");
                 shortcut: @keys(Control + A);
-                enabled: root.has-library && root.total-count > 0;
+                // 搜索框有焦点时必须把 ⌘A 让给文本输入（否则会把漫画全选：
+                // 用户 2026-11-01 误触后跨搜索删除了一批漫画）。
+                enabled: root.select-all-enabled;
                 activated => { root.select-all-view(); }
             }
             MenuItem {
@@ -799,7 +811,11 @@ export component AppWindow inherits Window {
             toggle-folder(id) => { root.toggle-folder(id); }
             sidebar-key-nav(action) => { root.sidebar-key-nav(action); }
             select-crumb(key) => { root.select-crumb(key); }
-            select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
+            select-comic-with(id, meta, shift) => {
+                // 点卡片 = 回到网格焦点；之后再按 ⌘A 才是「全选漫画」
+                keys.focus();
+                root.select-comic-with(id, meta, shift);
+            }
             request-cover(id) => { root.request-cover(id); }
             continue-reading(id) => { root.continue-reading(id); }
             hide-on-deck => { root.hide-on-deck(); }
@@ -959,7 +975,10 @@ export component AppWindow inherits Window {
             reveal-comic(id) => { root.reveal-comic(id); }
             open-third-party(id) => { root.open-third-party(id); }
             use-search-example(text) => { root.use-search-example(text); }
-            select-comic-with(id, meta, shift) => { root.select-comic-with(id, meta, shift); }
+            select-comic-with(id, meta, shift) => {
+                keys.focus();
+                root.select-comic-with(id, meta, shift);
+            }
             pick-custom-cover(id) => { root.pick-custom-cover(id); }
             reset-cover(id) => { root.reset-cover(id); }
             export-covers(id) => { root.export-covers(id); }
@@ -1359,5 +1378,9 @@ export component AppWindow inherits Window {
     /// 把键盘焦点还给界面：浮层关闭、输入框被销毁后必须调用，否则 Esc / Return 等裸键全部失效。
     public function refocus() {
         keys.focus();
+    }
+    /// 聚焦搜索框（菜单「搜索」与集成测试共用）。
+    public function focus-search() {
+        toolbar.focus-search();
     }
 }

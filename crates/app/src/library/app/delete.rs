@@ -7,6 +7,7 @@
 
 use super::refresh::*;
 use super::*;
+use std::collections::HashSet;
 
 impl App {
     /// 右键「删除…」：右键那部在选中集合里就整批处理，否则只处理它自己。
@@ -25,13 +26,20 @@ impl App {
         if targets.is_empty() {
             return;
         }
+        let preview = self
+            .inner
+            .results
+            .lock()
+            .map(|rows| delete_preview(&rows, &targets))
+            .unwrap_or_default();
         if let Ok(mut slot) = self.inner.delete_targets.lock() {
             *slot = targets.clone();
         }
         if let Some(ui) = self.ui.upgrade() {
             ui.set_delete_confirm_text(SharedString::from(crate::tr!(
-                "将处理 {} 部漫画：移到废纸篓可以从系统废纸篓恢复；「仅移除记录」保留磁盘文件（下次扫描会重新加入）。",
+                "将处理 {} 部漫画：{}。移到废纸篓可以从系统废纸篓恢复；「仅移除记录」保留磁盘文件（下次扫描会重新加入）。",
                 targets.len(),
+                preview,
             )));
             ui.set_show_delete_confirm(true);
         }
@@ -55,6 +63,8 @@ impl App {
         if targets.is_empty() {
             return;
         }
+        // 破坏性操作的审计线索：记录数量 / 模式，便于事后从日志确认批次规模。
+        tracing::info!(count = targets.len(), delete_file, "确认删除漫画");
         let inner = Arc::clone(&self.inner);
         let weak = self.ui.clone();
         std::thread::spawn(move || {
@@ -100,6 +110,34 @@ impl App {
         if let Ok(mut slot) = self.inner.delete_targets.lock() {
             slot.clear();
         }
+    }
+}
+
+/// 删除确认里的标题预览：最多 3 个，长标题截断，避免对话框被长文件名撑爆。
+fn delete_preview(rows: &[ComicRow], targets: &[i64]) -> String {
+    const PREVIEW_LIMIT: usize = 3;
+    const TITLE_CHARS: usize = 16;
+
+    let target_set: HashSet<i64> = targets.iter().copied().collect();
+    let mut matched = rows
+        .iter()
+        .filter(|row| target_set.contains(&row.id))
+        .map(|row| short_title(&super::rows::display_title(row), TITLE_CHARS));
+    let names: Vec<String> = matched.by_ref().take(PREVIEW_LIMIT).collect();
+    let mut preview = names.join("、");
+    if matched.next().is_some() {
+        preview.push_str(&crate::tr!(" 等"));
+    }
+    preview
+}
+
+fn short_title(title: &str, limit: usize) -> String {
+    let mut chars = title.chars();
+    let head: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        title.to_string()
     }
 }
 

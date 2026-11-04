@@ -86,6 +86,17 @@ impl App {
     }
 
     pub(super) fn search_changed(self: &Rc<Self>, text: String) {
+        // 搜索条件变化 = 换了一批可见漫画：清空选择，禁止跨搜索结果批量删除。
+        // （用户 2026-11-01：搜索 A 时全选，改搜 B 后删 1 部，把 A 的全部也删了。）
+        let keyword_changed = self
+            .inner
+            .query
+            .lock()
+            .map(|query| query.keyword != text)
+            .unwrap_or(false);
+        if keyword_changed {
+            self.clear_selection();
+        }
         if let Ok(mut query) = self.inner.query.lock() {
             // 关键词从无到有（或清空）时，搜索范围回到「全库」；
             // 搜索中改关键词不重置，用户已经点过的目录 / 列表范围继续生效。
@@ -141,6 +152,17 @@ impl App {
 
     /// 切范围的具体实现（不带导航压栈——恢复历史时用）。
     pub(super) fn select_item_without_nav(self: &Rc<Self>, key: String) {
+        // 选择集合属于「当前视图」：换目录 / 标签 / 列表 / 智能列表时清空，
+        // 否则上一视图里不可见的选中项仍会被批量操作（删除）命中。
+        let view_changed = self
+            .inner
+            .query
+            .lock()
+            .map(|query| query.view_key != key)
+            .unwrap_or(false);
+        if view_changed {
+            self.clear_selection();
+        }
         let sources = scope_sources(&self.inner);
         {
             let Ok(mut query) = self.inner.query.lock() else {

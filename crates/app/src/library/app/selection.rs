@@ -234,11 +234,24 @@ impl App {
     }
 
     pub(super) fn selected_ids(&self) -> Vec<i64> {
+        // 防御性收口：只允许操作「当前网格结果里」的选中项。
+        // 即使未来某个新的查询入口漏掉清空选择，也不允许对不可见漫画做批量删除/编辑。
+        let visible: HashSet<i64> = self
+            .inner
+            .results
+            .lock()
+            .map(|rows| rows.iter().map(|row| row.id).collect())
+            .unwrap_or_default();
         let mut ids: Vec<i64> = self
             .inner
             .selected_ids
             .lock()
-            .map(|set| set.iter().copied().collect())
+            .map(|set| {
+                set.iter()
+                    .copied()
+                    .filter(|id| visible.contains(id))
+                    .collect()
+            })
             .unwrap_or_default();
         ids.sort_unstable();
         ids
