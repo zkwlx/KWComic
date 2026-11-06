@@ -376,17 +376,22 @@ fn library_flow_smoke() {
             .find(|id| *id > 0)
             .expect("网格里应有卡片")
     };
-    ui.invoke_select_comic_with(first_id, true, false);
+    // 新语义（2026-11-06）：Esc 只在多选模式下退出并清空；普通单选不受影响。
+    assert!(!ui.get_multi_select(), "此处应还没进入多选模式");
+    ui.invoke_toggle_multi_select();
+    ui.invoke_select_comic_with(first_id, false, false);
     assert!(
         wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_selected_count()
             == 1),
-        "⌘ 点选后应有 1 部被选中"
+        "多选模式下点选后应有 1 部被选中"
     );
+    assert!(ui.get_multi_select());
     ui.invoke_escape_pressed();
     assert!(
-        wait_until_ui(&ui, Duration::from_secs(5), |ui| ui.get_selected_count()
-            == 0),
-        "Esc 应清空多选"
+        wait_until_ui(&ui, Duration::from_secs(5), |ui| {
+            !ui.get_multi_select() && ui.get_selected_count() == 0
+        }),
+        "Esc 应退出多选模式并清空选择"
     );
 
     // ── 7. 整理：预览 → 应用 → 撤销（LIB-26 / GAP-P1-3 的回归网）──

@@ -146,6 +146,14 @@ impl App {
         self.apply_selection(HashSet::new(), None);
     }
 
+    /// Esc 退出多选模式：关闭多选并清空选择（与工具栏开关不同——开关关掉时保留主选中）。
+    pub(super) fn exit_multi_select(self: &Rc<Self>) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_multi_select(false);
+        }
+        self.clear_selection();
+    }
+
     /// 批量标记已读 / 未读（core 只有单条 API，这里按选中集合循环）。
     pub(super) fn batch_set_read(self: &Rc<Self>, read: bool) {
         let ids = self.selected_ids();

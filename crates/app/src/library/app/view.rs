@@ -12,7 +12,7 @@ use super::*;
 impl App {
     /// Esc 的关层顺序（`ui/app.slint` 的 FocusScope 只负责转发，见 docs/07 §5.2）：
     /// 应用级对话框 → 维护/删除/重复/整理/编号 → 目录菜单与对话框 → 卡片右键菜单 →
-    /// 清空多选 → 清空搜索。
+    /// 退出多选 → 清空搜索。
     pub(super) fn escape_pressed(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else {
             return;
@@ -68,8 +68,9 @@ impl App {
             ui.set_show_context_menu(false);
             return;
         }
-        if ui.get_selected_count() > 0 {
-            self.clear_selection();
+        // 只有多选模式才把 Esc 当「退出选择模式」；普通单选不受影响。
+        if ui.get_multi_select() {
+            self.exit_multi_select();
             return;
         }
         if !ui.get_search_text().is_empty() {
