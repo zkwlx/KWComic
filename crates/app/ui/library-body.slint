@@ -44,8 +44,12 @@ export component LibraryBody inherits HorizontalLayout {
     /// 「继续阅读」横幅（LIB-17）：开关 + 最近在读的条目（最多 3 条）
     in-out property <bool> on-deck-visible: true;
     in-out property <[OnDeckRow]> on-deck;
+    /// 搜索结果头的作者上下文（有搜索关键词时显示）
+    in-out property <bool> author-context-visible: false;
+    in-out property <string> author-context-text: "";
     callback continue-reading(int);
     callback hide-on-deck();
+    callback open-author-archive-all();
     in-out property <int> sort-index: 0;
     in-out property <bool> sort-ascending: true;
     /// 网格滚动位置（LIB-38 导航栈保存/恢复它）
@@ -228,6 +232,30 @@ export component LibraryBody inherits HorizontalLayout {
                                 font-size: 11px;
                                 color: Theme.accent;
                                 vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if (root.author-context-visible): Rectangle {
+                        height: 34px;
+                        background: Theme.surface-2.transparentize(0.5);
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        border-radius: Theme.radius-s;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            Text {
+                                text: root.author-context-text;
+                                font-size: 11px;
+                                color: Theme.text-2;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            ToolButton {
+                                text: @tr("归集到作者目录…");
+                                clicked => { root.open-author-archive-all(); }
                             }
                         }
                     }

@@ -62,7 +62,7 @@ pub use metadata_writeback::{
 };
 pub use organize::{
     AuthorArchiveTarget, ConflictPolicy, RenameRow, RenameStatus, RenameSummary, UndoSummary,
-    render_template,
+    render_template, sanitize_name,
 };
 pub use portable::{ImportSummary, PortableEntry, PortableProgress};
 pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortDirection, SortKey};

@@ -1205,6 +1205,57 @@ static ENTRIES: &[(&str, &str)] = &[
         "无痕阅读：关（继续正常记录）",
         "Incognito reading: off (recording resumes)",
     ),
+    // ── 归集到作者目录（2026-11-08）──
+    ("ComicInfo", "ComicInfo"),
+    ("文件名", "File name"),
+    ("作者待确认 · {} 部", "Author to confirm · {} items"),
+    ("作者：{} · {} 部", "Author: {} · {} items"),
+    (
+        "作者：{} · 组织：{} · {} 部",
+        "Author: {} · Organization: {} · {} items",
+    ),
+    (
+        "识别到 {} 位作者 · {} 部",
+        "{} authors identified · {} items",
+    ),
+    ("作者名不能为空", "Author name cannot be empty"),
+    (
+        "请先确认「{}」是作者还是组织",
+        "Confirm whether \"{}\" is an author or an organization",
+    ),
+    (
+        "请为「{}」选择或填写目标目录",
+        "Choose or enter a target folder for \"{}\"",
+    ),
+    (
+        "目标目录必须在当前书库内",
+        "The target folder must be inside this library",
+    ),
+    ("选择作者目录", "Choose author folder"),
+    ("已选中 {} 部漫画", "{} comics selected"),
+    (
+        "已选中当前搜索结果中的 {} 部漫画",
+        "Selected all {} comics in the current search",
+    ),
+    ("归集到作者目录", "Group into author folder"),
+    ("正在生成预览…", "Generating preview…"),
+    (
+        "预览：可归集 {} 部，可返回修改目标目录",
+        "Preview: {} comics can be grouped; go back to edit target folders",
+    ),
+    ("将移动", "Will move"),
+    ("无需移动", "No move needed"),
+    ("目标无效", "Invalid target"),
+    ("正在归集…", "Grouping…"),
+    (
+        "已归集 {} 部 · 跳过 {} · 失败 {}",
+        "Grouped {} · skipped {} · failed {}",
+    ),
+    ("归集失败：{}", "Grouping failed: {}"),
+    ("归集状态锁定失败", "Failed to lock grouping state"),
+    ("正在撤销…", "Undoing…"),
+    ("已撤销 {} 部 · 失败 {}", "Undid {} · failed {}"),
+    ("撤销失败：{}", "Undo failed: {}"),
 ];
 
 /// 查 Rust 侧英文文案；没有译文时返回 `None`（调用方回退到中文原文）。

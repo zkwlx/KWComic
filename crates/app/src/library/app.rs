@@ -302,6 +302,8 @@ struct Inner {
     selection_anchor: Mutex<Option<usize>>,
     /// 整理对话框的目标集合（右键那部 + 当前多选，GAP-P1-3）
     organize_targets: Mutex<Vec<i64>>,
+    /// 作者归集向导的会话状态（`app/author_archive.rs` 是唯一写入方）
+    author_archive: Mutex<author_archive::AuthorArchiveState>,
     /// 「按当前顺序分配期号」的目标集合（网格顺序，GAP-P1-3）
     numbers_targets: Mutex<Vec<i64>>,
     /// 目录编辑对话框的意图（新建 / 重命名，LIB-33）
@@ -473,6 +475,7 @@ impl App {
             selected_ids: Mutex::new(HashSet::new()),
             selection_anchor: Mutex::new(None),
             organize_targets: Mutex::new(Vec::new()),
+            author_archive: Mutex::new(author_archive::AuthorArchiveState::default()),
             numbers_targets: Mutex::new(Vec::new()),
             folder_edit: Mutex::new(None),
             folder_delete_target: Mutex::new(None),
@@ -722,6 +725,7 @@ fn third_party_status(value: &crate::settings::AppSettings) -> String {
 }
 
 mod actions;
+mod author_archive;
 pub(crate) mod comicvine;
 mod corrupt;
 mod covers;

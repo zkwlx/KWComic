@@ -19,6 +19,16 @@ pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>)
         }));
     }
     let mut index = HashMap::with_capacity(rows.len());
+    let searching = inner
+        .query
+        .lock()
+        .map(|query| !query.keyword.trim().is_empty())
+        .unwrap_or(false);
+    let author_groups = crate::library::author_archive_view::build_author_groups(&rows);
+    ui.set_author_context_visible(searching && !author_groups.is_empty());
+    ui.set_author_context_text(slint::SharedString::from(
+        crate::library::author_archive_view::author_context_text(&author_groups),
+    ));
     let selected = inner
         .selected_ids
         .lock()

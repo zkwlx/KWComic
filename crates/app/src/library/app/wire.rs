@@ -4,6 +4,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use super::author_archive::*;
 use super::corrupt;
 use super::delete::*;
 use super::duplicates::*;
@@ -512,6 +513,7 @@ impl App {
 
         // 整理 / 编号对话框（GAP-P1-3）：接线在 app/organize.rs
         wire_tidy(ui, self);
+        wire_author_archive(ui, self);
 
         // 重复项 / 删除（GAP-P1-4）：接线在 app/duplicates.rs、app/delete.rs
         wire_duplicates(ui, self);

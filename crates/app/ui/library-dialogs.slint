@@ -131,6 +131,7 @@ export component LibraryContentDialogs inherits Rectangle {
     /// 整理（LIB-26 / LIB-27）与按当前顺序分配期号（LIB-28，GAP-P1-3）
     /// 参数：漫画 id + 模式（0 = 重命名文件，1 = 整理到文件夹）
     callback open-organize(int, int);
+    callback open-author-archive(int);
     callback open-numbers();
     callback request-delete-comics(int);
     /// 单本重扫（LIB-03）：文件被替换但时间戳没变时用
@@ -425,6 +426,11 @@ export component LibraryContentDialogs inherits Rectangle {
                         icon: "folder";
                         text: @tr("整理到文件夹…");
                         clicked => { root.open-organize(root.context-menu-id, 1); root.show-context-menu = false; }
+                    }
+                    MenuItem {
+                        icon: "folder";
+                        text: @tr("归集到作者目录…");
+                        clicked => { root.open-author-archive(root.context-menu-id); root.show-context-menu = false; }
                     }
                     MenuItem {
                         icon: "hash";
