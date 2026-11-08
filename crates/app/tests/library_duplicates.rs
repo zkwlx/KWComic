@@ -183,6 +183,28 @@ fn duplicates_window_single_checkbox_and_confirmed_delete() {
         "「按推荐勾选」应恢复默认勾选"
     );
 
+    // ③b 点击另一份副本行：它直接成为唯一保留项，其它副本自动勾选删除。
+    let model_before_keep = window.get_duplicates_rows();
+    let new_keeper = copy_ids
+        .iter()
+        .copied()
+        .find(|id| *id != keeper_id)
+        .expect("应有另一份副本");
+    window.invoke_keep_copy(new_keeper);
+    assert_eq!(window.get_duplicates_pending_count(), 2);
+    assert_eq!(
+        window.get_duplicates_rows(),
+        model_before_keep,
+        "点行设为保留也不能替换模型"
+    );
+    let rows = window.get_duplicates_rows();
+    let new_keeper_row = (0..rows.row_count())
+        .filter_map(|index| rows.row_data(index))
+        .find(|row| !row.first && row.comic_id == new_keeper)
+        .expect("新保留项");
+    assert!(new_keeper_row.last_keep && !new_keeper_row.remove);
+    window.invoke_apply_strategy(0);
+
     // ④ 删除要二次确认：确认文案给出份数 / 组数；取消后什么都不发生
     window.invoke_request_delete_selected();
     assert!(window.get_duplicates_confirm_visible(), "应弹出二次确认");

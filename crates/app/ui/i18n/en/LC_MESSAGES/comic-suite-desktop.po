@@ -1666,3 +1666,6 @@ msgstr "Preview and group"
 
 msgid "作者目录下按组织再分一层"
 msgstr "Add an organization subfolder under the author folder"
+
+msgid "点击副本行 = 设为保留"
+msgstr "Click a copy row to keep it"

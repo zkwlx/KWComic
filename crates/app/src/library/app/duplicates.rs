@@ -101,6 +101,9 @@ impl App {
         window.on_toggle_remove(move |comic_id| this.toggle_duplicate_remove(comic_id as i64));
 
         let this = Rc::clone(self);
+        window.on_keep_copy(move |comic_id| this.select_duplicate_keeper(comic_id as i64));
+
+        let this = Rc::clone(self);
         window.on_toggle_ignore(move |hash| this.toggle_duplicate_ignore(hash.to_string()));
 
         let this = Rc::clone(self);
@@ -194,6 +197,61 @@ impl App {
         if let Ok(mut slot) = self.inner.duplicate_selection.lock() {
             *slot = selections;
         }
+        sync_duplicate_selection_rows(&self.inner, &window);
+    }
+
+    /// 点一份副本 = 把它设为唯一保留项；组内其它副本自动勾选删除。
+    pub(super) fn select_duplicate_keeper(self: &Rc<Self>, comic_id: i64) {
+        let Some(window) = duplicates_window() else {
+            return;
+        };
+        let Some(report) = self
+            .inner
+            .duplicates
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+        else {
+            return;
+        };
+        let Some(group) = report
+            .groups
+            .iter()
+            .find(|group| group.copies.iter().any(|copy| copy.comic_id == comic_id))
+        else {
+            return;
+        };
+        if group.ignored {
+            window.set_duplicates_status(SharedString::from(crate::tr!(
+                "已忽略的组不参与删除；先取消忽略"
+            )));
+            return;
+        }
+        let Some(copy) = group.copies.iter().find(|copy| copy.comic_id == comic_id) else {
+            return;
+        };
+        let selection = view::GroupSelection {
+            remove_comic_ids: group
+                .copies
+                .iter()
+                .filter(|other| other.comic_id != comic_id)
+                .map(|other| other.comic_id)
+                .collect(),
+        };
+        let mut selections = self
+            .inner
+            .duplicate_selection
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default();
+        selections.insert(group.hash.clone(), selection);
+        if let Ok(mut slot) = self.inner.duplicate_selection.lock() {
+            *slot = selections;
+        }
+        window.set_duplicates_status(SharedString::from(crate::tr!(
+            "已设为保留：{}",
+            copy.file_name
+        )));
         sync_duplicate_selection_rows(&self.inner, &window);
     }
 

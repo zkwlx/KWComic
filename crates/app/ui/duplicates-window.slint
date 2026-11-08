@@ -20,6 +20,8 @@ component DuplicateWindowRow inherits Rectangle {
     in property <DuplicateCopyRow> item;
     callback toggle-remove(int);
     callback toggle-ignore(string);
+    /// 点击整行 = 选这份为保留项
+    callback keep-copy(int);
 
     height: root.item.first ? 60px : 78px;
 
@@ -92,6 +94,13 @@ component DuplicateWindowRow inherits Rectangle {
             ? Theme.danger.transparentize(0.93)
             : (root.item.last_keep ? Theme.success.transparentize(0.94) : transparent);
         border-radius: Theme.radius-s;
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            enabled: !root.item.ignored;
+            mouse-cursor: pointer;
+            clicked => { root.keep-copy(root.item.comic-id); }
+        }
         HorizontalLayout {
             padding-left: 8px;
             padding-right: 10px;
@@ -212,6 +221,7 @@ export component DuplicatesWindow inherits Window {
     /// 0 = 按推荐，1 = 保留最新，2 = 保留最旧，3 = 全不选
     callback apply-strategy(int);
     callback toggle-remove(int);
+    callback keep-copy(int);
     callback toggle-ignore(string);
     callback request-delete-selected();
     callback confirm-delete-selected();
@@ -301,6 +311,12 @@ export component DuplicatesWindow inherits Window {
                         clicked => { root.apply-strategy(3); }
                     }
                     Rectangle { horizontal-stretch: 1; width: 1px; background: transparent; }
+                    Text {
+                        text: @tr("点击副本行 = 设为保留");
+                        font-size: 10px;
+                        color: Theme.text-2;
+                        vertical-alignment: center;
+                    }
                     CheckBox {
                         text: @tr("包含已忽略");
                         checked <=> root.duplicates-include-ignored;
@@ -353,6 +369,7 @@ export component DuplicatesWindow inherits Window {
                 for row in root.duplicates-rows: DuplicateWindowRow {
                     item: row;
                     toggle-remove(id) => { root.toggle-remove(id); }
+                    keep-copy(id) => { root.keep-copy(id); }
                     toggle-ignore(hash) => { root.toggle-ignore(hash); }
                 }
             }

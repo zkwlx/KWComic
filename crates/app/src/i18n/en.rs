@@ -1238,6 +1238,11 @@ static ENTRIES: &[(&str, &str)] = &[
         "Selected all {} comics in the current search",
     ),
     ("归集到作者目录", "Group into author folder"),
+    (
+        "已忽略的组不参与删除；先取消忽略",
+        "Ignored groups are excluded from deletion; unignore the group first",
+    ),
+    ("已设为保留：{}", "Keeping: {}"),
     ("正在生成预览…", "Generating preview…"),
     (
         "预览：可归集 {} 部，可返回修改目标目录",
