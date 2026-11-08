@@ -215,6 +215,21 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-11-08 — 重复文件管理勾选不再导致列表跳位（0.1.125）
+
+- **背景**（用户 2026-11-08）：在重复文件管理窗口里手动勾选/取消副本时，列表会莫名改变位置。
+- **根因**：每次勾选都调用 `push_duplicate_rows_for` 重建整个 `VecModel`，ListView 因此丢失
+  当前滚动位置；行顺序本身没有变化。
+- **实现**：
+  - 新增 `duplicates_view::sync_selection_rows`，只计算并更新组头 `remove_count/keep_count`
+    与副本 `remove/last_keep`；
+  - 手动勾选与批量策略改为读取现有模型、用 `VecModel::set_row_data` 原位更新，保留封面等
+    其它字段和 ListView 滚动位置；
+  - 保留完整的整表重建路径仅用于「重新检测 / 包含已忽略」等真正改变报告的场景。
+- **验证**：新增单元测试锁定行顺序与保留位更新；`library_duplicates` 集成测试断言勾选前后
+  `ModelRc` 指针不变。`fmt` / `clippy -D warnings` / workspace 全量测试 / `check-i18n` 全绿。
+  版本号 0.1.124 → 0.1.125（`Cargo.lock` 已同步）。
+
 ## 2026-11-08 — 归集到作者目录（0.1.124）
 
 - **背景**（用户 2026-11-08）：作者作品散落在多个日期目录；现有「整理到文件夹…」要求理解

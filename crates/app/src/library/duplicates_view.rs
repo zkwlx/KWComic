@@ -169,6 +169,62 @@ pub fn rows(
     rows
 }
 
+/// 只同步勾选相关字段，保持行数量、顺序和封面等其它字段不变。
+///
+/// 用户在窗口里逐个勾选时，整表重建会让 ListView 重置滚动位置；这里返回 true 表示
+/// 至少一行变化，调用方应通过 `VecModel::set_row_data` 原位更新，而不是替换模型。
+pub fn sync_selection_rows(
+    rows: &mut [DuplicateCopyRow],
+    report: &DuplicatesReport,
+    selections: &HashMap<String, GroupSelection>,
+) -> bool {
+    let groups: HashMap<&str, &DuplicateGroup> = report
+        .groups
+        .iter()
+        .map(|group| (group.hash.as_str(), group))
+        .collect();
+    let mut changed = false;
+    for row in rows {
+        let hash = row.hash.to_string();
+        let Some(group) = groups.get(hash.as_str()) else {
+            continue;
+        };
+        let selection = selections
+            .get(&hash)
+            .cloned()
+            .unwrap_or_else(|| default_selection(group));
+        let remove_count = group
+            .copies
+            .iter()
+            .filter(|copy| selection.remove_comic_ids.contains(&copy.comic_id))
+            .count() as i32;
+        let keep_count = group.copies.len() as i32 - remove_count;
+        if row.first {
+            if row.remove_count != remove_count || row.keep_count != keep_count {
+                row.remove_count = remove_count;
+                row.keep_count = keep_count;
+                changed = true;
+            }
+            continue;
+        }
+        let Some(copy) = group
+            .copies
+            .iter()
+            .find(|copy| copy.comic_id as i32 == row.comic_id)
+        else {
+            continue;
+        };
+        let remove = selection.remove_comic_ids.contains(&copy.comic_id);
+        let last_keep = keep_count == 1 && !remove;
+        if row.remove != remove || row.last_keep != last_keep {
+            row.remove = remove;
+            row.last_keep = last_keep;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// 组标题：标题优先，空则用系列 + 期号。
 fn group_title(group: &DuplicateGroup) -> String {
     if !group.title.trim().is_empty() {
@@ -395,6 +451,44 @@ mod tests {
             differences: vec!["修改时间相差 3 天".to_string()],
             ignored,
         }
+    }
+
+    #[test]
+    fn sync_selection_updates_rows_without_reordering() {
+        let report = DuplicatesReport {
+            groups: vec![group(false)],
+            total_wasted_bytes: 2048,
+            ignored_group_count: 0,
+        };
+        let selections = HashMap::new();
+        let mut rows = rows(&report, &selections, NOW);
+        let order: Vec<(String, i32)> = rows
+            .iter()
+            .map(|row| (row.hash.to_string(), row.comic_id))
+            .collect();
+        let mut next_selections = HashMap::new();
+        next_selections.insert(
+            "hash-1".to_string(),
+            GroupSelection {
+                remove_comic_ids: vec![1],
+            },
+        );
+        assert!(sync_selection_rows(&mut rows, &report, &next_selections));
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.hash.to_string(), row.comic_id))
+                .collect::<Vec<_>>(),
+            order,
+            "原位同步不能改变行顺序"
+        );
+        assert_eq!(rows[0].remove_count, 1);
+        assert_eq!(rows[0].keep_count, 1);
+        let one = rows.iter().find(|row| row.comic_id == 1).expect("副本 1");
+        assert!(one.remove);
+        assert!(!one.last_keep);
+        let three = rows.iter().find(|row| row.comic_id == 3).expect("副本 3");
+        assert!(!three.remove);
+        assert!(three.last_keep, "剩下的一份应标记为保留位");
     }
 
     #[test]

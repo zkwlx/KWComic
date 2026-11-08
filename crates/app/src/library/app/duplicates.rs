@@ -194,7 +194,7 @@ impl App {
         if let Ok(mut slot) = self.inner.duplicate_selection.lock() {
             *slot = selections;
         }
-        push_duplicate_rows_for(&self.inner, &window);
+        sync_duplicate_selection_rows(&self.inner, &window);
     }
 
     /// 批量策略（0 = 按推荐，1 = 保留最新，2 = 保留最旧，3 = 全不选）。
@@ -242,7 +242,7 @@ impl App {
             _ => crate::tr!("已全不选（不再勾选任何副本）"),
         };
         window.set_duplicates_status(SharedString::from(status));
-        push_duplicate_rows_for(&self.inner, &window);
+        sync_duplicate_selection_rows(&self.inner, &window);
     }
 
     /// 「删除选中的 N 部…」：先给二次确认文案（份数 / 组数 / 预计释放空间）。
@@ -487,6 +487,35 @@ fn push_duplicate_rows_for(inner: &Arc<Inner>, window: &DuplicatesWindow) {
         }
     }
     window.set_duplicates_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_duplicates_summary(SharedString::from(view::report_summary(
+        &report,
+        &selections,
+    )));
+    let (count, _bytes) = view::pending_totals(&report, &selections);
+    window.set_duplicates_pending_count(count as i32);
+}
+
+/// 只更新勾选状态，保留现有 VecModel 与 ListView 滚动位置。
+fn sync_duplicate_selection_rows(inner: &Arc<Inner>, window: &DuplicatesWindow) {
+    let report = inner.duplicates.lock().ok().and_then(|slot| slot.clone());
+    let selections = inner
+        .duplicate_selection
+        .lock()
+        .map(|slot| slot.clone())
+        .unwrap_or_default();
+    let Some(report) = report else {
+        return;
+    };
+    let model = window.get_duplicates_rows();
+    let mut rows: Vec<crate::DuplicateCopyRow> = (0..model.row_count())
+        .filter_map(|index| model.row_data(index))
+        .collect();
+    if !view::sync_selection_rows(&mut rows, &report, &selections) {
+        return;
+    }
+    for (index, row) in rows.into_iter().enumerate() {
+        model.set_row_data(index, row);
+    }
     window.set_duplicates_summary(SharedString::from(view::report_summary(
         &report,
         &selections,

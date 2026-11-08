@@ -156,8 +156,15 @@ fn duplicates_window_single_checkbox_and_confirmed_delete() {
         .copied()
         .find(|id| *id != keeper_id)
         .expect("应有可勾选的副本");
+    // 勾选变化只能原位更新 VecModel；替换模型会让 ListView 丢失滚动位置。
+    let model_before_toggle = window.get_duplicates_rows();
     window.invoke_toggle_remove(checked_id);
     assert_eq!(window.get_duplicates_pending_count(), 1);
+    assert_eq!(
+        window.get_duplicates_rows(),
+        model_before_toggle,
+        "手动勾选不得替换行模型（否则列表会跳位）"
+    );
     window.invoke_apply_strategy(3);
     assert_eq!(
         window.get_duplicates_pending_count(),
@@ -165,6 +172,11 @@ fn duplicates_window_single_checkbox_and_confirmed_delete() {
         "「全不选」后不应再勾选任何副本"
     );
     window.invoke_apply_strategy(0);
+    assert_eq!(
+        window.get_duplicates_rows(),
+        model_before_toggle,
+        "批量策略也应原位更新行模型"
+    );
     assert_eq!(
         window.get_duplicates_pending_count(),
         2,
