@@ -24,6 +24,62 @@ pub struct FilenameHints {
     pub volume: String,
 }
 
+/// 文件名里第一个括号组给出的作者/组织提示。
+///
+/// `[组织 (作者)]` 可直接区分两者；`[作者]` / `[组织]` 只有单个名称，
+/// 因此 `ambiguous = true`，调用方必须让用户确认它代表哪一类。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CreatorHint {
+    /// 建议作者；单方括号时预填括号内容。
+    pub author: String,
+    /// `[组织 (作者)]` 中的组织；其它形态为空。
+    pub organization: String,
+    /// 第一个方括号组原文（不含括号）；空 = 没有可识别括号。
+    pub raw: String,
+    /// 单名称无法区分作者/组织。
+    pub ambiguous: bool,
+}
+
+/// 解析文件名开头的第一个 `[...]` / `【...】` 组。
+///
+/// 只识别最前面的括号组，不改动现有 series/number/volume 解析。
+pub fn parse_creator_hint(file_name: &str) -> CreatorHint {
+    let stem = strip_extension(file_name);
+    let stem = stem.trim_start();
+    let Some((open, close)) = [('[', ']'), ('【', '】')]
+        .into_iter()
+        .find(|(open, _)| stem.starts_with(*open))
+    else {
+        return CreatorHint::default();
+    };
+    let rest = &stem[open.len_utf8()..];
+    let Some(end) = rest.find(close) else {
+        return CreatorHint::default();
+    };
+    let raw = rest[..end].trim().to_string();
+    if raw.is_empty() {
+        return CreatorHint::default();
+    }
+    if let Some(paren) = raw.rfind('(') {
+        let author = raw[paren + 1..].trim_end_matches(')').trim().to_string();
+        let organization = raw[..paren].trim().to_string();
+        if !author.is_empty() && !organization.is_empty() {
+            return CreatorHint {
+                author,
+                organization,
+                raw,
+                ambiguous: false,
+            };
+        }
+    }
+    CreatorHint {
+        author: raw.clone(),
+        organization: String::new(),
+        raw,
+        ambiguous: true,
+    }
+}
+
 /// 解析「系列 + 册/话/期」线索；只在识别到编号 token 时返回 `series`。
 pub fn parse_filename_metadata(file_name: &str) -> FilenameHints {
     let stem = collapse(&strip_extension(file_name).replace('_', " "));
@@ -498,5 +554,25 @@ mod tests {
                 "raw = {raw}"
             );
         }
+    }
+
+    #[test]
+    fn parses_creator_hints_from_first_bracket_group() {
+        let both = parse_creator_hint("[クリムゾン (赤木リオ)] 作品.zip");
+        assert_eq!(both.author, "赤木リオ");
+        assert_eq!(both.organization, "クリムゾン");
+        assert!(!both.ambiguous);
+
+        let single = parse_creator_hint("[赤木リオ] 作品.zip");
+        assert_eq!(single.author, "赤木リオ");
+        assert!(single.organization.is_empty());
+        assert!(single.ambiguous, "单方括号无法区分作者与组织");
+
+        let fullwidth = parse_creator_hint("【サークル名 (作者名)】作品.zip");
+        assert_eq!(fullwidth.author, "作者名");
+        assert_eq!(fullwidth.organization, "サークル名");
+
+        let none = parse_creator_hint("没有括号的作品.zip");
+        assert!(none.raw.is_empty());
     }
 }
