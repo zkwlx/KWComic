@@ -60,7 +60,10 @@ pub use metadata_edit::{MAX_COUNT, MAX_YEAR, MIN_YEAR, MetadataDetail, MetadataP
 pub use metadata_writeback::{
     WritebackMode, WritebackOutcome, comicinfo_xml, sidecar_path, write_zip_in_place,
 };
-pub use organize::{RenameRow, RenameStatus, RenameSummary, UndoSummary, render_template};
+pub use organize::{
+    AuthorArchiveTarget, ConflictPolicy, RenameRow, RenameStatus, RenameSummary, UndoSummary,
+    render_template,
+};
 pub use portable::{ImportSummary, PortableEntry, PortableProgress};
 pub use query::{ComicRow, LibraryCounts, LibraryFilter, SearchQuery, SortDirection, SortKey};
 pub use reading_list_io::{ListEntry, ListImportSummary};

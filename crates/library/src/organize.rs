@@ -107,6 +107,22 @@ pub struct RenameSummary {
     pub failures: Vec<String>,
 }
 
+/// 作者归集的一项：漫画 id + 相对库根的目标目录。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorArchiveTarget {
+    pub comic_id: i64,
+    pub target_dir: String,
+}
+
+/// 归集时遇到同名文件的处理策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictPolicy {
+    /// 自动追加 ` (2)`、` (3)`…，绝不覆盖。
+    AutoSuffix,
+    /// 标为冲突并跳过。
+    Skip,
+}
+
 /// 撤销结果。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UndoSummary {
@@ -235,6 +251,108 @@ impl LibraryStore {
         Ok(rows)
     }
 
+    /// 作者归集的预览：目标目录由调用方逐部给出，文件名保持不变。
+    ///
+    /// 目标目录必须是库内相对路径；`AutoSuffix` 下目标重名会自动追加序号，
+    /// `Skip` 下保持 conflict。其余状态与 LIB-26/27 共用 `RenameStatus`。
+    pub fn organize_author_preview(
+        &self,
+        targets: &[AuthorArchiveTarget],
+        conflict_policy: ConflictPolicy,
+    ) -> Result<Vec<RenameRow>, LibraryError> {
+        let mut rows = Vec::with_capacity(targets.len());
+        let mut seen: HashMap<String, i64> = HashMap::new();
+        for target in targets {
+            let (absolute_path, _info_id, _hash) = self.comic_location(target.comic_id)?;
+            let relative = self
+                .comic_relative_path(target.comic_id)?
+                .unwrap_or_else(|| absolute_path.to_string_lossy().to_string());
+            let current_name = absolute_path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let target_dir = target.target_dir.trim_end_matches('/');
+            let invalid_dir = target.target_dir.starts_with('/')
+                || (!target_dir.is_empty() && safe_relative(target_dir).is_none());
+            let mut target_path = if target_dir.is_empty() {
+                current_name.clone()
+            } else {
+                format!("{target_dir}/{current_name}")
+            };
+            let mut target_name = current_name.clone();
+            let source_exists = absolute_path.exists();
+            let same_path = target_path == relative;
+            if !invalid_dir && !same_path && source_exists {
+                let target_absolute = self.root().join(&target_path);
+                let conflict = target_absolute.exists() || seen.contains_key(&target_path);
+                if conflict && conflict_policy == ConflictPolicy::Skip {
+                    rows.push(RenameRow {
+                        comic_id: target.comic_id,
+                        current_name,
+                        target_name,
+                        status: RenameStatus::Conflict,
+                        target_path,
+                        detail: "目标位置已存在（或本批重名）".to_string(),
+                    });
+                    continue;
+                }
+                if conflict {
+                    let mut suffix = 2_u32;
+                    loop {
+                        target_name = suffixed_name(&current_name, suffix);
+                        target_path = if target_dir.is_empty() {
+                            target_name.clone()
+                        } else {
+                            format!("{target_dir}/{target_name}")
+                        };
+                        let absolute = self.root().join(&target_path);
+                        if !absolute.exists() && !seen.contains_key(&target_path) {
+                            break;
+                        }
+                        suffix += 1;
+                    }
+                }
+            }
+            let target_absolute = self.root().join(&target_path);
+            let directory = target_absolute
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| self.root().to_path_buf());
+            let (status, detail) = if invalid_dir {
+                (
+                    RenameStatus::Conflict,
+                    "目标在库根之外（禁止移出库）".to_string(),
+                )
+            } else if !source_exists {
+                (RenameStatus::Missing, "源文件不存在".to_string())
+            } else if same_path {
+                (RenameStatus::Unchanged, "位置未变化".to_string())
+            } else {
+                (
+                    RenameStatus::WillRename,
+                    if directory.exists() {
+                        String::new()
+                    } else {
+                        format!("新目录: {}", directory.display())
+                    },
+                )
+            };
+            // Skip 分支已提前 continue；这里只记录真正的目标，供本批重名检测。
+            if status == RenameStatus::WillRename {
+                seen.insert(target_path.clone(), target.comic_id);
+            }
+            rows.push(RenameRow {
+                comic_id: target.comic_id,
+                current_name,
+                target_name,
+                status,
+                target_path,
+                detail,
+            });
+        }
+        Ok(rows)
+    }
+
     /// 应用整理（LIB-27）：建目录 + 移动文件 + 同步 `comic.path` / `parent_id` / `folder` 表。
     pub fn organize_folder_apply(
         &self,
@@ -255,7 +373,7 @@ impl LibraryStore {
                 summary.skipped += 1;
                 continue;
             }
-            match self.move_one(row, now) {
+            match self.move_one(row, now, "organize_folder") {
                 Ok(()) => summary.renamed += 1,
                 Err(err) => {
                     summary.failed += 1;
@@ -276,8 +394,53 @@ impl LibraryStore {
         Ok(summary)
     }
 
+    /// 应用作者归集：与文件夹整理共用移动与 journal，但批次类型单独标记。
+    pub fn organize_author_apply(
+        &self,
+        rows: &[RenameRow],
+        now: i64,
+    ) -> Result<RenameSummary, LibraryError> {
+        let run_id = self.start_organize_run("author_archive", "author archive", now)?;
+        let mut summary = RenameSummary {
+            run_id: Some(run_id),
+            ..RenameSummary::default()
+        };
+        for row in rows {
+            if !matches!(
+                row.status,
+                RenameStatus::WillRename | RenameStatus::ManualChange
+            ) {
+                summary.skipped += 1;
+                continue;
+            }
+            match self.move_one(row, now, "author_archive") {
+                Ok(()) => summary.renamed += 1,
+                Err(err) => {
+                    summary.failed += 1;
+                    summary
+                        .failures
+                        .push(format!("{}: {err}", row.current_name));
+                }
+            }
+        }
+        self.finish_organize_run(run_id, now)?;
+        tracing::info!(
+            run_id,
+            moved = summary.renamed,
+            skipped = summary.skipped,
+            failed = summary.failed,
+            "作者归集完成"
+        );
+        Ok(summary)
+    }
+
     /// 移动一部漫画到目标路径（同卷 rename；跨目录失败时复制 + 校验 + 删除）。
-    fn move_one(&self, row: &RenameRow, now: i64) -> Result<(), LibraryError> {
+    fn move_one(
+        &self,
+        row: &RenameRow,
+        now: i64,
+        journal_action: &str,
+    ) -> Result<(), LibraryError> {
         let source = self.comic_location(row.comic_id)?.0;
         let target = self.root().join(&row.target_path);
         if source == target {
@@ -313,7 +476,7 @@ impl LibraryStore {
         drop(connection);
         self.record_journal(
             now,
-            "organize_folder",
+            journal_action,
             Some(row.comic_id),
             &format!("{from_relative} → {}", row.target_path),
         )?;
@@ -542,7 +705,8 @@ impl LibraryStore {
                 .map_err(|_| LibraryError::NotFound(format!("整理批次 {run_id}")))?;
             let mut statement = connection.prepare(
                 "SELECT comic_id, detail FROM organize_journal
-                 WHERE action IN ('rename', 'organize_folder') AND at = ?1 AND comic_id IS NOT NULL
+                 WHERE action IN ('rename', 'organize_folder', 'author_archive')
+                   AND at = ?1 AND comic_id IS NOT NULL
                  ORDER BY id DESC",
             )?;
             let rows = statement.query_map([started_at], |row| {
@@ -658,6 +822,19 @@ impl LibraryStore {
             ))
         })?;
         Ok(rows.filter_map(Result::ok).collect())
+    }
+}
+
+/// `name.cbz` → `name (2).cbz`；无扩展名时直接追加。
+fn suffixed_name(name: &str, suffix: u32) -> String {
+    let path = Path::new(name);
+    let stem = path
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| name.to_string());
+    match path.extension().and_then(|value| value.to_str()) {
+        Some(extension) => format!("{stem} ({suffix}).{extension}"),
+        None => format!("{stem} ({suffix})"),
     }
 }
 

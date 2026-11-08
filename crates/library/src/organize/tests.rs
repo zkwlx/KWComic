@@ -115,6 +115,65 @@ fn seeded() -> (tempfile::TempDir, LibraryStore, Vec<i64>) {
 }
 
 #[test]
+fn author_archive_preview_and_apply_move_and_undo() {
+    let (_dir, store, ids) = seeded();
+    let rows = store
+        .organize_author_preview(
+            &[
+                AuthorArchiveTarget {
+                    comic_id: ids[0],
+                    target_dir: "作者/赤木".into(),
+                },
+                AuthorArchiveTarget {
+                    comic_id: ids[1],
+                    target_dir: "作者/赤木".into(),
+                },
+            ],
+            ConflictPolicy::AutoSuffix,
+        )
+        .expect("预览");
+    assert!(
+        rows.iter()
+            .all(|row| row.status == RenameStatus::WillRename)
+    );
+    assert_eq!(rows[0].target_path, "作者/赤木/messy0.cbz");
+
+    let summary = store
+        .organize_author_apply(&rows, 1_700_000_000)
+        .expect("应用");
+    assert_eq!(summary.renamed, 2);
+    assert!(store.root().join("作者/赤木/messy0.cbz").exists());
+    let undo = store
+        .organize_undo(summary.run_id.expect("批次"), 1_700_000_100)
+        .expect("撤销");
+    assert_eq!(undo.restored, 2);
+    assert!(store.root().join("messy0.cbz").exists());
+}
+
+#[test]
+fn author_archive_conflict_policy_appends_suffix_or_skips() {
+    let (_dir, store, ids) = seeded();
+    std::fs::create_dir_all(store.root().join("作者/赤木")).expect("建目录");
+    std::fs::copy(
+        store.root().join("messy0.cbz"),
+        store.root().join("作者/赤木/messy0.cbz"),
+    )
+    .expect("造冲突");
+    let target = [AuthorArchiveTarget {
+        comic_id: ids[0],
+        target_dir: "作者/赤木".into(),
+    }];
+    let suffix = store
+        .organize_author_preview(&target, ConflictPolicy::AutoSuffix)
+        .expect("预览");
+    assert_eq!(suffix[0].target_name, "messy0 (2).cbz");
+    let skip = store
+        .organize_author_preview(&target, ConflictPolicy::Skip)
+        .expect("预览");
+    assert_eq!(skip[0].status, RenameStatus::Conflict);
+}
+
+#[test]
 fn preview_reports_missing_conflict_and_no_metadata() {
     let (dir, store, ids) = seeded();
     // 目标名被占用 → conflict；源文件被删 → missing；缺 series → no_metadata
