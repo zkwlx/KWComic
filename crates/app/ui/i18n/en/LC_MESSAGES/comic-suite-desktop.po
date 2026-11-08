@@ -1615,45 +1615,27 @@ msgstr "Auto-crop borders: off"
 msgid "开着时逐页裁掉四边留白（纯白 / 纯黑边，每边最多 25%）；只影响显示，不改文件"
 msgstr "While on, uniform borders on all four sides are cropped per page (white/black, at most 25% per edge); display only, files are untouched"
 
-# ── 归集到作者目录（2026-11-08）──
-msgid "{} 部 · {}"
-msgstr "{} items · {}"
+# ── 移动到目录（2026-11-08）──
+msgid "移动到目录"
+msgstr "Move to folder"
+
+msgid "移动到目录…"
+msgstr "Move to folder…"
+
+msgid "已选中 {} 部漫画"
+msgstr "{} comics selected"
+
+msgid "目标目录："
+msgstr "Target folder:"
 
 msgid "库内相对路径，例如 作者/赤木リオ"
-msgstr "Library-relative path, e.g. Author/Akira"
+msgstr "Library-relative path, e.g. Archive/Selected"
 
-msgid "应用归集"
-msgstr "Apply grouping"
+msgid "移动"
+msgstr "Move"
 
-msgid "归集到作者目录"
-msgstr "Group into author folder"
-
-msgid "归集到作者目录…"
-msgstr "Group into author folder…"
-
-msgid "按作者"
-msgstr "As author"
-
-msgid "按组织"
-msgstr "As organization"
-
-msgid "撤销本次归集"
-msgstr "Undo this grouping"
-
-msgid "检查目标路径后应用；冲突行会被跳过或按设置自动加序号。"
-msgstr "Review target paths before applying; conflicts are skipped or suffixed according to the setting."
-
-msgid "目标："
-msgstr "Target:"
-
-msgid "确认作者 / 组织，并选择或填写库内目标目录。预览前不会移动文件。"
-msgstr "Confirm author / organization and choose or enter a library-relative target folder. Nothing moves before preview."
-
-msgid "组织（可选）"
-msgstr "Organization (optional)"
-
-msgid "返回修改"
-msgstr "Back to edit"
+msgid "撤销本次移动"
+msgstr "Undo this move"
 
 msgid "选择目录…"
 msgstr "Choose folder…"
@@ -1661,9 +1643,4 @@ msgstr "Choose folder…"
 msgid "重名自动追加 (2)、(3)…"
 msgstr "Append (2), (3)… on name conflicts"
 
-msgid "预览并归集"
-msgstr "Preview and group"
-
-msgid "作者目录下按组织再分一层"
-msgstr "Add an organization subfolder under the author folder"
 

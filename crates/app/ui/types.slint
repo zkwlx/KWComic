@@ -258,35 +258,6 @@ export struct SidebarItem {
     cursor: bool,
 }
 
-/// 作者归集：一个作者/组织分组。
-export struct AuthorArchiveGroupRow {
-    key: string,
-    author: string,
-    organization: string,
-    source: string,
-    count: int,
-    ambiguous: bool,
-    target-selected: bool,
-    target-path: string,
-}
-
-/// 作者归集：库内可选目录。
-export struct AuthorFolderRow {
-    id: int,
-    label: string,
-    path: string,
-    depth: int,
-}
-
-/// 作者归集：预览表的一行。
-export struct AuthorPreviewRow {
-    id: int,
-    current-name: string,
-    target-path: string,
-    status: string,
-    detail: string,
-}
-
 /// 面包屑的一段（LIB-09）：点一下跳到该目录。
 export struct CrumbItem {
     label: string,

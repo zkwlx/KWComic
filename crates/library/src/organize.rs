@@ -107,9 +107,9 @@ pub struct RenameSummary {
     pub failures: Vec<String>,
 }
 
-/// 作者归集的一项：漫画 id + 相对库根的目标目录。
+/// 移动到目录的一项：漫画 id + 相对库根的目标目录。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuthorArchiveTarget {
+pub struct MoveTarget {
     pub comic_id: i64,
     pub target_dir: String,
 }
@@ -251,13 +251,13 @@ impl LibraryStore {
         Ok(rows)
     }
 
-    /// 作者归集的预览：目标目录由调用方逐部给出，文件名保持不变。
+    /// 移动到目录的预览：目标目录由调用方逐部给出，文件名保持不变。
     ///
     /// 目标目录必须是库内相对路径；`AutoSuffix` 下目标重名会自动追加序号，
     /// `Skip` 下保持 conflict。其余状态与 LIB-26/27 共用 `RenameStatus`。
-    pub fn organize_author_preview(
+    pub fn organize_move_preview(
         &self,
-        targets: &[AuthorArchiveTarget],
+        targets: &[MoveTarget],
         conflict_policy: ConflictPolicy,
     ) -> Result<Vec<RenameRow>, LibraryError> {
         let mut rows = Vec::with_capacity(targets.len());
@@ -394,13 +394,13 @@ impl LibraryStore {
         Ok(summary)
     }
 
-    /// 应用作者归集：与文件夹整理共用移动与 journal，但批次类型单独标记。
-    pub fn organize_author_apply(
+    /// 应用移动到目录：与文件夹整理共用移动与 journal，但批次类型单独标记。
+    pub fn organize_move_apply(
         &self,
         rows: &[RenameRow],
         now: i64,
     ) -> Result<RenameSummary, LibraryError> {
-        let run_id = self.start_organize_run("author_archive", "author archive", now)?;
+        let run_id = self.start_organize_run("move_to_folder", "move to folder", now)?;
         let mut summary = RenameSummary {
             run_id: Some(run_id),
             ..RenameSummary::default()
@@ -413,7 +413,7 @@ impl LibraryStore {
                 summary.skipped += 1;
                 continue;
             }
-            match self.move_one(row, now, "author_archive") {
+            match self.move_one(row, now, "move_to_folder") {
                 Ok(()) => summary.renamed += 1,
                 Err(err) => {
                     summary.failed += 1;
@@ -429,7 +429,7 @@ impl LibraryStore {
             moved = summary.renamed,
             skipped = summary.skipped,
             failed = summary.failed,
-            "作者归集完成"
+            "移动到目录完成"
         );
         Ok(summary)
     }
@@ -705,7 +705,7 @@ impl LibraryStore {
                 .map_err(|_| LibraryError::NotFound(format!("整理批次 {run_id}")))?;
             let mut statement = connection.prepare(
                 "SELECT comic_id, detail FROM organize_journal
-                 WHERE action IN ('rename', 'organize_folder', 'author_archive')
+                 WHERE action IN ('rename', 'organize_folder', 'move_to_folder')
                    AND at = ?1 AND comic_id IS NOT NULL
                  ORDER BY id DESC",
             )?;

@@ -12,7 +12,7 @@ export component LibraryBatchBar inherits Rectangle {
     callback batch-set-read(bool);
     callback batch-set-favorite(bool);
     callback batch-edit-metadata();
-    callback open-author-archive();
+    callback open-move-to-folder();
     callback request-delete-selection();
 
             height: 38px;
@@ -73,9 +73,9 @@ export component LibraryBatchBar inherits Rectangle {
                     clicked => { root.batch-edit-metadata(); }
                 }
                 ToolButton {
-                    text: @tr("归集到作者目录…");
+                    text: @tr("移动到目录…");
                     enabled: root.selected-count > 0;
-                    clicked => { root.open-author-archive(); }
+                    clicked => { root.open-move-to-folder(); }
                 }
                 ToolButton {
                     text: @tr("删除…");

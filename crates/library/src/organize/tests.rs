@@ -115,16 +115,16 @@ fn seeded() -> (tempfile::TempDir, LibraryStore, Vec<i64>) {
 }
 
 #[test]
-fn author_archive_preview_and_apply_move_and_undo() {
+fn move_preview_and_apply_move_and_undo() {
     let (_dir, store, ids) = seeded();
     let rows = store
-        .organize_author_preview(
+        .organize_move_preview(
             &[
-                AuthorArchiveTarget {
+                MoveTarget {
                     comic_id: ids[0],
                     target_dir: "作者/赤木".into(),
                 },
-                AuthorArchiveTarget {
+                MoveTarget {
                     comic_id: ids[1],
                     target_dir: "作者/赤木".into(),
                 },
@@ -139,7 +139,7 @@ fn author_archive_preview_and_apply_move_and_undo() {
     assert_eq!(rows[0].target_path, "作者/赤木/messy0.cbz");
 
     let summary = store
-        .organize_author_apply(&rows, 1_700_000_000)
+        .organize_move_apply(&rows, 1_700_000_000)
         .expect("应用");
     assert_eq!(summary.renamed, 2);
     assert!(store.root().join("作者/赤木/messy0.cbz").exists());
@@ -151,7 +151,7 @@ fn author_archive_preview_and_apply_move_and_undo() {
 }
 
 #[test]
-fn author_archive_conflict_policy_appends_suffix_or_skips() {
+fn move_conflict_policy_appends_suffix_or_skips() {
     let (_dir, store, ids) = seeded();
     std::fs::create_dir_all(store.root().join("作者/赤木")).expect("建目录");
     std::fs::copy(
@@ -159,16 +159,16 @@ fn author_archive_conflict_policy_appends_suffix_or_skips() {
         store.root().join("作者/赤木/messy0.cbz"),
     )
     .expect("造冲突");
-    let target = [AuthorArchiveTarget {
+    let target = [MoveTarget {
         comic_id: ids[0],
         target_dir: "作者/赤木".into(),
     }];
     let suffix = store
-        .organize_author_preview(&target, ConflictPolicy::AutoSuffix)
+        .organize_move_preview(&target, ConflictPolicy::AutoSuffix)
         .expect("预览");
     assert_eq!(suffix[0].target_name, "messy0 (2).cbz");
     let skip = store
-        .organize_author_preview(&target, ConflictPolicy::Skip)
+        .organize_move_preview(&target, ConflictPolicy::Skip)
         .expect("预览");
     assert_eq!(skip[0].status, RenameStatus::Conflict);
 }

@@ -61,7 +61,7 @@ pub use metadata_writeback::{
     WritebackMode, WritebackOutcome, comicinfo_xml, sidecar_path, write_zip_in_place,
 };
 pub use organize::{
-    AuthorArchiveTarget, ConflictPolicy, RenameRow, RenameStatus, RenameSummary, UndoSummary,
+    ConflictPolicy, MoveTarget, RenameRow, RenameStatus, RenameSummary, UndoSummary,
     render_template, sanitize_name,
 };
 pub use portable::{ImportSummary, PortableEntry, PortableProgress};

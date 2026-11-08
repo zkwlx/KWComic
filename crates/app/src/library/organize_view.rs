@@ -90,7 +90,7 @@ pub fn unfinished_text(runs: &[(i64, String, i64)]) -> String {
     let kind_label = match kind.as_str() {
         "rename" => crate::tr!("重命名"),
         "organize_folder" => crate::tr!("整理到文件夹"),
-        "author_archive" => crate::tr!("归集到作者目录"),
+        "move_to_folder" => crate::tr!("移动到目录"),
         "assign_numbers" => crate::tr!("分配期号"),
         other => other.to_string(),
     };

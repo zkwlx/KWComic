@@ -3,7 +3,7 @@
 
 import { AboutSlint, LineEdit, ListView, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { AuthorArchiveGroupRow, AuthorPreviewRow, BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, ThemeTokenRow } from "types.slint";
+import { BackupRow, ComicCardData, ComicDetail, ComicVineIssueRow, ComicVineMatchRow, ComicVineVolumeRow, Consts, CrumbItem, LibraryEntryItem, MetadataForm, NumberRow, OnDeckRow, OrganizeRow, SearchHelpRow, SidebarItem, SmartListRow, StatsBucketRow, StatsComicRow, StatsInfoRowData, StatsKpiRow, StatsRankRow, TaxoItem, ThemeTokenRow } from "types.slint";
 import { ComicRow } from "card.slint";
 import { Sidebar } from "sidebar.slint";
 import { Inspector } from "inspector.slint";
@@ -22,7 +22,7 @@ import { LibraryFolderDialogs } from "folder-dialogs.slint";
 import { AppDialogs } from "app-dialogs.slint";
 import { LibraryTidyDialogs } from "tidy-dialogs.slint";
 import { LibraryDeleteConfirmDialog } from "library-delete-confirm.slint";
-import { AuthorArchiveDialog } from "library-author-archive.slint";
+import { MoveToFolderDialog } from "library-move-to-folder.slint";
 import { LibraryMaintenanceDialogs } from "maintenance-dialogs.slint";
 import { LibraryCorruptDialog } from "library-corrupt-dialog.slint";
 import { LibraryComicVineDialogs } from "comicvine-dialogs.slint";
@@ -168,17 +168,13 @@ export component AppWindow inherits Window {
     /// 重复项与删除（GAP-P1-4，LIB-29 / LIB-18）
     in-out property <bool> show-delete-confirm: false;
     in-out property <string> delete-confirm-text: "";
-    /// 归集到作者目录（2026-11-08）
-    in-out property <bool> show-author-archive: false;
-    in-out property <int> author-archive-step: 0;
-    in-out property <[AuthorArchiveGroupRow]> author-archive-groups;
-    in-out property <[AuthorPreviewRow]> author-archive-previews;
-    in-out property <string> author-archive-status: "";
-    in-out property <bool> author-archive-auto-suffix: true;
-    in-out property <bool> author-archive-org-layer: false;
-    in-out property <int> author-archive-run-id: -1;
-    in-out property <bool> author-context-visible: false;
-    in-out property <string> author-context-text: "";
+    /// 移动到目录（2026-11-08）
+    in-out property <bool> show-move-to-folder: false;
+    in-out property <int> move-to-folder-count: 0;
+    in-out property <string> move-to-folder-target: "";
+    in-out property <string> move-to-folder-status: "";
+    in-out property <bool> move-to-folder-auto-suffix: true;
+    in-out property <int> move-to-folder-run-id: -1;
     /// 维护（GAP-P1-5，LIB-30）
     in-out property <bool> show-maintenance: false;
     /// 「库受损」启动向导（LIB-30）：打开失败且库文件存在时自动弹出
@@ -468,19 +464,14 @@ export component AppWindow inherits Window {
     callback open-duplicates();
     callback request-delete-comics(int);
     callback request-delete-selection();
-    /// 作者归集（id >= 0 = 右键那部；-1 = 当前选择由 Rust 决定）
-    callback open-author-archive(int);
-    callback open-author-archive-all();
-    callback edit-author-group(string, string, string);
-    callback set-author-group-role(string, bool);
-    callback edit-author-target(string, string);
-    callback choose-author-target(string);
-    callback set-author-auto-suffix(bool);
-    callback set-author-org-layer(bool);
-    callback preview-author-archive();
-    callback apply-author-archive();
-    callback undo-author-archive();
-    callback close-author-archive();
+    /// 移动到目录（id >= 0 = 右键那部；-1 = 当前选择）
+    callback open-move-to-folder(int);
+    callback edit-move-to-folder-target(string);
+    callback choose-move-to-folder-target();
+    callback set-move-to-folder-auto-suffix(bool);
+    callback apply-move-to-folder();
+    callback undo-move-to-folder();
+    callback close-move-to-folder();
     callback confirm-delete-comics(bool);
     callback cancel-delete-comics();
     /// 维护（GAP-P1-5，LIB-30）
@@ -772,7 +763,7 @@ export component AppWindow inherits Window {
             batch-set-read(read) => { root.batch-set-read(read); }
             batch-set-favorite(favorite) => { root.batch-set-favorite(favorite); }
             batch-edit-metadata => { root.batch-edit-metadata(); }
-            open-author-archive => { root.open-author-archive(-1); }
+            open-move-to-folder => { root.open-move-to-folder(-1); }
             request-delete-selection => { root.request-delete-selection(); }
         }
 
@@ -786,8 +777,6 @@ export component AppWindow inherits Window {
             cover-generation: root.cover-generation;
             on-deck-visible <=> root.on-deck-visible;
             on-deck: root.on-deck;
-            author-context-visible <=> root.author-context-visible;
-            author-context-text <=> root.author-context-text;
             sort-index: root.sort-index;
             sort-ascending: root.sort-ascending;
             sidebar-width <=> root.sidebar-width;
@@ -847,7 +836,6 @@ export component AppWindow inherits Window {
             request-cover(id) => { root.request-cover(id); }
             continue-reading(id) => { root.continue-reading(id); }
             hide-on-deck => { root.hide-on-deck(); }
-            open-author-archive-all => { root.open-author-archive-all(); }
             open-comic(id) => { root.open-comic(id); }
             edit-metadata(id) => { root.edit-metadata(id); }
             toggle-favorite(id) => { root.toggle-favorite(id); }
@@ -1029,7 +1017,7 @@ export component AppWindow inherits Window {
             reveal-library-root => { root.reveal-library-root(); }
             scan-library => { root.scan-library(); }
             open-organize(id, mode) => { root.open-organize(id, mode); }
-            open-author-archive(id) => { root.open-author-archive(id); }
+            open-move-to-folder(id) => { root.open-move-to-folder(id); }
             open-numbers => { root.open-numbers(); }
             request-delete-comics(id) => { root.request-delete-comics(id); }
             rescan-comic(id) => { root.rescan-comic(id); }
@@ -1134,29 +1122,22 @@ export component AppWindow inherits Window {
             cancel-delete-comics => { root.cancel-delete-comics(); }
         }
 
-        // ── 归集到作者目录（ui/library-author-archive.slint，2026-11-08） ──
-        AuthorArchiveDialog {
+        // ── 移动到目录（ui/library-move-to-folder.slint，2026-11-08） ──
+        MoveToFolderDialog {
             width: 100%;
             height: 100%;
-            show <=> root.show-author-archive;
-            step <=> root.author-archive-step;
-            groups <=> root.author-archive-groups;
-            previews <=> root.author-archive-previews;
-            status <=> root.author-archive-status;
-            auto-suffix <=> root.author-archive-auto-suffix;
-            org-layer <=> root.author-archive-org-layer;
-            run-id <=> root.author-archive-run-id;
-            edit-group(key, author, organization) => { root.edit-author-group(key, author, organization); }
-            set-group-role(key, as-author) => { root.set-author-group-role(key, as-author); }
-            edit-target(key, path) => { root.edit-author-target(key, path); }
-            choose-target(key) => { root.choose-author-target(key); }
-            set-auto-suffix(enabled) => { root.set-author-auto-suffix(enabled); }
-            set-org-layer(enabled) => { root.set-author-org-layer(enabled); }
-            preview => { root.preview-author-archive(); }
-            apply => { root.apply-author-archive(); }
-            undo => { root.undo-author-archive(); }
-            back => { root.author-archive-step = 0; }
-            close => { root.close-author-archive(); }
+            show <=> root.show-move-to-folder;
+            count <=> root.move-to-folder-count;
+            target <=> root.move-to-folder-target;
+            status <=> root.move-to-folder-status;
+            auto-suffix <=> root.move-to-folder-auto-suffix;
+            run-id <=> root.move-to-folder-run-id;
+            edit-target(path) => { root.edit-move-to-folder-target(path); }
+            choose-target => { root.choose-move-to-folder-target(); }
+            set-auto-suffix(enabled) => { root.set-move-to-folder-auto-suffix(enabled); }
+            apply => { root.apply-move-to-folder(); }
+            undo => { root.undo-move-to-folder(); }
+            close => { root.close-move-to-folder(); }
         }
 
         // ── 整理与编号对话框（ui/tidy-dialogs.slint） ──
