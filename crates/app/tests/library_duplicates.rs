@@ -137,34 +137,41 @@ fn duplicates_window_single_checkbox_and_confirmed_delete() {
         .expect("应有一份保留位")
         .comic_id;
 
-    // ② 勾选保护位会被拦住（每组至少留一份），勾选数不变
+    // ② 勾选当前未选中的保留项：它成为唯一删除项，同组其它勾选自动取消。
+    let model_before_toggle = window.get_duplicates_rows();
     window.invoke_toggle_remove(keeper_id);
     assert_eq!(
         window.get_duplicates_pending_count(),
-        2,
-        "勾选最后一份保留位应被拦住"
+        1,
+        "勾选另一份后，同组其它勾选应自动取消"
     );
-    assert!(
-        window.get_duplicates_status().contains("至少保留一份"),
-        "应提示每组至少保留一份，实际「{}」",
-        window.get_duplicates_status()
-    );
-
-    // ③ 取消一份勾选 → 待删变 1；批量「全不选」→ 0；「按推荐勾选」→ 回到 2
-    let checked_id = copy_ids
-        .iter()
-        .copied()
-        .find(|id| *id != keeper_id)
-        .expect("应有可勾选的副本");
-    // 勾选变化只能原位更新 VecModel；替换模型会让 ListView 丢失滚动位置。
-    let model_before_toggle = window.get_duplicates_rows();
-    window.invoke_toggle_remove(checked_id);
-    assert_eq!(window.get_duplicates_pending_count(), 1);
     assert_eq!(
         window.get_duplicates_rows(),
         model_before_toggle,
         "手动勾选不得替换行模型（否则列表会跳位）"
     );
+    let new_checked = copy_ids
+        .iter()
+        .copied()
+        .find(|id| *id != keeper_id)
+        .expect("应有另一份副本");
+    window.invoke_toggle_remove(new_checked);
+    assert_eq!(window.get_duplicates_pending_count(), 1);
+    let toggled_rows = window.get_duplicates_rows();
+    let previous = (0..toggled_rows.row_count())
+        .filter_map(|index| toggled_rows.row_data(index))
+        .find(|row| !row.first && row.comic_id == keeper_id)
+        .expect("原保留项");
+    assert!(!previous.remove, "旧勾选应自动取消");
+    let current = (0..toggled_rows.row_count())
+        .filter_map(|index| toggled_rows.row_data(index))
+        .find(|row| !row.first && row.comic_id == new_checked)
+        .expect("新勾选项");
+    assert!(current.remove, "新点击的副本应成为唯一删除项");
+
+    // ③ 再点一次取消；批量「全不选」→ 0；「按推荐勾选」→ 回到 2
+    window.invoke_toggle_remove(new_checked);
+    assert_eq!(window.get_duplicates_pending_count(), 0);
     window.invoke_apply_strategy(3);
     assert_eq!(
         window.get_duplicates_pending_count(),
@@ -182,28 +189,6 @@ fn duplicates_window_single_checkbox_and_confirmed_delete() {
         2,
         "「按推荐勾选」应恢复默认勾选"
     );
-
-    // ③b 点击另一份副本行：它直接成为唯一保留项，其它副本自动勾选删除。
-    let model_before_keep = window.get_duplicates_rows();
-    let new_keeper = copy_ids
-        .iter()
-        .copied()
-        .find(|id| *id != keeper_id)
-        .expect("应有另一份副本");
-    window.invoke_keep_copy(new_keeper);
-    assert_eq!(window.get_duplicates_pending_count(), 2);
-    assert_eq!(
-        window.get_duplicates_rows(),
-        model_before_keep,
-        "点行设为保留也不能替换模型"
-    );
-    let rows = window.get_duplicates_rows();
-    let new_keeper_row = (0..rows.row_count())
-        .filter_map(|index| rows.row_data(index))
-        .find(|row| !row.first && row.comic_id == new_keeper)
-        .expect("新保留项");
-    assert!(new_keeper_row.last_keep && !new_keeper_row.remove);
-    window.invoke_apply_strategy(0);
 
     // ④ 删除要二次确认：确认文案给出份数 / 组数；取消后什么都不发生
     window.invoke_request_delete_selected();

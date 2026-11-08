@@ -750,10 +750,6 @@ static ENTRIES: &[(&str, &str)] = &[
     ("缺元数据", "Missing metadata"),
     ("缺失", "Missing"),
     ("自动", "Auto"),
-    (
-        "每组至少保留一份副本：已跳过这一份",
-        "Each group keeps at least one copy: this one was skipped",
-    ),
     ("解码第 {} 页失败：{}", "Failed to decode page {}: {}"),
     ("设置封面失败：{}", "Failed to set the cover: {}"),
     (
@@ -1242,7 +1238,6 @@ static ENTRIES: &[(&str, &str)] = &[
         "已忽略的组不参与删除；先取消忽略",
         "Ignored groups are excluded from deletion; unignore the group first",
     ),
-    ("已设为保留：{}", "Keeping: {}"),
     ("正在生成预览…", "Generating preview…"),
     (
         "预览：可归集 {} 部，可返回修改目标目录",
