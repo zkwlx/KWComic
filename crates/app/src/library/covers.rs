@@ -94,6 +94,9 @@ pub struct CoverKey {
     pub library_root: PathBuf,
     pub comic_id: i64,
     pub kind: CoverKind,
+    /// UI 侧封面代际：换封面/重置/自定义封面时递增。
+    /// 防止旧异步请求回投覆盖新图。
+    pub epoch: u64,
 }
 
 /// 一张解码好的封面（RGBA8）。
@@ -151,7 +154,12 @@ fn load(store: &LibraryStore, key: &CoverKey) -> Option<CoverReady> {
     let (cover_file, cover_stamp, _attempts) = store.cover_state(comic_id).ok()?;
     let (_comic_path, hash, cover_page, _stamp) = store.comic_cover_state(comic_id).ok()?;
     let cover_dir = store.cover_dir();
-    let mut path = cover_file.map(|cover_file| cover_dir.join(cover_file));
+    let expected_relative = cover_relative_path(&hash, cover_stamp);
+    // cover_file 必须正好对应当前 hash + coverStamp；历史记录/手工编辑若指向
+    // 另一张缩略图，继续读下去会把别的漫画封面显示到这张卡片上。
+    let mut path = cover_file
+        .filter(|cover_file| cover_file == &expected_relative)
+        .map(|cover_file| cover_dir.join(cover_file));
 
     let missing_file = match &path {
         Some(path) => !path.is_file(),

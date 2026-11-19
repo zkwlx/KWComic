@@ -22,11 +22,12 @@ pub(super) fn refresh_after_cover_change(
     weak: slint::Weak<AppWindow>,
     comic_id: i64,
 ) {
+    if let Ok(mut epochs) = inner.cover_epochs.lock() {
+        *epochs.entry(comic_id).or_insert(0) += 1;
+    }
+    COVER_CACHE.with(|cache| cache.borrow_mut().remove_comic(comic_id));
     // 卡片图与详情大图都要失效（换封面页 / 自定义 / 重置后两张图都变了）
     for kind in [inner.card_cover_kind(), CoverKind::Detail] {
-        if let Some(key) = cover_key(&inner, comic_id, kind) {
-            COVER_CACHE.with(|cache| cache.borrow_mut().remove(&key));
-        }
         request_cover_now(&inner, comic_id, kind);
     }
     // 不重跑查询 / 不重建网格模型：新封面回来时 `apply_cover` 会按 id 只更新这一行

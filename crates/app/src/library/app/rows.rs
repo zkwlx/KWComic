@@ -18,6 +18,14 @@ pub(super) fn push_rows(ui: &AppWindow, inner: &Arc<Inner>, rows: Vec<ComicRow>)
             String::new()
         }));
     }
+    // 用数据库里的 coverStamp 给封面缓存代际做种子：扫描替换文件/换封面后
+    // stamped 变化，旧的内存图片自然不再命中；已递增过的本地 epoch 只增不减。
+    if let Ok(mut epochs) = inner.cover_epochs.lock() {
+        for row in &rows {
+            let entry = epochs.entry(row.id).or_insert(0);
+            *entry = (*entry).max(row.cover_stamp.max(0) as u64);
+        }
+    }
     let mut index = HashMap::with_capacity(rows.len());
     let selected = inner
         .selected_ids

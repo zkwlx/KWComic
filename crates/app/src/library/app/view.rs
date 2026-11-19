@@ -97,6 +97,14 @@ impl App {
             .unwrap_or(false);
         if keyword_changed {
             self.clear_selection();
+            // 搜索结果换了行模型：ListView 的 content-y 可能停在旧结果的中段，
+            // 新结果又短到无法滚动时，顶部会被永久裁掉。搜索变化必须回到顶部。
+            if let Some(ui) = self.ui.upgrade() {
+                ui.set_grid_scroll_y(0.0);
+            }
+            if let Ok(mut pending) = self.inner.pending_scroll.lock() {
+                *pending = None;
+            }
         }
         if let Ok(mut query) = self.inner.query.lock() {
             // 关键词从无到有（或清空）时，搜索范围回到「全库」；

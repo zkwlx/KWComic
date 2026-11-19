@@ -97,6 +97,19 @@ impl CoverCache {
         self.order.retain(|entry| entry != key);
     }
 
+    /// 丢掉某部漫画所有尺寸的旧封面（换封面页 / 自定义封面 / 重置后）。
+    fn remove_comic(&mut self, comic_id: i64) {
+        let keys: Vec<CoverKey> = self
+            .map
+            .keys()
+            .filter(|key| key.comic_id == comic_id)
+            .cloned()
+            .collect();
+        for key in keys {
+            self.remove(&key);
+        }
+    }
+
     fn clear(&mut self) {
         self.map.clear();
         self.order.clear();
@@ -144,6 +157,7 @@ mod cover_cache_tests {
             library_root: PathBuf::from(root),
             comic_id,
             kind,
+            epoch: 0,
         }
     }
 
@@ -158,6 +172,19 @@ mod cover_cache_tests {
         assert!(
             cache.get(&library_b).is_none(),
             "切库后同 id 不允许命中上一个库的封面"
+        );
+    }
+
+    #[test]
+    fn cover_epoch_rejects_stale_request_results() {
+        let mut cache = CoverCache::default();
+        let old = key("/comics/a", 1, CoverKind::Card(320));
+        let mut new = old.clone();
+        new.epoch = 1;
+        cache.insert(old, Image::default());
+        assert!(
+            cache.get(&new).is_none(),
+            "换封面后的新代际不能命中旧异步结果"
         );
     }
 
@@ -182,10 +209,17 @@ mod cover_cache_tests {
 /// 当前库下某部漫画的封面键；没有打开的库时返回 `None`。
 fn cover_key(inner: &Arc<Inner>, comic_id: i64, kind: CoverKind) -> Option<CoverKey> {
     let store = inner.store()?;
+    let epoch = inner
+        .cover_epochs
+        .lock()
+        .ok()
+        .and_then(|epochs| epochs.get(&comic_id).copied())
+        .unwrap_or(0);
     Some(CoverKey {
         library_root: store.root().to_path_buf(),
         comic_id,
         kind,
+        epoch,
     })
 }
 
@@ -286,6 +320,8 @@ struct Inner {
     /// （按「实际卡片宽度 × 屏幕像素比」量化）；`rows` 建模型、`actions::request_cover`、
     /// `refresh` 换封面后失效缓存都读它。
     card_cover_kind: Mutex<CoverKind>,
+    /// 每部漫画的封面代际：封面变更时递增，旧请求回投时按 key 丢弃。
+    cover_epochs: Mutex<HashMap<i64, u64>>,
     covers: CoverService,
     scan_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// 库目录文件监听的停止标记（GAP-P2-5；换库时停掉上一个）
@@ -466,6 +502,7 @@ impl App {
                 settings.value().library_card_target_width,
                 ui.window().scale_factor(),
             ))),
+            cover_epochs: Mutex::new(HashMap::new()),
             covers,
             scan_cancel: Mutex::new(None),
             watch_cancel: Mutex::new(None),
