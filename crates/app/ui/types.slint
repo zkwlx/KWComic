@@ -94,6 +94,9 @@ export struct ComicCardData {
     current-page: int,
     progress: float,
     read: bool,
+    /// 是否至少被阅读器打开过一次；false 时预览卡显示“从未打开”绿点
+    has-been-opened: bool,
+    unopened-tooltip: string,
     favorite: bool,
     rating: float,
     size-text: string,
@@ -243,6 +246,9 @@ export struct SidebarItem {
     key: string,
     label: string,
     count-text: string,
+    /// 目录子树里从未打开的漫画数；> 0 时目录图标显示绿点
+    unread-count: int,
+    unread-tooltip: string,
     active: bool,
     /// 目录树的缩进（由 Rust 按层级换算好，避免在 .slint 里做单位换算）
     indent: length,

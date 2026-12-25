@@ -21,6 +21,8 @@ pub struct ComicRow {
     pub publisher: String,
     pub year: Option<i64>,
     pub read: bool,
+    /// 是否至少被阅读器打开过一次（手动标成已读不会改变它）。
+    pub has_been_opened: bool,
     pub current_page: u32,
     pub rating: f64,
     /// 当前封面页（1 起）。
@@ -164,7 +166,7 @@ const SELECT_COLUMNS: &str = "c.id, c.file_name, c.path, COALESCE(ci.num_pages, 
      COALESCE(ci.title, ''), COALESCE(ci.series, ''), COALESCE(ci.number, ''),
      COALESCE(ci.writer, ''), COALESCE(ci.publisher, ''), ci.year,
      ci.read, ci.current_page, ci.rating, ci.cover_page, ci.cover_stamp,
-     fav.comic_id IS NOT NULL, c.size_bytes, c.added";
+     fav.comic_id IS NOT NULL, c.size_bytes, c.added, ci.has_been_opened";
 
 fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
     Ok(ComicRow {
@@ -187,6 +189,7 @@ fn row_from(row: &rusqlite::Row<'_>) -> Result<ComicRow, rusqlite::Error> {
         favorite: row.get::<_, i64>(16)? != 0,
         size_bytes: row.get(17)?,
         added_at: row.get(18)?,
+        has_been_opened: row.get::<_, i64>(19)? != 0,
     })
 }
 

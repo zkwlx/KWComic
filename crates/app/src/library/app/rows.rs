@@ -82,6 +82,8 @@ pub(super) fn card_from_row(row: &ComicRow, cover: Option<Image>, selected: bool
         current_page: row.current_page as i32,
         progress,
         read: row.read,
+        has_been_opened: row.has_been_opened,
+        unopened_tooltip: SharedString::from(crate::tr!("从未打开")),
         favorite: row.favorite,
         rating: row.rating as f32,
         size_text: SharedString::from(util::format_bytes(row.size_bytes)),
@@ -210,6 +212,7 @@ mod tests {
             publisher: String::new(),
             year: None,
             read,
+            has_been_opened: false,
             current_page,
             rating: 0.0,
             cover_page: 1,
@@ -227,6 +230,21 @@ mod tests {
         assert_eq!(card.progress, 0.0);
         let card = card_from_row(&row(1, 1, false), None, false);
         assert_eq!(card.progress, 0.0);
+    }
+
+    #[test]
+    fn never_opened_state_is_independent_from_read_and_progress() {
+        let mut sample = row(10, 40, true);
+        sample.has_been_opened = false;
+        let card = card_from_row(&sample, None, false);
+        assert!(
+            !card.has_been_opened,
+            "手动标记已读不等于打开过，绿点仍应保留"
+        );
+
+        sample.has_been_opened = true;
+        let card = card_from_row(&sample, None, false);
+        assert!(card.has_been_opened, "打开过以后即使仍在第一页也应清除绿点");
     }
 
     /// 卡片标题兜底（用户 2026-10-10 要求改回）：没有元数据标题时显示**文件名原样**

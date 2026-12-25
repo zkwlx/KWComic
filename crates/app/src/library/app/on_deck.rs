@@ -149,6 +149,7 @@ mod tests {
             publisher: String::new(),
             year: None,
             read: false,
+            has_been_opened: false,
             current_page: 1,
             rating: 0.0,
             cover_page: 1,

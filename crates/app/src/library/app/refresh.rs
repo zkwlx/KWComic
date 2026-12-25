@@ -91,6 +91,19 @@ pub(super) fn refresh_cover_cache_text(inner: Arc<Inner>, weak: slint::Weak<AppW
 
 /// 重新查询网格（关键词 / 排序 / 范围变化）。
 pub(super) fn refresh_rows_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
+    refresh_rows_with_folders(inner, weak, false);
+}
+
+/// 阅读器进度回写后的刷新：除网格外同步重算目录子树的未打开数，让绿点及祖先目录一起消失。
+pub(super) fn refresh_after_reading_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>) {
+    refresh_rows_with_folders(inner, weak, true);
+}
+
+fn refresh_rows_with_folders(
+    inner: Arc<Inner>,
+    weak: slint::Weak<AppWindow>,
+    refresh_folders: bool,
+) {
     std::thread::spawn(move || {
         let Some(store) = inner.store() else {
             let _ = slint::invoke_from_event_loop(move || {
@@ -108,6 +121,12 @@ pub(super) fn refresh_rows_async(inner: Arc<Inner>, weak: slint::Weak<AppWindow>
         let counts = store.view_counts().ok();
         if let Ok(mut slot) = inner.counts.lock() {
             *slot = counts;
+        }
+        if refresh_folders
+            && let Ok(folders) = store.list_folders()
+            && let Ok(mut slot) = inner.folders.lock()
+        {
+            *slot = folders;
         }
         match outcome {
             Ok(rows) => {

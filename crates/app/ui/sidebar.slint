@@ -80,13 +80,36 @@ component SidebarRow inherits Rectangle {
             }
         }
 
-        // 目录图标
-        if (root.item.kind == 2): Icon {
+        // 目录图标与“目录子树有从未打开的漫画”提示。圆点叠在图标右上角，
+        // 不占行内宽度，也不会挤掉目录名或尾部计数。
+        if (root.item.kind == 2): Rectangle {
             width: 16px;
             height: 16px;
-            source: root.item.expanded ? Icons.open : Icons.folder;
-            size: 14px;
-            tint: Theme.text-2;
+            background: transparent;
+            Icon {
+                x: 0;
+                y: 0;
+                width: 16px;
+                height: 16px;
+                source: root.item.expanded ? Icons.open : Icons.folder;
+                size: 14px;
+                tint: Theme.text-2;
+            }
+            if (root.item.unread-count > 0): Rectangle {
+                x: 10px;
+                y: 1px;
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: Theme.success;
+                border-width: 1px;
+                border-color: #00000080;
+                accessible-role: image;
+                accessible-label: root.item.unread-tooltip;
+            }
+            if (root.item.unread-count > 0): Tooltip {
+                text: @markdown("\{root.item.unread-tooltip}");
+            }
         }
         // 标签色点
         if (root.item.kind == 1): Rectangle {

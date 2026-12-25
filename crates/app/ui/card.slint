@@ -124,6 +124,21 @@ export component ComicCard inherits Rectangle {
                 tint: #ff7a8a;
             }
         }
+        // “从未打开”提示：实心绿点与目录树共用同一语义。选中 / 多选时右上角让位给勾选标记，
+        // 避免两个指示器叠在一起；取消选择后圆点自然恢复。
+        if (!root.data.has-been-opened && !root.selected && !root.multi-select): Rectangle {
+            x: parent.width - 14px;
+            y: 6px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.success;
+            border-width: 1px;
+            border-color: #00000080;
+            accessible-role: image;
+            accessible-label: root.data.unopened-tooltip;
+            Tooltip { text: @markdown("\{root.data.unopened-tooltip}"); }
+        }
         // 阅读进度：底部细条 + 已读勾
         if (root.data.progress > 0): Rectangle {
             x: 0;

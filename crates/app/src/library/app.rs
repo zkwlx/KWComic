@@ -783,6 +783,7 @@ mod scan;
 mod scan_schedule;
 mod selection;
 mod sidebar;
+mod sidebar_folders;
 mod sidebar_tree;
 mod smart_lists;
 mod stats;
@@ -826,7 +827,7 @@ impl App {
                     Ok(count) => tracing::info!(hash, count, "已同步阅读器进度"),
                     Err(error) => tracing::warn!(%error, "同步阅读器进度失败"),
                 }
-                refresh_rows_async(Arc::clone(&inner), weak.clone());
+                refresh_after_reading_async(Arc::clone(&inner), weak.clone());
             }
         });
     }

@@ -60,6 +60,28 @@ fn metadata_is_stored_and_returned() {
     assert_eq!(star.year, Some(2020));
 }
 
+#[test]
+fn comic_rows_expose_never_opened_state() {
+    let (_dir, store) = seeded_library();
+    let before = store.list_comics(0).expect("列表");
+    assert!(before.iter().all(|comic| !comic.has_been_opened));
+
+    store
+        .set_progress(before[0].id, 1, false)
+        .expect("打开一次");
+    let opened_id = before[0].id;
+    let after = store.list_comics(0).expect("列表");
+    assert_eq!(
+        after
+            .iter()
+            .filter(|comic| comic.has_been_opened)
+            .map(|comic| comic.id)
+            .collect::<Vec<_>>(),
+        vec![opened_id],
+        "只有被打开的那一本离开从未打开状态"
+    );
+}
+
 /// `comic_row` 必须读到**刚写入**的状态，而不是任何缓存（信息面板同步的依据）。
 #[test]
 fn comic_row_reads_current_state_by_id() {

@@ -365,6 +365,7 @@ mod tests {
             comic_count: 0,
             total_comic_count: 0,
             total_size_bytes: 0,
+            unread_count: 0,
             folder_count: 0,
         }
     }

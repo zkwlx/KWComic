@@ -64,6 +64,11 @@ static ENTRIES: &[(&str, &str)] = &[
     ("未打开漫画库", "No library open"),
     ("未知", "Unknown"),
     ("未读", "Unread"),
+    ("从未打开", "Not opened yet"),
+    (
+        "此目录含 {} 部从未打开",
+        "This folder has {} comics not opened yet",
+    ),
     ("已读完", "Read"),
     ("已读 {}%", "{}% read"),
     ("★ {}", "★ {}"),
