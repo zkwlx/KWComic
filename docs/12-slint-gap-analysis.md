@@ -140,7 +140,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | 日志 | `tracing` + 应用数据目录日志文件 | `tracing` + `target/app.log`（`CS_LOG` 控制级别） | ✅ |
 | 数据兼容 | 库文件 / 状态库 / 设置文件 | 直接复用同一份数据目录与 schema | ✅ |
 | 测试 | core 单测 + vitest（5,081 行）+ criterion 基准 | 单测 + 4 个集成用例（书库主链路、阅读器翻页、整理/重复、**截图回归**）+ criterion/应用级性能基线（2026-09-29 起） | ✅ |
-| 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | ✅ `scripts/package.sh`：release 构建 + 图标（`assets/app-icon-{library,reader}.png` → 两个 `.app` 各自的 `AppIcon.icns`）+ 文件关联声明 + `dist/Comic Suite/*.app` + 校验过的 DMG；**签名/公证与 Windows/Linux 产物待做**（GAP-P3-4） | 🟡 |
+| 打包 | Tauri bundle（dmg/nsis/appimage…）+ 签名公证流程 | ✅ `scripts/package.sh`：release 构建 + 图标/文件关联 + `dist/KWComic/*.app` + 校验过的 DMG；**0.1.131 起对嵌套 dylib 与 App 做 ad-hoc 签名并强制 `codesign --verify --deep --strict`**；Developer ID/公证与 Windows/Linux 产物待做（GAP-P3-4） | 🟡 |
 | CI | GitHub Actions（fmt/clippy/test/打包） | 🟡 已接入 fmt/clippy/test + `check-i18n.sh`（`ci.yml` 的 `apps` 作业）；打包与冒烟未接 | 🟡 |
 | 性能验收 | `bench-results/*.json` + `docs/11` §10.2 门槛 | ✅ `bench-results/p3-3-*.txt`（criterion）+ `p3-3-app-*.json`（应用级探针）；4K 页 158.9 ms → **104.8 ms 达标**（2026-09-30 缩放改超采样后），帧时间仍量不到（R9） | 🟡 |
 
@@ -251,7 +251,7 @@ Slint 原型已经打通**书库浏览/管理链路**与**阅读主链路**（�
 | GAP-P3-1 🟡 | Slint testing backend 用例（打开/翻页/搜索/整理关键路径，锁 `i-slint-backend-testing` 版本） | 见 §7.2 记录：书库主链路 + 阅读器翻页已覆盖；整理/维护对话框与事件级用例仍缺 | 3–4 天 |
 | GAP-P3-2 ✅ | 截图回归（同一 fixture 同一尺寸 + 阈值） | 见 §7.2：`crates/app/tests/screenshots.rs` + 基线 `tests/screenshots/*.png`（**本地资产，不进 git**）；基线缺失时该用例跳过（CI 因此不拦视觉回归）；阈值 0.5% 差异像素 | 2 天 |
 | GAP-P3-3 ✅ | 性能基线（按 `docs/11` §10.4 协议：冷启动/冷页/连翻/滚动/缩放/内存） | 见 §7.2：criterion（`bench-results/p3-3-*.txt`）+ 应用级探针（`bench-results/p3-3-app-*.json`）都跑通并入库；**帧时间**暂缺（Slint 的 rendering notifier 在该组合下不回调，见 R9） | 3–4 天 |
-| GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出「图标 + 文件关联声明 + DMG + **pdfium dylib/许可随包**（2026-10-09，0.1.99）」的 `package.sh`；签名/公证（需 Developer ID，等用户证书）与 Windows/Linux 产物仍缺 | 3–5 天 |
+| GAP-P3-4 🟡 | 打包（图标、签名、公证、dmg/nsis/appimage） | 见 §7.2 记录：macOS 已出图标/文件关联/DMG/pdfium/许可；**ad-hoc 签名 + 严格校验（0.1.131）**；Developer ID 签名/公证与 Windows/Linux 产物仍缺 | 3–5 天 |
 | GAP-P3-5 🟡 | CI 矩阵 + 冒烟脚本 | 见 §7.2 记录：fmt/clippy/test + i18n 门禁已接；打包与真机冒烟未接 | 2–3 天 |
 
 ### 7.1 建议的第一个迭代
@@ -727,6 +727,9 @@ PDF（GAP-P0-6）可以并行做 spike，结论出来再决定是否进 P1。
   - 冒烟（沙盒 `HOME` + `dist/...` 里的二进制）：书库用 demo 库启动后建窗日志标题
     `Comic Suite 漫画库`、托盘「继续阅读」刷新；阅读器打开 7 页 CBZ 渲染正常、单实例 socket 建在沙盒数据目录；
   - `./scripts/run.sh fmt -- --check` / `clippy --workspace --all-targets -D warnings` / `test --workspace` 全绿。
+- **ad-hoc 签名（2026-12-25，0.1.131）**：`package.sh` 在资源全部写入后先重签
+  `Contents/Frameworks/libpdfium.dylib`，再用 ad-hoc 身份签整个 `.app` 并执行
+  `codesign --verify --deep --strict`；修复“封条不完整 → macOS 报已损坏”的发行缺陷。
 - **未做**：Developer ID 签名 + 公证 + 装订（需要证书，命令见 `docs/09` §5.2）；Windows/Linux 产物
   （当前脚本是 macOS 专用：`sips`/`iconutil`/`hdiutil`）；通用二进制（arm64 + x86_64）；
   双击文件后的 **Apple Event 处理**见 P2-3（`CFBundleDocumentTypes` 只是声明，事件投递要单独接）。

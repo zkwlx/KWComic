@@ -141,9 +141,9 @@ jobs:
 
 ```bash
 ./scripts/bundle.sh                  # 开发用：debug .app → target/{KWComic,KWComicReader}.app
-./scripts/package.sh                 # 发布用：release .app + 图标 + 文件关联声明 + dist/KWComic-<version>.dmg
+./scripts/package.sh                 # 发布用：release .app + 图标/关联 + ad-hoc 签名校验 + dist/KWComic-<version>.dmg
 ./scripts/package.sh --skip-dmg      # 只要 .app（跳过 hdiutil）
-# 通用二进制（x86_64 + arm64）与签名公证仍待办（P3-4）
+# 通用二进制（x86_64 + arm64）与 Developer ID 签名/公证仍待办（P3-4）
 ```
 
 产物：`dist/KWComic/KWComicReader.app` / `KWComic.app` 与 `dist/KWComic-<version>.dmg`
@@ -176,16 +176,33 @@ export APPLE_PASSWORD="app-specific-password"   # App 专用密码
 export APPLE_TEAM_ID="TEAMID"
 ```
 
-3. 签名与公证尚未落地（`package.sh` 只生成未签名产物，P3-4 剩余项）：
+3. **过渡签名（2026-12-25，0.1.131）**：没有 Developer ID 时，`package.sh` 在
+   `Info.plist`、图标、许可证和 pdfium 全部就位后，先重签嵌套的 `libpdfium.dylib`，
+   再以 ad-hoc 身份签整个 `.app`，并对每个 App 执行
+   `codesign --verify --deep --strict`；任何一步失败都会终止打包。它修复“主程序只有
+   链接器签名、App 资源封条不完整，下载后被 macOS 判为已损坏”的打包缺陷，但不提供
+   Developer ID 身份，也不满足 Gatekeeper 对公开下载的信任要求（`spctl` 仍会拒绝）。
+
+   本机可直接复核：
+
+   ```bash
+   codesign --verify --deep --strict --verbose=2 dist/KWComic/KWComic.app
+   codesign --verify --deep --strict --verbose=2 dist/KWComic/KWComicReader.app
+   ```
+
+4. **正式 Developer ID 签名与公证尚未接入**（P3-4 剩余项，正式签名和公证的示例命令）：
 
 ```bash
-xcrun notarytool submit "Comic Reader.dmg" \
+dmg="dist/KWComic-<version>.dmg"
+xcrun notarytool submit "$dmg" \
   --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
-xcrun stapler staple "Comic Reader.dmg"
-spctl -a -vvv -t install "Comic Reader.dmg"     # 校验
+xcrun stapler staple "$dmg"
+spctl -a -vvv -t open --context context:primary-signature "$dmg"
 ```
 
-4. 仅本机自用可跳过公证：ad-hoc 签名（`codesign -s -`）即可，其它机器首次打开会提示"未验证的开发者"。
+5. 当前的 ad-hoc 包仅适合自用 / 预发布：`codesign` 校验封条有效，但其它机器首次打开仍可能提示
+   "无法验证开发者"或"未公证"，需右键 App →「打开」或到系统设置中允许。正式公开分发
+   必须在正式流程中对嵌套 dylib 与两个 `.app` 使用 Developer ID Application 签名、公证并装订。
 
 ### 5.3 版本与变更日志
 

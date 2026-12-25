@@ -116,8 +116,8 @@ spike 结论（`docs/12` GAP-P0-6）：`pdfium-render 0.9.4` + bblanchon/pdfium-
 
 - macOS：✅ **已做（2026-10-09，0.1.99）**——`libpdfium.dylib` 拷进 `Contents/Frameworks`、
   许可进 `Resources/licenses/`（`package.sh`）；本实现按**绝对路径 dlopen**（`locate_library`），
-  不需要 `@rpath`；dylib 自带 ad-hoc 签名（`codesign -v` 通过）。**仍待办**：Developer ID
-  签名 + 公证（整个 `.app` 目前未签名，见 `docs/09` §5.2）、通用二进制 / Windows / Linux 包。
+  不需要 `@rpath`；`package.sh` 会重签 dylib，再签整个 `.app` 并做严格校验（0.1.131）。
+  **仍待办**：Developer ID 签名 + 公证（见 `docs/09` §5.2）、通用二进制 / Windows / Linux 包。
 - Windows：`pdfium.dll` 与 exe 同目录；Linux：`libpdfium.so` + `$ORIGIN` rpath。
 - CI：dylib 版本/校验和/架构断言 + 许可清单齐全。
 - **验收**：三端打开 PDF fixture 渲染正常；`codesign --verify` / `spctl` 与 `hdiutil verify` 通过。

@@ -5,8 +5,8 @@ name: Release
 #   KWComic.dmg                       固定名，releases/latest/download/KWComic.dmg 永远指向最新版
 #   KWComic-<version>-macos-arm64.dmg 版本 + 架构，便于归档与校验
 #   SHA256SUMS.txt                    两个 DMG 的校验和
-# 签名与公证（docs/09 §5.2）尚未接入：拿到 Developer ID 证书后在「打包」步骤前后补
-# codesign / notarytool 即可，产物与资产名不用变。
+# package.sh 会完成 ad-hoc 签名与 codesign 严格校验；Developer ID 签名与公证
+# （docs/09 §5.2）尚未接入，拿到证书后补 notarytool / stapler，产物名不用变。
 on:
   push:
     tags: ["v*"]

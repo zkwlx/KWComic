@@ -215,6 +215,24 @@
   （新增 1 条 .slint 文案、en 已翻译）；fmt / clippy -D warnings / workspace 测试全绿。
   版本号 0.1.40 → 0.1.41（`Cargo.lock` 已同步）。
 
+## 2026-12-25 — 修复 macOS 安装后提示“已损坏”：App ad-hoc 签名与严格校验（0.1.131）
+
+- **根因**（用户 2026-12-25）：`package.sh` 先复制了链接器签名的可执行文件，随后又加入
+  `Info.plist`、图标、PDF 引擎和许可证，却没有重新签整个 `.app`。主程序的旧签名不包含这些
+  资源，`codesign --verify --deep --strict` 报 `code has no resources but signature indicates
+  they must be present`；下载后的 App 带 quarantine 时会被 macOS 判成“已损坏”，并非文件损坏。
+- **实现**：
+  - `package.sh` 在全部资源与 `Info.plist` 写入完成后，先重签嵌套的
+    `Contents/Frameworks/libpdfium.dylib`，再以 ad-hoc 身份签整个 `.app`；
+  - 每个 App 签完立即执行 `codesign --verify --deep --strict`，验证失败就终止打包；
+    LaunchServices 刷新移到签名之后，避免注册旧封条；
+  - README、官网中英文页与发布文档同步说明：当前为 ad-hoc 签名，仍缺 Developer ID
+    签名与公证，因此首次打开仍可能需要右键“打开”或到系统设置允许。
+- **旧数据**：无变化。
+- **验证**：本机先复现旧包 `codesign --verify` 失败；临时副本按新顺序重签后为 valid on disk /
+  satisfies its Designated Requirement。正式包构建、挂载与 `codesign --verify --deep --strict`
+  通过（见对应发布记录的 SHA-256）。版本号 0.1.130 → 0.1.131（`Cargo.lock` 已同步）。
+
 ## 2026-12-25 — 从未打开漫画提示（0.1.130）
 
 - **背景**（用户 2026-12-25）：书库需要一眼看出哪些漫画还没打开过；目录栏也要提示其下还有

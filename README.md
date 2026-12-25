@@ -14,8 +14,10 @@
 
 - **macOS 13+（Apple Silicon / M 系列）** → [下载最新 DMG](https://github.com/zkwlx/KWComic/releases/latest)
   （也见[官网](https://zkwlx.github.io/KWComic/)的下载区）
-- **首次打开被 macOS 拦下**：当前版本尚未签名与公证，这是预期行为——右键 App →「打开」，
-  或到 系统设置 → 隐私与安全性 →「仍要打开」。签名与公证已列入计划（见 [`docs/09`](./docs/09-testing-and-release.md) §5.2）。
+- **首次打开被 macOS 拦下**：当前版本做了 ad-hoc 签名，但未使用 Developer ID 签名与公证，
+  macOS 仍可能提示“无法验证开发者”——右键 App →「打开」，或到
+  系统设置 → 隐私与安全性 →「仍要打开」。正式签名与公证已列入计划（见
+  [`docs/09`](./docs/09-testing-and-release.md) §5.2）。
 - 一个 DMG 里打包两个应用：**KWComic**（书库）与 **KWComicReader**（阅读器）；从书库打开漫画会自动交给阅读器。
 
 ## 功能亮点
@@ -319,8 +321,9 @@ release 打包只在要分发/试用时跑，想快点看效果可以 `./scripts
 - **性能**：`./scripts/perf.sh`（应用级探针：冷启动/首次翻页/连翻/缩放/滚动派发成本/内存）与
   `./scripts/bench.sh`（criterion）都有基线，见 `bench-results/p3-3-*` 与 `docs/12` §7.2 /
   R9（Slint 的 rendering notifier 在本组合下不回调，量不到合成器帧时间）、R10（阅读器连翻时 RSS 高）。
-- **打包**：`package.sh` 出带图标与文件关联声明的 `.app` + DMG，但**未签名、未公证**（需要 Developer ID
-  证书，见 `docs/09` §5.2）；Windows/Linux 产物与通用二进制仍未做。
+- **打包**：`package.sh` 出带图标与文件关联声明的 `.app` + DMG，并对嵌套 dylib 与 App 做
+  **ad-hoc 签名和严格校验**；仍缺 Developer ID 签名、公证与装订（需要证书，见 `docs/09` §5.2）。
+  Windows/Linux 产物与通用二进制仍未做。
 
 ---
 

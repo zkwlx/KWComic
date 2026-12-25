@@ -203,10 +203,11 @@
           · macOS 13+ · Apple Silicon (M-series) · free &amp; open source
         </p>
         <div class="download-note">
-          <strong>First launch:</strong> the build isn't signed or notarized yet, so macOS may
-          say it can't verify the developer. Right-click the app → <em>Open</em>, or allow it in
+          <strong>First launch:</strong> the build is ad-hoc signed so the app bundle is valid,
+          but it isn't signed with an Apple Developer ID or notarized, so macOS may say it can't
+          verify the developer. Right-click the app → <em>Open</em>, or allow it in
           System Settings → Privacy &amp; Security → <em>Open Anyway</em>.
-          Code signing and notarization are on the roadmap.
+          Developer ID signing and notarization are on the roadmap.
         </div>
         <p class="download-meta">
           <a href="https://github.com/zkwlx/KWComic/releases">All releases &amp; checksums</a>
@@ -249,7 +250,7 @@
         </details>
         <details>
           <summary>Why does macOS block the app on first launch?</summary>
-          <p>The build isn't notarized yet, so Gatekeeper shows a warning. Right-click the app → Open, or allow it in System Settings → Privacy &amp; Security. Code signing and notarization are planned.</p>
+          <p>The build is ad-hoc signed but has no Developer ID signature or notarization yet, so Gatekeeper can still warn. Right-click the app → Open, or allow it in System Settings → Privacy &amp; Security. Developer ID signing and notarization are planned.</p>
         </details>
       </div>
     </div>

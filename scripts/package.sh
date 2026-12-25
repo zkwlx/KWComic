@@ -1,5 +1,5 @@
 #!/bin/bash
-# 正式打包（GAP-P3-4 第一步）：release 构建 → 带图标与文件关联声明的 .app → DMG。
+# 正式打包（GAP-P3-4）：release 构建 → 带图标与关联声明的 .app → ad-hoc 签名校验 → DMG。
 #
 #   ./scripts/package.sh              # 两个 .app + 一个 DMG（内含 Applications 快捷方式）
 #   ./scripts/package.sh --fast       # 用 release-fast（无 LTO、并行 codegen）：重打包快 ~30%，
@@ -7,7 +7,8 @@
 #   ./scripts/package.sh --skip-dmg   # 只出 .app
 #
 # 产物：dist/KWComic/{KWComic,KWComicReader}.app 与 dist/KWComic-<version>.dmg
-# 未做（需要 Apple Developer 证书）：Developer ID 签名、公证与装订，见 docs/09 的发布流程。
+# 当前只做 ad-hoc 签名，修复 App 资源封条不完整的问题；Developer ID 签名、公证与装订
+# 仍需要证书，见 docs/09 的发布流程。
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,6 +40,20 @@ echo "→ 生成 AppIcon.icns（书库 / 阅读器各一张）"
 "$root/scripts/make-icns.sh" "$root/assets/app-icon-library.png" "$tmp/AppIconLibrary.icns"
 "$root/scripts/make-icns.sh" "$root/assets/app-icon-reader.png" "$tmp/AppIconReader.icns"
 
+sign_app() {
+    local app="$1"
+    local bundle_id="$2"
+    local nested_pdfium="$app/Contents/Frameworks/libpdfium.dylib"
+    # 先签嵌套代码，最后签 App。Ad-hoc 身份不提供发行者信任，但会为 Info.plist、
+    # 图标、许可证和嵌套库建立完整的资源封条；缺少这一步，下载后的 App 会被 macOS
+    # 判成“已损坏”。
+    if [ -f "$nested_pdfium" ]; then
+        codesign --force --sign - --timestamp=none "$nested_pdfium"
+    fi
+    codesign --force --sign - --timestamp=none --identifier "$bundle_id" "$app"
+    codesign --verify --deep --strict --verbose=2 "$app"
+}
+
 make_app() {
     local app_name="$1" binary="$2" bundle_id="$3" display="$4" doc_types="$5" icon_icns="$6"
     local app="$staging/$app_name.app"
@@ -58,11 +73,6 @@ make_app() {
             "$app/Contents/Resources/licenses/pdfium-LICENSE.txt"
     else
         echo "  ⚠ 没找到 $pdfium：这个包里的 PDF 会退化成「用系统程序打开」（docs/16 P3）"
-    fi
-    # 图标/版本变了要让图标服务重新读 .app，否则 Finder / Dock 里可能还是旧缓存
-    local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-    if [ -x "$lsregister" ]; then
-        "$lsregister" -f "$app" >/dev/null 2>&1 || true
     fi
     {
         cat <<PLIST
@@ -127,6 +137,12 @@ PLIST
 </plist>
 PLIST
     } > "$app/Contents/Info.plist"
+    sign_app "$app" "$bundle_id"
+    # 图标/版本变了要让图标服务重新读已签名的 .app，否则 Finder / Dock 里可能还是旧缓存。
+    local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [ -x "$lsregister" ]; then
+        "$lsregister" -f "$app" >/dev/null 2>&1 || true
+    fi
     echo "    $app"
 }
 
@@ -152,4 +168,5 @@ echo
 echo "完成："
 echo "  .app：$staging/KWComic.app, $staging/KWComicReader.app"
 [ "${1:-}" != "--skip-dmg" ] && echo "  DMG ：$dist/KWComic-$version$dmg_suffix.dmg"
-echo "签名与公证（需要 Developer ID 证书）见 docs/09 的发布流程。"
+echo "两个 .app 已通过 ad-hoc 签名与 codesign --verify --deep --strict。"
+echo "Developer ID 签名、公证与装订仍需证书，见 docs/09 的发布流程。"
